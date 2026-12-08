@@ -1,14 +1,15 @@
 //! External desktop game launchers (Heroic, Lutris, Faugus Launcher, Bottles,
-//! Playnite): background detection of their local data folders, one-click
-//! import, and 15-minute background auto-sync toggles.
+//! Playnite): background detection of their local data folders, custom folder
+//! overrides, one-click import, and 15-minute background auto-sync toggles.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::{App, SharedString, Task};
-use irori_core::AppSettings;
+use irori_core::{AppSettings, LauncherPaths};
+use irori_extras::launchers_detect::{self, ExternalLauncherKind, LauncherProbe};
 use irori_ui::components::StoreLogo;
 use irori_ui::i18n::t;
 
@@ -27,11 +28,7 @@ pub(crate) enum ExternalLauncher {
 }
 
 /// Result of probing one external launcher on disk (computed off the UI thread).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct ImporterProbe {
-    pub detected: bool,
-    pub path: Option<PathBuf>,
-}
+pub(crate) type ImporterProbe = LauncherProbe;
 
 impl ExternalLauncher {
     /// External launchers relevant to the current operating system.
@@ -55,34 +52,26 @@ impl ExternalLauncher {
         }
     }
 
-    pub(crate) fn id(self) -> &'static str {
+    pub(crate) fn kind(self) -> ExternalLauncherKind {
         match self {
-            ExternalLauncher::Heroic => "heroic",
-            ExternalLauncher::Lutris => "lutris",
-            ExternalLauncher::Faugus => "faugus",
-            ExternalLauncher::Bottles => "bottles",
-            ExternalLauncher::Playnite => "playnite",
+            ExternalLauncher::Heroic => ExternalLauncherKind::Heroic,
+            ExternalLauncher::Lutris => ExternalLauncherKind::Lutris,
+            ExternalLauncher::Faugus => ExternalLauncherKind::Faugus,
+            ExternalLauncher::Bottles => ExternalLauncherKind::Bottles,
+            ExternalLauncher::Playnite => ExternalLauncherKind::Playnite,
         }
+    }
+
+    pub(crate) fn id(self) -> &'static str {
+        self.kind().id()
     }
 
     pub(crate) fn display_name(self) -> &'static str {
-        match self {
-            ExternalLauncher::Heroic => "Heroic Games Launcher",
-            ExternalLauncher::Lutris => "Lutris",
-            ExternalLauncher::Faugus => "Faugus Launcher",
-            ExternalLauncher::Bottles => "Bottles",
-            ExternalLauncher::Playnite => "Playnite",
-        }
+        self.kind().display_name()
     }
 
     pub(crate) fn short_name(self) -> &'static str {
-        match self {
-            ExternalLauncher::Heroic => "Heroic",
-            ExternalLauncher::Lutris => "Lutris",
-            ExternalLauncher::Faugus => "Faugus",
-            ExternalLauncher::Bottles => "Bottles",
-            ExternalLauncher::Playnite => "Playnite",
-        }
+        self.kind().short_name()
     }
 
     pub(crate) fn blurb(self) -> SharedString {
@@ -132,24 +121,18 @@ impl ExternalLauncher {
     }
 
     /// Blocking filesystem probe for this launcher. Call off the UI thread.
-    pub(crate) fn probe(self) -> ImporterProbe {
-        match self {
-            ExternalLauncher::Heroic => {
-                let path = irori_core::paths::heroic_config_dir();
-                ImporterProbe {
-                    detected: path.is_some(),
-                    path,
-                }
-            }
-            ExternalLauncher::Lutris => probe_lutris(),
-            ExternalLauncher::Faugus => probe_faugus(),
-            ExternalLauncher::Bottles => probe_bottles(),
-            ExternalLauncher::Playnite => probe_playnite(),
-        }
+    pub(crate) fn probe(self, paths: &LauncherPaths) -> ImporterProbe {
+        launchers_detect::probe_launcher(self.kind(), paths)
+    }
+
+    /// Validate a user-selected custom folder for this launcher. Call off the
+    /// UI thread.
+    pub(crate) fn validate_custom_folder(self, path: &Path) -> Option<std::path::PathBuf> {
+        launchers_detect::validate_custom_path(self.kind(), path)
     }
 
     /// Run a one-click import for this launcher, returning how many new games
-    /// were imported (or `None` when the importer reports store-level summary).
+    /// were imported.
     pub(crate) fn run_import(self, cx: &mut App) -> Task<anyhow::Result<usize>> {
         match self {
             ExternalLauncher::Heroic => {
@@ -180,79 +163,9 @@ impl ExternalLauncher {
 }
 
 /// Probe every platform-relevant external launcher off the UI thread.
-pub(crate) fn probe_all() -> HashMap<ExternalLauncher, ImporterProbe> {
+pub(crate) fn probe_all(paths: &LauncherPaths) -> HashMap<ExternalLauncher, ImporterProbe> {
     ExternalLauncher::platform_all()
         .iter()
-        .map(|&l| (l, l.probe()))
+        .map(|&l| (l, l.probe(paths)))
         .collect()
-}
-
-fn probe_lutris() -> ImporterProbe {
-    let home = irori_runtime::locations::home();
-    let mut candidates = Vec::new();
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        candidates.push(PathBuf::from(xdg).join("lutris/pga.db"));
-    }
-    candidates.push(home.join(".local/share/lutris/pga.db"));
-    candidates.push(home.join(".var/app/net.lutris.Lutris/data/lutris/pga.db"));
-    let found = candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .and_then(|p| p.parent().map(PathBuf::from));
-    ImporterProbe {
-        detected: found.is_some(),
-        path: found,
-    }
-}
-
-fn probe_faugus() -> ImporterProbe {
-    let home = irori_runtime::locations::home();
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    let candidates = [
-        config.join("faugus-launcher/games.json"),
-        home.join(".var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/games.json"),
-    ];
-    let found = candidates
-        .into_iter()
-        .find(|p| p.is_file())
-        .and_then(|p| p.parent().map(PathBuf::from));
-    ImporterProbe {
-        detected: found.is_some(),
-        path: found,
-    }
-}
-
-fn probe_bottles() -> ImporterProbe {
-    let home = irori_runtime::locations::home();
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".local/share"));
-    let candidates = [
-        data.join("bottles/bottles"),
-        data.join("bottles/data.yml"),
-        home.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
-    ];
-    let found = candidates.into_iter().find(|p| p.exists()).map(|p| {
-        if p.is_file() {
-            p.parent().map(PathBuf::from).unwrap_or(p)
-        } else {
-            p
-        }
-    });
-    ImporterProbe {
-        detected: found.is_some(),
-        path: found,
-    }
-}
-
-fn probe_playnite() -> ImporterProbe {
-    let path = irori_extras::playnite::PlayniteDirs::discover().map(|d| d.library_dir);
-    ImporterProbe {
-        detected: path.is_some(),
-        path,
-    }
 }

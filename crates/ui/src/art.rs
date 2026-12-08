@@ -140,6 +140,19 @@ pub fn art_store(cx: &App) -> Entity<ArtStore> {
     cx.global::<ArtStoreHandle>().0.clone()
 }
 
+/// The art store entity if [`install`] has run (returns `None` in minimal tests).
+pub(crate) fn try_art_store(cx: &App) -> Option<Entity<ArtStore>> {
+    cx.try_global::<ArtStoreHandle>().map(|h| h.0.clone())
+}
+
+/// Clear volatile in-memory maps in the global [`ArtStore`] (disk thumbnails
+/// remain intact and reload synchronously on reopen).
+pub fn clear_art_store_cache(cx: &mut App) {
+    if let Some(store) = cx.try_global::<ArtStoreHandle>().map(|h| h.0.clone()) {
+        store.update(cx, |s, _| s.clear_volatile());
+    }
+}
+
 pub(crate) fn install(cx: &mut App) {
     let store = cx.new(|_| ArtStore {
         ready: HashMap::new(),
@@ -218,10 +231,32 @@ fn local_path(url: &str) -> Option<PathBuf> {
     if let Some(p) = url.strip_prefix("file://") {
         return Some(PathBuf::from(p));
     }
-    url.starts_with('/').then(|| PathBuf::from(url))
+    let path = Path::new(url);
+    path.is_absolute().then(|| path.to_path_buf())
 }
 
 impl ArtStore {
+    /// Drop volatile in-memory path, ambient, and aspect lookups so hiding to
+    /// the tray frees their hash maps while keeping disk thumbnails intact.
+    pub fn clear_volatile(&mut self) {
+        self.ready.clear();
+        self.ready.shrink_to_fit();
+        self.failed.clear();
+        self.failed.shrink_to_fit();
+        self.stood_in.clear();
+        self.stood_in.shrink_to_fit();
+        self.arrived.clear();
+        self.arrived.shrink_to_fit();
+        self.ambient.clear();
+        self.ambient.shrink_to_fit();
+        self.aspects.clear();
+        self.aspects.shrink_to_fit();
+        self.aspect_wanted.clear();
+        self.aspect_wanted.shrink_to_fit();
+        self.shown.clear();
+        self.shown.shrink_to_fit();
+    }
+
     /// Art for `url` at least `width` physical pixels wide. Starts producing the
     /// thumbnail when missing; observers are notified when it is ready.
     /// `keep_alpha` keeps transparency (logos) by storing PNG.
@@ -415,11 +450,15 @@ impl ArtStore {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.ambient_pending.remove(&key);
+                let flush_now = store.ambient_pending.is_empty();
+                if flush_now && store.pending.is_empty() {
+                    release_freed_memory(cx);
+                }
                 let ambient = result
                     .inspect_err(|e| tracing::debug!("ambient art {key}: {e:#}"))
                     .ok();
                 store.ambient.insert(key, ambient);
-                store.notify_batched(store.ambient_pending.is_empty(), cx);
+                store.notify_batched(flush_now, cx);
             });
         })
         .detach();
@@ -523,16 +562,10 @@ fn aspect_of(width: u32, height: u32) -> Option<f32> {
     (width > 0 && height > 0).then(|| height as f32 / width as f32)
 }
 
-/// Hand memory freed by a batch of decodes back to the system. glibc keeps
-/// it otherwise; `malloc_trim` walks every arena, so run it off the UI thread.
+/// Hand memory freed by a batch of decodes back to the system. Runs off the UI
+/// thread so allocator collection and glibc trimming stay off the render path.
 fn release_freed_memory(cx: &App) {
-    backend(cx).spawn_blocking(|| {
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        // SAFETY: malloc_trim only releases free pages; it is thread-safe.
-        unsafe {
-            libc::malloc_trim(0);
-        }
-    });
+    backend(cx).spawn_blocking(irori_core::util::release_freed_memory);
 }
 
 /// The original of `url` on disk, downloading it on first use. A local
@@ -804,8 +837,10 @@ impl LruImageCache {
     }
 
     /// Keep at most `capacity` decoded images from now on, dropping the least
-    /// recently used ones that no longer fit.
-    pub fn set_capacity(&mut self, capacity: usize, cx: &mut App) {
+    /// recently used ones that no longer fit. Pass `Some(window)` when called
+    /// inside a window update so evicted textures leave the current window's
+    /// sprite atlas too.
+    pub fn set_capacity(&mut self, capacity: usize, mut window: Option<&mut Window>, cx: &mut App) {
         self.capacity = capacity.max(8);
         while self.items.len() > self.capacity {
             let Some(old) = self.order.pop_front() else {
@@ -814,7 +849,17 @@ impl LruImageCache {
             if let Some(item) = self.items.remove(&old)
                 && let Some(Ok(image)) = item.get()
             {
-                cx.drop_image(image, None);
+                cx.drop_image(image, window.as_deref_mut());
+            }
+        }
+    }
+
+    /// Drop every cached image from memory and GPU sprite atlases.
+    pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
+        self.order.clear();
+        for (_, item) in self.items.drain() {
+            if let Some(Ok(image)) = item.get() {
+                cx.drop_image(image, window.as_deref_mut());
             }
         }
     }

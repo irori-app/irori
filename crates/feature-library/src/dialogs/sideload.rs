@@ -38,7 +38,7 @@ use gpui_kit::{
     ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, rems, transparent_black,
 };
-use irori_core::{GameId, GameMode, Runner, Store as _};
+use irori_core::{GameId, GameMode, Runner, SandboxSettings, Store as _};
 use irori_engines::Host;
 use irori_engines::bios::{FileState, SystemBios, SystemState};
 use irori_extras::shortcuts::{self, ShortcutTargets};
@@ -74,8 +74,10 @@ mod helpers;
 mod installer;
 mod openers;
 mod paths;
+mod prefix;
 mod render;
 mod rom_systems;
+mod sandbox;
 mod sections;
 #[cfg(test)]
 mod tests;
@@ -83,7 +85,8 @@ mod tests;
 #[cfg(test)]
 pub(crate) use helpers::InstallerRun;
 use helpers::{
-    ArtUrlTarget, InstallerState, active_accent, env_placeholder, platform_icon, platform_label,
+    ArtUrlTarget, InstallerState, active_accent, effective_sideload_art, env_placeholder,
+    platform_icon, platform_label, sync_saved_sideload_overrides,
 };
 pub use helpers::{SaveMode, save_mode};
 pub(crate) use helpers::{format_env_vars, parse_env_vars};
@@ -156,6 +159,18 @@ pub struct SideloadDialog {
     /// The Wine or Proton build and prefix of a Windows program; `None` on
     /// Windows, which runs it itself.
     wine: Option<Entity<WineChoice>>,
+    /// Wine prefix created from the Compatibility section for a portable game,
+    /// frozen so later title edits never switch prefixes.
+    created_prefix: Option<irori_runtime::CreatedPrefix>,
+    /// Live state of creating a Wine prefix before saving.
+    prefix_state: prefix::PrefixCreateState,
+    /// Background executable scan inside `created_prefix.games_dir` is active.
+    finding_prefix_exe: bool,
+    /// Filename auto-filled by "Find executable", shown as inline feedback.
+    prefix_found_exe: Option<SharedString>,
+    sandbox: SandboxSettings,
+    sandbox_default: SandboxSettings,
+    had_sandbox_override: bool,
     /// Whether the Compatibility disclosure card is expanded.
     compat_expanded: bool,
     /// Whether the "Launch & details" disclosure card is expanded.
@@ -170,6 +185,7 @@ pub struct SideloadDialog {
     next_flash_seq: u64,
     /// The SteamGridDB picker, shown instead of the form while open.
     picker: Option<Entity<ArtPicker>>,
+    images: Entity<irori_ui::art::LruImageCache>,
     _picker_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -198,19 +214,45 @@ impl SideloadDialog {
         } else {
             SideloadPlatform::default()
         };
-        let (initial_env, had_env_override) = match &editing {
+        let sandbox_default = backend(cx)
+            .settings
+            .app()
+            .store_sandbox_for(Runner::Sideload);
+        let (initial_env, had_env_override, initial_sandbox, had_sandbox_override) = match &editing
+        {
             Some(name) => {
                 let id = GameId::new(Runner::Sideload, name.as_str());
                 let b = backend(cx);
                 let overrides = b.settings.overrides(&id);
                 let effective = b.settings.game(&id);
-                if overrides.is_overridden("enviromentOptions") {
+                let (env, had_env) = if overrides.is_overridden("enviromentOptions") {
                     (format_env_vars(&effective.environment_options), true)
                 } else {
                     (String::new(), false)
-                }
+                };
+                let had_sandbox = overrides.is_overridden("iroriSandbox");
+                let initial_sandbox = sandbox::initial_sideload_sandbox(
+                    had_sandbox,
+                    effective.sandbox,
+                    sandbox_default,
+                );
+                (env, had_env, initial_sandbox, had_sandbox)
             }
-            None => (String::new(), false),
+            None => (String::new(), false, sandbox_default, false),
+        };
+        let user_overrides = editing.as_deref().and_then(|name| {
+            let id = GameId::new(Runner::Sideload, name);
+            backend(cx)
+                .userdata
+                .snapshot()
+                .overrides
+                .get(&id.key())
+                .cloned()
+        });
+        let (initial_cover, initial_background) = if editing.is_some() {
+            effective_sideload_art(&existing, user_overrides.as_ref())
+        } else {
+            (existing.cover_art.clone(), existing.background_art.clone())
         };
         let mut input = |placeholder: SharedString, value: String| {
             cx.new(|cx| {
@@ -247,11 +289,11 @@ impl SideloadDialog {
         );
         let cover = input(
             t("library.sideload.placeholder.image"),
-            existing.cover_art.clone().unwrap_or_default(),
+            initial_cover.unwrap_or_default(),
         );
         let background = input(
             t("library.sideload.placeholder.image"),
-            existing.background_art.clone().unwrap_or_default(),
+            initial_background.unwrap_or_default(),
         );
         let developer = input(
             t("library.sideload.placeholder.optional"),
@@ -276,13 +318,7 @@ impl SideloadDialog {
             Some(name) => {
                 let id = GameId::new(Runner::Sideload, name.as_str());
                 let known = backend(cx).known_game_modes(&id);
-                let own = irori_ui::models(cx)
-                    .library
-                    .read(cx)
-                    .user
-                    .overrides
-                    .get(&id.key())
-                    .and_then(|o| o.game_modes.clone());
+                let own = user_overrides.as_ref().and_then(|o| o.game_modes.clone());
                 let ticked = own.unwrap_or_else(|| known.clone()).into_iter().collect();
                 (known, ticked)
             }
@@ -351,6 +387,9 @@ impl SideloadDialog {
                 cx.subscribe_in(state, window, |this, _, event, window, cx| match event {
                     InputEvent::Change => {
                         this.error = None;
+                        if matches!(this.prefix_state, prefix::PrefixCreateState::Failed(_)) {
+                            this.prefix_state = prefix::PrefixCreateState::Idle;
+                        }
                         cx.notify();
                     }
                     InputEvent::PressEnter { .. } => this.save(window, cx),
@@ -426,6 +465,13 @@ impl SideloadDialog {
             installer: InstallerState::Idle,
             error: None,
             wine,
+            created_prefix: None,
+            prefix_state: prefix::PrefixCreateState::Idle,
+            finding_prefix_exe: false,
+            prefix_found_exe: None,
+            sandbox: initial_sandbox,
+            sandbox_default,
+            had_sandbox_override,
             compat_expanded: false,
             more,
             art_url_editor: None,
@@ -434,6 +480,7 @@ impl SideloadDialog {
             find_online_flash: None,
             next_flash_seq: 0,
             picker: None,
+            images: irori_ui::art::LruImageCache::new(16, cx),
             _picker_subscription: None,
             _subscriptions: subscriptions,
         };
@@ -450,7 +497,17 @@ impl SideloadDialog {
     /// played through Wine.
     pub(super) fn wine_setup(&self, cx: &App) -> Option<WineSetup> {
         (self.platform == SideloadPlatform::Windows)
-            .then(|| self.wine.as_ref().map(|w| w.read(cx).setup(cx)))
+            .then(|| {
+                self.wine.as_ref().map(|w| {
+                    let mut setup = w.read(cx).setup(cx);
+                    if setup.prefix.is_empty()
+                        && let Some(created) = &self.created_prefix
+                    {
+                        setup.prefix = created.prefix.to_string_lossy().into_owned();
+                    }
+                    setup
+                })
+            })
             .flatten()
     }
 
@@ -530,6 +587,9 @@ impl SideloadDialog {
         let modes = super::chosen_modes(&self.known_modes, &self.modes);
         let setup = self.wine_setup(cx);
         let had_env_override = self.had_env_override;
+        let sandbox = self.sandbox;
+        let had_sandbox_override = self.had_sandbox_override;
+        let platform = self.platform;
         let replaces = self.replaces.clone();
         self.saving = true;
         self.error = None;
@@ -573,6 +633,17 @@ impl SideloadDialog {
             } else if had_env_override {
                 b.settings.set_game_value(&id, "enviromentOptions", None);
             }
+            let store_default = b.settings.app().store_sandbox_for(Runner::Sideload);
+            if let Some(plan) = sandbox::plan_sideload_sandbox_override(
+                platform,
+                sandbox,
+                store_default,
+                had_sandbox_override,
+                irori_runtime::sandbox::applies_to(Runner::Sideload),
+            ) {
+                let value = plan.and_then(|sb| serde_json::to_value(sb).ok());
+                b.settings.set_game_value(&id, "iroriSandbox", value);
+            }
             let mut own = b
                 .userdata
                 .snapshot()
@@ -580,8 +651,7 @@ impl SideloadDialog {
                 .get(&id.key())
                 .cloned()
                 .unwrap_or_default();
-            if own.game_modes != modes {
-                own.game_modes = modes;
+            if sync_saved_sideload_overrides(&mut own, modes) {
                 b.userdata.set_overrides(&id, own);
             }
             if !added {
@@ -665,5 +735,54 @@ impl SideloadDialog {
     #[cfg(test)]
     pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
         self.picker.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_art_for_test(
+        &mut self,
+        cover: Option<&str>,
+        background: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(cover) = cover {
+            let cover = cover.to_string();
+            self.cover
+                .update(cx, |s, cx| s.set_value(cover, window, cx));
+        }
+        if let Some(background) = background {
+            let background = background.to_string();
+            self.background
+                .update(cx, |s, cx| s.set_value(background, window, cx));
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_title_for_test(
+        &mut self,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = value.to_string();
+        self.title
+            .update(cx, |s, cx| s.set_value(value, window, cx));
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wine_setup_for_test(&self, cx: &App) -> Option<WineSetup> {
+        self.wine_setup(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn created_prefix_for_test(&self) -> Option<&irori_runtime::CreatedPrefix> {
+        self.created_prefix.as_ref()
     }
 }

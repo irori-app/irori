@@ -1,7 +1,7 @@
 //! Small JSON files written atomically (write to a temp file, then rename), so
 //! a crash never leaves a half-written settings or state file.
 
-use std::io::Write as _;
+use std::io::{BufReader, BufWriter, Write as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,12 +13,24 @@ use serde::de::DeserializeOwned;
 /// account was renamed, paths under the old home read as the current one
 /// ([`crate::home_rename`]).
 pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    match std::fs::read(path) {
-        Ok(bytes) => {
-            let bytes = crate::home_rename::remap_loaded(&bytes, path).unwrap_or(bytes);
-            Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
-                format!("invalid JSON in {}", path.display())
-            })?))
+    if crate::home_rename::is_enabled() {
+        return match std::fs::read(path) {
+            Ok(bytes) => {
+                let bytes = crate::home_rename::remap_loaded(&bytes, path).unwrap_or(bytes);
+                Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
+                    format!("invalid JSON in {}", path.display())
+                })?))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        };
+    }
+    match std::fs::File::open(path) {
+        Ok(file) => {
+            let reader = BufReader::new(file);
+            Ok(Some(serde_json::from_reader(reader).with_context(
+                || format!("invalid JSON in {}", path.display()),
+            )?))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
@@ -37,13 +49,37 @@ pub fn read_or_default<T: DeserializeOwned + Default>(path: &Path) -> T {
     }
 }
 
-/// Encode and atomically replace `path`.
+/// Encode as pretty JSON and atomically replace `path` via streaming [`BufWriter`].
 pub fn write<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
-    let bytes = serde_json::to_vec_pretty(value)?;
-    write_bytes(path, &bytes)
+    write_atomic(path, |file| {
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer_pretty(&mut writer, value)?;
+        writer.flush()?;
+        Ok(())
+    })
+}
+
+/// Encode as compact JSON and atomically replace `path` via streaming [`BufWriter`].
+pub fn write_compact<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
+    write_atomic(path, |file| {
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer(&mut writer, value)?;
+        writer.flush()?;
+        Ok(())
+    })
 }
 
 pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+    write_atomic(path, |file| {
+        file.write_all(bytes)?;
+        Ok(())
+    })
+}
+
+fn write_atomic(
+    path: &Path,
+    write_fn: impl FnOnce(&mut std::fs::File) -> Result<()>,
+) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
@@ -59,8 +95,8 @@ pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
         .write(true)
         .create_new(true)
         .open(&tmp)
-        .and_then(|mut f| f.write_all(bytes))
-        .with_context(|| format!("writing {}", tmp.display()))
+        .with_context(|| format!("creating {}", tmp.display()))
+        .and_then(|mut f| write_fn(&mut f).with_context(|| format!("writing {}", tmp.display())))
         .and_then(|()| {
             std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))
         });

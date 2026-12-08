@@ -4,10 +4,42 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use irori_core::json_store;
-use irori_core::settings::{AppSettings, GameSettings, GameSettingsOverrides};
-use irori_core::{Event, EventBus, GameId, HostPlatform, LaunchPreset, Paths};
-use parking_lot::RwLock;
+use irori_core::settings::{AppSettings, FirewallMode, GameSettings, GameSettingsOverrides};
+use irori_core::{Event, EventBus, GameId, HostPlatform, LaunchPreset, Paths, Runner};
+use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
+
+use crate::windows_sandbox::FirewallCleanupAction;
+
+type FirewallHook = Arc<dyn Fn(FirewallCleanupAction) + Send + Sync>;
+
+fn defaults_for_game(app: &AppSettings, runner: Runner) -> GameSettings {
+    let mut defaults = app.game.clone();
+    defaults.sandbox = app.store_sandbox_for(runner);
+    defaults
+}
+
+fn effective_no_network(
+    app: &AppSettings,
+    runner: Runner,
+    overrides: &GameSettingsOverrides,
+) -> bool {
+    if overrides.is_overridden("iroriSandbox") {
+        overrides.apply(&app.game).sandbox.no_network
+    } else {
+        app.store_sandbox_for(runner).no_network
+    }
+}
+
+fn store_no_network_disabled(prev: &AppSettings, next: &AppSettings) -> bool {
+    prev.store_sandbox.iter().any(|(runner_id, prev_sb)| {
+        prev_sb.no_network
+            && !next
+                .store_sandbox
+                .get(runner_id)
+                .map_or(next.game.sandbox.no_network, |s| s.no_network)
+    })
+}
 
 pub struct SettingsService {
     app: RwLock<Arc<AppSettings>>,
@@ -20,6 +52,7 @@ pub struct SettingsService {
     network_policy: std::sync::atomic::AtomicBool,
     /// Loaded lazily per game; absent key = not loaded yet.
     overrides: RwLock<HashMap<GameId, GameSettingsOverrides>>,
+    firewall_reconcile: Mutex<Option<FirewallHook>>,
     bus: EventBus,
 }
 
@@ -59,7 +92,19 @@ impl SettingsService {
             network_policy: std::sync::atomic::AtomicBool::new(false),
             app: RwLock::new(Arc::new(app)),
             overrides: RwLock::new(HashMap::new()),
+            firewall_reconcile: Mutex::new(None),
             bus,
+        }
+    }
+
+    pub(crate) fn set_firewall_reconcile(&self, hook: FirewallHook) {
+        *self.firewall_reconcile.lock() = Some(hook);
+    }
+
+    fn notify_firewall_reconcile(&self, action: FirewallCleanupAction) {
+        let hook = self.firewall_reconcile.lock().clone();
+        if let Some(hook) = hook {
+            hook(action);
         }
     }
 
@@ -92,20 +137,31 @@ impl SettingsService {
 
     /// Mutate and persist application settings.
     pub fn update_app(&self, f: impl FnOnce(&mut AppSettings)) {
-        let snapshot = {
+        let (prev, snapshot) = {
             let mut guard = self.app.write();
-            let mut next = (**guard).clone();
+            let prev = (**guard).clone();
+            let mut next = prev.clone();
             f(&mut next);
-            if next == **guard {
+            if next == prev {
                 return;
             }
             *guard = Arc::new(next);
-            guard.clone()
+            (prev, guard.clone())
         };
         // Before anyone hears of the change: what is asked next follows it.
         self.apply_network_policy(&snapshot);
         if let Err(e) = json_store::write(&Paths::get().settings_file(), &*snapshot) {
             tracing::error!("saving settings: {e:#}");
+        }
+        let switched_to_temp = prev.firewall_mode == FirewallMode::Persistent
+            && snapshot.firewall_mode == FirewallMode::Temporary;
+        let global_no_network_off =
+            prev.game.sandbox.no_network && !snapshot.game.sandbox.no_network;
+        if switched_to_temp || global_no_network_off || store_no_network_disabled(&prev, &snapshot)
+        {
+            self.notify_firewall_reconcile(FirewallCleanupAction::ModeOrGlobalChanged {
+                new_mode: snapshot.firewall_mode,
+            });
         }
         self.bus.emit(Event::SettingsChanged);
     }
@@ -121,6 +177,9 @@ impl SettingsService {
         }
         let loaded: GameSettingsOverrides =
             json_store::read_or_default(&Paths::get().game_settings_file(id));
+        if loaded.0.is_empty() {
+            return loaded;
+        }
         self.overrides
             .write()
             .entry(id.clone())
@@ -142,18 +201,23 @@ impl SettingsService {
         }
         let loaded: GameSettingsOverrides =
             json_store::read_or_default(&Paths::get().game_settings_file(id));
-        let mut cache = self.overrides.write();
-        let entry = cache.entry(id.clone()).or_insert(loaded);
-        entry
+        if loaded.0.is_empty() {
+            return None;
+        }
+        let value = loaded
             .0
             .get(key)
             .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned)
+            .map(ToOwned::to_owned);
+        self.overrides.write().entry(id.clone()).or_insert(loaded);
+        value
     }
 
-    /// Effective settings of a game: global defaults plus its overrides.
+    /// Effective settings of a game: global defaults (with per-store sandbox
+    /// defaults overlaid) plus its per-game overrides.
     pub fn game(&self, id: &GameId) -> GameSettings {
-        self.overrides(id).apply(&self.app().game)
+        let defaults = defaults_for_game(&self.app(), id.runner);
+        self.overrides(id).apply(&defaults)
     }
 
     /// Set (`Some`) or reset to the global default (`None`) one setting key.
@@ -174,9 +238,11 @@ impl SettingsService {
         }
     }
 
-    /// Store effective settings for a game, keeping only what differs from defaults.
+    /// Store effective settings for a game, keeping only what differs from
+    /// defaults (including per-store sandbox defaults).
     pub fn set_game(&self, id: &GameId, effective: &GameSettings) {
-        let o = GameSettingsOverrides::diff(&self.app().game, effective);
+        let defaults = defaults_for_game(&self.app(), id.runner);
+        let o = GameSettingsOverrides::diff(&defaults, effective);
         self.store_overrides(id, o);
     }
 
@@ -203,6 +269,9 @@ impl SettingsService {
         for id in ids {
             self.bus.emit(Event::GameSettingsChanged(id));
         }
+        self.notify_firewall_reconcile(FirewallCleanupAction::ModeOrGlobalChanged {
+            new_mode: self.app().firewall_mode,
+        });
         self.bus.emit(Event::SettingsChanged);
     }
 
@@ -267,6 +336,12 @@ impl SettingsService {
     }
 
     fn store_overrides(&self, id: &GameId, o: GameSettingsOverrides) {
+        let app = self.app();
+        let prev_no_network = {
+            let prev = self.overrides(id);
+            effective_no_network(&app, id.runner, &prev)
+        };
+        let next_no_network = effective_no_network(&app, id.runner, &o);
         let path = Paths::get().game_settings_file(id);
         let res = if o.0.is_empty() {
             match std::fs::remove_file(&path) {
@@ -280,6 +355,11 @@ impl SettingsService {
             tracing::error!("saving settings of {id}: {e:#}");
         }
         self.overrides.write().insert(id.clone(), o);
+        if prev_no_network && !next_no_network {
+            self.notify_firewall_reconcile(FirewallCleanupAction::GameDisabled {
+                game_key: id.key(),
+            });
+        }
         self.bus.emit(Event::GameSettingsChanged(id.clone()));
     }
 }
@@ -308,5 +388,130 @@ mod tests {
 
         let empty = serde_json::json!({});
         assert!(!legacy_steam_was_hidden(&empty));
+    }
+
+    #[test]
+    fn read_paths_do_not_insert_empty_overrides_into_cache() {
+        let svc = super::SettingsService {
+            fresh_install: false,
+            network_policy: std::sync::atomic::AtomicBool::new(false),
+            app: parking_lot::RwLock::new(std::sync::Arc::new(
+                irori_core::settings::AppSettings::default(),
+            )),
+            overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            firewall_reconcile: parking_lot::Mutex::new(None),
+            bus: irori_core::EventBus::new(),
+        };
+        let id = irori_core::GameId::new(
+            irori_core::Runner::Sideload,
+            "definitely-missing-game-override-test",
+        );
+        assert!(svc.overrides(&id).0.is_empty());
+        assert!(svc.game_string_override(&id, "winePrefix").is_none());
+        assert!(svc.overrides.read().is_empty());
+    }
+
+    #[test]
+    fn settings_changes_emit_firewall_cleanup_actions() {
+        crate::tests::isolate_paths();
+        let svc = super::SettingsService {
+            fresh_install: false,
+            network_policy: std::sync::atomic::AtomicBool::new(false),
+            app: parking_lot::RwLock::new(std::sync::Arc::new(
+                irori_core::settings::AppSettings::default(),
+            )),
+            overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            firewall_reconcile: parking_lot::Mutex::new(None),
+            bus: irori_core::EventBus::new(),
+        };
+        let events = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = events.clone();
+        svc.set_firewall_reconcile(std::sync::Arc::new(move |action| {
+            sink.lock().push(action);
+        }));
+
+        let id = irori_core::GameId::new(irori_core::Runner::Gog, "hades");
+        svc.set_game_value(
+            &id,
+            "iroriSandbox",
+            Some(serde_json::json!({"noNetwork": true, "noHome": false})),
+        );
+        assert!(events.lock().is_empty());
+
+        svc.set_game_value(
+            &id,
+            "iroriSandbox",
+            Some(serde_json::json!({"noNetwork": false, "noHome": false})),
+        );
+        assert_eq!(
+            *events.lock(),
+            vec![super::FirewallCleanupAction::GameDisabled { game_key: id.key() }]
+        );
+
+        events.lock().clear();
+        svc.update_app(|a| a.game.sandbox.no_network = true);
+        assert!(events.lock().is_empty());
+        svc.update_app(|a| a.game.sandbox.no_network = false);
+        assert_eq!(
+            *events.lock(),
+            vec![super::FirewallCleanupAction::ModeOrGlobalChanged {
+                new_mode: super::FirewallMode::Persistent,
+            }]
+        );
+
+        events.lock().clear();
+        svc.update_app(|a| a.firewall_mode = super::FirewallMode::Temporary);
+        assert_eq!(
+            *events.lock(),
+            vec![super::FirewallCleanupAction::ModeOrGlobalChanged {
+                new_mode: super::FirewallMode::Temporary,
+            }]
+        );
+    }
+
+    #[test]
+    fn game_and_set_game_preserve_explicit_false_overrides_over_store_sandbox() {
+        crate::tests::isolate_paths();
+        let svc = super::SettingsService {
+            fresh_install: false,
+            network_policy: std::sync::atomic::AtomicBool::new(false),
+            app: parking_lot::RwLock::new(std::sync::Arc::new(
+                irori_core::settings::AppSettings::default(),
+            )),
+            overrides: parking_lot::RwLock::new(std::collections::HashMap::new()),
+            firewall_reconcile: parking_lot::Mutex::new(None),
+            bus: irori_core::EventBus::new(),
+        };
+        let store_sb = irori_core::SandboxSettings {
+            no_network: true,
+            no_home: true,
+        };
+        svc.update_app(|a| {
+            a.store_sandbox
+                .insert(irori_core::Runner::Gog.id().to_string(), store_sb);
+        });
+
+        let id = irori_core::GameId::new(irori_core::Runner::Gog, "store-override-test");
+        // Without a per-game override, `game(&id)` inherits `store_sandbox`.
+        assert_eq!(svc.game(&id).sandbox, store_sb);
+
+        // Explicitly disabling sandbox flags via `set_game` must persist the
+        // `false` override even though `app.game.sandbox` is already false.
+        let mut off = svc.game(&id);
+        off.sandbox = irori_core::SandboxSettings::default();
+        svc.set_game(&id, &off);
+
+        assert!(svc.overrides(&id).is_overridden("iroriSandbox"));
+        assert_eq!(
+            svc.game(&id).sandbox,
+            irori_core::SandboxSettings::default()
+        );
+
+        // Setting back to match `store_sandbox` drops the redundant override.
+        let mut back = svc.game(&id);
+        back.sandbox = store_sb;
+        svc.set_game(&id, &back);
+        assert!(!svc.overrides(&id).is_overridden("iroriSandbox"));
+        assert_eq!(svc.game(&id).sandbox, store_sb);
     }
 }

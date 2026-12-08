@@ -275,7 +275,7 @@ pub(crate) fn read_library(layout: &Layout) -> Vec<GameRecord> {
 }
 
 pub(crate) fn write_library<T: Serialize>(layout: &Layout, list: &[T]) -> Result<()> {
-    json_store::write_bytes(&layout.library_json(), &serde_json::to_vec(list)?)
+    json_store::write_compact(&layout.library_json(), list)
 }
 
 pub(crate) fn read_session(layout: &Layout) -> Option<Session> {

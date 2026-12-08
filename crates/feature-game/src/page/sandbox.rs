@@ -27,6 +27,28 @@ pub(super) fn configured(id: &irori_core::GameId, cx: &gpui_kit::App) -> Sandbox
     backend(cx).sandbox_of(id)
 }
 
+/// One-off launch parameters for "Run in sandbox": preserves the game's
+/// configured sandbox flags when already enabled, or enables isolated home
+/// folder sandboxing (`no_home: true`) by default.
+pub(super) fn run_sandboxed_params(
+    configured: SandboxSettings,
+    option: Option<irori_core::LaunchOption>,
+) -> irori_services::LaunchParams {
+    let sb = if configured.is_enabled() {
+        configured
+    } else {
+        SandboxSettings {
+            no_network: false,
+            no_home: true,
+        }
+    };
+    irori_services::LaunchParams {
+        option,
+        sandbox: Some(sb),
+        ..Default::default()
+    }
+}
+
 impl GamePage {
     /// The card, when the game runs or will run sandboxed. A game running
     /// shows the sandbox it was started in, which a settings change only
@@ -168,7 +190,11 @@ impl GamePage {
         let mut can = vec![item(
             IconName::FolderOpen,
             allowed,
-            t("game.sandbox.can_game"),
+            if cfg!(windows) {
+                t("game.sandbox.can_game_windows")
+            } else {
+                t("game.sandbox.can_game")
+            },
         )];
         if sandbox.no_home {
             can.push(item(IconName::Folder, allowed, t("game.sandbox.can_home")));
@@ -178,9 +204,9 @@ impl GamePage {
             allowed,
             t("game.sandbox.can_devices"),
         ));
-        // Under X11 every window shares one server, which the game needs to
-        // draw at all.
-        let x11 = std::env::var_os("WAYLAND_DISPLAY").is_none();
+        // Under Linux X11 every window shares one server, which the game needs
+        // to draw at all.
+        let x11 = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_none();
         let note = x11.then(|| {
             div()
                 .text_xs()

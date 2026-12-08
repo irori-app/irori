@@ -165,6 +165,7 @@
   "bigpicture.search.placeholder": "Поиск по библиотеке",
   "bigpicture.sort.title": "А–Я",
   "bigpicture.sort.most_played": "По времени игры",
+  "bigpicture.sort.recent_activity": "Недавняя активность",
   "bigpicture.status_filter.any": "Любое состояние",
   "bigpicture.tab.home": "Главная",
   "bigpicture.toggle.on": "Вкл.",

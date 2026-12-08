@@ -126,6 +126,24 @@ fn fixture() -> Fixture {
                 "link": format!("{base}/meta/{v}")}], "has_private_branches": false}),
             );
         }
+        if p.starts_with(&format!("/products/{APP}"))
+            && !p.contains("/os/")
+            && !p.contains("/secure_link")
+        {
+            return Resp::json(json!({
+                "id": 1,
+                "title": "4th & Inches",
+                "downloads": {
+                    "installers": [{
+                        "id": "win1",
+                        "os": "windows",
+                        "language": "English",
+                        "version": "1.0",
+                        "files": []
+                    }]
+                }
+            }));
+        }
         if let Some(n) = p.strip_prefix("/meta/") {
             let n: u8 = n.parse().unwrap_or(0);
             let etag = format!("\"e{n}\"");
@@ -393,5 +411,38 @@ async fn imports_installed_games() {
             .import_game("2", &dir, InstallPlatform::Windows)
             .await
             .is_err()
+    );
+}
+
+#[tokio::test]
+async fn missing_linux_build_returns_direct_error_without_empty_cause() {
+    let f = fixture();
+    f.store.load_state().await;
+    f.store.state.write().catalogue.insert(
+        APP.into(),
+        Arc::new(irori_core::GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: APP.into(),
+            title: "4th & Inches".into(),
+            ..Default::default()
+        }),
+    );
+    f.store.rebuild_view();
+
+    let err = f
+        .store
+        .get_install_info(APP, InstallPlatform::Linux, &Default::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err.to_string(), "No Linux build of 4th & Inches");
+    assert_eq!(
+        err.chain().count(),
+        1,
+        "missing platform build should not double-wrap with Caused by: {err:?}"
+    );
+    assert!(
+        err.chain()
+            .all(|cause| !cause.to_string().trim().is_empty()),
+        "error chain must not contain empty causes: {err:?}"
     );
 }

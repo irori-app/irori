@@ -37,8 +37,19 @@ struct XdgRoots {
 impl LutrisDirs {
     /// Every Lutris installation of the current user that has a game
     /// database: the native one first (honouring `XDG_DATA_HOME`,
-    /// `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`), then the Flatpak.
+    /// `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`, plus the default host `~/.local/share`
+    /// and `~/.config` when XDG vars point elsewhere, such as inside Flatpak),
+    /// then the Flatpak.
     pub fn discover() -> Vec<LutrisDirs> {
+        Self::discover_with(None)
+    }
+
+    /// Like [`discover`](Self::discover), using an explicit user-selected
+    /// folder or `pga.db` file when provided.
+    pub fn discover_with(custom: Option<&Path>) -> Vec<LutrisDirs> {
+        if let Some(custom) = custom {
+            return Self::from_custom(custom).into_iter().collect();
+        }
         let Some(home) = dirs::home_dir() else {
             return Vec::new();
         };
@@ -54,6 +65,94 @@ impl LutrisDirs {
             cache: xdg("XDG_CACHE_HOME", ".cache"),
         };
         candidates(&home, native)
+    }
+
+    /// Resolve a user-selected Lutris folder or `pga.db` database file.
+    /// Accepts `pga.db` directly, a Lutris data folder holding `pga.db`, a
+    /// config folder holding `lutris.conf` (with `pga_path`), a parent
+    /// containing `lutris/pga.db`, or a Flatpak root (`data/lutris/pga.db`).
+    pub fn from_custom(path: &Path) -> Option<LutrisDirs> {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        Self::from_custom_with_home(path, &home)
+    }
+
+    pub(crate) fn from_custom_with_home(path: &Path, home: &Path) -> Option<LutrisDirs> {
+        if path.is_file() {
+            let name = path.file_name().and_then(|n| n.to_str())?;
+            if name.eq_ignore_ascii_case("pga.db") {
+                let data_dir = path.parent()?.to_path_buf();
+                return Some(LutrisDirs {
+                    flatpak: false,
+                    home: home.to_path_buf(),
+                    config_dir: data_dir.clone(),
+                    cache_dir: data_dir.clone(),
+                    data_dir,
+                    pga_path: path.to_path_buf(),
+                });
+            }
+            if name.eq_ignore_ascii_case("lutris.conf") {
+                let config_dir = path.parent()?.to_path_buf();
+                let pga_path = std::fs::read_to_string(path)
+                    .ok()
+                    .and_then(|text| ini_value(&text, "lutris", "pga_path"))
+                    .map(|p| expand_home(&p, home))?;
+                if pga_path.is_file() {
+                    let data_dir = pga_path
+                        .parent()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_else(|| config_dir.clone());
+                    return Some(LutrisDirs {
+                        flatpak: false,
+                        home: home.to_path_buf(),
+                        cache_dir: data_dir.clone(),
+                        data_dir,
+                        config_dir,
+                        pga_path,
+                    });
+                }
+            }
+            return None;
+        }
+        if !path.is_dir() {
+            return None;
+        }
+        // Flatpak sandbox root (`~/.var/app/net.lutris.Lutris`).
+        let flatpak_roots = XdgRoots {
+            data: path.join("data"),
+            config: path.join("config"),
+            cache: path.join("cache"),
+        };
+        let fp = resolve(home, true, flatpak_roots);
+        if fp.pga_path.is_file() {
+            return Some(fp);
+        }
+        // Direct Lutris folder or parent containing `lutris/`.
+        for candidate in [path.to_path_buf(), path.join("lutris")] {
+            let pga_from_conf = std::fs::read_to_string(candidate.join("lutris.conf"))
+                .ok()
+                .and_then(|text| ini_value(&text, "lutris", "pga_path"))
+                .map(|p| expand_home(&p, home))
+                .filter(|p| p.is_file());
+            let pga_path = pga_from_conf.or_else(|| {
+                let p = candidate.join("pga.db");
+                p.is_file().then_some(p)
+            });
+            if let Some(pga_path) = pga_path {
+                let data_dir = pga_path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| candidate.clone());
+                return Some(LutrisDirs {
+                    flatpak: false,
+                    home: home.to_path_buf(),
+                    cache_dir: data_dir.clone(),
+                    data_dir,
+                    config_dir: candidate,
+                    pga_path,
+                });
+            }
+        }
+        None
     }
 
     /// Like [`discover`](Self::discover), with the default XDG folders
@@ -80,17 +179,25 @@ impl LutrisDirs {
 }
 
 fn candidates(home: &Path, native: XdgRoots) -> Vec<LutrisDirs> {
+    let host_default = XdgRoots {
+        data: home.join(".local/share"),
+        config: home.join(".config"),
+        cache: home.join(".cache"),
+    };
     let sandbox = home.join(".var/app").join(FLATPAK_ID);
     let flatpak = XdgRoots {
         data: sandbox.join("data"),
         config: sandbox.join("config"),
         cache: sandbox.join("cache"),
     };
-    [(false, native), (true, flatpak)]
-        .into_iter()
-        .map(|(is_flatpak, roots)| resolve(home, is_flatpak, roots))
-        .filter(|d| d.pga_path.is_file())
-        .collect()
+    let mut out: Vec<LutrisDirs> = Vec::new();
+    for (is_flatpak, roots) in [(false, native), (false, host_default), (true, flatpak)] {
+        let resolved = resolve(home, is_flatpak, roots);
+        if resolved.pga_path.is_file() && !out.iter().any(|d| d.pga_path == resolved.pga_path) {
+            out.push(resolved);
+        }
+    }
+    out
 }
 
 fn resolve(home: &Path, flatpak: bool, roots: XdgRoots) -> LutrisDirs {
@@ -154,4 +261,58 @@ pub(crate) fn ini_value(text: &str, section: &str, key: &str) -> Option<String> 
         }
     }
     None
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_host_default_when_xdg_points_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let pga = home.join(".local/share/lutris/pga.db");
+        std::fs::create_dir_all(pga.parent().unwrap()).unwrap();
+        std::fs::write(&pga, b"").unwrap();
+
+        let sandbox = XdgRoots {
+            data: home.join(".var/app/app.irori.Irori/data"),
+            config: home.join(".var/app/app.irori.Irori/config"),
+            cache: home.join(".var/app/app.irori.Irori/cache"),
+        };
+        let found = candidates(home, sandbox);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].pga_path, pga);
+    }
+
+    #[test]
+    fn resolves_custom_folder_pga_db_and_lutris_conf() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let db_dir = home.join("disk2/lutris-data");
+        let pga = db_dir.join("pga.db");
+        std::fs::create_dir_all(&db_dir).unwrap();
+        std::fs::write(&pga, b"").unwrap();
+
+        assert_eq!(
+            LutrisDirs::from_custom_with_home(&db_dir, home).map(|d| d.pga_path),
+            Some(pga.clone())
+        );
+        assert_eq!(
+            LutrisDirs::from_custom_with_home(&pga, home).map(|d| d.pga_path),
+            Some(pga.clone())
+        );
+
+        let cfg_dir = home.join("disk2/lutris-cfg");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::write(
+            cfg_dir.join("lutris.conf"),
+            format!("[lutris]\npga_path = {}\n", pga.display()),
+        )
+        .unwrap();
+        let resolved = LutrisDirs::from_custom_with_home(&cfg_dir, home).unwrap();
+        assert_eq!(resolved.pga_path, pga);
+        assert_eq!(resolved.config_dir, cfg_dir);
+    }
 }

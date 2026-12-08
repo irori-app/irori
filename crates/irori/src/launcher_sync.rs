@@ -98,19 +98,23 @@ pub fn start(backend: Backend) {
     backend.spawn(async move {
         let mut events = b.subscribe();
         let mut on = b.settings.app().launcher_imports;
+        let mut paths = b.settings.app().launcher_paths.clone();
         let mut wait = FIRST_READ;
         loop {
             let deadline = tokio::time::Instant::now() + wait;
-            // Wake early when a switch is turned on.
+            // Wake early when a switch is turned on or a custom path changes.
             loop {
                 tokio::select! {
                     _ = tokio::time::sleep_until(deadline) => break,
                     event = events.recv() => match event {
                         Ok(Event::SettingsChanged) => {
-                            let now = b.settings.app().launcher_imports;
+                            let app = b.settings.app();
+                            let now = app.launcher_imports;
                             let switched_on = turned_on(on, now);
+                            let path_changed = now.any() && app.launcher_paths != paths;
                             on = now;
-                            if switched_on {
+                            paths = app.launcher_paths.clone();
+                            if switched_on || path_changed {
                                 break;
                             }
                         }
@@ -121,6 +125,7 @@ pub fn start(backend: Backend) {
             }
             let app = b.settings.app();
             on = app.launcher_imports;
+            paths = app.launcher_paths.clone();
             if on.any() {
                 sync(&b, &app).await;
             }
@@ -140,7 +145,12 @@ fn turned_on(was: LauncherImports, now: LauncherImports) -> bool {
 const HEROIC: &str = "Heroic";
 
 async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
-    let Some(dir) = irori_core::paths::heroic_config_dir() else {
+    let custom = backend.settings.app().launcher_paths.heroic_path();
+    let Some(dir) = tokio::task::spawn_blocking(move || {
+        irori_core::paths::heroic_config_dir_with(custom.as_deref())
+    })
+    .await?
+    else {
         return Ok(0);
     };
     let _guard = LOCK.lock().await;

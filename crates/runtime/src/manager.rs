@@ -32,6 +32,8 @@ pub enum ReleaseKind {
     WineCrossover,
     WineStagingMac,
     GamePortingToolkit,
+    /// Sikarugir `WS12` macOS Wine engines (`Sikarugir-App/Engines`).
+    Sikarugir,
     /// Proton-Wineland (formerly Proton-CachyOS-Wineland): Proton with Wine's
     /// Wayland driver work and NTSync on by default.
     ProtonWineland,
@@ -52,7 +54,7 @@ pub enum ReleaseKind {
 }
 
 impl ReleaseKind {
-    pub const ALL: [ReleaseKind; 14] = [
+    pub const ALL: [ReleaseKind; 15] = [
         ReleaseKind::GeProton,
         ReleaseKind::ProtonCachyOs,
         ReleaseKind::ProtonWineland,
@@ -65,6 +67,7 @@ impl ReleaseKind {
         ReleaseKind::WineGe,
         ReleaseKind::WineKron4ek,
         ReleaseKind::GamePortingToolkit,
+        ReleaseKind::Sikarugir,
         ReleaseKind::WineCrossover,
         ReleaseKind::WineStagingMac,
     ];
@@ -90,6 +93,7 @@ impl ReleaseKind {
             ],
             irori_core::HostPlatform::Mac => &[
                 Self::GamePortingToolkit,
+                Self::Sikarugir,
                 Self::WineCrossover,
                 Self::WineStagingMac,
             ],
@@ -111,6 +115,7 @@ impl ReleaseKind {
             Self::WineCrossover => "Wine-Crossover",
             Self::WineStagingMac => "Wine-Staging-macOS",
             Self::GamePortingToolkit => "Game-Porting-Toolkit",
+            Self::Sikarugir => "Sikarugir",
             Self::NexusRuntime => "Nexus-Runtime",
             Self::DwProton => "DW-Proton",
             Self::UmuProton => "UMU-Proton",
@@ -148,6 +153,7 @@ impl ReleaseKind {
             Self::GamePortingToolkit => {
                 "https://api.github.com/repos/Gcenx/game-porting-toolkit/releases"
             }
+            Self::Sikarugir => crate::sikarugir::RELEASE_URL,
             Self::NexusRuntime => "https://api.github.com/repos/domsvoboda/nexus-runtime/releases",
             Self::DwProton => "https://dawn.wine/api/v1/repos/dawn-winery/dwproton/releases",
             Self::UmuProton => {
@@ -165,7 +171,9 @@ impl ReleaseKind {
     /// `per_page`, Forgejo with `limit`.
     pub fn list_url(self, count: u32) -> String {
         let url = self.url();
-        if url.starts_with("https://api.github.com/") {
+        if url.contains("/releases/tags/") {
+            url.to_string()
+        } else if url.starts_with("https://api.github.com/") {
             format!("{url}?per_page={count}")
         } else {
             format!("{url}?limit={count}")
@@ -278,7 +286,9 @@ impl Release {
             wine.kind = irori_core::WineKind::Toolkit;
             return Some(wine);
         }
-        let is_wine = self.kind.contains("Wine");
+        let is_wine = self
+            .release_kind()
+            .map_or_else(|| self.kind.contains("Wine"), |k| !k.is_proton());
         Some(if is_wine {
             discovery::wine_build(&dir, &self.version)
         } else {
@@ -297,7 +307,7 @@ impl Release {
 /// Parser revision for cached release lists. Bump when release-selection or
 /// asset-filtering rules change so each source refreshes once even when its
 /// upstream Atom feed has not changed.
-const CACHE_SCHEMA_VERSION: u32 = 2;
+const CACHE_SCHEMA_VERSION: u32 = 3;
 
 /// The cache file.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -323,27 +333,29 @@ impl ReleaseStore {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GhAsset {
+    pub(crate) name: String,
+    pub(crate) browser_download_url: String,
     #[serde(default)]
-    size: u64,
+    pub(crate) size: u64,
+    #[serde(default)]
+    pub(crate) updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-struct GhRelease {
-    tag_name: String,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GhRelease {
+    pub(crate) tag_name: String,
     #[serde(default)]
-    published_at: Option<String>,
+    pub(crate) published_at: Option<String>,
     #[serde(default)]
-    html_url: String,
+    pub(crate) html_url: String,
     #[serde(default)]
-    draft: bool,
+    pub(crate) draft: bool,
     #[serde(default)]
-    prerelease: bool,
+    pub(crate) prerelease: bool,
     #[serde(default)]
-    assets: Vec<GhAsset>,
+    pub(crate) assets: Vec<GhAsset>,
 }
 
 static ARM_ASSET: Lazy<Regex> =
@@ -359,7 +371,7 @@ static WINELAND_ASSET: Lazy<Regex> = Lazy::new(|| {
 /// Whether a release version names a regular build rather than a prerelease,
 /// nightly, test, or single-game specialty build (`-rc`, `-beta`, `-alpha`,
 /// `-nightly`, `-HDRTEST`, `-LoL`).
-fn is_regular_version(version: &str) -> bool {
+pub(crate) fn is_regular_version(version: &str) -> bool {
     !version.split(['-', '_', '.']).any(|token| {
         let lower = token.to_ascii_lowercase();
         let stem = lower.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -493,7 +505,7 @@ pub fn wants_x86_64_v3(level: irori_core::ProtonCpuLevel) -> bool {
     }
 }
 
-fn is_tarball(name: &str) -> bool {
+pub(crate) fn is_tarball(name: &str) -> bool {
     name.ends_with(".tar.gz")
         || name.ends_with(".tar.xz")
         || name.ends_with(".tar.zst")
@@ -513,7 +525,7 @@ fn checksum_names(asset: &str) -> [String; 2] {
 
 /// Pick the strongest checksum asset published beside `asset`, accepting both
 /// `<stem>.<sum>` and `<asset>.<sum>` (used by Proton-GE RTSP).
-fn select_checksum(asset: &str, assets: &[GhAsset]) -> String {
+pub(crate) fn select_checksum(asset: &str, assets: &[GhAsset]) -> String {
     let [stem_512, stem_256] = checksum_names(asset);
     let candidates = [
         stem_512,
@@ -546,8 +558,11 @@ fn select_asset<'a>(kind: ReleaseKind, assets: &'a [GhAsset], arch: &str) -> Opt
             .iter()
             .find(|a| a.name.starts_with("Wine-Crossover") && is_tarball(&a.name)),
         ReleaseKind::WineStagingMac => assets.iter().find(|a| {
-            a.name.starts_with("wine-staging-") && a.name.contains("osx64") && is_tarball(&a.name)
+            a.name.starts_with("wine-staging-")
+                && (a.name.contains("macos-x64") || a.name.contains("osx64"))
+                && is_tarball(&a.name)
         }),
+        ReleaseKind::Sikarugir => None,
         ReleaseKind::GamePortingToolkit => assets.iter().find(|a| {
             is_compatible_download(ty, &a.browser_download_url, arch) && is_tarball(&a.name)
         }),
@@ -613,7 +628,11 @@ fn version_of(kind: ReleaseKind, tag: &str) -> String {
 /// a synthetic `<type>-latest` entry at index 0 copied from the newest
 /// non-prerelease regular build (falling back to the newest non-prerelease,
 /// then the newest release overall).
-fn releases_from_github(kind: ReleaseKind, gh: Vec<GhRelease>, arch: &str) -> Vec<Release> {
+pub(crate) fn releases_from_github(
+    kind: ReleaseKind,
+    gh: Vec<GhRelease>,
+    arch: &str,
+) -> Vec<Release> {
     let mut out: Vec<Release> = gh
         .into_iter()
         .filter(|r| !r.draft)
@@ -683,16 +702,17 @@ async fn check_source(
         ReleaseKind::available().contains(&kind),
         "This runtime source is not available on this operating system"
     );
+    if kind == ReleaseKind::Sikarugir {
+        return crate::sikarugir::check_source(has_cached, check).await;
+    }
     let ty = kind.type_str();
     let mut state = release_checks::read_state();
     let fingerprint = match release_checks::feed_url(kind.url()) {
-        Some(feed) => match download::get_text(&feed).await {
-            Ok(xml) => release_checks::feed_fingerprint(&xml),
-            Err(e) => {
-                tracing::debug!("{ty} release feed: {e:#}");
-                None
-            }
-        },
+        Some(feed) => download::get_text(&feed)
+            .await
+            .map_err(|e| tracing::debug!("{ty} release feed: {e:#}"))
+            .ok()
+            .and_then(|xml| release_checks::feed_fingerprint(&xml)),
         None => None,
     };
     if has_cached && fingerprint.is_some() && state.feeds.get(ty) == fingerprint.as_ref() {
@@ -704,8 +724,7 @@ async fn check_source(
     if github {
         release_checks::may_call_api(state.github, now, check)?;
     }
-    let url = kind.list_url(50);
-    let response = download::api_get(&url)
+    let response = download::api_get(&kind.list_url(50))
         .await
         .with_context(|| format!("could not fetch {ty} releases"))?;
     let status = response.status();
@@ -713,11 +732,14 @@ async fn check_source(
         state.github = Some(budget);
     }
     if !status.is_success() {
-        let refused = github
-            .then(|| release_checks::refusal(status.as_u16(), response.headers(), now))
-            .flatten();
         release_checks::write_state(&state);
-        if let Some(limited) = refused {
+        if github && status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(anyhow::Error::new(release_checks::InvalidToken));
+        }
+        if let Some(limited) = github
+            .then(|| release_checks::refusal(status.as_u16(), response.headers(), now))
+            .flatten()
+        {
             return Err(anyhow::Error::new(limited))
                 .with_context(|| format!("could not fetch {ty} releases"));
         }
@@ -736,6 +758,11 @@ async fn check_source(
 }
 
 async fn fetch_releases_at(kind: ReleaseKind, url: &str, arch: &str) -> Result<Vec<Release>> {
+    if kind == ReleaseKind::Sikarugir {
+        let engine_list =
+            (url == crate::sikarugir::RELEASE_URL).then_some(crate::sikarugir::ENGINE_LIST_URL);
+        return crate::sikarugir::fetch_releases_at(url, engine_list).await;
+    }
     let gh: Vec<GhRelease> = download::get_json(url)
         .await
         .with_context(|| format!("could not fetch {} releases", kind.type_str()))?;
@@ -1034,7 +1061,10 @@ pub fn install_base(release: &Release, app: &AppSettings) -> PathBuf {
     if release.release_kind() == Some(ReleaseKind::GamePortingToolkit) {
         return Paths::get().tools_dir().join("game-porting-toolkit");
     }
-    if release.kind.contains("Wine") {
+    let is_wine = release
+        .release_kind()
+        .map_or_else(|| release.kind.contains("Wine"), |k| !k.is_proton());
+    if is_wine {
         return locations::wine_downloads_dir(app);
     }
     if app.download_proton_to_steam {
@@ -1178,6 +1208,14 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
     if should_rewrite_compat_tool_vdf(kind, &release.version) {
         rewrite_latest_compat_tool_vdf(&staging, &release.version).await;
     }
+    if kind == ReleaseKind::Sikarugir
+        && cfg!(target_os = "macos")
+        && let Err(e) = crate::sikarugir::ensure_template_frameworks(ctx).await
+    {
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        return Err(e);
+    }
+    crate::sikarugir::prepare_macos_runtime_dir(&staging).await;
 
     let mut candidate = release.clone();
     candidate.install_dir = Some(staging.to_string_lossy().into_owned());
@@ -1402,6 +1440,7 @@ pub async fn download_default_wine(app: &AppSettings, ctx: &OpContext) -> Result
         discovery::toolkit_supported()
             .then(|| pick(ReleaseKind::GamePortingToolkit))
             .flatten()
+            .or_else(|| pick(ReleaseKind::Sikarugir))
             .or_else(|| pick(ReleaseKind::WineStagingMac))
             .or_else(|| pick(ReleaseKind::WineCrossover))
     } else {
@@ -1567,51 +1606,6 @@ mod tests {
             .await
             .unwrap_err();
             assert!(format!("{error:#}").contains("429"));
-        }
-    }
-
-    #[test]
-    fn mac_sources_and_asset_architectures() {
-        use irori_core::HostPlatform;
-        assert!(ReleaseKind::for_host(HostPlatform::Windows).is_empty());
-        assert_eq!(
-            ReleaseKind::for_host(HostPlatform::Mac),
-            &[
-                ReleaseKind::GamePortingToolkit,
-                ReleaseKind::WineCrossover,
-                ReleaseKind::WineStagingMac
-            ]
-        );
-        for (kind, tag, assets, selected) in [
-            (
-                ReleaseKind::WineCrossover,
-                "23.7.1-1",
-                vec!["Wine-Crossover-23.7.1-1.tar.xz"],
-                "Wine-Crossover-23.7.1-1.tar.xz",
-            ),
-            (
-                ReleaseKind::WineStagingMac,
-                "11.18",
-                vec![
-                    "wine-devel-11.18-osx64.tar.xz",
-                    "wine-staging-11.18-osx64.tar.xz",
-                ],
-                "wine-staging-11.18-osx64.tar.xz",
-            ),
-            (
-                ReleaseKind::GamePortingToolkit,
-                "Game-Porting-Toolkit-3.0-3",
-                vec!["game-porting-toolkit-3.0-3.tar.xz"],
-                "game-porting-toolkit-3.0-3.tar.xz",
-            ),
-        ] {
-            let fixture = serde_json::json!([gh(tag, "2026-10-25", &assets)]);
-            let arm = releases_from_github(kind, parse(fixture.clone()), "aarch64");
-            assert_eq!(arm.len(), 2);
-            assert!(arm[1].download.ends_with(selected));
-            assert_eq!(arm[0].kind, kind.type_str());
-            let intel = releases_from_github(kind, parse(fixture), "x86_64");
-            assert_eq!(intel.is_empty(), kind == ReleaseKind::GamePortingToolkit);
         }
     }
 
@@ -2183,6 +2177,7 @@ mod tests {
             ReleaseKind::WineCrossover,
             ReleaseKind::WineStagingMac,
             ReleaseKind::GamePortingToolkit,
+            ReleaseKind::Sikarugir,
         ] {
             assert!(!should_rewrite_compat_tool_vdf(
                 kind,

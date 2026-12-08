@@ -1,6 +1,49 @@
 //! Left-hand navigation rail renderers for Stores Hub.
 
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+
 use super::*;
+
+/// Floating drag preview while reordering connected stores in the left rail.
+#[derive(Clone)]
+struct DraggedStore {
+    runner: Runner,
+    name: SharedString,
+}
+
+impl Render for DraggedStore {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        h_flex()
+            .gap_2()
+            .px_3()
+            .py_1p5()
+            .rounded(theme.radius)
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .border_1()
+            .border_color(theme.border)
+            .shadow_md()
+            .text_sm()
+            .font_medium()
+            .items_center()
+            .child(
+                Icon::new(IconName::GripVertical)
+                    .xsmall()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(store_icon(self.runner).small().text_color(theme.foreground))
+            .child(self.name.clone())
+    }
+}
+
+/// Reorder metadata for a connected store row when 2 or more stores are active.
+#[derive(Clone, Copy)]
+pub(super) struct ConnectedReorderCtx {
+    pub(super) index: usize,
+    pub(super) total: usize,
+    pub(super) has_custom: bool,
+}
 
 impl AccountsView {
     pub(super) fn render_rail_heading(label: SharedString, cx: &Context<Self>) -> AnyElement {
@@ -15,16 +58,67 @@ impl AccountsView {
             .into_any_element()
     }
 
+    pub(super) fn render_connected_rail_heading(
+        &self,
+        has_custom: bool,
+        can_reorder: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .px_2p5()
+            .pt_2()
+            .pb_1()
+            .gap_0p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.section.connected")),
+                    )
+                    .when(can_reorder && has_custom, |row| {
+                        row.child(
+                            Button::new("stores-priority-reset")
+                                .debug_selector(|| "stores-priority-reset".into())
+                                .xsmall()
+                                .ghost()
+                                .icon(IconName::RotateCcw)
+                                .label(t("manage.accounts.priority.reset"))
+                                .tooltip(t("manage.accounts.priority.reset_tip"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.reset_store_priority(cx);
+                                })),
+                        )
+                    }),
+            )
+            .when(can_reorder, |col| {
+                col.child(
+                    div()
+                        .debug_selector(|| "stores-priority-hint".into())
+                        .text_xs()
+                        .text_color(muted.opacity(0.8))
+                        .child(t("manage.accounts.priority.hint")),
+                )
+            })
+            .into_any_element()
+    }
+
     pub(super) fn render_store_rail_row(
         &self,
         card_data: &StoreCard,
-        primary_store: Option<Runner>,
+        reorder: Option<ConnectedReorderCtx>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let runner = card_data.runner;
         let section = classify_card(card_data);
         let is_selected = self.selected == Some(SourceSelection::Store(runner));
-        let is_primary = primary_store == Some(runner) && section == AccountSection::Connected;
         let is_connected = section == AccountSection::Connected;
         let has_expired =
             card_data.expired.is_some() || card_data.accounts.iter().any(|a| a.expired.is_some());
@@ -61,13 +155,13 @@ impl AccountsView {
         };
 
         let id = format!("account-{}", runner.id());
-        h_flex()
+        let row = h_flex()
             .id(ElementId::Name(id.clone().into()))
             .debug_selector(move || id.clone())
             .relative()
             .w_full()
             .items_center()
-            .gap_2p5()
+            .gap_2()
             .px_2p5()
             .py_2()
             .rounded(theme.radius)
@@ -89,6 +183,14 @@ impl AccountsView {
                         .w(rems(0.18))
                         .rounded_full()
                         .bg(accent),
+                )
+            })
+            .when(reorder.is_some(), |row| {
+                row.child(
+                    Icon::new(IconName::GripVertical)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(muted.opacity(0.6)),
                 )
             })
             .child(
@@ -131,14 +233,6 @@ impl AccountsView {
                     .truncate()
                     .child(runner.store_name()),
             )
-            .when(is_primary, |row| {
-                row.child(
-                    div()
-                        .debug_selector(move || format!("rail-primary-star-{}", runner.id()))
-                        .flex_shrink_0()
-                        .child(Icon::new(IconName::Star).xsmall().text_color(accent)),
-                )
-            })
             .when_some(status_dot_color, |row, dot| {
                 row.child(div().w_1p5().h_1p5().rounded_full().bg(dot).flex_shrink_0())
             })
@@ -150,8 +244,74 @@ impl AccountsView {
                         .flex_shrink_0()
                         .child(card_data.games.to_string()),
                 )
-            })
-            .into_any_element()
+            });
+
+        if let Some(ctx) = reorder {
+            let dragged = DraggedStore {
+                runner,
+                name: SharedString::from(runner.store_name()),
+            };
+            let view = cx.entity().downgrade();
+            row.on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+                .drag_over::<DraggedStore>(|style, _, _, cx| style.bg(cx.theme().drop_target))
+                .on_drop(cx.listener(move |this, d: &DraggedStore, _, cx| {
+                    this.drop_connected_store(d.runner, runner, cx);
+                }))
+                .context_menu(move |mut menu, _, _| {
+                    if ctx.index > 0 {
+                        let up_view = view.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(t("manage.accounts.priority.move_up"))
+                                .icon(IconName::ChevronUp)
+                                .on_click(move |_, _, cx| {
+                                    let _ = up_view.update(cx, |this, cx| {
+                                        this.shift_connected_store(runner, -1, cx);
+                                    });
+                                }),
+                        );
+                    }
+                    if ctx.index + 1 < ctx.total {
+                        let down_view = view.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(t("manage.accounts.priority.move_down"))
+                                .icon(IconName::ChevronDown)
+                                .on_click(move |_, _, cx| {
+                                    let _ = down_view.update(cx, |this, cx| {
+                                        this.shift_connected_store(runner, 1, cx);
+                                    });
+                                }),
+                        );
+                    }
+                    if ctx.index > 0 {
+                        let top_view = view.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(t("manage.accounts.priority.move_top"))
+                                .icon(IconName::ArrowUp)
+                                .on_click(move |_, _, cx| {
+                                    let _ = top_view.update(cx, |this, cx| {
+                                        this.move_connected_store_to_top(runner, cx);
+                                    });
+                                }),
+                        );
+                    }
+                    if ctx.has_custom {
+                        let reset_view = view.clone();
+                        menu = menu.separator().item(
+                            PopupMenuItem::new(t("manage.accounts.priority.reset"))
+                                .icon(IconName::RotateCcw)
+                                .on_click(move |_, _, cx| {
+                                    let _ = reset_view.update(cx, |this, cx| {
+                                        this.reset_store_priority(cx);
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                })
+                .into_any_element()
+        } else {
+            row.into_any_element()
+        }
     }
 
     pub(super) fn render_importer_rail_row(

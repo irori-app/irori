@@ -594,10 +594,10 @@ impl GamePage {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.extra = Load::from_result(result);
                 this.refresh_pc_check();
-                this.sync_trailer(cx);
+                this.sync_trailer(Some(window), cx);
                 cx.notify();
             });
         })
@@ -718,7 +718,8 @@ impl GamePage {
                 self.load_reception(window, cx);
                 self.news = Load::Idle;
                 self.news_expanded.clear();
-                self.news_video.update(cx, |host, cx| host.stop(cx));
+                self.news_video
+                    .update(cx, |host, cx| host.stop(Some(window), cx));
                 if self.tab == InfoTab::News {
                     self.load_news(false, window, cx);
                 }
@@ -767,7 +768,11 @@ impl GamePage {
         let mut inputs = ActionInputs::from_game(game, status, queue, has_update);
         inputs.files_available = self.files_available;
         inputs.launch_pending = self.launch_pending;
-        Some(PrimaryAction::from_inputs(&inputs))
+        let action = PrimaryAction::from_inputs(&inputs);
+        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
+            return None;
+        }
+        Some(action)
     }
 
     /// Run the primary action (the same command as the main button).
@@ -787,7 +792,8 @@ impl GamePage {
             | PrimaryAction::Launching
             | PrimaryAction::Busy(_)
             | PrimaryAction::NotInstallable
-            | PrimaryAction::Unsupported => {}
+            | PrimaryAction::Unsupported
+            | PrimaryAction::ReadOnly => {}
         }
     }
 
@@ -814,7 +820,7 @@ impl GamePage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.launch_pending {
+        if self.launch_pending || irori_ui::models::viewer_mode(cx) {
             return;
         }
         let online = models(cx).accounts.read(cx).online;
@@ -995,6 +1001,7 @@ impl GamePage {
 impl Render for GamePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let base = div()
+            .image_cache(self.image_cache.clone())
             .id("game-page")
             .key_context(GAME_PAGE_CONTEXT)
             .track_focus(&self.focus)

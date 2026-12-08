@@ -370,6 +370,8 @@ impl AccountsView {
             .as_ref()
             .filter(|s| s.steam_found)
             .map(|s| crate::steam_library::render_section(s, reading, cx));
+        let bottle_card = super::steam_bottle::bottle_card_visible(cfg!(target_os = "macos"))
+            .then(|| self.render_steam_bottle_card(app, cx));
 
         v_flex()
             .w_full()
@@ -383,6 +385,7 @@ impl AccountsView {
                     .child(div().flex_1().min_w(rems(20.)).child(steam_accounts_card))
                     .child(div().flex_1().min_w(rems(17.)).child(steam_folder_card)),
             )
+            .children(bottle_card)
             .child(
                 card(cx)
                     .p_4()
@@ -400,6 +403,7 @@ impl AccountsView {
                     .child(local_row)
                     .children(client_row),
             )
+            .child(self.render_aurelia_card(app, cx))
             .into_any_element()
     }
 }

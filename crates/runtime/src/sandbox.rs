@@ -407,14 +407,18 @@ impl HostLayout {
         let env_program = ["/usr/bin/env", "/bin/env"]
             .into_iter()
             .map(PathBuf::from)
-            .find(|p| p.is_file());
+            .find(|p| p.is_file())
+            .or_else(|| which::which("env").ok());
         Self {
             root: read_root(Path::new("/")),
             home,
             runtime_dir,
             sockets,
             x11_socket,
-            env: host_env(std::env::vars()),
+            env: host_env_with_saved_mangohud(
+                std::env::vars(),
+                irori_core::process::host_mangohud(),
+            ),
             env_program,
             xauthority,
             devices: devices(Path::new("/dev")),
@@ -549,7 +553,6 @@ const HOST_ENV_PREFIXES: &[&str] = &[
     "UMU_",
     "PRESSURE_VESSEL_",
     "MANGOHUD",
-    "SDL_",
     "ENABLE_",
     "GAMESCOPE",
     "PULSE_",
@@ -563,6 +566,13 @@ const HOST_ENV_PREFIXES: &[&str] = &[
 /// looks like a secret (`…_TOKEN`, `…_KEY`). Sorted, so the arguments stay
 /// the same from launch to launch.
 pub fn host_env(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
+    host_env_with_saved_mangohud(vars, None)
+}
+
+fn host_env_with_saved_mangohud(
+    vars: impl IntoIterator<Item = (String, String)>,
+    saved_mangohud: Option<&std::ffi::OsStr>,
+) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vars
         .into_iter()
         .filter(|(k, _)| {
@@ -571,6 +581,11 @@ pub fn host_env(vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String
                     && !irori_core::process::is_secret_var(k))
         })
         .collect();
+    if let Some(value) = saved_mangohud.and_then(|v| v.to_str())
+        && !out.iter().any(|(k, _)| k == "MANGOHUD")
+    {
+        out.push(("MANGOHUD".to_string(), value.to_string()));
+    }
     out.sort();
     out
 }
@@ -597,13 +612,30 @@ pub fn parse_version(output: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// Whether games of `runner` can run sandboxed: Irori starts them itself
-/// (not Steam or another launcher), and not through an emulator, which may
-/// be a Flatpak that can't start inside the sandbox.
-pub fn applies_to(runner: irori_core::Runner) -> bool {
-    cfg!(target_os = "linux")
-        && runner.manages_installs()
+/// Whether games of `runner` can run sandboxed on `host`: Linux (bubblewrap)
+/// and Windows (restricted local user) for managed stores Irori starts itself,
+/// excluding Emulation whose emulators may be Flatpaks or external wrappers.
+pub fn applies_to_on(host: irori_core::HostPlatform, runner: irori_core::Runner) -> bool {
+    matches!(
+        host,
+        irori_core::HostPlatform::Linux | irori_core::HostPlatform::Windows
+    ) && runner.manages_installs()
         && runner != irori_core::Runner::Emulation
+}
+
+/// Whether games of `runner` can run sandboxed on this host.
+pub fn applies_to(runner: irori_core::Runner) -> bool {
+    applies_to_on(irori_core::HostPlatform::current(), runner)
+}
+
+/// Placeholder wrapper shown by [`crate::preview_launch`] when sandboxing is
+/// enabled on `host`.
+pub fn preview_wrapper_on(host: irori_core::HostPlatform) -> Vec<String> {
+    match host {
+        irori_core::HostPlatform::Linux => vec!["bwrap".into(), "…".into()],
+        irori_core::HostPlatform::Windows => vec!["irori-sandbox".into(), "…".into()],
+        irori_core::HostPlatform::Mac => Vec::new(),
+    }
 }
 
 /// The game's own home folder: `<data>/sandbox/<runner>/<app>`. Its saves
@@ -722,6 +754,27 @@ pub async fn wrapper(id: &GameId, mut plan: SandboxPlan) -> Result<Vec<String>> 
     Ok(bwrap_args(&bwrap.to_string_lossy(), &host, &plan))
 }
 
+/// Probe command used by [`check`] to verify `bwrap` can create a sandbox.
+///
+/// Uses `/bin/sh -c ""` instead of `/bin/true` because NixOS provides `/bin/sh`
+/// (and `/usr/bin/env`) at standard paths, not `/bin/true`.
+pub(crate) fn probe_args(bwrap: &Path) -> CommandSpec {
+    CommandSpec::new(bwrap).args([
+        "--unshare-pid",
+        "--unshare-net",
+        "--die-with-parent",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--",
+        "/bin/sh",
+        "-c",
+        "",
+    ])
+}
+
 /// Find bubblewrap and check that it can make a sandbox here. Refuses with a
 /// typed [`SandboxUnavailable`] instead of letting the game run without it.
 pub async fn check() -> Result<(PathBuf, Option<(u32, u32)>)> {
@@ -743,18 +796,7 @@ pub async fn check() -> Result<(PathBuf, Option<(u32, u32)>)> {
     )
     .await
     .and_then(|r| parse_version(&r.stdout));
-    let probe = CommandSpec::new(&bwrap).args([
-        "--unshare-pid",
-        "--unshare-net",
-        "--die-with-parent",
-        "--ro-bind",
-        "/",
-        "/",
-        "--proc",
-        "/proc",
-        "--",
-        "/bin/true",
-    ]);
+    let probe = probe_args(&bwrap);
     match crate::discovery::run_with_timeout(&probe, std::time::Duration::from_secs(10)).await {
         Some(r) if r.success() => Ok((bwrap, version)),
         _ if flatpak => Err(unavailable(SandboxProblem::Flatpak)),
@@ -818,6 +860,141 @@ mod env_tests {
         assert_eq!(x11_socket(":"), None);
         assert_eq!(x11_socket(""), None);
         assert_eq!(x11_socket(":0/../../etc"), None);
+    }
+
+    #[test]
+    fn host_env_reinjects_saved_mangohud_and_respects_explicit_value() {
+        let vars = [("DISPLAY", ":0"), ("LANG", "en_US.UTF-8")]
+            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let kept = host_env_with_saved_mangohud(vars.clone(), Some(std::ffi::OsStr::new("1")));
+        assert!(kept.contains(&("MANGOHUD".to_string(), "1".to_string())));
+
+        // If the environment already carries MANGOHUD, do not duplicate or overwrite it.
+        let with_existing =
+            [("DISPLAY", ":0"), ("MANGOHUD", "0")].map(|(k, v)| (k.to_string(), v.to_string()));
+        let kept_existing =
+            host_env_with_saved_mangohud(with_existing, Some(std::ffi::OsStr::new("1")));
+        assert_eq!(
+            kept_existing
+                .iter()
+                .filter(|(k, _)| k == "MANGOHUD")
+                .collect::<Vec<_>>(),
+            vec![&("MANGOHUD".to_string(), "0".to_string())]
+        );
+
+        // No duplicate entries in HOST_ENV_PREFIXES.
+        let mut prefixes: Vec<&str> = HOST_ENV_PREFIXES.to_vec();
+        prefixes.sort_unstable();
+        let before = prefixes.len();
+        prefixes.dedup();
+        assert_eq!(before, prefixes.len());
+    }
+
+    #[test]
+    fn bwrap_launch_env_overrides_saved_host_mangohud() {
+        let host = HostLayout {
+            root: Vec::new(),
+            home: PathBuf::from("/home/u"),
+            runtime_dir: None,
+            sockets: Vec::new(),
+            x11_socket: None,
+            env: host_env_with_saved_mangohud(
+                [("DISPLAY".to_string(), ":0".to_string())],
+                Some(std::ffi::OsStr::new("1")),
+            ),
+            env_program: None,
+            xauthority: None,
+            devices: Vec::new(),
+            resolver_dirs: Vec::new(),
+            overlay: false,
+            disable_userns: false,
+        };
+        let plan = SandboxPlan {
+            settings: irori_core::SandboxSettings::default(),
+            kind: SandboxKind::Native,
+            home: PathBuf::from("/home/u/.sandbox"),
+            game_dirs: Vec::new(),
+            tool_dirs: Vec::new(),
+            overlay_dirs: Vec::new(),
+            gamescope: false,
+        };
+        let wrapper = bwrap_args("/usr/bin/bwrap", &host, &plan);
+        let spec_override = CommandSpec::new("/game")
+            .env("MANGOHUD", "0")
+            .wrapped(std::slice::from_ref(&wrapper));
+        let expanded = spec_override.expanded_args();
+        let host_pos = expanded
+            .windows(3)
+            .position(|w| w == ["--setenv", "MANGOHUD", "1"])
+            .expect("host MANGOHUD forwarded");
+        let override_pos = expanded
+            .windows(3)
+            .position(|w| w == ["--setenv", "MANGOHUD", "0"])
+            .expect("spec MANGOHUD override expanded");
+        assert!(override_pos > host_pos);
+
+        let spec_remove = CommandSpec::new("/game")
+            .env_remove("MANGOHUD")
+            .wrapped(&[wrapper]);
+        let expanded_remove = spec_remove.expanded_args();
+        let host_pos = expanded_remove
+            .windows(3)
+            .position(|w| w == ["--setenv", "MANGOHUD", "1"])
+            .expect("host MANGOHUD forwarded");
+        let unset_pos = expanded_remove
+            .windows(2)
+            .position(|w| w == ["--unsetenv", "MANGOHUD"])
+            .expect("spec MANGOHUD unset expanded");
+        assert!(unset_pos > host_pos);
+    }
+
+    #[test]
+    fn applies_to_managed_non_emulation_stores_on_linux_and_windows() {
+        use irori_core::{HostPlatform, Runner};
+
+        let managed = [
+            Runner::Legendary,
+            Runner::Gog,
+            Runner::Nile,
+            Runner::Zoom,
+            Runner::Itch,
+            Runner::Xbox,
+            Runner::Sideload,
+            Runner::Recomp,
+        ];
+        let excluded = [Runner::Steam, Runner::Launchers, Runner::Emulation];
+
+        for host in [HostPlatform::Linux, HostPlatform::Windows] {
+            for r in managed {
+                assert!(applies_to_on(host, r), "{r:?} should apply on {host:?}");
+            }
+            for r in excluded {
+                assert!(
+                    !applies_to_on(host, r),
+                    "{r:?} should be excluded on {host:?}"
+                );
+            }
+        }
+        for r in managed.into_iter().chain(excluded) {
+            assert!(
+                !applies_to_on(HostPlatform::Mac, r),
+                "{r:?} should be excluded on macOS"
+            );
+        }
+    }
+
+    #[test]
+    fn preview_wrapper_matches_host_platform() {
+        use irori_core::HostPlatform;
+        assert_eq!(
+            preview_wrapper_on(HostPlatform::Linux),
+            vec!["bwrap".to_string(), "…".to_string()]
+        );
+        assert_eq!(
+            preview_wrapper_on(HostPlatform::Windows),
+            vec!["irori-sandbox".to_string(), "…".to_string()]
+        );
+        assert!(preview_wrapper_on(HostPlatform::Mac).is_empty());
     }
 }
 

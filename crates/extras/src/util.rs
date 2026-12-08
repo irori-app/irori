@@ -231,11 +231,6 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
     s
 }
 
-/// Value of a non-empty environment variable.
-pub(crate) fn env_nonempty(key: &str) -> Option<String> {
-    std::env::var(key).ok().filter(|v| !v.is_empty())
-}
-
 /// Irori's folders for this crate's tests, under a temporary folder, so no
 /// test reads or writes the user's own. `None` when another test already
 /// fixed them elsewhere: a test that writes there must then skip.

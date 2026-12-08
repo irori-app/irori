@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use irori_core::{GameId, InstallPlatform, Runner};
+use irori_core::{GameId, HostPlatform, InstallPlatform, Runner};
 use irori_sideload::scan::{
     DetectionOutcome, InstalledCandidate, PrefixSnapshot, detect_installed_executables,
 };
@@ -55,15 +55,105 @@ pub(super) fn can_run_offline_installer_for(runner: Runner, platform: InstallPla
         && platform != InstallPlatform::Browser
 }
 
-/// GOG Linux `.sh` MojoSetup installers are shell-wrapped ZIP archives that
-/// `GogStore::install_from_installer` unpacks natively without Wine.
-pub(super) fn is_gog_linux_installer(runner: Runner, installer: &Path) -> bool {
-    !cfg!(windows)
-        && runner == Runner::Gog
-        && installer
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("sh"))
+/// Returns the target platform when `installer` should be unpacked natively by
+/// the store's offline installer pipeline (`InstallRequest.installer`) instead
+/// of launched inside a Wine prefix.
+pub(super) fn native_installer_platform(
+    runner: Runner,
+    platform: InstallPlatform,
+    installer: &Path,
+) -> Option<InstallPlatform> {
+    native_installer_platform_on(HostPlatform::current(), runner, platform, installer)
+}
+
+pub(super) fn native_installer_platform_on(
+    host: HostPlatform,
+    runner: Runner,
+    platform: InstallPlatform,
+    installer: &Path,
+) -> Option<InstallPlatform> {
+    if host == HostPlatform::Windows {
+        return None;
+    }
+    let name = installer
+        .file_name()?
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if name.is_empty() || is_windows_installer_name(&name) {
+        return None;
+    }
+    match runner {
+        // GOG Linux `.sh` MojoSetup installers are shell-wrapped ZIP archives
+        // unpacked natively by `GogStore::install_from_installer`.
+        Runner::Gog => {
+            (name.ends_with(".sh") && !name.starts_with("patch_")).then_some(InstallPlatform::Linux)
+        }
+        Runner::Zoom | Runner::Itch | Runner::Recomp => {
+            if host == HostPlatform::Mac
+                && platform == InstallPlatform::Mac
+                && (name.ends_with(".dmg") || is_archive_name(&name))
+            {
+                return Some(InstallPlatform::Mac);
+            }
+            if is_linux_installer_name(&name) {
+                return Some(InstallPlatform::Linux);
+            }
+            (platform == InstallPlatform::Linux).then_some(InstallPlatform::Linux)
+        }
+        _ => None,
+    }
+}
+
+fn is_windows_installer_name(lower_name: &str) -> bool {
+    [".exe", ".msi", ".bat", ".cmd", ".com"]
+        .iter()
+        .any(|ext| lower_name.ends_with(ext))
+}
+
+fn is_linux_installer_name(lower_name: &str) -> bool {
+    [
+        ".sh",
+        ".run",
+        ".appimage",
+        ".tar",
+        ".tar.gz",
+        ".tgz",
+        ".tar.xz",
+        ".txz",
+        ".tar.zst",
+        ".tzst",
+        ".tar.bz2",
+        ".tbz2",
+        ".tbz",
+        ".tar.lzma",
+        ".tlz",
+        ".tar.lz",
+    ]
+    .iter()
+    .any(|ext| lower_name.ends_with(ext))
+}
+
+fn is_archive_name(lower_name: &str) -> bool {
+    [
+        ".zip",
+        ".7z",
+        ".rar",
+        ".tar",
+        ".tar.gz",
+        ".tgz",
+        ".tar.xz",
+        ".txz",
+        ".tar.zst",
+        ".tzst",
+        ".tar.bz2",
+        ".tbz2",
+        ".tbz",
+        ".tar.lzma",
+        ".tlz",
+        ".tar.lz",
+    ]
+    .iter()
+    .any(|ext| lower_name.ends_with(ext))
 }
 
 impl OfflineSnapshot {

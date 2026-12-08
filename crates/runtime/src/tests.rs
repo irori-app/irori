@@ -272,6 +272,23 @@ async fn the_preview_shows_what_the_launch_gets() {
     assert_eq!(preview.wrappers, launch.wrappers);
     assert!(preview.runner.is_empty() && preview.prefix.is_none());
     assert!(!preview.sandboxed);
+
+    let mut sandboxed_gs = gs.clone();
+    sandboxed_gs.sandbox = irori_core::SandboxSettings {
+        no_network: true,
+        no_home: true,
+    };
+    let preview_sb = preview_launch(&app, &sandboxed_gs, target).await.unwrap();
+    let expected = sandbox::applies_to(id.runner);
+    assert_eq!(preview_sb.sandboxed, expected);
+    if expected {
+        let expected_wrapper = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
+        assert!(
+            preview_sb.wrappers.contains(&expected_wrapper),
+            "expected sandbox wrapper {expected_wrapper:?} in {:?}",
+            preview_sb.wrappers
+        );
+    }
 }
 
 // On Windows every build starts without Wine; the script is a Unix one.
@@ -354,7 +371,10 @@ fn facts(wine: Option<WineContext>) -> LaunchFacts {
         umu_game_id: Some("umu-123".into()),
         without_wine: false,
         appimage: None,
+        dxmt: dxmt::Applied::default(),
         metalfx: metalfx::Applied::default(),
+        vkbasalt_config: None,
+        auto_proxy_dlls: Vec::new(),
     }
 }
 
@@ -399,17 +419,18 @@ fn composes_variables_in_the_launch_s_order() {
     let umu = compose_env(&app, windows, &facts(Some(wine(true))));
     assert_eq!(umu["GAMEID"], "umu-123");
 
-    // DLSS through MetalFX: the build's switch and its DLLs after the
-    // user's own overrides.
+    // DLSS through MetalFX + DXMT: WINEDLLPATH_DXMT is set, DXMT's graphics
+    // DLLs are forced to builtin, and MetalFX's NVIDIA DLLs override after.
     let mut mac = facts(Some(wine(false)));
-    mac.metalfx = metalfx::Applied {
-        switch: Some("D3DM_ENABLE_METALFX"),
-        unavailable: None,
-    };
-    let with_metalfx = compose_env(&app, windows, &mac);
-    assert_eq!(with_metalfx["D3DM_ENABLE_METALFX"], "1");
-    let overrides = &with_metalfx["WINEDLLOVERRIDES"];
-    assert!(overrides.contains("nvngx=n") && overrides.contains("dinput8=n,b"));
+    mac.dxmt.dll_dir = Some("/tools/dxmt/dxmt-v0.60-builtin".into());
+    mac.metalfx.switch = Some("DXMT_ENABLE_NVEXT");
+    let m = compose_env(&app, windows, &mac);
+    assert_eq!(m["WINEDLLPATH_DXMT"], "/tools/dxmt/dxmt-v0.60-builtin");
+    assert!(!m.contains_key("WINEDLLPATH_PREPEND") && !m.contains_key("WINEDLLPATH"));
+    assert_eq!(m["DXMT_ENABLE_NVEXT"], "1");
+    let ov = &m["WINEDLLOVERRIDES"];
+    let want = "d3d11=b dxgi=b winemetal=b nvngx=n,b nvapi64=n,b dinput8=n,b";
+    assert!(want.split(' ').all(|s| ov.contains(s)), "{ov}");
 
     // An AppImage FUSE can't mount unpacks itself, unless the game's
     // variables say otherwise.
@@ -515,4 +536,77 @@ fn settings_lookup_uses_recorded_prefix() {
     let (w, p) = resolve_for_settings(&gs).unwrap();
     assert_eq!(w, wine);
     assert_eq!(p, PathBuf::from("/pfx/a"));
+}
+
+#[test]
+fn build_prefix_command_adds_external_paths_to_steam_compat_mounts() {
+    let id = GameId::new(Runner::Zoom, "ubersoldier");
+    let g = GameInfo {
+        app_name: "ubersoldier".into(),
+        title: "UberSoldier".into(),
+        ..Default::default()
+    };
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Windows,
+    };
+    let proton = WineInstallation {
+        bin: "/opt/proton/proton".into(),
+        name: "GE-Proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    let wc = WineContext::new(
+        proton,
+        PathBuf::from("/home/u/Games/Prefixes/UberSoldier"),
+        true,
+        PathBuf::from("/usr/bin/umu-run"),
+    );
+    let argv = vec![
+        "/mnt/games/.zoom-download/1/setup_ubersoldier.exe".into(),
+        "/VERYSILENT".into(),
+        r"/DIR=Z:\mnt\games\UberSoldier".into(),
+        r"/LOADINF=Z:\mnt\games\.zoom-download\1\zoom_installer.inf".into(),
+        r"/LOG=Z:\mnt\games\.zoom-download\1\installer.log".into(),
+        r"/EXTRA=Z:\home\u\Games\InsideHome".into(),
+    ];
+    let cmd = build_prefix_command_with_home(target, argv, true, &wc, Some(Path::new("/home/u")));
+    assert_eq!(
+        cmd.env.get("STEAM_COMPAT_MOUNTS").map(String::as_str),
+        Some("/mnt/games/.zoom-download/1:/mnt/games/UberSoldier")
+    );
+
+    // Paths inside $HOME do not need STEAM_COMPAT_MOUNTS.
+    let home_only = vec![
+        "/home/u/Games/.zoom-download/1/setup.exe".into(),
+        r"/DIR=Z:\home\u\Games\UberSoldier".into(),
+    ];
+    let cmd_home =
+        build_prefix_command_with_home(target, home_only, true, &wc, Some(Path::new("/home/u")));
+    assert!(!cmd_home.env.contains_key("STEAM_COMPAT_MOUNTS"));
+
+    // Plain Wine without umu does not set STEAM_COMPAT_MOUNTS.
+    let plain_wine = WineContext::new(
+        WineInstallation {
+            bin: "/usr/bin/wine".into(),
+            name: "Wine".into(),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        PathBuf::from("/home/u/Games/Prefixes/UberSoldier"),
+        false,
+        PathBuf::new(),
+    );
+    let cmd_wine = build_prefix_command_with_home(
+        target,
+        vec![
+            "/mnt/games/setup.exe".into(),
+            r"/DIR=Z:\mnt\games\Out".into(),
+        ],
+        true,
+        &plain_wine,
+        Some(Path::new("/home/u")),
+    );
+    assert!(!cmd_wine.env.contains_key("STEAM_COMPAT_MOUNTS"));
 }

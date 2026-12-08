@@ -19,7 +19,7 @@ const crumbs = [{ name: t.nav.compare, path: '/compare/' }]
 <Base locale={locale} title={t.compare.title} description={t.compare.description} path="/compare/" crumbs={crumbs}>
   <PageHeader locale={locale} crumbs={crumbs} title={t.compare.h1} lede={t.compare.lede} />
   <section class="gutter mx-auto max-w-7xl">
-    <ul class="grid gap-4 md:grid-cols-3">
+    <ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {
         list.map((entry, i) => (
           <li data-reveal style={`--reveal-delay:${i}`}>
@@ -35,14 +35,14 @@ const crumbs = [{ name: t.nav.compare, path: '/compare/' }]
       }
     </ul>
     <h2 class="section-title mt-20 mb-6 !text-2xl">{t.compare.tableTitle}</h2>
-    <div data-reveal><CompareTable locale={locale} caption={t.compare.tableTitle} /></div>
+    <div class="min-w-0" data-reveal><CompareTable locale={locale} caption={t.compare.tableTitle} /></div>
     <p class="mt-3 font-mono text-xs text-smoke">
       {t.compare.checked} <a class="link" href={`${REPO}/issues`}>{t.compare.report}</a>
     </p>
     <div class="mt-16 rounded-2xl border border-grain bg-soot/60 p-6 sm:p-8" data-reveal>
       <h2 class="font-display text-2xl font-bold text-paper">{t.compare.whenOthersFit.title}</h2>
       <p class="mt-2 max-w-3xl text-[0.97rem] leading-relaxed text-smoke">{t.compare.whenOthersFit.intro}</p>
-      <ul class="mt-6 grid gap-4 md:grid-cols-3">
+      <ul class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {
           t.compare.whenOthersFit.items.map((item) => (
             <li class="rounded-xl border border-grain/80 bg-hearth/50 p-4">

@@ -22,18 +22,17 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::popover::Popover;
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
+    Anchor, AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, PathPromptOptions, Pixels, Render, SharedString, Size,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, canvas, div, px,
     rems,
 };
@@ -47,16 +46,17 @@ use irori_ui::{backend, models};
 use crate::common::{backend_op, info_tip, notify_error, notify_success, plain_tooltip};
 use crate::format;
 use installed::{OriginFilter, WineOrigin, exclude_managed, group, natural_desc};
-use irori_ui::wine_installs::{
-    OpLive, WineOps, cancel_install, release_key, start_install, wine_ops,
-};
+use irori_ui::wine_installs::{WineOps, cancel_install, release_key, start_install, wine_ops};
 use ui::{
-    PillTone, capsule_card, capsule_grid, choice_pill, control_switch_capsule, eid, icon_tile,
-    muted_color, muted_xs, pane_shell, pill, seg_button, seg_group,
+    PillTone, capsule_card, capsule_columns, capsule_grid, choice_pill, control_switch_capsule,
+    eid, icon_tile, muted_color, muted_xs, page_scroll_wrap, pane_shell, pill, render_op,
+    seg_button, seg_group,
 };
 
 const PROGRESS_TICK: Duration = Duration::from_millis(300);
 const SPLIT_MIN_WIDTH_REM: f32 = 58.;
+const SPLIT_MIN_HEIGHT_REM: f32 = 34.;
+const CONTROL_CAPSULE_MIN_REM: f32 = 16.;
 const CATALOG_CAPSULE_MIN_REM: f32 = 19.5;
 const CATALOG_CAPSULE_MAX_COLS: u16 = 5;
 
@@ -88,7 +88,10 @@ enum NarrowPane {
 enum ListState {
     Loading,
     Loaded(Vec<Release>),
-    Failed(SharedString),
+    Failed {
+        message: SharedString,
+        github_token_hint: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -144,7 +147,7 @@ pub struct WineManagerView {
     pub(super) collapsed_origins: HashSet<WineOrigin>,
     prefix_filter: prefixes::PrefixFilter,
     default_select: Entity<SelectState<Vec<DefaultBuildChoice>>>,
-    viewport_width: Rc<Cell<Pixels>>,
+    viewport_size: Rc<Cell<Size<Pixels>>>,
     catalog_grid_width: Rc<Cell<Pixels>>,
     pub(super) system: Option<SystemState>,
     prefixes: Option<prefixes::PrefixState>,
@@ -153,11 +156,30 @@ pub struct WineManagerView {
     ticking: bool,
     placeholder_language: String,
     _ticker: Option<Task<()>>,
+    list_tasks: HashMap<ReleaseKind, Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl WineManagerView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_inner(None, window, cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_with_releases_for_test(
+        kind: ReleaseKind,
+        releases: Vec<Release>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_inner(Some((kind, releases)), window, cx)
+    }
+
+    fn new_inner(
+        initial_releases: Option<(ReleaseKind, Vec<Release>)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.wine.search")));
         let installed_search =
@@ -222,14 +244,22 @@ impl WineManagerView {
             cx.observe(&models(cx).components.clone(), |_, _, cx| cx.notify()),
         ];
         let seen_revision = ops.read(cx).revision;
-        let selected_source = ReleaseKind::available().first().copied();
+        let selected_source = initial_releases
+            .as_ref()
+            .map(|(k, _)| *k)
+            .or_else(|| ReleaseKind::available().first().copied());
+        let mut lists = HashMap::new();
+        let seeded = initial_releases.is_some();
+        if let Some((kind, releases)) = initial_releases {
+            lists.insert(kind, ListState::Loaded(releases));
+        }
         let mut this = Self {
             active_tab: WineTab::Builds,
             narrow_pane: NarrowPane::Installed,
             selected_source,
             more_sources_open: false,
             show_older: HashSet::new(),
-            lists: HashMap::new(),
+            lists,
             refreshing: false,
             limited_until: None,
             search,
@@ -239,7 +269,7 @@ impl WineManagerView {
             collapsed_origins: HashSet::new(),
             prefix_filter: prefixes::PrefixFilter::All,
             default_select,
-            viewport_width: Rc::new(Cell::new(px(0.))),
+            viewport_size: Rc::new(Cell::new(Size::default())),
             catalog_grid_width: Rc::new(Cell::new(px(0.))),
             system: None,
             prefixes: None,
@@ -248,10 +278,11 @@ impl WineManagerView {
             ticking: false,
             placeholder_language: irori_ui::i18n::language(),
             _ticker: None,
+            list_tasks: HashMap::new(),
             _subscriptions: subscriptions,
         };
         this.load_system(window, cx);
-        if let Some(kind) = selected_source {
+        if !seeded && let Some(kind) = selected_source {
             this.load_list(kind, false, window, cx);
         }
         this.load_prefixes(window, cx);
@@ -410,7 +441,7 @@ impl WineManagerView {
             let now = irori_core::util::unix_now();
             Ok((list, release_checks::exhausted_until(now)))
         });
-        cx.spawn_in(window, async move |this, cx| {
+        let handle = cx.spawn_in(window, async move |this, cx| {
             let Ok((result, limited_until)) = task.await else {
                 return;
             };
@@ -427,8 +458,10 @@ impl WineManagerView {
                     Err(e) => {
                         let now = irori_core::util::unix_now();
                         let limited = release_checks::rate_limited(&e);
+                        let bad_token = release_checks::invalid_token(&e);
                         let message = match limited {
                             Some(l) => rate_limited_text(l, now),
+                            None if bad_token => format!("{e:#}").into(),
                             None => {
                                 t_args("manage.wine.fetch_failed", &[("error", &format!("{e:#}"))])
                             }
@@ -437,14 +470,28 @@ impl WineManagerView {
                             this.limited_until = Some(l.reset);
                         }
                         match this.lists.get(&kind) {
-                            Some(ListState::Loaded(_)) if limited.is_some() => {
-                                window.push_notification(
-                                    Notification::warning(message).title(t_args(
-                                        "manage.wine.refresh_failed",
-                                        &[("source", source_label(kind))],
-                                    )),
-                                    cx,
+                            Some(ListState::Loaded(_)) if limited.is_some() || bad_token => {
+                                let title = t_args(
+                                    "manage.wine.refresh_failed",
+                                    &[("source", source_label(kind))],
                                 );
+                                let note = if bad_token {
+                                    Notification::error(message).title(title)
+                                } else {
+                                    Notification::warning(message).title(title)
+                                }
+                                .action(|_, _, cx| {
+                                    Button::new("wine-rate-limit-add-token")
+                                        .small()
+                                        .ghost()
+                                        .label(t("manage.github.add_token"))
+                                        .on_click(cx.listener(|note, _, window, cx| {
+                                            cx.stop_propagation();
+                                            crate::common::open_github_token_settings(cx);
+                                            note.dismiss(window, cx);
+                                        }))
+                                });
+                                window.push_notification(note, cx);
                             }
                             Some(ListState::Loaded(_)) => notify_error(
                                 t_args(
@@ -456,15 +503,21 @@ impl WineManagerView {
                                 cx,
                             ),
                             _ => {
-                                this.lists.insert(kind, ListState::Failed(message));
+                                this.lists.insert(
+                                    kind,
+                                    ListState::Failed {
+                                        message,
+                                        github_token_hint: limited.is_some() || bad_token,
+                                    },
+                                );
                             }
                         }
                     }
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.list_tasks.insert(kind, handle);
     }
 
     fn load_system(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -498,13 +551,15 @@ impl WineManagerView {
             });
             let own = [Paths::get().tools_dir()];
             let detected = group(&exclude_managed(&installs, &managed), &custom, &own);
-            Ok((managed, detected, installs))
+            let limited_until = release_checks::exhausted_until(irori_core::util::unix_now());
+            Ok((managed, detected, installs, limited_until))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((managed, detected, all_installs)) = task.await else {
+            let Ok((managed, detected, all_installs, limited_until)) = task.await else {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
+                this.limited_until = limited_until;
                 this.system = Some(SystemState::Loaded {
                     managed,
                     detected,
@@ -1024,18 +1079,14 @@ impl WineManagerView {
     fn render_source(
         &self,
         kind: ReleaseKind,
+        inner_scroll: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = muted_color(cx);
-        let (radius, bg, border, warning) = {
+        let (radius, bg, border) = {
             let theme = cx.theme();
-            (
-                theme.radius_lg,
-                theme.background,
-                theme.border,
-                theme.warning,
-            )
+            (theme.radius_lg, theme.background, theme.border)
         };
         let query = self.search.read(cx).value().trim().to_string();
         let searching = !query.is_empty();
@@ -1056,9 +1107,26 @@ impl WineManagerView {
                 .child(Spinner::new().small())
                 .child(t("manage.wine.loading"))
                 .into_any_element(),
-            Some(ListState::Failed(message)) => div()
+            Some(ListState::Failed {
+                message,
+                github_token_hint,
+            }) => v_flex()
                 .p_3()
+                .gap_2()
                 .child(Alert::error("wine-list-error", message.clone()))
+                .when(*github_token_hint, |col| {
+                    col.child(
+                        h_flex().child(
+                            Button::new("wine-failed-add-token")
+                                .outline()
+                                .small()
+                                .rounded(crate::common::PILL)
+                                .icon(IconName::KeyRound)
+                                .label(t("manage.github.add_token"))
+                                .on_click(|_, _, cx| crate::common::open_github_token_settings(cx)),
+                        ),
+                    )
+                })
                 .into_any_element(),
             Some(ListState::Loaded(list)) if list.is_empty() => div()
                 .p_4()
@@ -1222,7 +1290,6 @@ impl WineManagerView {
                     ),
             )
             .child(source_bar)
-            .child(summary)
             .when(!matched_sources.is_empty(), |col| {
                 col.child(
                     h_flex()
@@ -1242,41 +1309,30 @@ impl WineManagerView {
                 )
             })
             .when_some(
-                self.limited_until.filter(|reset| {
-                    *reset > irori_core::util::unix_now() && release_checks::is_github(kind.url())
-                }),
-                |col, reset| {
-                    let limited = release_checks::RateLimited { reset };
-                    col.child(
-                        h_flex()
-                            .gap_2()
-                            .px_3()
-                            .py_2()
-                            .rounded(radius)
-                            .bg(warning.opacity(0.12))
-                            .border_1()
-                            .border_color(warning.opacity(0.30))
-                            .items_center()
-                            .child(Icon::new(IconName::Clock).small().text_color(warning))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(warning)
-                                    .child(rate_limited_text(
-                                        limited,
-                                        irori_core::util::unix_now(),
-                                    )),
-                            ),
-                    )
-                },
+                release_checks::is_github(kind.url())
+                    .then(|| {
+                        crate::common::github_rate_limit_banner_for_reset(
+                            "wine-rate-limit",
+                            self.limited_until,
+                            None,
+                            cx,
+                        )
+                    })
+                    .flatten(),
+                |col, banner| col.child(banner),
             );
+        let intro = v_flex()
+            .w_full()
+            .gap_3()
+            .child(summary)
+            .when_some(pinned_latest, |col, latest| col.child(latest))
+            .into_any_element();
         pane_shell(
             "wine-catalog-pane",
             "wine-catalog-scroll",
+            inner_scroll,
             header,
-            pinned_latest,
+            Some(intro),
             body,
             cx,
         )
@@ -1300,7 +1356,8 @@ impl WineManagerView {
     fn render_controls_strip(
         &self,
         irori_protons: usize,
-        is_narrow: bool,
+        width: Pixels,
+        width_rem: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (group_box, border, radius_lg) = {
@@ -1399,32 +1456,48 @@ impl WineManagerView {
             );
         }
         let cols = u16::try_from(capsules.len().max(1)).unwrap_or(1);
-        let strip = if is_narrow {
+        let grid_cols = if width > px(0.) {
+            capsule_columns((width_rem - 3.).max(0.), CONTROL_CAPSULE_MIN_REM, cols)
+        } else {
+            cols
+        };
+        let strip = if grid_cols <= 1 {
             v_flex().w_full().gap_2p5().children(capsules)
         } else {
             div()
                 .w_full()
                 .grid()
-                .grid_cols(cols)
+                .grid_cols(grid_cols)
                 .gap_3()
                 .children(capsules)
         };
         strip
             .id("wine-controls")
             .debug_selector(|| "wine-controls".into())
+            .flex_shrink_0()
             .into_any_element()
     }
 
     fn render_builds(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let (total_installed, irori_protons) = self.build_counts();
-        let measured = self.viewport_width.get();
-        let width = if measured > px(0.) {
-            measured
+        let measured = self.viewport_size.get();
+        let fallback = irori_ui::style::visible_size(window);
+        let width = if measured.width > px(0.) {
+            measured.width
         } else {
-            window.viewport_size().width
+            fallback.width
         };
-        let width_rem = width / window.rem_size();
+        let height = if measured.height > px(0.) {
+            measured.height
+        } else {
+            fallback.height
+        };
+        let rem = window.rem_size();
+        let width_rem = width / rem;
+        let height_rem = height / rem;
         let is_narrow = width > px(0.) && width_rem < SPLIT_MIN_WIDTH_REM;
+        let page_scroll = is_narrow || (height > px(0.) && height_rem < SPLIT_MIN_HEIGHT_REM);
+        let inner_scroll = !page_scroll;
         let installed_width = if width_rem >= 96. {
             rems(29.)
         } else if width_rem >= 74. {
@@ -1432,46 +1505,43 @@ impl WineManagerView {
         } else {
             rems(24.)
         };
-        let controls = self.render_controls_strip(irori_protons, is_narrow, cx);
+        let controls = self.render_controls_strip(irori_protons, width, width_rem, cx);
 
         let workbench: AnyElement = match (self.selected_source, is_narrow) {
             (None, _) => div()
-                .flex_1()
-                .min_h_0()
                 .w_full()
-                .child(self.render_installed_pane(cx))
+                .when(inner_scroll, |d| d.flex_1().min_h_0())
+                .child(self.render_installed_pane(inner_scroll, cx))
                 .into_any_element(),
             (Some(kind), false) => h_flex()
-                .flex_1()
-                .min_h_0()
                 .w_full()
                 .gap_4()
-                .items_stretch()
+                .when(inner_scroll, |r| r.flex_1().min_h_0().items_stretch())
+                .when(!inner_scroll, |r| r.items_start())
                 .child(
                     div()
                         .w(installed_width)
                         .min_w(rems(22.))
-                        .h_full()
-                        .min_h_0()
                         .flex_shrink_0()
-                        .child(self.render_installed_pane(cx)),
+                        .when(inner_scroll, |d| d.h_full().min_h_0())
+                        .child(self.render_installed_pane(inner_scroll, cx)),
                 )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .h_full()
-                        .min_h_0()
-                        .child(self.render_source(kind, window, cx)),
+                        .when(inner_scroll, |d| d.h_full().min_h_0())
+                        .child(self.render_source(kind, inner_scroll, window, cx)),
                 )
                 .into_any_element(),
             (Some(kind), true) => {
                 let pane_el = match self.narrow_pane {
-                    NarrowPane::Installed => self.render_installed_pane(cx),
-                    NarrowPane::Download => self.render_source(kind, window, cx),
+                    NarrowPane::Installed => self.render_installed_pane(false, cx),
+                    NarrowPane::Download => self.render_source(kind, false, window, cx),
                 };
                 let bar = seg_group(cx)
                     .w_full()
+                    .flex_shrink_0()
                     .child(
                         seg_button(
                             "wine-pane-installed",
@@ -1504,80 +1574,29 @@ impl WineManagerView {
                         .child(t("manage.wine.pane.download")),
                     );
                 v_flex()
-                    .flex_1()
-                    .min_h_0()
                     .w_full()
                     .gap_3()
                     .child(bar)
-                    .child(div().flex_1().min_h_0().w_full().child(pane_el))
+                    .child(div().w_full().child(pane_el))
                     .into_any_element()
             }
         };
 
-        v_flex()
+        let content = v_flex()
             .id("wine-content")
             .debug_selector(|| "wine-content".into())
             .w_full()
-            .flex_1()
-            .min_h_0()
             .px_6()
             .py_4()
             .gap_4()
             .child(controls)
-            .child(workbench)
-            .into_any_element()
+            .child(workbench);
+        if page_scroll {
+            page_scroll_wrap("wine-content-scroll", content)
+        } else {
+            content.flex_1().min_h_0().into_any_element()
+        }
     }
-}
-
-/// Inline progress of a running install.
-pub(super) fn render_op(live: &OpLive, cx: &App) -> impl IntoElement {
-    let progress = live.progress.unwrap_or_default();
-    let extracting = live.extracting();
-    let detail = if extracting {
-        t("manage.wine.progress.extracting").to_string()
-    } else {
-        [
-            progress.percent.map(|p| {
-                t_args(
-                    "manage.wine.progress.percent",
-                    &[("percent", &format!("{p:.0}"))],
-                )
-                .to_string()
-            }),
-            Some(format::rate(progress.download_speed)).filter(|s| s != "—"),
-            progress.eta_secs.filter(|e| *e > 0).map(|e| {
-                t_args(
-                    "manage.wine.progress.time_left",
-                    &[("time", &format::eta(Some(e)))],
-                )
-                .to_string()
-            }),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
-    };
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .gap_1()
-        .child(
-            Progress::new("wine-progress")
-                .value(progress.percent.unwrap_or(0.0))
-                .loading(extracting || progress.percent.is_none()),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted_color(cx))
-                .truncate()
-                .child(if detail.is_empty() {
-                    t("manage.wine.progress.starting").to_string()
-                } else {
-                    detail
-                }),
-        )
 }
 
 impl Render for WineManagerView {
@@ -1646,7 +1665,11 @@ impl Render for WineManagerView {
             .child(
                 CapsuleTab::new(t("manage.wine.tab.prefixes"))
                     .debug_selector("wine-tab-prefixes")
-                    .opt_badge(prefix_counts.map(|(total, _)| total.to_string().into()))
+                    .opt_badge(
+                        prefix_counts
+                            .filter(|(total, _)| *total > 0)
+                            .map(|(total, _)| total.to_string().into()),
+                    )
                     .opt_suffix(unused_dot),
             )
             .on_click(cx.listener(|this, ix: &usize, w, cx| {
@@ -1661,10 +1684,10 @@ impl Render for WineManagerView {
             WineTab::Builds => self.render_builds(window, cx),
             WineTab::Prefixes => self.render_prefixes(cx),
         };
-        let width_cell = self.viewport_width.clone();
+        let size_cell = self.viewport_size.clone();
         let measure = canvas(
             move |bounds, window, _| {
-                if width_cell.replace(bounds.size.width) != bounds.size.width {
+                if size_cell.replace(bounds.size) != bounds.size {
                     window.refresh();
                 }
             },
@@ -1684,7 +1707,9 @@ impl Render for WineManagerView {
                 v_flex()
                     .id("wine-header")
                     .debug_selector(|| "wine-header".into())
+                    .flex_shrink_0()
                     .w_full()
+                    .flex_shrink_0()
                     .px_6()
                     .pt_6()
                     .pb_4()

@@ -24,7 +24,7 @@ use irori_core::Runner;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models, navigate};
 
-use super::launchers::{self, Imports, Launcher, import_status};
+use super::launchers::{self, ImportOutcome, Imports, Launcher, import_status};
 use crate::accounts::{StoreCard, store_cards, store_icon};
 use crate::common::card;
 use crate::login::open_login_dialog;
@@ -135,9 +135,11 @@ impl FoundSourcesView {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(summary) = &result {
+                if let Ok(outcome) = &result {
                     irori_ui::models::refresh_library(false, cx);
-                    irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+                    if let ImportOutcome::Launcher(summary) = outcome {
+                        irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+                    }
                 }
                 this.launchers.finish(launcher, result);
                 cx.notify();
@@ -370,9 +372,14 @@ impl FoundSourcesView {
             .into_iter()
             .map(|(launcher, state)| {
                 let view = cx.entity().downgrade();
-                let action = import_status(launcher, &state, move |window, cx| {
-                    let _ = view.update(cx, |this, cx| this.run_import(launcher, window, cx));
-                });
+                let action = import_status(
+                    launcher,
+                    &state,
+                    move |window, cx| {
+                        let _ = view.update(cx, |this, cx| this.run_import(launcher, window, cx));
+                    },
+                    cx,
+                );
                 v_flex()
                     .gap_2()
                     .py_2()

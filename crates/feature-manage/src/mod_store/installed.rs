@@ -969,12 +969,12 @@ impl ModStoreSection {
         card.into_any_element()
     }
 }
-
 fn source_tag(source: &StoreModSource) -> &'static str {
     match source {
         StoreModSource::Archive { .. } => "Local",
         StoreModSource::Thunderstore { .. } => "Thunderstore",
         StoreModSource::Nexus { .. } => "Nexus Mods",
         StoreModSource::GameBanana { .. } => "GameBanana",
+        StoreModSource::SteamWorkshop { .. } => "Steam Workshop",
     }
 }

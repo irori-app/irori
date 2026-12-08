@@ -13,9 +13,11 @@
 
 mod account_metadata;
 mod context;
+mod http;
 mod router;
 mod store_license;
 mod store_updates;
+mod user_store_id;
 mod xml;
 
 use std::collections::BTreeMap;
@@ -48,6 +50,8 @@ pub(crate) enum XodusMessageType {
     MsaTokenResponse = 4,
     StoreLicenseTokenRequest = 5,
     StoreLicenseTokenResponse = 6,
+    StoreUserStoreIdRequest = 7,
+    StoreUserStoreIdResponse = 8,
     StorePackageUpdatesRequest = 9,
     StorePackageUpdatesResponse = 10,
 }
@@ -63,6 +67,8 @@ impl TryFrom<i32> for XodusMessageType {
             4 => Self::MsaTokenResponse,
             5 => Self::StoreLicenseTokenRequest,
             6 => Self::StoreLicenseTokenResponse,
+            7 => Self::StoreUserStoreIdRequest,
+            8 => Self::StoreUserStoreIdResponse,
             9 => Self::StorePackageUpdatesRequest,
             10 => Self::StorePackageUpdatesResponse,
             _ => return Err(()),
@@ -350,7 +356,15 @@ mod tests {
             XodusMessageType::try_from(3),
             Ok(XodusMessageType::MsaTokenRequest)
         );
-        assert!(XodusMessageType::try_from(7).is_err());
+        assert_eq!(
+            XodusMessageType::try_from(7),
+            Ok(XodusMessageType::StoreUserStoreIdRequest)
+        );
+        assert_eq!(
+            XodusMessageType::try_from(8),
+            Ok(XodusMessageType::StoreUserStoreIdResponse)
+        );
+        assert!(XodusMessageType::try_from(11).is_err());
         assert!(same_key(b"ab", b"ab") && !same_key(b"ab", b"ac") && !same_key(b"a", b"ab"));
     }
 }

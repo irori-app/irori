@@ -18,12 +18,16 @@ use gpui_kit::{
     IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div, rems,
 };
+use irori_core::prefix_profiles::PROFILE_GAMING_ID;
+use irori_core::process::CancellationToken;
 use irori_core::{GameId, HostPlatform, WineInstallation};
+#[cfg(test)]
 use irori_extras::anticheat::AntiCheatStatus;
 use irori_extras::known_fixes::{self, KnownFix};
+#[cfg(test)]
+use irori_services::troubleshoot::LaunchHint;
 use irori_services::troubleshoot::{
-    Detail, Diagnosis, Finding, Fix, LaunchHint, MAP_COUNT_WANTED, map_count_commands,
-    ptrace_scope_commands,
+    Detail, Diagnosis, Finding, Fix, map_count_commands, ptrace_scope_commands,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::wine_choice::build_label;
@@ -34,87 +38,13 @@ use crate::load::Load;
 use crate::logs::{LineLevel, LogTail, open_log_sheet, read_tail};
 use crate::ops;
 
+mod format;
+use format::finding_text;
+#[cfg(test)]
+use format::hint_text;
+
 /// Log lines shown in the sheet.
 const SHOWN_LINES: usize = 30;
-
-fn hint_text(hint: LaunchHint) -> SharedString {
-    t(match hint {
-        LaunchHint::MissingExecutable => "game.launch_problem.hint.missing_executable",
-        LaunchHint::WrongWineBuild => "game.launch_problem.hint.wrong_wine",
-        LaunchHint::WineserverMismatch => "game.launch_problem.hint.wineserver_mismatch",
-        LaunchHint::Direct3D12 => "game.launch_problem.hint.direct3d12",
-        LaunchHint::Wined3d => "game.launch_problem.hint.wined3d",
-        LaunchHint::EsyncLimit => "game.launch_problem.hint.esync_limit",
-        LaunchHint::AntiCheat => "game.launch_problem.hint.anticheat",
-        LaunchHint::MissingLibrary => "game.launch_problem.hint.missing_library",
-        LaunchHint::MissingNativeLibrary => "game.launch_problem.hint.missing_native_library",
-        LaunchHint::DotNet => "game.launch_problem.hint.dotnet",
-        LaunchHint::Vulkan => "game.launch_problem.hint.vulkan",
-        LaunchHint::BrokenPrefix => "game.launch_problem.hint.broken_prefix",
-        LaunchHint::PermissionDenied => "game.launch_problem.hint.permission",
-        LaunchHint::ProgramFailed => "game.launch_problem.hint.program_failed",
-        LaunchHint::MapCount => "game.launch_problem.hint.map_count_low",
-        LaunchHint::PtraceScope => "game.launch_problem.hint.ptrace_scope_low",
-        LaunchHint::Crash => "game.launch_problem.hint.crash",
-    })
-}
-
-/// What a finding says, with what the checks found filled in.
-fn finding_text(f: &Finding) -> SharedString {
-    match (&f.hint, &f.detail) {
-        (LaunchHint::MissingLibrary, Some(Detail::Libraries { dlls, .. })) if !dlls.is_empty() => {
-            t_args(
-                "game.launch_problem.hint.missing_dlls",
-                &[("dlls", &dlls.join(", "))],
-            )
-        }
-        (LaunchHint::MissingLibrary, Some(Detail::ProgramLibraries { dlls })) => t_args(
-            "game.launch_problem.hint.program_libraries",
-            &[("dlls", &dlls.join(", "))],
-        ),
-        (LaunchHint::DotNet, Some(Detail::DotNetProgram)) => {
-            t("game.launch_problem.hint.dotnet_program")
-        }
-        (LaunchHint::AntiCheat, Some(Detail::AntiCheat { names, status })) if !names.is_empty() => {
-            let key = match status {
-                AntiCheatStatus::Denied => "game.launch_problem.hint.anticheat_denied",
-                AntiCheatStatus::Broken => "game.launch_problem.hint.anticheat_broken",
-                _ => "game.launch_problem.hint.anticheat_runtime",
-            };
-            t_args(key, &[("anticheat", &names.join(", "))])
-        }
-        (LaunchHint::Direct3D12, Some(Detail::ProgramGraphics { dll })) => t_args(
-            "game.launch_problem.hint.direct3d12_program",
-            &[("dll", dll)],
-        ),
-        (LaunchHint::Wined3d, Some(Detail::ProgramGraphics { dll })) => {
-            t_args("game.launch_problem.hint.wined3d_program", &[("dll", dll)])
-        }
-        (LaunchHint::EsyncLimit, Some(Detail::EsyncWithFsync)) => {
-            t("game.launch_problem.hint.esync_fsync")
-        }
-        (LaunchHint::MapCount, Some(Detail::MapCount { current })) => t_args(
-            "game.launch_problem.hint.map_count",
-            &[
-                ("current", &current.to_string()),
-                ("wanted", &MAP_COUNT_WANTED.to_string()),
-            ],
-        ),
-        (LaunchHint::PtraceScope, Some(Detail::PtraceScope { current })) => t_args(
-            "game.launch_problem.hint.ptrace_scope",
-            &[("current", &current.to_string())],
-        ),
-        (LaunchHint::MissingNativeLibrary, Some(Detail::NativeLibraries { libs, .. }))
-            if !libs.is_empty() =>
-        {
-            t_args(
-                "game.launch_problem.hint.missing_native_libs",
-                &[("libs", &libs.join(", "))],
-            )
-        }
-        _ => hint_text(f.hint),
-    }
-}
 
 /// Open the help for a game that just failed to start.
 pub fn open_launch_problem_sheet(
@@ -189,7 +119,7 @@ impl LaunchProblem {
     ) -> Self {
         let b = backend(cx);
         let platform = b.game(&id).and_then(|g| g.installed_platform());
-        let needs_wine = platform.is_some_and(|p| HostPlatform::current().needs_wine(p));
+        let needs_wine = crate::manages_wine(id.runner, platform, HostPlatform::current());
         let wine_select = choice_select(Vec::new(), None, window, cx);
         let subscription = cx.subscribe_in(
             &wine_select,
@@ -430,6 +360,41 @@ impl LaunchProblem {
                 })
                 .detach();
             }
+            Fix::ApplyGamingProfile => {
+                self.fixing = Some(fix.clone());
+                cx.notify();
+                let task = irori_ui::run(cx, async move {
+                    let report = b
+                        .apply_prefix_profile(&id, PROFILE_GAMING_ID, CancellationToken::new())
+                        .await?;
+                    if report.has_failures() && report.installed_count() == 0 {
+                        anyhow::bail!(
+                            "Failed to install Gaming profile components: {}",
+                            report.failed_verbs().join(", ")
+                        );
+                    }
+                    Ok(())
+                });
+                cx.spawn_in(window, async move |this, cx| {
+                    let result = task.await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.fixing = None;
+                        match result {
+                            Ok(()) => this.try_again(window, cx),
+                            Err(e) => {
+                                ops::notify_error(
+                                    window,
+                                    cx,
+                                    t("game.launch_problem.fix.failed"),
+                                    &e,
+                                );
+                                cx.notify();
+                            }
+                        }
+                    });
+                })
+                .detach();
+            }
             Fix::Winetricks(verbs) => {
                 let verbs: Vec<String> = verbs.iter().map(|v| v.to_string()).collect();
                 self.fixing = Some(fix.clone());
@@ -460,29 +425,7 @@ impl LaunchProblem {
     }
 
     fn fix_label(fix: &Fix) -> SharedString {
-        match fix {
-            Fix::Winetricks(verbs) => t_args(
-                "game.launch_problem.fix.winetricks",
-                &[("verbs", &verbs.join(", "))],
-            ),
-            Fix::AntiCheatRuntimes => t("game.launch_problem.fix.anticheat"),
-            Fix::VerifyFiles => t("game.launch_problem.fix.verify"),
-            Fix::ClearTargetExe => t("game.launch_problem.fix.target_exe"),
-            Fix::SteamRuntime => t("game.launch_problem.fix.steam_runtime"),
-            Fix::ProgramSettings => t("game.launch_problem.fix.programs"),
-            Fix::MapCount => t("game.launch_problem.fix.map_count"),
-            Fix::PtraceScope(_) => t("game.launch_problem.fix.ptrace_scope"),
-            Fix::EnableDxvk => t("game.launch_problem.fix.dxvk"),
-            Fix::EnableVkd3d => t("game.launch_problem.fix.vkd3d"),
-            Fix::UseFsync => t("game.launch_problem.fix.fsync"),
-            Fix::StopWineserver => t("game.launch_problem.fix.wineserver"),
-            Fix::VulkanDriver(_) => t("game.launch_problem.fix.vulkan_driver"),
-            Fix::InstallProtontricks(_) => t("game.launch_problem.fix.protontricks"),
-            Fix::NativeLibraryCommand(_) => t("game.launch_problem.fix.native_lib"),
-            Fix::OpenRedistUrl { label, .. } => {
-                t_args("game.launch_problem.fix.redist_url", &[("name", label)])
-            }
-        }
+        format::fix_label(fix)
     }
 
     fn render_fixes(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

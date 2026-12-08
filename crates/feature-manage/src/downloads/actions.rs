@@ -314,6 +314,7 @@ impl DownloadsView {
         let game = current.game.clone();
         let is_install = matches!(current.item.kind, DownloadKind::Install(_));
         let width = window.rem_size() * 34.;
+        let images = self.images.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let keep_id = id.clone();
             let delete_id = id.clone();
@@ -335,6 +336,7 @@ impl DownloadsView {
                 .width(width)
                 .child(
                     h_flex()
+                        .image_cache(images.clone())
                         .items_center()
                         .gap_4()
                         .py_2()

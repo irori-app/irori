@@ -28,7 +28,7 @@ use irori_ui::models;
 
 /// Stores with an entry on the Stores Hub, in display order. Steam is
 /// detected on this computer and also supports optional multi-account sign-in.
-pub(crate) const ACCOUNT_STORES: [Runner; 7] = [
+pub(crate) const ACCOUNT_STORES: [Runner; 8] = [
     Runner::Legendary,
     Runner::Gog,
     Runner::Nile,
@@ -36,6 +36,7 @@ pub(crate) const ACCOUNT_STORES: [Runner; 7] = [
     Runner::Itch,
     Runner::Xbox,
     Runner::Steam,
+    Runner::Psn,
 ];
 
 /// Fixed width of the left source rail, in rem.
@@ -55,7 +56,8 @@ mod xbox_rows;
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
     AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card,
-    connect_steam_one_click, connected_summary_text, set_store_enabled, store_cards, store_icon,
+    connect_steam_one_click, connected_summary_text, set_store_enabled, sort_connected_by_priority,
+    store_cards, store_icon,
 };
 
 /// Master-Detail Stores & Accounts hub view.
@@ -65,6 +67,7 @@ pub struct AccountsView {
     cards: Vec<StoreCard>,
     selected: Option<SourceSelection>,
     importers: HashMap<ExternalLauncher, ImporterProbe>,
+    launcher_paths: irori_core::LauncherPaths,
     importing: HashSet<ExternalLauncher>,
     hidden_open: bool,
     online: bool,
@@ -75,6 +78,11 @@ pub struct AccountsView {
     logging_out: BTreeSet<(Runner, String)>,
     disconnecting: BTreeSet<Runner>,
     steam_ops: Entity<crate::steam_library::SteamLibraryOps>,
+    steam_bottles: Vec<irori_steam::DetectedBottle>,
+    steam_bottle_creating: bool,
+    steam_bottle_opening: bool,
+    steam_bottle_killing: bool,
+    aurelia_ops: Entity<detail::aurelia::AureliaOps>,
     eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
     egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
     xbox_market: Entity<InputState>,
@@ -108,6 +116,10 @@ impl AccountsView {
         crate::i18n::register();
         let m = models(cx).clone();
         let steam_ops = crate::steam_library::steam_library_ops(cx);
+        let aurelia_ops = detail::aurelia::aurelia_ops(cx);
+        if !aurelia_ops.read(cx).checked {
+            detail::aurelia::refresh_discovery(cx);
+        }
         let (eos_overlay, egl_sync) = match epic_tools::epic_store(cx) {
             Some(epic) => (
                 Some(cx.new(|cx| epic_tools::EosOverlayPanel::new(epic.clone(), window, cx))),
@@ -124,11 +136,18 @@ impl AccountsView {
         let mut subscriptions = vec![
             cx.observe(&m.accounts, |this, _, cx| this.rebuild(cx)),
             cx.observe(&m.library, |this, _, cx| this.rebuild(cx)),
-            cx.observe_in(&m.settings, window, |this, _, window, cx| {
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
                 this.sync_xbox_market(window, cx);
+                let next_paths = settings.read(cx).app.launcher_paths.clone();
+                if next_paths != this.launcher_paths {
+                    this.launcher_paths = next_paths;
+                    this.probe_importers(window, cx);
+                }
                 this.rebuild(cx);
+                cx.notify();
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
+            cx.observe(&aurelia_ops, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &xbox_market,
                 window,
@@ -148,6 +167,7 @@ impl AccountsView {
             cards: Vec::new(),
             selected: None,
             importers: HashMap::new(),
+            launcher_paths: m.settings.read(cx).app.launcher_paths.clone(),
             importing: HashSet::new(),
             hidden_open: false,
             online: true,
@@ -157,6 +177,11 @@ impl AccountsView {
             logging_out: BTreeSet::new(),
             disconnecting: BTreeSet::new(),
             steam_ops,
+            steam_bottles: Vec::new(),
+            steam_bottle_creating: false,
+            steam_bottle_opening: false,
+            steam_bottle_killing: false,
+            aurelia_ops,
             eos_overlay,
             egl_sync,
             xbox_market,
@@ -168,7 +193,14 @@ impl AccountsView {
         };
         this.rebuild(cx);
         this.probe_importers(window, cx);
+        if cfg!(target_os = "macos") {
+            this.probe_steam_bottles(window, cx);
+        }
         this
+    }
+
+    pub(crate) fn select_store_runner(&mut self, runner: Runner, cx: &mut Context<Self>) {
+        self.select_source(SourceSelection::Store(runner), cx);
     }
 
     pub(crate) fn header_state(&self) -> AccountsHeaderState {
@@ -194,7 +226,8 @@ impl Render for AccountsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let snapshot = self.cards.clone();
         let app = models(cx).settings.read(cx).app.clone();
-        let primary_store = app.ui.primary_store;
+        let store_priority = app.ui.effective_store_priority();
+        let has_custom_priority = app.ui.has_custom_store_priority();
 
         #[cfg(target_os = "linux")]
         let xbox_live_expired = self.xbox_live.expired.is_some();
@@ -213,20 +246,19 @@ impl Render for AccountsView {
             .collect();
 
         let mut connected_cards = Vec::new();
-        let mut connected_runners = Vec::new();
         let mut available_cards = Vec::new();
         let mut inactive_cards = Vec::new();
 
         for card_data in &snapshot {
             match classify_card(card_data) {
-                AccountSection::Connected => {
-                    connected_runners.push(card_data.runner);
-                    connected_cards.push(card_data.clone());
-                }
+                AccountSection::Connected => connected_cards.push(card_data.clone()),
                 AccountSection::Available => available_cards.push(card_data.clone()),
                 AccountSection::Inactive => inactive_cards.push(card_data.clone()),
             }
         }
+        sort_connected_by_priority(&mut connected_cards, &store_priority);
+        let connected_runners: Vec<Runner> = connected_cards.iter().map(|c| c.runner).collect();
+        let can_reorder_connected = connected_cards.len() > 1;
 
         let mut detected_importers = Vec::new();
         let mut undetected_importers = Vec::new();
@@ -283,15 +315,21 @@ impl Render for AccountsView {
                     .p_2()
                     .gap_1()
                     .when(!connected_cards.is_empty(), |col| {
-                        col.child(Self::render_rail_heading(
-                            t("manage.accounts.section.connected"),
+                        let total = connected_cards.len();
+                        col.child(self.render_connected_rail_heading(
+                            has_custom_priority,
+                            can_reorder_connected,
                             cx,
                         ))
-                        .children(
-                            connected_cards
-                                .iter()
-                                .map(|c| self.render_store_rail_row(c, primary_store, cx)),
-                        )
+                        .children(connected_cards.iter().enumerate().map(|(index, c)| {
+                            let reorder =
+                                can_reorder_connected.then_some(rail::ConnectedReorderCtx {
+                                    index,
+                                    total,
+                                    has_custom: has_custom_priority,
+                                });
+                            self.render_store_rail_row(c, reorder, cx)
+                        }))
                     })
                     .when(!detected_importers.is_empty(), |col| {
                         col.child(Self::render_rail_heading(
@@ -311,7 +349,7 @@ impl Render for AccountsView {
                         .children(
                             available_cards
                                 .iter()
-                                .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                                .map(|c| self.render_store_rail_row(c, None, cx)),
                         )
                     })
                     .when(!wine_statuses.is_empty(), |col| {
@@ -335,7 +373,7 @@ impl Render for AccountsView {
                                 .children(
                                     inactive_cards
                                         .iter()
-                                        .map(|c| self.render_store_rail_row(c, primary_store, cx)),
+                                        .map(|c| self.render_store_rail_row(c, None, cx)),
                                 )
                             })
                             .when(!undetected_importers.is_empty(), |col| {

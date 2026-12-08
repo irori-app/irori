@@ -186,6 +186,9 @@ impl Backend {
     /// games). Never executes anything: surfaced for an explicit 1-click user
     /// action in `Prepare`, `Troubleshooter`, or the game menu.
     pub async fn bundled_redists(&self, id: &GameId) -> Vec<BundledRedist> {
+        if !id.runner.manages_installs() {
+            return Vec::new();
+        }
         let Ok(game) = self.installed_game(id) else {
             return Vec::new();
         };
@@ -229,7 +232,7 @@ impl Backend {
         id: &GameId,
         rel_paths: Vec<PathBuf>,
     ) -> Result<PrepareReport> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         anyhow::ensure!(!rel_paths.is_empty(), "No prerequisites were selected");
         if self.is_running(id) {
             bail!("already running");
@@ -279,6 +282,9 @@ impl Backend {
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
         );
         settings.steam_runtime = launch_steam_runtime(
             id.runner,
@@ -431,7 +437,7 @@ impl Backend {
     /// Prepare `id`'s Wine prefix and store prerequisites without starting the
     /// game (skipping cloud saves, before-launch scripts, mods, and playtime).
     pub async fn prepare_game(&self, id: &GameId, mode: PrepareMode) -> Result<PrepareReport> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         if self.is_running(id) {
             bail!("already running");
         }
@@ -475,6 +481,9 @@ impl Backend {
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
         );
         settings.steam_runtime = launch_steam_runtime(
             id.runner,

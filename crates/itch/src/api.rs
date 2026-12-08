@@ -76,17 +76,31 @@ impl Client {
 
     /// A client for another server (a test server).
     pub fn with_base(base: &str, key: &str) -> Result<Self> {
-        let build = |redirects: reqwest::redirect::Policy| {
-            reqwest::Client::builder()
-                .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
-                .connect_timeout(Duration::from_secs(10))
-                .timeout(Duration::from_secs(60))
-                .redirect(redirects)
-                .build()
-        };
+        static SHARED: std::sync::OnceLock<
+            std::result::Result<(reqwest::Client, reqwest::Client), String>,
+        > = std::sync::OnceLock::new();
+        let (http, no_redirect) = SHARED
+            .get_or_init(|| {
+                let build = |redirects: reqwest::redirect::Policy| {
+                    reqwest::Client::builder()
+                        .user_agent(concat!("Irori/", env!("CARGO_PKG_VERSION")))
+                        .connect_timeout(Duration::from_secs(10))
+                        .timeout(Duration::from_secs(60))
+                        .redirect(redirects)
+                        .build()
+                        .map_err(|e| e.to_string())
+                };
+                Ok((
+                    build(reqwest::redirect::Policy::default())?,
+                    build(reqwest::redirect::Policy::none())?,
+                ))
+            })
+            .as_ref()
+            .map(|(h, n)| (h.clone(), n.clone()))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(Self {
-            http: build(reqwest::redirect::Policy::default())?,
-            no_redirect: build(reqwest::redirect::Policy::none())?,
+            http,
+            no_redirect,
             base: base.trim_end_matches('/').to_string(),
             key: key.trim().to_string(),
         })

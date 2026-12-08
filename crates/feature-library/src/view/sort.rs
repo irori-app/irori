@@ -1,7 +1,7 @@
 //! Sort & Group controls embedded inside the unified Filters & Sort popover.
 //!
 //! Shows the 6 primary sorts, 5 primary groupings, an Asc/Desc toggle, and a
-//! collapsible "More options" drawer holding the remaining 4 sorts and 7
+//! collapsible "More options" drawer holding the remaining 5 sorts and 7
 //! groupings (auto-expanding whenever a secondary sort or grouping is active).
 
 use gpui_kit::assets::IconName;
@@ -11,11 +11,11 @@ use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
-use irori_services::LibrarySort;
+use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 
-use super::look::{active_accent, control_label, toggle_pill};
+use super::look::{Segment, active_accent, control_label, segmented_bar, toggle_pill};
 use crate::filter::{Grouping, ViewFilter};
 use crate::filters_panel::FilterModel;
 
@@ -30,7 +30,8 @@ pub(crate) const PRIMARY_SORTS: [LibrarySort; 6] = [
 ];
 
 /// Secondary sort orders housed inside "More options".
-pub(crate) const SECONDARY_SORTS: [LibrarySort; 4] = [
+pub(crate) const SECONDARY_SORTS: [LibrarySort; 5] = [
+    LibrarySort::RecentActivity,
     LibrarySort::TimesPlayed,
     LibrarySort::Rating,
     LibrarySort::ReleaseDate,
@@ -248,6 +249,43 @@ pub(crate) fn render_organize_section(
             )
     });
 
+    let score_provider = filter.score_provider;
+    let score_provider_bar = (sort == LibrarySort::Score).then(|| {
+        let segments = ScoreProvider::ALL.into_iter().map(|provider| {
+            let model = model.clone();
+            let id = match provider {
+                ScoreProvider::Default => "sort-score-provider-default",
+                ScoreProvider::Metacritic => "sort-score-provider-metacritic",
+                ScoreProvider::OpenCritic => "sort-score-provider-opencritic",
+                ScoreProvider::Igdb => "sort-score-provider-igdb",
+            };
+            Segment::new(
+                id,
+                crate::i18n::score_provider_label(provider).into(),
+                provider == score_provider,
+                move |cx| {
+                    model.update(cx, |m, cx| {
+                        m.update(
+                            |f| {
+                                f.sort = LibrarySort::Score;
+                                f.score_provider = provider;
+                            },
+                            cx,
+                        );
+                    });
+                },
+            )
+        });
+        v_flex()
+            .debug_selector(|| "library-sort-score-provider".into())
+            .w_full()
+            .gap_1()
+            .pt_0p5()
+            .child(control_label(t("library.sort.score_provider.label"), cx))
+            .child(segmented_bar(segments, cx))
+            .into_any_element()
+    });
+
     v_flex()
         .id("library-sort-panel")
         .debug_selector(|| "library-sort-panel".into())
@@ -275,7 +313,8 @@ pub(crate) fn render_organize_section(
                 .w_full()
                 .gap_1p5()
                 .child(control_label(t("library.sort.section.sort_by"), cx))
-                .child(sort_pills(&PRIMARY_SORTS)),
+                .child(sort_pills(&PRIMARY_SORTS))
+                .children(score_provider_bar),
         )
         .child(
             v_flex()
@@ -389,6 +428,7 @@ mod tests {
             LibrarySort::Score,
             LibrarySort::TimesPlayed,
             LibrarySort::Rating,
+            LibrarySort::RecentActivity,
         ] {
             assert!(!sort_is_ascending(desc_natural, false));
             assert!(sort_is_ascending(desc_natural, true));

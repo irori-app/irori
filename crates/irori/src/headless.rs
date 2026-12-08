@@ -40,8 +40,11 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori import-playnite               Import the games and playtime of Playnite (Windows)
   irori refresh                       Refresh every store's library
   irori list [--installed]            List the library
-  irori list --json                   Installed games as JSON: folders, programs,
-                                      Wine prefixes and builds (for other tools)
+  irori list --json [--include-clients]
+                                      Installed games as JSON: folders, programs,
+                                      Wine prefixes, builds and local art paths
+                                      (--include-clients adds Steam and other
+                                      launchers' games)
   irori info <runner>/<app> [--platform windows|linux]
                                       Show download size, languages, DLCs and builds
   irori playtime <runner>/<app>       Show recorded playtime (and GOG's server total)
@@ -58,15 +61,48 @@ pub const HELP: &str = "Commands (run without opening a window):
   irori displays [--json]             Show the displays: modes, HDR and VRR (--json:
                                       for other tools)";
 
+/// Parsed options for `irori list`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct ListArgs {
+    installed: bool,
+    json: bool,
+    include_clients: bool,
+}
+
+fn parse_list_args(args: &[String]) -> std::result::Result<ListArgs, String> {
+    let mut opts = ListArgs::default();
+    for arg in args {
+        match arg.as_str() {
+            "--installed" => opts.installed = true,
+            "--json" => opts.json = true,
+            "--include-clients" => opts.include_clients = true,
+            a if a.starts_with('-') => return Err(format!("unknown option '{a}'")),
+            a => return Err(format!("unexpected argument '{a}'")),
+        }
+    }
+    Ok(opts)
+}
+
 /// Run a headless command. Returns the process exit code.
 pub fn run(args: &[String]) -> Result<i32> {
+    let list_args = if args.first().map(String::as_str) == Some("list") {
+        match parse_list_args(&args[1..]) {
+            Ok(parsed) => Some(parsed),
+            Err(msg) => {
+                eprintln!("irori list: {msg}");
+                return Ok(2);
+            }
+        }
+    } else {
+        None
+    };
     let backend = Backend::start_headless(crate::stores::build)?;
     let rt = backend.runtime();
     rt.block_on(async {
         wait_for_stores(&backend).await;
         match args[0].as_str() {
             "accounts" => accounts(&backend),
-            "import-heroic" => import_heroic(&backend).await,
+            "import-heroic" => Box::pin(import_heroic(&backend)).await,
             "import-lutris" => import_lutris(&backend).await,
             "import-bottles" => {
                 let s =
@@ -93,12 +129,22 @@ pub fn run(args: &[String]) -> Result<i32> {
                 println!("{} games", backend.library().len());
                 Ok(0)
             }
-            "list" if args.iter().any(|a| a == "--json") => {
-                let export = crate::export::collect(&backend).await;
-                println!("{}", serde_json::to_string_pretty(&export)?);
-                Ok(0)
+            "list" => {
+                let opts = list_args.unwrap_or_default();
+                if opts.json {
+                    let export = crate::export::collect(
+                        &backend,
+                        crate::export::CollectOptions {
+                            include_clients: opts.include_clients,
+                        },
+                    )
+                    .await;
+                    println!("{}", serde_json::to_string_pretty(&export)?);
+                    Ok(0)
+                } else {
+                    list(&backend, opts.installed)
+                }
             }
-            "list" => list(&backend, args.iter().any(|a| a == "--installed")),
             "sunshine-sync" => {
                 let report = if args.iter().any(|a| a == "--remove") {
                     backend.remove_from_sunshine().await?
@@ -143,15 +189,36 @@ fn displays_json(report: &irori_services::displays::DisplayReport) -> Result<Str
     Ok(serde_json::to_string_pretty(&value)?)
 }
 
-/// Stores initialise in the background at startup; wait until the first
-/// library build happened.
+/// How long headless commands wait for every store to finish loading from
+/// disk. Exceeds `KEYRING_WAIT` (30 s in `irori-secrets`) so a cold Secret
+/// Service unlock prompt can finish before CLI commands inspect the library.
+const STORE_INIT_TIMEOUT: Duration = Duration::from_secs(35);
+
+/// Stores initialise in the background at startup; wait until every store
+/// has finished loading and the initial library snapshot is built.
 async fn wait_for_stores(backend: &Backend) {
-    for _ in 0..200 {
-        if backend.library().revision > 0 {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+    let timed_out = !backend.wait_until_stores_ready(STORE_INIT_TIMEOUT).await;
+    let errors = backend.store_init_errors();
+    for warning in store_init_warnings(timed_out, &errors) {
+        eprintln!("{warning}");
     }
+}
+
+fn store_init_warnings(timed_out: bool, errors: &[(Runner, String)]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if timed_out {
+        warnings.push(
+            "Warning: timed out waiting for every store to finish loading; the library may be incomplete"
+                .to_string(),
+        );
+    }
+    for (runner, error) in errors {
+        warnings.push(format!(
+            "Warning: {} failed to load ({error}); its games may be missing",
+            runner.store_name()
+        ));
+    }
+    warnings
 }
 
 fn parse_id(s: Option<&String>) -> Result<GameId> {
@@ -288,7 +355,12 @@ async fn import_heroic(backend: &Backend) -> Result<i32> {
         store.init().await?;
     }
     let mut summary = irori_ui::hooks::ImportSummary::default();
-    crate::import::apply_launcher_data(backend, &dir, &mut summary).await?;
+    Box::pin(crate::import::apply_launcher_data(
+        backend,
+        &dir,
+        &mut summary,
+    ))
+    .await?;
     println!(
         "Settings for {} games, {} favourites, {} categories",
         summary.games_with_settings, summary.favourites, summary.categories
@@ -489,7 +561,7 @@ async fn install(backend: &Backend, args: &[String]) -> Result<i32> {
         {
             print!(
                 "\r{} {:>5.1}%  {} / {}  {}/s  eta {}      ",
-                s.kind.label(),
+                progress_label(s.kind, &p),
                 p.percent.unwrap_or(0.0),
                 format_bytes(p.bytes_done.unwrap_or(0)),
                 format_bytes(p.bytes_total.unwrap_or(info.download_size)),
@@ -545,6 +617,16 @@ async fn uninstall(backend: &Backend, args: &[String]) -> Result<i32> {
     Ok(0)
 }
 
+/// Label shown beside CLI download progress; never stays on "Queued" once
+/// bytes are actively arriving.
+fn progress_label(kind: irori_core::StatusKind, p: &irori_core::InstallProgress) -> &'static str {
+    if kind == irori_core::StatusKind::Queued && p.bytes_done.unwrap_or(0) > 0 {
+        "Downloading"
+    } else {
+        kind.label()
+    }
+}
+
 /// The game language matching the interface language (`de` → `de-DE`),
 /// else English, else the store's first.
 fn preferred_language(languages: &[String], ui: &str) -> Option<String> {
@@ -560,81 +642,4 @@ fn preferred_language(languages: &[String], ui: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_steam_shortcut_arguments() {
-        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
-        assert_eq!(steam_shortcut_args(&[]).unwrap(), (false, Vec::new()));
-        assert_eq!(
-            steam_shortcut_args(&args(&["gog/1", "--remove", "epic/Fortnite"])).unwrap(),
-            (
-                true,
-                vec![
-                    GameId::new(Runner::Gog, "1"),
-                    GameId::new(Runner::Legendary, "Fortnite")
-                ]
-            )
-        );
-        assert!(steam_shortcut_args(&args(&["--nope"])).is_err());
-        assert!(steam_shortcut_args(&args(&["gog"])).is_err());
-    }
-
-    #[test]
-    fn syncs_installed_games_steam_doesnt_list() {
-        let game = |runner, app: &str, installed, dlc| {
-            Arc::new(GameInfo {
-                runner: Some(runner),
-                app_name: app.into(),
-                title: app.into(),
-                is_installed: installed,
-                is_dlc: dlc,
-                ..Default::default()
-            })
-        };
-        let games = [
-            game(Runner::Gog, "installed", true, false),
-            game(Runner::Gog, "not-installed", false, false),
-            game(Runner::Gog, "dlc", true, true),
-            game(Runner::Steam, "620", true, false),
-            game(Runner::Sideload, "locked", true, false),
-        ];
-        let picked = steam_shortcut_games(&games, |id| id.app_name.as_ref() == "locked");
-        let names: Vec<&str> = picked.iter().map(|g| g.app_name.as_str()).collect();
-        assert_eq!(names, ["installed"]);
-    }
-
-    #[test]
-    fn displays_json_is_versioned() {
-        use irori_services::displays::{Display, DisplayReport};
-        let report = DisplayReport {
-            displays: vec![Display {
-                connector: "DP-1".into(),
-                enabled: true,
-                vrr_on: Some(true),
-                vrr_range: Some((48, 144)),
-                ..Default::default()
-            }],
-            source: "kscreen-doctor".into(),
-            lists_modes: true,
-        };
-        let json: serde_json::Value =
-            serde_json::from_str(&displays_json(&report).unwrap()).unwrap();
-        assert_eq!(json["version"], 1);
-        assert_eq!(json["source"], "kscreen-doctor");
-        assert_eq!(json["displays"][0]["vrr_on"], true);
-        assert_eq!(json["displays"][0]["vrr_range"][1], 144);
-    }
-
-    #[test]
-    fn picks_ui_language_then_english() {
-        let langs: Vec<String> = ["ja-JP", "de-DE", "en-US"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(preferred_language(&langs, "de").as_deref(), Some("de-DE"));
-        assert_eq!(preferred_language(&langs, "fr").as_deref(), Some("en-US"));
-        assert_eq!(preferred_language(&[], "fr"), None);
-    }
-}
+mod tests;

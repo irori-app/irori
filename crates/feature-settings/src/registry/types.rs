@@ -27,6 +27,8 @@ pub enum CustomKind {
     HiddenGpu,
     /// Release picker of a tool installed into Wine prefixes.
     ToolVersion(DxTool),
+    /// Release picker for DXMT (`3Shain/dxmt`) builtin releases on macOS.
+    DxmtVersion,
     /// Base font size slider (interface zoom).
     FontSize,
     /// Accent colour picker, with the theme's or system's accent as default.
@@ -43,6 +45,8 @@ pub enum CustomKind {
     TrayIcon,
     /// Per-game controller remap profile selector (follow global / off / named profile).
     ControllerProfile,
+    /// Winetricks prefix profile selector (`None | Gaming | Custom…`).
+    PrefixProfile,
 }
 
 /// Rows rendered by a self-contained panel (status plus actions) instead of
@@ -100,6 +104,10 @@ pub enum PanelKind {
     LibraryLookShortcut,
     /// Toggle chips controlling which extra details appear on achievement unlock cards.
     AchievementDetails,
+    /// Windows sandbox status badge and 1-click setup or removal controls.
+    WindowsSandbox,
+    /// Per-store default sandbox isolation settings (`iroriStoreSandbox`).
+    StoreSandbox,
 }
 
 /// One-shot maintenance commands listed alongside fields.
@@ -411,6 +419,8 @@ impl FieldSpec {
                 | "iroriCrossoverBottlesPath"
                 | "iroriRosetta"
                 | "iroriMetalFxDlss"
+                | "iroriUseDxmt"
+                | "iroriDxmtVersion"
         );
         if mac_only && host != HostPlatform::Mac {
             return false;
@@ -418,8 +428,14 @@ impl FieldSpec {
         // Windows' own graphics preference stands in for the card chooser
         // there, which only Linux can apply.
         match self.path {
-            "iroriWindowsGpu" | "iroriHideGpu" | "iroriOverlay.backStart" => {
+            "iroriWindowsGpu"
+            | "iroriHideGpu"
+            | "iroriOverlay.backStart"
+            | "panel.windows-sandbox" => {
                 return host == HostPlatform::Windows;
+            }
+            "iroriSandbox.noNetwork" | "iroriSandbox.noHome" | "panel.store-sandbox" => {
+                return matches!(host, HostPlatform::Linux | HostPlatform::Windows);
             }
             "iroriOverlay.screenshotKey" => return host != HostPlatform::Linux,
             "iroriGpu" if host == HostPlatform::Windows => return false,
@@ -494,8 +510,6 @@ impl FieldSpec {
                     | "iroriProtonCpuLevel"
                     | "showValveProton"
                     | "iroriShaderCacheSize"
-                    | "iroriSandbox.noNetwork"
-                    | "iroriSandbox.noHome"
                     | "iroriSteamOverlay"
             )
         {

@@ -16,6 +16,8 @@ use crate::util;
 
 /// Key in Irori's entries that identifies the game (`runner/app_name`).
 const GAME_KEY: &str = "X-Irori-Game";
+/// File name of the Nexus Mods (`nxm://`) handler entry.
+pub const NXM_HANDLER_FILE: &str = "irori-nxm.desktop";
 /// File name of the URL handler entry.
 pub const URL_HANDLER_FILE: &str = "irori-url-handler.desktop";
 /// File name of the entry that opens Windows programs.
@@ -33,15 +35,10 @@ pub const WINDOWS_FILE_TYPES: &[&str] = &[
     "text/x-ms-regedit",
 ];
 
-/// `~/.local/share/applications`.
+/// Host `~/.local/share/applications` (escapes Flatpak's sandboxed
+/// `XDG_DATA_HOME` so entries appear in the desktop application menu).
 pub fn applications_dir() -> PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| {
-            dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("/"))
-                .join(".local/share")
-        })
-        .join("applications")
+    irori_core::host::host_applications_dir()
 }
 
 /// The XDG desktop directory, when the user has one.
@@ -121,6 +118,19 @@ pub fn game_entry(game: &GameInfo, launcher: &LauncherCommand, icon: Option<&Pat
         escape_value(&super::launch_target(&id))
     ));
     s
+}
+
+/// Content of the `x-scheme-handler/nxm` entry.
+pub fn nxm_handler_entry(launcher: &LauncherCommand) -> String {
+    let mut exec: Vec<String> = std::iter::once(launcher.program.as_str())
+        .chain(launcher.prefix_args.iter().map(String::as_str))
+        .map(exec_arg)
+        .collect();
+    exec.push("%u".into());
+    format!(
+        "[Desktop Entry]\nType=Application\nName=Irori (Nexus Mods links)\nExec={}\nNoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/nxm;\n",
+        exec.join(" ")
+    )
 }
 
 /// Content of the `x-scheme-handler/irori` entry.
@@ -219,6 +229,17 @@ pub struct CreatedEntries {
     pub menu: Option<PathBuf>,
 }
 
+/// Opportunistically refresh the desktop entry cache in `dir` on the host.
+async fn refresh_desktop_database(dir: &Path) {
+    let spec =
+        irori_core::host::command(CommandSpec::new("update-desktop-database").arg(dir.as_os_str()));
+    match irori_core::process::run(&spec, RunOptions::default()).await {
+        Ok(r) if r.success() => {}
+        Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),
+        Err(e) => tracing::debug!("{spec} unavailable: {e:#}"),
+    }
+}
+
 /// Write the requested entries for a game and record them.
 pub async fn create(
     game: &GameInfo,
@@ -243,15 +264,20 @@ pub async fn create(
         write_entry(&path, &content, true).await?;
         created.desktop = Some(path);
     }
-    let _guard = MANIFEST_LOCK.lock().await;
-    let mut manifest = read_manifest().await;
-    let files = manifest.games.entry(game.id().key()).or_default();
-    for p in [&created.desktop, &created.menu].into_iter().flatten() {
-        if !files.contains(p) {
-            files.push(p.clone());
+    {
+        let _guard = MANIFEST_LOCK.lock().await;
+        let mut manifest = read_manifest().await;
+        let files = manifest.games.entry(game.id().key()).or_default();
+        for p in [&created.desktop, &created.menu].into_iter().flatten() {
+            if !files.contains(p) {
+                files.push(p.clone());
+            }
         }
+        write_manifest(&manifest).await?;
     }
-    write_manifest(&manifest).await?;
+    if created.menu.is_some() {
+        refresh_desktop_database(&applications_dir()).await;
+    }
     Ok(created)
 }
 
@@ -261,27 +287,34 @@ pub async fn create(
 pub async fn remove(game: &GameInfo) -> Result<Vec<PathBuf>> {
     let id = game.id();
     let target = super::launch_target(&id);
-    let _guard = MANIFEST_LOCK.lock().await;
-    let mut manifest = read_manifest().await;
-    let mut candidates = manifest.games.remove(&id.key()).unwrap_or_default();
-    candidates.push(menu_file(&id));
-    if let Some(dir) = desktop_dir() {
-        candidates.push(desktop_target(&dir, game).await);
-    }
-    let mut removed = Vec::new();
-    for path in candidates {
-        let Ok(content) = tokio::fs::read_to_string(&path).await else {
-            continue;
-        };
-        if entry_game(&content) != Some(target.as_str()) {
-            continue;
+    let apps_dir = applications_dir();
+    let removed = {
+        let _guard = MANIFEST_LOCK.lock().await;
+        let mut manifest = read_manifest().await;
+        let mut candidates = manifest.games.remove(&id.key()).unwrap_or_default();
+        candidates.push(menu_file(&id));
+        if let Some(dir) = desktop_dir() {
+            candidates.push(desktop_target(&dir, game).await);
         }
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => removed.push(path),
-            Err(e) => tracing::warn!("removing {}: {e}", path.display()),
+        let mut removed = Vec::new();
+        for path in candidates {
+            let Ok(content) = tokio::fs::read_to_string(&path).await else {
+                continue;
+            };
+            if entry_game(&content) != Some(target.as_str()) {
+                continue;
+            }
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => removed.push(path),
+                Err(e) => tracing::warn!("removing {}: {e}", path.display()),
+            }
         }
+        write_manifest(&manifest).await?;
+        removed
+    };
+    if removed.iter().any(|p| p.starts_with(&apps_dir)) {
+        refresh_desktop_database(&apps_dir).await;
     }
-    write_manifest(&manifest).await?;
     Ok(removed)
 }
 
@@ -310,17 +343,17 @@ pub async fn register_url_scheme(launcher: &LauncherCommand) -> Result<()> {
         return Ok(());
     }
     write_entry(&path, &content, false).await?;
-    let tools = [
-        CommandSpec::new("xdg-mime").args(["default", URL_HANDLER_FILE, "x-scheme-handler/irori"]),
-        CommandSpec::new("update-desktop-database").arg(dir.as_os_str()),
-    ];
-    for spec in &tools {
-        match irori_core::process::run(spec, RunOptions::default()).await {
-            Ok(r) if r.success() => {}
-            Ok(r) => tracing::debug!("{spec} failed: {}", r.error_summary()),
-            Err(e) => tracing::debug!("{spec} unavailable: {e:#}"),
-        }
+    let xdg_mime = irori_core::host::command(CommandSpec::new("xdg-mime").args([
+        "default",
+        URL_HANDLER_FILE,
+        "x-scheme-handler/irori",
+    ]));
+    match irori_core::process::run(&xdg_mime, RunOptions::default()).await {
+        Ok(r) if r.success() => {}
+        Ok(r) => tracing::debug!("{xdg_mime} failed: {}", r.error_summary()),
+        Err(e) => tracing::debug!("{xdg_mime} unavailable: {e:#}"),
     }
+    refresh_desktop_database(&dir).await;
     Ok(())
 }
 
@@ -332,21 +365,74 @@ pub async fn register_windows_files(launcher: &LauncherCommand) -> Result<()> {
     let dir = applications_dir();
     let path = dir.join(WINDOWS_FILES_HANDLER_FILE);
     write_entry(&path, &windows_files_entry(launcher), false).await?;
-    let default = CommandSpec::new("xdg-mime")
-        .args(["default", WINDOWS_FILES_HANDLER_FILE])
-        .args(WINDOWS_FILE_TYPES.iter().copied());
+    let default = irori_core::host::command(
+        CommandSpec::new("xdg-mime")
+            .args(["default", WINDOWS_FILES_HANDLER_FILE])
+            .args(WINDOWS_FILE_TYPES.iter().copied()),
+    );
     irori_core::process::run(&default, RunOptions::default())
         .await
         .context("xdg-mime was not found")?
         .check()
         .context("the desktop did not accept Irori as the program for Windows files")?;
-    let database = CommandSpec::new("update-desktop-database").arg(dir.as_os_str());
-    match irori_core::process::run(&database, RunOptions::default()).await {
-        Ok(r) if r.success() => {}
-        Ok(r) => tracing::debug!("{database} failed: {}", r.error_summary()),
-        Err(e) => tracing::debug!("{database} unavailable: {e:#}"),
-    }
+    refresh_desktop_database(&dir).await;
     Ok(())
+}
+
+/// Extract the `Exec=` value from a `.desktop` entry.
+fn desktop_exec_line(content: &str) -> Option<&str> {
+    content
+        .lines()
+        .find_map(|line| line.strip_prefix("Exec="))
+        .map(str::trim)
+}
+
+/// Refresh existing Irori handler `.desktop` entries inside `dir` when their
+/// `Exec=` line points to a stale, `/nix/store/`, or different launcher than
+/// `launcher`. Never creates entries that do not already exist on disk, and
+/// leaves already-matching entries untouched. Returns the number rewritten.
+pub async fn refresh_handler_entries_in(dir: &Path, launcher: &LauncherCommand) -> usize {
+    let handlers: [(&str, String); 3] = [
+        (NXM_HANDLER_FILE, nxm_handler_entry(launcher)),
+        (URL_HANDLER_FILE, url_handler_entry(launcher)),
+        (WINDOWS_FILES_HANDLER_FILE, windows_files_entry(launcher)),
+    ];
+    let mut rewritten = 0usize;
+    for (file_name, expected) in handlers {
+        let path = dir.join(file_name);
+        let Ok(existing) = tokio::fs::read_to_string(&path).await else {
+            continue;
+        };
+        let (Some(existing_exec), Some(expected_exec)) =
+            (desktop_exec_line(&existing), desktop_exec_line(&expected))
+        else {
+            continue;
+        };
+        if existing_exec == expected_exec {
+            continue;
+        }
+        match write_entry(&path, &expected, false).await {
+            Ok(()) => rewritten += 1,
+            Err(e) => tracing::warn!("refreshing {}: {e:#}", path.display()),
+        }
+    }
+    rewritten
+}
+
+/// Refresh existing Irori handler `.desktop` entries in the user's
+/// `applications/` folder, updating the desktop database if any changed.
+pub async fn refresh_handler_entries(launcher: &LauncherCommand) -> usize {
+    let dir = applications_dir();
+    let rewritten = refresh_handler_entries_in(&dir, launcher).await;
+    if rewritten > 0 {
+        let database = CommandSpec::new("update-desktop-database").arg(dir.as_os_str());
+        match irori_core::process::run(&database, RunOptions::default()).await {
+            Ok(r) if r.success() => {}
+            Ok(r) => tracing::debug!("{database} failed: {}", r.error_summary()),
+            Err(e) => tracing::debug!("{database} unavailable: {e:#}"),
+        }
+    }
+    rewritten
 }
 
 #[cfg(test)]
@@ -441,5 +527,70 @@ mod tests {
     fn menu_file_is_stable() {
         let p = menu_file(&GameId::new(Runner::Sideload, "my app/x"));
         assert!(p.ends_with("irori-sideload-my_app_x.desktop"));
+    }
+
+    #[test]
+    fn nxm_handler_content_supports_stable_and_flatpak_launchers() {
+        let nix = LauncherCommand {
+            program: "irori".into(),
+            prefix_args: vec![],
+            working_dir: "/home/u".into(),
+        };
+        let entry = nxm_handler_entry(&nix);
+        assert!(entry.contains("Exec=irori %u\n"), "{entry}");
+        assert!(entry.contains("MimeType=x-scheme-handler/nxm;\n"));
+
+        let flatpak = LauncherCommand {
+            program: "flatpak".into(),
+            prefix_args: vec!["run".into(), "app.irori.Irori".into()],
+            working_dir: "/home/u".into(),
+        };
+        assert!(nxm_handler_entry(&flatpak).contains("Exec=flatpak run app.irori.Irori %u\n"));
+    }
+
+    #[tokio::test]
+    async fn refresh_handler_entries_rewrites_stale_nix_paths_without_creating_missing_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let launcher = LauncherCommand {
+            program: "irori".into(),
+            prefix_args: vec![],
+            working_dir: "/home/u".into(),
+        };
+
+        // Nothing exists yet: creates nothing.
+        assert_eq!(refresh_handler_entries_in(dir.path(), &launcher).await, 0);
+        assert!(!dir.path().join(NXM_HANDLER_FILE).exists());
+        assert!(!dir.path().join(URL_HANDLER_FILE).exists());
+        assert!(!dir.path().join(WINDOWS_FILES_HANDLER_FILE).exists());
+
+        // Write stale Nix store entries for nxm and url-handler, leave windows-files absent.
+        let stale_nxm = "[Desktop Entry]\nType=Application\nName=Irori (Nexus Mods links)\n\
+                         Exec=/nix/store/abc-irori-unwrapped-1.5.0/bin/.irori-wrapped %u\n\
+                         NoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/nxm;\n";
+        let stale_url = "[Desktop Entry]\nType=Application\nName=Irori\n\
+                         Exec=/nix/store/abc-irori-unwrapped-1.5.0/bin/.irori-wrapped %u\n\
+                         Terminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/irori;\n";
+        std::fs::write(dir.path().join(NXM_HANDLER_FILE), stale_nxm).unwrap();
+        std::fs::write(dir.path().join(URL_HANDLER_FILE), stale_url).unwrap();
+
+        assert_eq!(refresh_handler_entries_in(dir.path(), &launcher).await, 2);
+        let nxm = std::fs::read_to_string(dir.path().join(NXM_HANDLER_FILE)).unwrap();
+        let url = std::fs::read_to_string(dir.path().join(URL_HANDLER_FILE)).unwrap();
+        assert!(nxm.contains("Exec=irori %u\n"), "{nxm}");
+        assert!(!nxm.contains("/nix/store/"), "{nxm}");
+        assert!(url.contains("Exec=irori %u\n"), "{url}");
+        assert!(!url.contains("/nix/store/"), "{url}");
+        assert!(!dir.path().join(WINDOWS_FILES_HANDLER_FILE).exists());
+
+        // Second pass does nothing when Exec already matches.
+        assert_eq!(refresh_handler_entries_in(dir.path(), &launcher).await, 0);
+
+        // Stale windows-files entry is also refreshed when present.
+        let stale_win = "[Desktop Entry]\nType=Application\nName=Irori\n\
+                         Exec=/old/missing/irori %f\nIcon=irori\nTerminal=false\nNoDisplay=true\n";
+        std::fs::write(dir.path().join(WINDOWS_FILES_HANDLER_FILE), stale_win).unwrap();
+        assert_eq!(refresh_handler_entries_in(dir.path(), &launcher).await, 1);
+        let win = std::fs::read_to_string(dir.path().join(WINDOWS_FILES_HANDLER_FILE)).unwrap();
+        assert!(win.contains("Exec=irori %f\n"), "{win}");
     }
 }

@@ -18,23 +18,87 @@ const NATIVE: &str = "Linux-Native";
 
 /// Where the game lists of each Faugus Launcher installation are.
 pub fn discover() -> Vec<PathBuf> {
+    discover_with(None)
+}
+
+/// Like [`discover`], using a user-selected custom folder or `games.json` file
+/// when provided.
+pub fn discover_with(custom: Option<&Path>) -> Vec<PathBuf> {
+    if let Some(custom) = custom {
+        return resolve_custom(custom).into_iter().collect();
+    }
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
     };
-    games_files(&home, &xdg(&home, "XDG_CONFIG_HOME", ".config"))
+    games_files_with(
+        &home,
+        &xdg(&home, "XDG_CONFIG_HOME", ".config"),
+        &xdg(&home, "XDG_DATA_HOME", ".local/share"),
+    )
+}
+
+/// Resolve a user-selected Faugus Launcher folder or `games.json` file.
+/// Accepts `games.json` directly, a folder containing `games.json`, a parent
+/// containing `faugus-launcher/games.json`, or a Flatpak root containing
+/// `config/faugus-launcher/games.json` or `data/faugus-launcher/games.json`.
+/// Validates that the file parses as a JSON array so unrelated files are
+/// rejected.
+pub fn resolve_custom(path: &Path) -> Option<PathBuf> {
+    let candidates: Vec<PathBuf> = if path.is_file() {
+        let is_games_json = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("games.json"));
+        if is_games_json {
+            vec![path.to_path_buf()]
+        } else {
+            Vec::new()
+        }
+    } else {
+        vec![
+            path.join("games.json"),
+            path.join("faugus-launcher/games.json"),
+            path.join("config/faugus-launcher/games.json"),
+            path.join("data/faugus-launcher/games.json"),
+        ]
+    };
+    candidates.into_iter().find(|p| is_faugus_games_file(p))
+}
+
+fn is_faugus_games_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    std::fs::read(path)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
+        .is_some_and(|v| v.is_array())
 }
 
 /// The game lists under `home`, the native one in `config`.
 pub fn games_files(home: &Path, config: &Path) -> Vec<PathBuf> {
-    [
+    games_files_with(home, config, &home.join(".local/share"))
+}
+
+/// The game lists under `home`, checking both XDG-configured and default host
+/// config/data folders plus the Flatpak sandbox (deduplicated).
+pub fn games_files_with(home: &Path, config: &Path, data: &Path) -> Vec<PathBuf> {
+    let flatpak = home.join(".var/app").join(FLATPAK_ID);
+    let raw = [
         config.join("faugus-launcher/games.json"),
-        home.join(".var/app")
-            .join(FLATPAK_ID)
-            .join("config/faugus-launcher/games.json"),
-    ]
-    .into_iter()
-    .filter(|p| p.is_file())
-    .collect()
+        home.join(".config/faugus-launcher/games.json"),
+        data.join("faugus-launcher/games.json"),
+        home.join(".local/share/faugus-launcher/games.json"),
+        flatpak.join("config/faugus-launcher/games.json"),
+        flatpak.join("data/faugus-launcher/games.json"),
+    ];
+    let mut found = Vec::new();
+    for path in raw {
+        if path.is_file() && !found.contains(&path) {
+            found.push(path);
+        }
+    }
+    found
 }
 
 /// Text of a field that Faugus writes as a string (or leaves out).
@@ -45,8 +109,24 @@ fn text(game: &Value, key: &str) -> String {
     }
 }
 
+fn expand_tilde(raw: &str, home: Option<&Path>) -> PathBuf {
+    if let Some(home) = home {
+        if raw == "~" {
+            return home.to_path_buf();
+        }
+        if let Some(rest) = raw.strip_prefix("~/") {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
 /// Everything one `games.json` would import.
 pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
+    plan_with_home(games_file, dirs::home_dir().as_deref())
+}
+
+fn plan_with_home(games_file: &Path, home: Option<&Path>) -> Result<LutrisPlan> {
     let raw = std::fs::read_to_string(games_file)
         .with_context(|| format!("reading {}", games_file.display()))?;
     let list: Vec<Value> = serde_json::from_str(&raw)
@@ -64,8 +144,20 @@ pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
         // before the game; "game_arguments" go after it.
         let launch = text(game, "launch_arguments");
         let mut env = env_words(&launch);
-        for toggle in ["mangohud", "gamemode", "disable_hidraw"] {
-            env.extend(env_words(&text(game, toggle)));
+        for (toggle, bool_var) in [
+            ("mangohud", Some("MANGOHUD")),
+            ("gamemode", None),
+            ("disable_hidraw", Some("PROTON_DISABLE_HIDRAW")),
+        ] {
+            match game.get(toggle) {
+                Some(Value::Bool(true)) => {
+                    if let Some(var) = bool_var {
+                        env.insert(var.to_string(), "1".to_string());
+                    }
+                }
+                Some(Value::String(s)) => env.extend(env_words(s.trim())),
+                _ => {}
+            }
         }
         // Anything else there wraps the game (Faugus's own tools) and is not
         // the game's.
@@ -76,7 +168,7 @@ pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
                 .collect::<Vec<_>>()
                 .join(" ")
         });
-        let exe = PathBuf::from(&path);
+        let exe = expand_tilde(&path, home);
         let kind = if path.is_empty() {
             ImportKind::Skipped {
                 reason: SkipReason::MissingEntryPoint,
@@ -102,7 +194,7 @@ pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
                 working_dir: exe.parent().map(Path::to_path_buf),
                 exe,
                 args,
-                prefix: (!prefix.is_empty()).then(|| PathBuf::from(prefix)),
+                prefix: (!prefix.is_empty()).then(|| expand_tilde(&prefix, home)),
                 wine_version: (!runner.is_empty()).then(|| runner.clone()),
                 arch: None,
                 env,
@@ -117,7 +209,9 @@ pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
         );
         planned.hidden = matches!(game.get("hidden"), Some(Value::Bool(true)));
         planned.favourite = matches!(game.get("favorite"), Some(Value::Bool(true)));
-        planned.cover = Some(PathBuf::from(text(game, "banner")))
+        let banner = text(game, "banner");
+        planned.cover = (!banner.is_empty())
+            .then(|| expand_tilde(&banner, home))
             .filter(|p| p.is_absolute() && p.is_file() && is_portrait(p));
         out.games.push(planned);
     }
@@ -225,5 +319,78 @@ mod tests {
         let file = dir.path().join("games.json");
         std::fs::write(&file, "{\"not\": \"a list\"}").unwrap();
         assert!(plan(&file).is_err());
+    }
+
+    #[test]
+    fn discovers_host_config_when_xdg_points_elsewhere_and_supports_custom_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let sandbox_cfg = home.join(".var/app/app.irori.Irori/config");
+        let sandbox_data = home.join(".var/app/app.irori.Irori/data");
+        let host_file = home.join(".config/faugus-launcher/games.json");
+        let data_file = home.join(".local/share/faugus-launcher/games.json");
+        std::fs::create_dir_all(host_file.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(data_file.parent().unwrap()).unwrap();
+        std::fs::write(&host_file, "[]").unwrap();
+        std::fs::write(&data_file, "[]").unwrap();
+
+        let found = games_files_with(home, &sandbox_cfg, &sandbox_data);
+        assert_eq!(found, vec![host_file.clone(), data_file]);
+
+        let custom_dir = home.join("disk2/my-faugus");
+        let custom_file = custom_dir.join("games.json");
+        std::fs::create_dir_all(&custom_dir).unwrap();
+        std::fs::write(&custom_file, "[]").unwrap();
+        assert_eq!(resolve_custom(&custom_dir), Some(custom_file.clone()));
+        assert_eq!(resolve_custom(&custom_file), Some(custom_file.clone()));
+        assert_eq!(discover_with(Some(&custom_dir)), vec![custom_file]);
+
+        // Non-array JSON is rejected as a Faugus game list.
+        let bad = home.join("bad");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("games.json"), "{}").unwrap();
+        assert_eq!(resolve_custom(&bad), None);
+    }
+
+    #[test]
+    fn expands_tilde_paths_and_boolean_toggles() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let exe = home.join("Games/Hollow/Hollow.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "").unwrap();
+        let file = home.join("games.json");
+        let list = serde_json::json!([
+            {
+                "gameid": "hollow",
+                "title": "Hollow",
+                "path": "~/Games/Hollow/Hollow.exe",
+                "prefix": "~/Faugus/hollow",
+                "mangohud": true,
+                "disable_hidraw": true,
+                "runner": "GE-Proton"
+            }
+        ]);
+        std::fs::write(&file, list.to_string()).unwrap();
+
+        let planned = plan_with_home(&file, Some(home)).unwrap();
+        assert_eq!(planned.games.len(), 1);
+        match &planned.games[0].kind {
+            ImportKind::Windows {
+                exe: found_exe,
+                prefix,
+                env,
+                ..
+            } => {
+                assert_eq!(found_exe, &exe);
+                assert_eq!(prefix.as_deref(), Some(&*home.join("Faugus/hollow")));
+                assert_eq!(env.get("MANGOHUD").map(String::as_str), Some("1"));
+                assert_eq!(
+                    env.get("PROTON_DISABLE_HIDRAW").map(String::as_str),
+                    Some("1")
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
     }
 }

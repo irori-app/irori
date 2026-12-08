@@ -190,6 +190,14 @@ pub enum ClientAction {
 pub trait Store: Send + Sync + 'static {
     fn runner(&self) -> Runner;
 
+    /// Whether this store installs, updates, repairs, and removes games itself
+    /// right now. Defaults to `self.runner().manages_installs()`, and may
+    /// vary dynamically (for example Steam when optional Aurelia support is
+    /// enabled and available).
+    fn manages_installs(&self) -> bool {
+        self.runner().manages_installs()
+    }
+
     /// Load cached catalogue and credentials from disk. No network; must be fast
     /// because it gates the first library render.
     async fn init(&self) -> Result<()>;
@@ -286,6 +294,13 @@ pub trait Store: Send + Sync + 'static {
     /// is otherwise cached.
     async fn refresh(&self, full: bool) -> Result<()>;
 
+    /// Re-read local installation state from disk without hitting the network
+    /// (for example after returning from an external client such as Steam).
+    /// Returns `Ok(true)` when the store's library changed.
+    async fn rescan_local(&self) -> Result<bool> {
+        Ok(false)
+    }
+
     /// All library entries (DLCs included, flagged with `is_dlc`).
     fn games(&self) -> Vec<Arc<GameInfo>>;
 
@@ -360,6 +375,13 @@ pub trait Store: Send + Sync + 'static {
             "{} has no client to hand this to",
             self.runner().store_name()
         )
+    }
+
+    /// Ask a store's Windows bottle client (such as a configured macOS Windows
+    /// Steam bottle) to install `app_name` regardless of native platform
+    /// support.
+    async fn install_in_bottle(&self, _app_name: &str) -> Result<()> {
+        bail!("Not supported")
     }
 
     /// Whether the installed files are present (e.g. external drive mounted).
@@ -465,6 +487,12 @@ pub trait Store: Send + Sync + 'static {
     /// Services keep the later of this and Irori's own last session.
     async fn remote_last_played(&self) -> Result<std::collections::HashMap<String, String>> {
         Ok(std::collections::HashMap::new())
+    }
+
+    /// Number of times `app_name` was played according to the store (e.g.
+    /// PlayStation Network's `playCount`), or `None` when not tracked.
+    fn remote_play_count(&self, _app_name: &str) -> Option<u32> {
+        None
     }
 
     /// Files offered beside the game: offline installers, patches and

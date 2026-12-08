@@ -27,8 +27,6 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use irori_core::{AppSettings, GameId, GameInfo, InstalledInfo, Runner};
 
-use crate::util;
-
 /// Which shortcut targets to create.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ShortcutTargets {
@@ -57,38 +55,25 @@ pub struct LauncherCommand {
     pub working_dir: PathBuf,
 }
 
+impl From<irori_core::host::ExternalCommand> for LauncherCommand {
+    fn from(cmd: irori_core::host::ExternalCommand) -> Self {
+        Self {
+            program: cmd.program,
+            prefix_args: cmd.args,
+            working_dir: cmd
+                .working_dir
+                .or_else(dirs::home_dir)
+                .unwrap_or_else(|| PathBuf::from("/")),
+        }
+    }
+}
+
 impl LauncherCommand {
-    /// Detect how this process was started: Flatpak (`flatpak run $FLATPAK_ID`),
-    /// AppImage (`$APPIMAGE`), else the current executable (falling back to
-    /// `irori` on `PATH`).
+    /// Detect how this process should be launched externally: Flatpak
+    /// (`flatpak run $FLATPAK_ID`), AppImage (`$APPIMAGE`), `IRORI_LAUNCHER`,
+    /// `irori` on NixOS or when matching `PATH`, else the current executable.
     pub fn detect() -> Self {
-        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        if let Some(id) = util::env_nonempty("FLATPAK_ID") {
-            return Self {
-                program: "flatpak".into(),
-                prefix_args: vec!["run".into(), id],
-                working_dir: home,
-            };
-        }
-        let exe = util::env_nonempty("APPIMAGE")
-            .map(PathBuf::from)
-            .or_else(|| std::env::current_exe().ok())
-            .filter(|p| {
-                p.file_name()
-                    .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("irori"))
-            });
-        match exe {
-            Some(exe) => Self {
-                working_dir: exe.parent().map(PathBuf::from).unwrap_or(home),
-                program: exe.to_string_lossy().into_owned(),
-                prefix_args: vec![],
-            },
-            None => Self {
-                program: "irori".into(),
-                prefix_args: vec![],
-                working_dir: home,
-            },
-        }
+        irori_core::host::ExternalCommand::detect_or_default().into()
     }
 
     /// Full argument list (program first) that launches `id`, or opens the
@@ -472,6 +457,30 @@ mod tests {
         assert_eq!(
             l.launch_args(&GameId::new(Runner::Zoom, "42")),
             ["flatpak", "run", "x.Irori", "--launch", "zoom/42"]
+        );
+    }
+
+    #[test]
+    fn nixos_launcher_command_never_uses_nix_store_path() {
+        let resolved = irori_core::host::resolve_external_command(
+            None,
+            None,
+            None,
+            Some(Path::new(
+                "/nix/store/abcdef-irori-unwrapped-1.5.0/bin/.irori-wrapped",
+            )),
+            None,
+            Some(Path::new("/home/u")),
+            true,
+        )
+        .unwrap();
+        let launcher = LauncherCommand::from(resolved);
+        assert_eq!(launcher.program, "irori");
+        assert!(launcher.prefix_args.is_empty());
+        assert_eq!(launcher.working_dir, PathBuf::from("/home/u"));
+        assert_eq!(
+            launcher.launch_args(&GameId::new(Runner::Gog, "42")),
+            ["irori", "--launch", "gog/42"]
         );
     }
 }

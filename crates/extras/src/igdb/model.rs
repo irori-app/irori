@@ -426,10 +426,14 @@ pub fn fill_extra(info: &mut ExtraInfo, game: &IgdbGame) -> bool {
         info.note_source(SOURCE_NAME);
     }
     // A score names its own source, so it doesn't make the page IGDB's.
-    if info.score.is_none() {
-        info.score = game
-            .critic_rating
-            .and_then(|r| CriticScore::new(SOURCE_NAME, f64::from(r)));
+    if let Some(rating) = game
+        .critic_rating
+        .and_then(irori_core::ReviewScores::normalize)
+    {
+        info.scores.igdb = Some(rating);
+        if info.score.is_none() {
+            info.score = CriticScore::new(SOURCE_NAME, f64::from(rating));
+        }
     }
     filled
 }
@@ -635,5 +639,28 @@ mod tests {
         let mut empty = ExtraInfo::default();
         assert!(fill_extra(&mut empty, &igdb));
         assert_eq!(empty.description.as_deref(), Some("From IGDB"));
+    }
+
+    #[test]
+    fn fill_extra_records_igdb_score_even_when_store_score_exists() {
+        let igdb = IgdbGame {
+            critic_rating: Some(88),
+            ..Default::default()
+        };
+        let mut store = ExtraInfo {
+            score: CriticScore::new("Metacritic", 92.0),
+            ..Default::default()
+        };
+        fill_extra(&mut store, &igdb);
+        // Existing Metacritic score stays intact while IGDB score is also recorded.
+        assert_eq!(
+            store.score,
+            Some(CriticScore {
+                source: "Metacritic".into(),
+                score: 92,
+            })
+        );
+        assert_eq!(store.scores.igdb, Some(88));
+        assert_eq!(store.scores.metacritic, None);
     }
 }

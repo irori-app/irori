@@ -67,15 +67,22 @@ pub(crate) fn helper() -> Option<Helper> {
 }
 
 /// Show `url` in the sign-in window until the page yields a match of `capture`,
-/// the window closes, or `cancel` fires (which closes the window).
+/// the window closes, or `cancel` fires (which closes the window). When `hint`
+/// is non-empty, the window shows it as a top banner to guide the user.
 pub(super) async fn sign_in(
     helper: Helper,
     url: String,
     capture: String,
     title: String,
+    hint: Option<String>,
     cancel: CancellationToken,
 ) -> Result<WindowOutcome> {
-    let args = ["--url", &url, "--capture", &capture, "--title", &title];
+    let mut args = vec!["--url", &url, "--capture", &capture, "--title", &title];
+    let hint = hint.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(hint) = hint {
+        args.push("--hint");
+        args.push(hint);
+    }
     run(helper, &args, cancel).await
 }
 

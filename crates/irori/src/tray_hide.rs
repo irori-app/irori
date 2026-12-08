@@ -10,11 +10,12 @@
 //! window already in the tray before the launch was never hidden here.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use gpui_kit::{AnyWindowHandle, App, Global};
+use gpui_kit::{AnyWindowHandle, App, BackgroundExecutor, Global, Task};
 use irori_core::GameId;
 use irori_ui::{Route, models::models, nav};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 
 use crate::AppHandles;
 
@@ -71,6 +72,22 @@ pub struct Hidden {
 struct TrayHide(Arc<Mutex<AppHandles>>);
 
 impl Global for TrayHide {}
+
+struct TrayReclaim(Option<Task<()>>);
+
+impl Global for TrayReclaim {}
+
+/// Cancel any pending or active tray-hide memory reclaim sweep.
+///
+/// Called when reopening the main window (and before scheduling a new sweep)
+/// so a pending settle timer does not fire prematurely after a rapid
+/// close/reopen cycle and any GPUI workers waiting at the reclaim rendezvous
+/// wake immediately.
+pub fn cancel_reclaim(cx: &mut App) {
+    if cx.try_global::<TrayReclaim>().is_some() {
+        cx.global_mut::<TrayReclaim>().0 = None;
+    }
+}
 
 /// Make hiding to the tray available to the shell and bring the window back
 /// when the games it was hidden for end.
@@ -149,9 +166,180 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
         app.lock().window = None;
         if !keep && cx.windows().is_empty() {
             cx.quit();
+            return;
         }
+        if keep && cx.windows().is_empty() {
+            clear_caches_for_tray(cx);
+        }
+        reclaim_after_tray_hide(cx);
     })
     .detach();
+}
+
+/// Drop discardable UI and store caches that outlive `AppShell` while Irori
+/// rests in the system tray.
+fn clear_caches_for_tray(cx: &mut App) {
+    irori_manage::clear_deals_cache(cx);
+    irori_ui::models::clear_volatile_caches(cx);
+    if let Some(steam) = crate::stores::STEAM.get() {
+        steam.clear_details_cache();
+    }
+}
+
+/// Delay before running the deferred tray-hide memory reclaim pass.
+const TRAY_RECLAIM_DELAY: Duration = Duration::from_millis(150);
+/// Upper bound a GPUI worker waits at the reclaim rendezvous when another
+/// worker in the pool is busy, avoiding deadlocks and busy-waiting.
+const WORKER_RENDEZVOUS_TIMEOUT: Duration = Duration::from_millis(25);
+const MIN_WORKER_SWEEP: usize = 2;
+const MAX_WORKER_SWEEP: usize = 32;
+
+fn worker_sweep_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(MIN_WORKER_SWEEP, std::num::NonZeroUsize::get)
+        .clamp(MIN_WORKER_SWEEP, MAX_WORKER_SWEEP)
+}
+
+#[derive(Default)]
+struct RendezvousState {
+    arrived: usize,
+    done: bool,
+}
+
+struct Rendezvous {
+    state: Mutex<RendezvousState>,
+    cvar: Condvar,
+}
+
+impl Rendezvous {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(RendezvousState::default()),
+            cvar: Condvar::new(),
+        }
+    }
+
+    fn cancel(&self) {
+        let mut guard = self.state.lock();
+        if !guard.done {
+            guard.done = true;
+            self.cvar.notify_all();
+        }
+    }
+}
+
+struct CancelOnDrop(Arc<Rendezvous>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+fn rendezvous_reclaim(
+    rendezvous: &Rendezvous,
+    count: usize,
+    timeout: Duration,
+    reclaim: &dyn Fn(),
+) {
+    if rendezvous.state.lock().done {
+        return;
+    }
+    reclaim();
+    let deadline = Instant::now() + timeout;
+    let mut guard = rendezvous.state.lock();
+    guard.arrived += 1;
+    if guard.arrived >= count {
+        guard.done = true;
+        rendezvous.cvar.notify_all();
+    } else {
+        while !guard.done {
+            if rendezvous.cvar.wait_until(&mut guard, deadline).timed_out() {
+                guard.done = true;
+                rendezvous.cvar.notify_all();
+                break;
+            }
+        }
+    }
+}
+
+/// Dispatch `reclaim` across up to `count` idle GPUI background workers using a
+/// bounded condvar rendezvous so each idle worker drains its `mimalloc` v3
+/// thread-local heap without spinning or blocking the main thread.
+async fn run_worker_sweep(
+    bg: &BackgroundExecutor,
+    count: usize,
+    timeout: Duration,
+    reclaim: impl Fn() + Send + Sync + 'static,
+) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    let rendezvous = Arc::new(Rendezvous::new());
+    let reclaim = Arc::new(reclaim);
+    let tasks: Vec<_> = (0..count)
+        .map(|_| {
+            let rendezvous = Arc::clone(&rendezvous);
+            let reclaim = Arc::clone(&reclaim);
+            bg.spawn(async move {
+                rendezvous_reclaim(&rendezvous, count, timeout, &*reclaim);
+            })
+        })
+        .collect();
+    // Declared after `tasks` so dropping this future cancels the rendezvous
+    // first, immediately waking any parked GPUI workers.
+    let _cancel_on_drop = CancelOnDrop(Arc::clone(&rendezvous));
+    for task in tasks {
+        task.await;
+    }
+    rendezvous.state.lock().arrived
+}
+
+/// Reclaim freed allocator pages after the main window closes to the tray.
+///
+/// Runs once on the main thread right after the close update finishes dropping
+/// `Window` and `AppShell`, and after ~150 ms (if still hidden in the tray)
+/// runs again on the main thread, on Tokio's blocking pool, and across idle
+/// GPUI `background_executor` workers so `mimalloc` v3 drains their per-thread
+/// heaps and catches deferred drops and C-side driver allocations.
+///
+/// Keeps a single active task handle in [`TrayReclaim`] so a rapid
+/// close/reopen/close cycle or window reopen cancels any prior timer or active
+/// worker rendezvous immediately.
+fn reclaim_after_tray_hide(cx: &mut App) {
+    cancel_reclaim(cx);
+    let bg = cx.background_executor().clone();
+    let backend = irori_ui::backend(cx).clone();
+    let task = cx.spawn(async move |cx| {
+        irori_core::util::release_freed_memory();
+        crate::allocator::log_stats("tray_hide_main");
+
+        bg.timer(TRAY_RECLAIM_DELAY).await;
+        if !cx.update(|cx| cx.windows().is_empty()) {
+            return;
+        }
+
+        irori_core::util::release_freed_memory();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        backend.spawn(async move {
+            let _ = tokio::task::spawn_blocking(irori_core::util::release_freed_memory).await;
+            let _ = tx.send(());
+        });
+        let swept = run_worker_sweep(
+            &bg,
+            worker_sweep_count(),
+            WORKER_RENDEZVOUS_TIMEOUT,
+            irori_core::util::release_freed_memory,
+        )
+        .await;
+        let _ = rx.await;
+        tracing::debug!(
+            workers_swept = swept,
+            "completed tray-hide worker memory reclaim"
+        );
+        crate::allocator::log_stats("tray_hide_workers");
+    });
+    cx.set_global(TrayReclaim(Some(task)));
 }
 
 #[cfg(test)]
@@ -200,5 +388,137 @@ mod tests {
         assert!(should_restore(&both, [&other].into_iter()));
         // Nothing hidden, nothing to bring back.
         assert!(!should_restore(&[], [].into_iter()));
+    }
+
+    #[test]
+    fn worker_rendezvous_reclaims_all_parallel_workers_without_waiting_for_timeout() {
+        use std::collections::HashSet;
+        use std::thread::ThreadId;
+
+        let count = 4;
+        let rendezvous = Arc::new(Rendezvous::new());
+        let seen = Arc::new(Mutex::new(HashSet::<ThreadId>::new()));
+        let start = Instant::now();
+        let handles: Vec<_> = (0..count)
+            .map(|_| {
+                let rendezvous = Arc::clone(&rendezvous);
+                let seen = Arc::clone(&seen);
+                std::thread::spawn(move || {
+                    rendezvous_reclaim(&rendezvous, count, Duration::from_secs(2), &|| {
+                        seen.lock().insert(std::thread::current().id());
+                    });
+                })
+            })
+            .collect();
+        for handle in handles {
+            handle.join().expect("worker thread should join cleanly");
+        }
+        assert_eq!(seen.lock().len(), count);
+        assert_eq!(rendezvous.state.lock().arrived, count);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "full rendezvous should wake immediately without waiting for timeout"
+        );
+    }
+
+    #[test]
+    fn worker_rendezvous_times_out_cleanly_when_fewer_workers_are_idle() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let rendezvous = Arc::new(Rendezvous::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+        // Only 1 thread arrives when expecting 3; must time out cleanly and mark done.
+        rendezvous_reclaim(&rendezvous, 3, Duration::from_millis(10), &|| {
+            calls.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(rendezvous.state.lock().done);
+
+        // Late tasks observe `done` and return without running reclaim or waiting.
+        let start = Instant::now();
+        rendezvous_reclaim(&rendezvous, 3, Duration::from_secs(2), &|| {
+            calls.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(start.elapsed() < Duration::from_millis(200));
+    }
+
+    #[test]
+    fn worker_rendezvous_wakes_immediately_when_cancelled_on_drop() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::mpsc;
+
+        let rendezvous = Arc::new(Rendezvous::new());
+        let arrived = Arc::new(AtomicUsize::new(0));
+        let cancel_guard = CancelOnDrop(Arc::clone(&rendezvous));
+        let (tx, rx) = mpsc::channel();
+        let start = Instant::now();
+
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let rendezvous = Arc::clone(&rendezvous);
+                let arrived = Arc::clone(&arrived);
+                let tx = tx.clone();
+                std::thread::spawn(move || {
+                    rendezvous_reclaim(&rendezvous, 4, Duration::from_secs(5), &|| {
+                        arrived.fetch_add(1, Ordering::SeqCst);
+                        let _ = tx.send(());
+                    });
+                })
+            })
+            .collect();
+
+        // Wait for both workers to run reclaim and enter the rendezvous wait.
+        rx.recv_timeout(Duration::from_secs(1))
+            .expect("first worker should run reclaim");
+        rx.recv_timeout(Duration::from_secs(1))
+            .expect("second worker should run reclaim");
+        std::thread::sleep(Duration::from_millis(10));
+        assert_eq!(rendezvous.state.lock().arrived, 2);
+        assert!(!rendezvous.state.lock().done);
+
+        // Cancelling the rendezvous (e.g. window reopen) must wake all parked
+        // workers immediately without waiting for the 5 s timeout.
+        drop(cancel_guard);
+
+        for handle in handles {
+            handle.join().expect("worker thread should join cleanly");
+        }
+        assert_eq!(arrived.load(Ordering::SeqCst), 2);
+        assert!(rendezvous.state.lock().done);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "cancelled rendezvous should wake parked workers immediately"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn cancel_reclaim_drops_pending_task_before_timer_fires(cx: &mut gpui_kit::TestAppContext) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let fired = Arc::new(AtomicBool::new(false));
+        let fired_clone = Arc::clone(&fired);
+        cx.update(|cx| {
+            let bg = cx.background_executor().clone();
+            let task = cx.spawn(async move |_cx| {
+                bg.timer(TRAY_RECLAIM_DELAY).await;
+                fired_clone.store(true, Ordering::SeqCst);
+            });
+            cx.set_global(TrayReclaim(Some(task)));
+            cancel_reclaim(cx);
+        });
+        cx.background_executor
+            .advance_clock(TRAY_RECLAIM_DELAY + Duration::from_millis(50));
+        cx.run_until_parked();
+        assert!(
+            !fired.load(Ordering::SeqCst),
+            "cancelled reclaim task must not fire after reopen"
+        );
+    }
+
+    #[test]
+    fn worker_sweep_count_is_bounded() {
+        let count = worker_sweep_count();
+        assert!((MIN_WORKER_SWEEP..=MAX_WORKER_SWEEP).contains(&count));
     }
 }

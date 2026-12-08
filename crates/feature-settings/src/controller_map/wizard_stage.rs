@@ -41,7 +41,11 @@ impl CalibrationWizard {
         }
     }
 
-    pub(super) fn render_spotlight_stage(&self, target_btn: PadButton, cx: &App) -> AnyElement {
+    pub(super) fn render_spotlight_stage(
+        &mut self,
+        target_btn: PadButton,
+        cx: &mut App,
+    ) -> AnyElement {
         let theme = cx.theme();
         let (fg_main, fg_muted, fg_primary, primary, success, ring, border, bg, radius_lg) = (
             theme.foreground,
@@ -144,7 +148,17 @@ impl CalibrationWizard {
             );
         }
 
-        let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
+        let image = if let Some((cached_svg, cached_img)) = &self.stage_svg
+            && cached_svg == &svg
+        {
+            Arc::clone(cached_img)
+        } else {
+            let next = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec()));
+            if let Some((_, old)) = self.stage_svg.replace((svg, Arc::clone(&next))) {
+                old.remove_asset(cx);
+            }
+            next
+        };
         let pulse_color = if is_confirmed { success } else { ring };
         let pulse_fill = if is_confirmed { success } else { primary };
         let pulse_overlay = div()

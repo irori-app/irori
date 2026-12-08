@@ -5,10 +5,243 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use futures::StreamExt as _;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::api::{Asset, Client, Session, Sidecar};
+
+/// Key-image kinds Irori renders; other catalog images are discarded on load.
+const KEPT_IMAGE_KINDS: &[&str] = &[
+    "DieselGameBox",
+    "OfferImageWide",
+    "DieselGameBoxTall",
+    "OfferImageTall",
+    "DieselStoreFrontTall",
+    "DieselGameBoxLogo",
+];
+
+/// Custom-attribute keys Irori reads from Epic catalog items.
+fn is_kept_custom_attr(key: &str) -> bool {
+    matches!(
+        key,
+        "ThirdPartyManagedApp"
+            | "ThirdPartyManagedProvider"
+            | "partnerLinkType"
+            | "CanRunOffline"
+            | "OwnershipToken"
+            | "FolderName"
+            | "AdditionalCommandLine"
+            | "CloudSaveFolder"
+            | "CloudSaveFolder_MAC"
+            | "CloudIncludeList"
+            | "CloudExcludeList"
+    ) || key.starts_with("extraLaunchOption_")
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Category {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyImage {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ReleaseInfo {
+    pub app_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MainGameItem {
+    pub id: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release_info: Vec<ReleaseInfo>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DlcItem {
+    pub title: String,
+    pub entitlement_name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release_info: Vec<ReleaseInfo>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomAttribute {
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AgeGating {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rating_system: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_rating: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub age_control: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub descriptor: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub descriptors: Vec<String>,
+}
+
+fn de_key_images<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<KeyImage>, D::Error> {
+    let mut images = Vec::<KeyImage>::deserialize(d)?;
+    images.retain(|img| !img.url.is_empty() && KEPT_IMAGE_KINDS.contains(&img.kind.as_str()));
+    Ok(images)
+}
+
+fn de_custom_attributes<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, CustomAttribute>, D::Error> {
+    let raw = Option::<BTreeMap<String, Value>>::deserialize(d)?.unwrap_or_default();
+    let mut out = BTreeMap::new();
+    for (k, v) in raw {
+        if !is_kept_custom_attr(&k) {
+            continue;
+        }
+        if let Some(val) = v.get("value").and_then(Value::as_str) {
+            out.insert(
+                k,
+                CustomAttribute {
+                    value: val.to_string(),
+                },
+            );
+        }
+    }
+    Ok(out)
+}
+
+fn parse_age_gating_value(key: Option<String>, v: &Value) -> Option<AgeGating> {
+    if !v.is_object() {
+        return None;
+    }
+    let text = |field: &str| match v.get(field) {
+        Some(Value::String(s)) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    let key = key.or_else(|| text("key"));
+    let rating_system = text("ratingSystem");
+    let game_rating = text("gameRating").or_else(|| text("rating"));
+    let age_control = v
+        .get("ageControl")
+        .and_then(|a| a.as_u64().or_else(|| a.as_str()?.trim().parse().ok()))
+        .and_then(|a| u8::try_from(a).ok());
+    let (descriptor, descriptors) = match v.get("descriptor").or_else(|| v.get("descriptors")) {
+        Some(Value::String(s)) => (Some(s.clone()), Vec::new()),
+        Some(Value::Array(list)) => (
+            None,
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+        ),
+        _ => (None, Vec::new()),
+    };
+    Some(AgeGating {
+        key,
+        rating_system,
+        game_rating,
+        age_control,
+        descriptor,
+        descriptors,
+    })
+}
+
+fn de_age_gatings<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<AgeGating>, D::Error> {
+    let raw = Option::<Value>::deserialize(d)?.unwrap_or(Value::Null);
+    let out = match raw {
+        Value::Object(map) => map
+            .into_iter()
+            .filter_map(|(k, v)| parse_age_gating_value(Some(k), &v))
+            .collect(),
+        Value::Array(list) => list
+            .into_iter()
+            .filter_map(|v| parse_age_gating_value(None, &v))
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ok(out)
+}
+
+/// Compact typed subset of an Epic catalog item; drops unused fields and raw
+/// `serde_json::Value` trees on load.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CatalogMetadata {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub namespace: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short_description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub developer: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<Category>,
+    #[serde(
+        deserialize_with = "de_key_images",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub key_images: Vec<KeyImage>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release_info: Vec<ReleaseInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_game_item: Option<MainGameItem>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dlc_item_list: Vec<DlcItem>,
+    #[serde(
+        deserialize_with = "de_custom_attributes",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub custom_attributes: BTreeMap<String, CustomAttribute>,
+    #[serde(
+        deserialize_with = "de_age_gatings",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub age_gatings: Vec<AgeGating>,
+}
+
+impl CatalogMetadata {
+    /// Parse a catalog JSON value into its compact typed form.
+    pub fn from_value(value: Value) -> Self {
+        serde_json::from_value(value).unwrap_or_default()
+    }
+
+    /// Whether no catalog metadata has been loaded for this record yet.
+    pub fn is_empty(&self) -> bool {
+        self.id.is_empty()
+            && self.namespace.is_empty()
+            && self.title.is_empty()
+            && self.release_info.is_empty()
+            && self.main_game_item.is_none()
+            && self.custom_attributes.is_empty()
+    }
+
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.custom_attributes.get(name).map(|a| a.value.as_str())
+    }
+}
 
 /// One app of the account. Irori's own catalogue format.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -19,61 +252,53 @@ pub struct GameRecord {
     /// Build per platform (`Windows`, `Win32`, `Mac`); empty for games
     /// installed through another store (EA app, Ubisoft Connect).
     pub asset_infos: BTreeMap<String, Asset>,
-    /// Catalog item as the store API returns it.
-    pub metadata: Value,
+    /// Typed subset of the store API catalog item (no raw JSON trees kept).
+    pub metadata: CatalogMetadata,
     pub sidecar: Option<Sidecar>,
 }
 
 impl GameRecord {
     fn attr(&self, name: &str) -> Option<&str> {
-        self.metadata
-            .get("customAttributes")?
-            .get(name)?
-            .get("value")?
-            .as_str()
+        self.metadata.attr(name)
     }
 
     pub fn namespace(&self) -> &str {
-        self.metadata
-            .get("namespace")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
+        &self.metadata.namespace
     }
 
     pub fn catalog_item_id(&self) -> &str {
-        self.metadata
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
+        &self.metadata.id
     }
 
     pub fn is_dlc(&self) -> bool {
-        self.metadata.get("mainGameItem").is_some()
+        self.metadata.main_game_item.is_some()
     }
 
     /// Catalog id of the base game of a DLC.
     pub fn main_game_id(&self) -> Option<&str> {
-        self.metadata.get("mainGameItem")?.get("id")?.as_str()
+        self.metadata
+            .main_game_item
+            .as_ref()
+            .map(|m| m.id.as_str())
+            .filter(|id| !id.is_empty())
     }
 
     /// App name of the base game of a DLC.
     pub fn main_game_app(&self) -> Option<&str> {
         self.metadata
-            .get("mainGameItem")?
-            .get("releaseInfo")?
-            .get(0)?
-            .get("appId")?
-            .as_str()
+            .main_game_item
+            .as_ref()?
+            .release_info
+            .first()
+            .map(|r| r.app_id.as_str())
+            .filter(|id| !id.is_empty())
     }
 
     pub fn is_launchable_addon(&self) -> bool {
         self.metadata
-            .get("categories")
-            .and_then(Value::as_array)
-            .is_some_and(|c| {
-                c.iter()
-                    .any(|c| c.get("path").and_then(Value::as_str) == Some("addons/launchable"))
-            })
+            .categories
+            .iter()
+            .any(|c| c.path == "addons/launchable")
     }
 
     pub fn third_party_store(&self) -> Option<&str> {
@@ -149,24 +374,15 @@ impl GameRecord {
     /// has its own build).
     pub fn dlc_items(&self) -> Vec<(String, String, Option<String>)> {
         self.metadata
-            .get("dlcItemList")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
+            .dlc_item_list
+            .iter()
             .map(|d| {
-                let s = |k: &str| {
-                    d.get(k)
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string()
-                };
                 let app = d
-                    .get("releaseInfo")
-                    .and_then(|r| r.get(0))
-                    .and_then(|r| r.get("appId"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                (s("title"), s("entitlementName"), app)
+                    .release_info
+                    .first()
+                    .map(|r| r.app_id.clone())
+                    .filter(|s| !s.is_empty());
+                (d.title.clone(), d.entitlement_name.clone(), app)
             })
             .collect()
     }
@@ -186,7 +402,7 @@ impl GameRecord {
 /// Bring `known` (app name → record) up to date: fetch the builds for
 /// `platforms` and the metadata of new or changed apps, plus the library
 /// entries without builds. Returns the full list for the account, reusing
-/// unchanged [`Arc<GameRecord>`] entries without cloning their metadata trees.
+/// unchanged [`Arc<GameRecord>`] entries without cloning their metadata.
 pub async fn sync(
     client: &Client,
     session: &Session,
@@ -218,7 +434,7 @@ pub async fn sync(
                     .any(|(p, a)| rec.version(p) != Some(a.build_version.as_str()));
                 let sidecar_changed =
                     windows_rvn > 0 && rec.sidecar.as_ref().map(|s| s.rev) != Some(windows_rvn);
-                if build_changed || sidecar_changed || rec.metadata.is_null() {
+                if build_changed || sidecar_changed || rec.metadata.is_empty() {
                     fetch.push((app, infos, sidecar_changed));
                 } else if rec.asset_infos == infos {
                     out.push(Arc::clone(rec));
@@ -236,10 +452,16 @@ pub async fn sync(
     let fetched: Vec<Result<Arc<GameRecord>>> = futures::stream::iter(fetch)
         .map(|(app, infos, sidecar)| async move {
             let first = infos.values().next().cloned().unwrap_or_default();
-            let metadata = client
+            let raw_metadata = client
                 .catalog_item(session, &first.namespace, &first.catalog_item_id)
-                .await?
-                .unwrap_or_else(|| serde_json::json!({"title": "Unknown"}));
+                .await?;
+            let metadata = raw_metadata.map_or_else(
+                || CatalogMetadata {
+                    title: "Unknown".into(),
+                    ..Default::default()
+                },
+                CatalogMetadata::from_value,
+            );
             let sidecar = if sidecar {
                 client
                     .manifest_info(
@@ -256,11 +478,7 @@ pub async fn sync(
                 known.get(&app).and_then(|r| r.sidecar.clone())
             };
             Ok(Arc::new(GameRecord {
-                app_title: metadata
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
+                app_title: metadata.title.clone(),
                 app_name: app,
                 asset_infos: infos,
                 metadata,
@@ -285,7 +503,7 @@ pub async fn sync(
         .collect();
     let fetched: Vec<Result<Option<Arc<GameRecord>>>> = futures::stream::iter(extra)
         .map(|(app, ns, cat)| async move {
-            if let Some(rec) = known.get(&app).filter(|r| !force && !r.metadata.is_null()) {
+            if let Some(rec) = known.get(&app).filter(|r| !force && !r.metadata.is_empty()) {
                 if rec.asset_infos.is_empty() {
                     return Ok(Some(Arc::clone(rec)));
                 }
@@ -294,15 +512,12 @@ pub async fn sync(
                     ..(**rec).clone()
                 })));
             }
-            let Some(metadata) = client.catalog_item(session, &ns, &cat).await? else {
+            let Some(raw_metadata) = client.catalog_item(session, &ns, &cat).await? else {
                 return Ok(None);
             };
+            let metadata = CatalogMetadata::from_value(raw_metadata);
             Ok(Some(Arc::new(GameRecord {
-                app_title: metadata
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string(),
+                app_title: metadata.title.clone(),
                 app_name: app,
                 asset_infos: BTreeMap::new(),
                 metadata,
@@ -332,7 +547,7 @@ mod tests {
     fn reads_custom_attributes() {
         let rec = GameRecord {
             app_name: "Sugar".into(),
-            metadata: json!({
+            metadata: CatalogMetadata::from_value(json!({
                 "id": "cat", "namespace": "ns",
                 "categories": [{"path": "addons/launchable"}],
                 "mainGameItem": {"id": "base", "releaseInfo": [{"appId": "Base"}]},
@@ -346,11 +561,12 @@ mod tests {
                     "extraLaunchOption_001_Args": {"value": "-z"},
                     "extraLaunchOption_002_Name": {"value": "Alpha"},
                     "extraLaunchOption_002_Args": {"value": "-a"},
-                    "ThirdPartyManagedApp": {"value": "Origin"}
+                    "ThirdPartyManagedApp": {"value": "Origin"},
+                    "UnusedHugeBlob": {"value": "discarded"}
                 },
                 "dlcItemList": [{"title": "D", "entitlementName": "E", "releaseInfo": [{"appId": "DlcApp"}]},
                                 {"title": "Cosmetic", "entitlementName": "C"}]
-            }),
+            })),
             sidecar: Some(Sidecar {
                 config: json!({"deploymentId": "dep"}),
                 rev: 1,
@@ -375,6 +591,11 @@ mod tests {
         );
         assert_eq!(rec.dlc_items()[1].2, None);
         assert_eq!(rec.deployment_id(), Some("dep"));
+        assert!(
+            !rec.metadata
+                .custom_attributes
+                .contains_key("UnusedHugeBlob")
+        );
     }
 
     #[tokio::test]
@@ -406,7 +627,7 @@ mod tests {
         let mut same = GameRecord {
             app_name: "Same".into(),
             app_title: "Cached".into(),
-            metadata: json!({"title": "Cached"}),
+            metadata: CatalogMetadata::from_value(json!({"title": "Cached"})),
             ..Default::default()
         };
         same.asset_infos.insert(

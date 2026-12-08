@@ -31,11 +31,13 @@ hex.workspace = true
 nix.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# `DeviceIoControl(FSCTL_SET_SPARSE)` for multi-range download sparse files (`fs_part`).
+# `DeviceIoControl(FSCTL_SET_SPARSE)` for multi-range download sparse files (`fs_part`)
+# and Steam install-path discovery in the registry (`platform`).
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_Registry",
 ] }
 
 [dev-dependencies]

@@ -28,9 +28,37 @@ fn reads_an_installed_game() {
         "\"platform_override_dest\"\t\t\"linux\"\n\t\t\"platform_override_source\"\t\t\"windows\"",
     );
     assert!(
-        parse_manifest(&proton, Path::new("/lib"))
-            .unwrap()
-            .windows_build
+        parse_manifest_for(
+            &proton,
+            Path::new("/lib"),
+            HostPlatform::Linux,
+            &HashMap::new(),
+            &[]
+        )
+        .unwrap()
+        .windows_build
+    );
+    assert!(
+        !parse_manifest_for(
+            &proton,
+            Path::new("/lib"),
+            HostPlatform::Mac,
+            &HashMap::new(),
+            &[]
+        )
+        .unwrap()
+        .windows_build
+    );
+    assert!(
+        !parse_manifest_for(
+            &proton,
+            Path::new("/lib"),
+            HostPlatform::Windows,
+            &HashMap::new(),
+            &[]
+        )
+        .unwrap()
+        .windows_build
     );
     // Installed with an update waiting (4 | 2) still counts.
     assert!(parse_manifest(&manifest("620", "Portal 2", "P", 6), Path::new("/l")).is_some());
@@ -181,24 +209,54 @@ fn reads_playtime_of_the_latest_user() {
 				"Apps"
 				{
 					"620" { "LastPlayed" "1700000000" "Playtime" "95" "Playtime2wks" "3" }
-					"400" { "LastPlayed" "1" }
+					"400" { "LastPlayed" "86400" "Playtime" "10" }
 					"70" { "Playtime" "0" }
+					"10" { "LastPlayed" "1700000000" }
 				}
 			}
 		}
 	}
 }"#;
-    let minutes = parse_playtime(text);
-    assert_eq!(minutes.len(), 1);
-    assert_eq!(minutes["620"], 95);
-    assert!(parse_playtime("garbage {").is_empty());
+    let parsed = parse_local_config(text, plausibility_horizon());
+    assert_eq!(parsed.playtime_minutes.len(), 2);
+    assert_eq!(parsed.playtime_minutes["620"], 95);
+    assert_eq!(parsed.playtime_minutes["400"], 10);
+    assert_eq!(
+        parsed.last_played,
+        HashMap::from([("620".to_string(), 1_700_000_000)])
+    );
+    // An install or a first launch is activity, though not play.
+    assert_eq!(
+        parsed.last_activity,
+        HashMap::from([
+            ("620".to_string(), 1_700_000_000),
+            ("10".to_string(), 1_700_000_000),
+        ])
+    );
+    assert!(
+        parse_local_config("garbage {", plausibility_horizon())
+            .playtime_minutes
+            .is_empty()
+    );
 
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("userdata/1234/config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("localconfig.vdf"), text).unwrap();
-    assert_eq!(playtime_minutes(dir.path(), None)["620"], 95);
-    assert!(playtime_minutes(&dir.path().join("none"), None).is_empty());
+    let cache = Mutex::new(LocalConfigCache::default());
+    let latest = read_cached_for_accounts(&cache, dir.path(), &[]);
+    assert_eq!(latest.playtime_minutes["620"], 95);
+    assert_eq!(latest.last_activity["10"], 1_700_000_000);
+    assert_eq!(cache.lock().parse_count(), 1);
+    // Repeated reads of an unchanged file hit the cache without re-parsing.
+    let again = read_cached_for_accounts(&cache, dir.path(), &[]);
+    assert_eq!(again, latest);
+    assert_eq!(cache.lock().parse_count(), 1);
+    assert!(
+        read_cached_for_accounts(&cache, &dir.path().join("none"), &[])
+            .playtime_minutes
+            .is_empty()
+    );
     // The signed-in account's own file wins over the latest one.
     let own = dir.path().join("userdata/7/config");
     std::fs::create_dir_all(&own).unwrap();
@@ -208,7 +266,28 @@ fn reads_playtime_of_the_latest_user() {
     )
     .unwrap();
     let steamid = (STEAMID64_BASE + 7).to_string();
-    assert_eq!(playtime_minutes(dir.path(), Some(&steamid))["620"], 5);
+    assert_eq!(
+        read_cached_for_accounts(&cache, dir.path(), std::slice::from_ref(&steamid))
+            .playtime_minutes["620"],
+        5
+    );
+    // Updating the file invalidates the cache entry.
+    std::fs::write(
+        own.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"620\" { \"Playtime\" \"123\" } } } } } }",
+    )
+    .unwrap();
+    assert_eq!(
+        read_cached_for_accounts(&cache, dir.path(), &[steamid]).playtime_minutes["620"],
+        123
+    );
+    // Another user's file is never read for a signed-in account.
+    let stranger = (STEAMID64_BASE + 8).to_string();
+    assert!(
+        read_cached_for_accounts(&cache, dir.path(), &[stranger])
+            .playtime_minutes
+            .is_empty()
+    );
 }
 
 #[test]
@@ -267,58 +346,266 @@ fn reads_the_persona_name() {
 }
 
 #[test]
+fn detects_most_recent_steamid_with_newer_autologin_key() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("config")).unwrap();
+    std::fs::write(
+        dir.path().join("config/loginusers.vdf"),
+        "\"users\" { \"76561198000000011\" { \"AutoLogin\" \"0\" } \"76561198000000012\" { \"AutoLogin\" \"1\" } }",
+    )
+    .unwrap();
+    assert_eq!(
+        most_recent_steamid(dir.path()).as_deref(),
+        Some("76561198000000012")
+    );
+}
+
+#[test]
 fn detects_proton_windows_builds_without_platform_override() {
     let dir = tempfile::tempdir().unwrap();
     let lib = dir.path();
+    let empty = HashMap::new();
+    let parse_linux =
+        |text: &str| parse_manifest_for(text, lib, HostPlatform::Linux, &empty, &[]).unwrap();
 
     // 1. SharedDepots referencing Steamworks Common Redistributables (228980).
     let with_redist = manifest("934700", "Dead Island 2", "Dead Island 2", 4).replace(
         "\"UserConfig\"",
         "\"SharedDepots\"\n\t{\n\t\t\"228988\"\t\t\"228980\"\n\t}\n\t\"UserConfig\"",
     );
-    assert!(parse_manifest(&with_redist, lib).unwrap().windows_build);
+    assert!(parse_linux(&with_redist).windows_build);
+    assert!(
+        !parse_manifest_for(&with_redist, lib, HostPlatform::Mac, &empty, &[])
+            .unwrap()
+            .windows_build
+    );
 
     // 2. Initialized Proton prefix (compatdata/<id>/pfx), vs empty compatdata on Linux-native.
     std::fs::create_dir_all(lib.join("steamapps/compatdata/1222140/pfx")).unwrap();
-    assert!(
-        parse_manifest(&manifest("1222140", "Detroit", "Detroit", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(parse_linux(&manifest("1222140", "Detroit", "Detroit", 4)).windows_build);
     std::fs::create_dir_all(lib.join("steamapps/compatdata/570")).unwrap();
-    assert!(
-        !parse_manifest(&manifest("570", "Dota 2", "dota 2 beta", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(!parse_linux(&manifest("570", "Dota 2", "dota 2 beta", 4)).windows_build);
 
     // 3. Unlaunched Windows-only game (no pfx, no 228980) with .exe in install folder.
     let win_dir = lib.join("steamapps/common/IndieWin");
     std::fs::create_dir_all(&win_dir).unwrap();
     std::fs::write(win_dir.join("Game.exe"), b"MZ").unwrap();
-    assert!(
-        parse_manifest(&manifest("999001", "IndieWin", "IndieWin", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(parse_linux(&manifest("999001", "IndieWin", "IndieWin", 4)).windows_build);
 
     // 4. Native Linux game with .sh launcher or ELF binary is not classified as Windows.
     let linux_sh_dir = lib.join("steamapps/common/NativeSh");
     std::fs::create_dir_all(linux_sh_dir.join("game")).unwrap();
     std::fs::write(linux_sh_dir.join("game/run.sh"), b"#!/bin/sh\n").unwrap();
-    assert!(
-        !parse_manifest(&manifest("999002", "NativeSh", "NativeSh", 4), lib)
-            .unwrap()
-            .windows_build
-    );
+    assert!(!parse_linux(&manifest("999002", "NativeSh", "NativeSh", 4)).windows_build);
 
     let linux_elf_dir = lib.join("steamapps/common/NativeElf");
     std::fs::create_dir_all(&linux_elf_dir).unwrap();
     std::fs::write(linux_elf_dir.join("game_bin"), b"\x7fELF\x02\x01\x01\x00").unwrap();
     std::fs::write(linux_elf_dir.join("helper.exe"), b"MZ").unwrap();
+    assert!(!parse_linux(&manifest("999003", "NativeElf", "NativeElf", 4)).windows_build);
+}
+
+#[test]
+fn detects_proton_via_compat_tool_mapping_and_primary_steam_compatdata() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    let second = dir.path().join("SecondDrive");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(steam.join("steamapps/compatdata/300/pfx")).unwrap();
+    std::fs::create_dir_all(second.join("steamapps")).unwrap();
+
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        steam.join("steamapps/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            escaped(&steam),
+            escaped(&second),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        steam.join("config/config.vdf"),
+        r#""InstallConfigStore"
+{
+	"Software"
+	{
+		"Valve"
+		{
+			"Steam"
+			{
+				"CompatToolMapping"
+				{
+					"0"
+					{
+						"name"		"proton_experimental"
+					}
+					"100"
+					{
+						"name"		"GE-Proton10-4"
+					}
+					"200"
+					{
+						"name"		"SteamLinuxRuntime_sniper"
+					}
+					"201"
+					{
+						"name"		"steamlinuxruntime_scout"
+					}
+				}
+			}
+		}
+	}
+}
+"#,
+    )
+    .unwrap();
+
+    for (id, name) in [
+        ("100", "ForcedProton"),
+        ("200", "NativeSniper"),
+        ("201", "NativeScout"),
+        ("300", "SecondDrivePfx"),
+    ] {
+        std::fs::write(
+            second.join(format!("steamapps/appmanifest_{id}.acf")),
+            manifest(id, name, name, 4),
+        )
+        .unwrap();
+    }
+
+    let linux_apps = installed_apps_for(std::slice::from_ref(&steam), HostPlatform::Linux);
+    let by_id = |id: &str| linux_apps.iter().find(|a| a.app_id == id).unwrap();
+    assert!(by_id("100").windows_build, "forced Proton tool");
     assert!(
-        !parse_manifest(&manifest("999003", "NativeElf", "NativeElf", 4), lib)
-            .unwrap()
-            .windows_build
+        !by_id("200").windows_build,
+        "SteamLinuxRuntime_sniper is native Linux"
     );
+    assert!(
+        !by_id("201").windows_build,
+        "lowercase steamlinuxruntime prefix is native Linux"
+    );
+    assert!(
+        by_id("300").windows_build,
+        "compatdata/300/pfx under primary steam_dir"
+    );
+
+    // On macOS and Windows, Proton detection never sets windows_build.
+    for host in [HostPlatform::Mac, HostPlatform::Windows] {
+        let apps = installed_apps_for(std::slice::from_ref(&steam), host);
+        assert!(apps.iter().all(|a| !a.windows_build), "{host:?}");
+    }
+}
+
+#[test]
+fn discovers_games_from_config_libraryfolders_and_case_insensitive_manifests() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("C_Steam");
+    let drive_d = dir.path().join("D_SteamLibrary");
+    let drive_e = dir.path().join("E_SteamLibrary");
+    let drive_f = dir.path().join("F_LegacyLibrary");
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    for lib in [&drive_d, &drive_e, &drive_f] {
+        std::fs::create_dir_all(lib.join("steamapps")).unwrap();
+    }
+
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    // Only `config/libraryfolders.vdf` lists D: and E:; `steamapps/libraryfolders.vdf` is absent.
+    std::fs::write(
+        steam.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\"\n{{\n\t\"0\" {{ \"path\" \"{}\" }}\n\t\"1\" {{ \"path\" \"{}\" }}\n\t\"2\" {{ \"path\" \"{}\" }}\n}}\n",
+            escaped(&steam),
+            escaped(&drive_d),
+            escaped(&drive_e),
+        ),
+    )
+    .unwrap();
+    // Legacy `config/config.vdf` lists F:.
+    std::fs::write(
+        steam.join("config/config.vdf"),
+        format!(
+            "\"InstallConfigStore\" {{ \"Software\" {{ \"Valve\" {{ \"Steam\" {{ \"BaseInstallFolder_1\" \"{}\" }} }} }} }}",
+            escaped(&drive_f),
+        ),
+    )
+    .unwrap();
+
+    // Case-insensitive manifest filename on D:, standard on E: and F:.
+    std::fs::write(
+        drive_d.join("steamapps/AppManifest_620.ACF"),
+        manifest("620", "Portal 2", "Portal 2", 4),
+    )
+    .unwrap();
+    std::fs::write(
+        drive_e.join("steamapps/appmanifest_400.acf"),
+        manifest("400", "Portal", "Portal", 4),
+    )
+    .unwrap();
+    std::fs::write(
+        drive_f.join("steamapps/appmanifest_70.acf"),
+        manifest("70", "Half-Life", "Half-Life", 4),
+    )
+    .unwrap();
+
+    let installs = [steam.clone()];
+    assert_eq!(
+        libraries(&installs),
+        vec![steam, drive_d.clone(), drive_e.clone(), drive_f.clone()]
+    );
+
+    let apps = installed_apps(&installs);
+    let found: Vec<(&str, &Path)> = apps
+        .iter()
+        .map(|a| (a.app_id.as_str(), a.install_path.as_path()))
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            ("400", drive_e.join("steamapps/common/Portal").as_path()),
+            ("620", drive_d.join("steamapps/common/Portal 2").as_path()),
+            ("70", drive_f.join("steamapps/common/Half-Life").as_path()),
+        ]
+    );
+    assert_eq!(
+        apps[1].manifest,
+        drive_d.join("steamapps/AppManifest_620.ACF")
+    );
+}
+
+#[test]
+fn detects_linux_steam_installs_with_steamapps_before_libraryfolders_vdf_and_reads_config_vdf() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let default_steam = home.join(".steam/steam");
+    let debian = home.join(".steam/debian-installation");
+    let extra_drive = home.join("games/SteamLibrary");
+
+    std::fs::create_dir_all(debian.join("steamapps")).unwrap();
+    std::fs::create_dir_all(debian.join("config")).unwrap();
+    std::fs::create_dir_all(extra_drive.join("steamapps")).unwrap();
+
+    // Even before libraryfolders.vdf exists, Linux steam_installs includes
+    // candidate dirs that already have a steamapps directory.
+    let installs = steam_installs(&default_steam, home);
+    if cfg!(target_os = "linux") {
+        assert_eq!(installs, [default_steam.clone(), debian.clone()]);
+    } else {
+        assert_eq!(installs, std::slice::from_ref(&default_steam));
+    }
+
+    // config/libraryfolders.vdf is read in addition to steamapps/libraryfolders.vdf.
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        debian.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            escaped(&debian),
+            escaped(&extra_drive)
+        ),
+    )
+    .unwrap();
+    let libs = libraries(std::slice::from_ref(&debian));
+    assert_eq!(libs, vec![debian, extra_drive]);
 }

@@ -25,6 +25,14 @@ pub(crate) enum Mode {
     Update,
 }
 
+pub(crate) struct InstallMeta {
+    pub(crate) version: String,
+    pub(crate) tag: String,
+    pub(crate) asset_name: String,
+    pub(crate) sha256: Option<String>,
+    pub(crate) store_url: Option<String>,
+}
+
 struct DirectUrlSigner(String);
 
 impl irori_depot::UrlSigner for DirectUrlSigner {
@@ -53,7 +61,7 @@ fn progress_sink(ctx: &OpContext) -> irori_depot::ProgressFn {
     })
 }
 
-fn log_line(ctx: &OpContext, line: &str) {
+pub(crate) fn log_line(ctx: &OpContext, line: &str) {
     if let Some(log) = &ctx.log_file {
         use std::io::Write as _;
         if let Ok(mut f) = std::fs::OpenOptions::new()
@@ -147,7 +155,7 @@ impl RecompStore {
         mode: Mode,
         ctx: &OpContext,
     ) -> Result<Outcome> {
-        match self.pipeline(app, &install_dir, platform, mode, ctx).await {
+        match Box::pin(self.pipeline(app, &install_dir, platform, mode, ctx)).await {
             Ok(outcome) => Ok(outcome),
             Err(e) => {
                 log_line(ctx, &format!("failed: {e:#}"));
@@ -190,13 +198,6 @@ impl RecompStore {
             );
         }
 
-        let staging = base
-            .join(".recomp-download")
-            .join(irori_core::paths::sanitize(app));
-        tokio::fs::create_dir_all(&staging)
-            .await
-            .with_context(|| format!("creating {}", staging.display()))?;
-
         let needed = asset.size.saturating_mul(2);
         if needed > 0
             && let Some(free) = free_space(&base)
@@ -209,6 +210,13 @@ impl RecompStore {
                 util::format_bytes(free)
             );
         }
+
+        let staging = base
+            .join(".recomp-download")
+            .join(irori_core::paths::sanitize(app));
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .with_context(|| format!("creating {}", staging.display()))?;
 
         (ctx.step)("Downloading");
         let file_name = irori_core::paths::sanitize(
@@ -248,8 +256,8 @@ impl RecompStore {
             Vec::new(),
         );
         let settings = (self.settings)();
-        let finished = irori_depot::download(
-            irori_core::http::download_client(),
+        let finished = match irori_depot::download(
+            &irori_core::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: std::slice::from_ref(&depot_entry),
@@ -266,7 +274,18 @@ impl RecompStore {
             progress_sink(ctx),
             &ctx.cancel,
         )
-        .await?;
+        .await
+        {
+            Ok(finished) => finished,
+            Err(e) => {
+                if tokio::fs::remove_dir(&staging).await.is_ok()
+                    && let Some(parent) = staging.parent()
+                {
+                    let _ = tokio::fs::remove_dir(parent).await;
+                }
+                return Err(e);
+            }
+        };
         if finished == irori_depot::Finished::Cancelled {
             log_line(ctx, "download paused; partial file kept");
             return Ok(Outcome::Abort);
@@ -330,6 +349,49 @@ impl RecompStore {
             }
         }
 
+        let meta = InstallMeta {
+            version: release.tag_name.clone(),
+            tag: release.tag_name,
+            asset_name: asset.name,
+            sha256: sha_hex,
+            store_url: release.html_url.clone().or_else(|| entry.repo_url()),
+        };
+        self.finalize_install(
+            app,
+            &entry,
+            &title,
+            install_dir,
+            platform,
+            release_files,
+            previous,
+            meta,
+            ctx,
+        )
+        .await?;
+        let _ = tokio::fs::remove_dir_all(&staging).await;
+        if let Some(parent) = staging.parent() {
+            let _ = tokio::fs::remove_dir(parent).await;
+        }
+        log_line(
+            ctx,
+            &format!("installed {title} in {}", install_dir.display()),
+        );
+        Ok(Outcome::Done)
+    }
+
+    #[allow(clippy::too_many_arguments)] // shared finalization for online and offline installs
+    pub(crate) async fn finalize_install(
+        &self,
+        app: &str,
+        entry: &CatalogEntry,
+        title: &str,
+        install_dir: &Path,
+        platform: InstallPlatform,
+        release_files: Vec<String>,
+        previous: Option<InstalledRecord>,
+        meta: InstallMeta,
+        ctx: &OpContext,
+    ) -> Result<()> {
         // Read optional bundled `recomplauncher.json` for startup/notes hints.
         let dir_for_scan = install_dir.to_path_buf();
         let boot_start = entry.boot.as_ref().and_then(|b| b.start.clone());
@@ -374,7 +436,7 @@ impl RecompStore {
                 FileMode::Folder | FileMode::Flag | FileMode::Env | FileMode::Setup => {
                     let app_s = (self.settings)();
                     let origin_c = entry.origin.clone();
-                    let title_c = title.clone();
+                    let title_c = title.to_string();
                     let dir_c = install_dir.to_path_buf();
                     let boot_c = entry.boot.clone();
                     let auto_discover = self.auto_discover_roms;
@@ -415,14 +477,14 @@ impl RecompStore {
         let player_note =
             manifest_note.or_else(|| entry.boot.as_ref().and_then(|b| b.player_note.clone()));
         let record = InstalledRecord {
-            title: title.clone(),
+            title: title.to_string(),
             origin: entry.origin.clone(),
             repo: entry.repo.clone(),
-            store_url: release.html_url.clone().or_else(|| entry.repo_url()),
-            version: release.tag_name.clone(),
-            tag: release.tag_name,
-            asset_name: asset.name,
-            sha256: sha_hex,
+            store_url: meta.store_url,
+            version: meta.version,
+            tag: meta.tag,
+            asset_name: meta.asset_name,
+            sha256: meta.sha256,
             platform,
             install_path: install_dir.to_string_lossy().into_owned(),
             executable,
@@ -447,17 +509,11 @@ impl RecompStore {
         self.update_installed(|m| {
             m.insert(app.to_string(), record);
         })
-        .await?;
-        let _ = tokio::fs::remove_dir_all(&staging).await;
-        log_line(
-            ctx,
-            &format!("installed {title} in {}", install_dir.display()),
-        );
-        Ok(Outcome::Done)
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn unpack_asset(
+    pub(crate) async fn unpack_asset(
         &self,
         app: &str,
         downloaded: &Path,
@@ -614,7 +670,7 @@ impl RecompStore {
         .await?
     }
 
-    async fn discard(&self, dir: &Path) {
+    pub(crate) async fn discard(&self, dir: &Path) {
         let (dir, app) = (dir.to_path_buf(), (self.settings)());
         let _ = Self::blocking(move || {
             if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {

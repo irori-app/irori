@@ -4,7 +4,7 @@
 use std::sync::Once;
 
 use irori_core::StatusKind;
-use irori_services::LibrarySort;
+use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::i18n::{Catalogs, t, t_args};
 
 /// One flat JSON catalog per interface language, English first.
@@ -82,22 +82,40 @@ pub(crate) fn sort_label(sort: LibrarySort) -> String {
         LibrarySort::Score => "library.sort.score",
         LibrarySort::TimesPlayed => "library.sort.times_played",
         LibrarySort::Rating => "library.sort.rating",
+        LibrarySort::RecentActivity => "library.sort.recent_activity",
     };
     t(key).to_string()
 }
 
-/// "45 min", "2 h", "2 h 5 min".
-pub(crate) fn playtime(minutes: u64) -> String {
-    let (h, m) = (minutes / 60, minutes % 60);
-    let (hours, mins) = (h.to_string(), m.to_string());
-    match (h, m) {
-        (0, _) => t_args("library.playtime.minutes", &[("minutes", &mins)]),
-        (_, 0) => t_args("library.playtime.hours", &[("hours", &hours)]),
-        _ => t_args(
-            "library.playtime.hours_minutes",
-            &[("hours", &hours), ("minutes", &mins)],
-        ),
+/// Name of a review score provider (`Any` translated, brand names untouched).
+pub(crate) fn score_provider_label(provider: ScoreProvider) -> String {
+    match provider {
+        ScoreProvider::Default => t("library.sort.score_provider.any").to_string(),
+        other => other.brand_name().to_string(),
     }
+}
+
+/// Name of a sort order, naming the active review score provider when set.
+pub(crate) fn sort_summary_label(sort: LibrarySort, provider: ScoreProvider) -> String {
+    if sort == LibrarySort::Score && !provider.is_default() {
+        t_args(
+            "library.sort.score_with_provider",
+            &[("provider", provider.brand_name())],
+        )
+        .to_string()
+    } else {
+        sort_label(sort)
+    }
+}
+
+/// "45 min", "2 h", "2 h 5 min", "1,234 h".
+pub(crate) fn playtime(minutes: u64) -> String {
+    irori_ui::i18n::format_playtime_keys(
+        minutes,
+        "library.playtime.minutes",
+        "library.playtime.hours",
+        "library.playtime.hours_minutes",
+    )
     .to_string()
 }
 
@@ -192,5 +210,18 @@ mod tests {
             }
         }
         assert!(used > 100, "only {used} keys found; is the pattern stale?");
+    }
+
+    #[test]
+    fn playtime_formats_thousands_separators_for_large_hours() {
+        super::register();
+        assert_eq!(super::playtime(45), "45 min");
+        assert_eq!(super::playtime(120), "2 h");
+        assert_eq!(super::playtime(125), "2 h 5 min");
+        assert_eq!(super::playtime(999 * 60), "999 h");
+        assert_eq!(super::playtime(1_000 * 60), "1,000 h");
+        assert_eq!(super::playtime(1_234 * 60), "1,234 h");
+        assert_eq!(super::playtime(1_234 * 60 + 5), "1,234 h 5 min");
+        assert_eq!(super::playtime(12_345 * 60 + 30), "12,345 h 30 min");
     }
 }

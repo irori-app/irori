@@ -133,7 +133,6 @@ pub struct Asset {
     /// `<label>-<platform>`, e.g. `Live-Windows`.
     pub label_name: String,
     pub namespace: String,
-    pub metadata: Value,
     pub sidecar_rvn: u64,
 }
 

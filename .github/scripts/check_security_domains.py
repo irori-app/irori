@@ -21,6 +21,7 @@ SECURITY_MD = ROOT / "SECURITY.md"
 VENDORED_PREFIXES = (
     "crates/gpui-pre-windows/",
     "crates/gpui-pre-linux/",
+    "crates/gilrs/",
     "crates/gilrs-core/",
     "crates/comet/",
 )

@@ -140,6 +140,8 @@ gpui_kit::actions!(
         ToggleStatusGroups,
         /// Turn grouping the library by game mode on or off.
         ToggleModeGroups,
+        /// Show hidden games in the library, or hide them again.
+        ToggleHiddenGames,
         /// Show the library as a cover grid.
         ShowGrid,
         /// Show the library as a list.
@@ -168,7 +170,7 @@ gpui_kit::actions!(
 );
 
 /// Key context of the whole library screen.
-pub(crate) const LIBRARY_CONTEXT: &str = "Library";
+pub const LIBRARY_CONTEXT: &str = "Library";
 /// Key context of the focused cover grid or list.
 pub(crate) const GRID_CONTEXT: &str = "LibraryGrid";
 
@@ -188,6 +190,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-f", FocusSearch, Some(LIBRARY_CONTEXT)),
         KeyBinding::new("ctrl-g", ToggleStatusGroups, Some(LIBRARY_CONTEXT)),
         KeyBinding::new("ctrl-alt-g", ToggleModeGroups, Some(LIBRARY_CONTEXT)),
+        KeyBinding::new("ctrl-h", ToggleHiddenGames, Some(LIBRARY_CONTEXT)),
         KeyBinding::new("alt-1", ShowGrid, Some(LIBRARY_CONTEXT)),
         KeyBinding::new("alt-2", ShowList, Some(LIBRARY_CONTEXT)),
         KeyBinding::new("alt-3", ShowFocus, Some(LIBRARY_CONTEXT)),
@@ -307,6 +310,60 @@ pub fn set_favourites_only(on: bool, cx: &mut App) {
     if let Some(model) = filters_panel::active_filters(cx) {
         model.update(cx, |m, cx| m.update(|f| f.favourites_only = on, cx));
     }
+}
+
+/// How the library treats hidden games; `None` until a library view exists.
+/// While hidden games are locked behind a PIN, this reports [`HiddenMode::Hide`].
+pub fn hidden_mode(cx: &App) -> Option<HiddenMode> {
+    let model = filters_panel::active_filters(cx)?;
+    if irori_ui::hidden_lock::locked(cx) {
+        return Some(HiddenMode::Hide);
+    }
+    Some(model.read(cx).filter().hidden)
+}
+
+/// Switch how the library shows hidden games (`Hide`, `Show` or `Only`).
+/// Prompts for the PIN first when hidden games are locked and `mode` would
+/// reveal them. Does nothing until a library view exists.
+pub fn set_hidden_mode(mode: HiddenMode, window: &mut Window, cx: &mut App) {
+    let Some(model) = filters_panel::active_filters(cx) else {
+        return;
+    };
+    apply_hidden_mode(model, mode, window, cx);
+}
+
+pub(crate) fn toggle_hidden_mode(
+    model: gpui_kit::Entity<filters_panel::FilterModel>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let next = if irori_ui::hidden_lock::locked(cx)
+        || model.read(cx).filter().hidden == HiddenMode::Hide
+    {
+        HiddenMode::Show
+    } else {
+        HiddenMode::Hide
+    };
+    apply_hidden_mode(model, next, window, cx);
+}
+
+pub(crate) fn apply_hidden_mode(
+    model: gpui_kit::Entity<filters_panel::FilterModel>,
+    mode: HiddenMode,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if mode == HiddenMode::Hide || !irori_ui::hidden_lock::locked(cx) {
+        model.update(cx, |m, cx| m.update(move |f| f.hidden = mode, cx));
+        return;
+    }
+    irori_ui::hidden_lock::open_unlock_dialog(
+        std::rc::Rc::new(move |_, cx| {
+            model.update(cx, |m, cx| m.update(move |f| f.hidden = mode, cx));
+        }),
+        window,
+        cx,
+    );
 }
 
 /// Whether the library's header shows its quick sort and filter controls
@@ -566,12 +623,13 @@ pub(crate) fn notify_error(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let title = title.into();
+    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
+        return;
+    }
     use gpui_kit::component::WindowExt as _;
     use gpui_kit::component::notification::Notification;
-    window.push_notification(
-        Notification::error(format!("{error:#}")).title(title.into()),
-        cx,
-    );
+    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
 }
 
 #[cfg(test)]

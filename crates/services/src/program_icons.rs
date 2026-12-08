@@ -82,6 +82,20 @@ impl ProgramIcons {
         self.root.join("program-icons")
     }
 
+    /// Whether [`Self::complete`] would modify `game`.
+    pub fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
+        if !wants_icon(game) {
+            return false;
+        }
+        let Some(program) = irori_extras::program_icon::windows_program(game) else {
+            return false;
+        };
+        let found = self.found.read();
+        found
+            .get(key)
+            .is_some_and(|f| f.program == program && f.icon.is_some())
+    }
+
     /// Give a game without cover art the icon its program was found to
     /// have, when it still starts that program. Reads no file.
     pub fn complete(&self, game: &mut GameInfo) {

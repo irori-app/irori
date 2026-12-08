@@ -1,11 +1,17 @@
 //! Reading Steam's own files: the library folders it knows, the app
 //! manifests (`appmanifest_<id>.acf`) of what it installed in them, and the
-//! playtime it recorded per user (`localconfig.vdf`).
+//! playtime and last-played times it recorded per user (`localconfig.vdf`).
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 
+use irori_core::HostPlatform;
 use irori_runtime::vdf::{self, Vdf};
+use parking_lot::Mutex;
+
+use crate::compat::mapping;
 
 /// An app the Steam client installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +26,12 @@ pub(crate) struct InstalledApp {
     pub last_updated: Option<u64>,
     /// The `appmanifest_<id>.acf` it was read from.
     pub manifest: PathBuf,
-    /// Steam runs the app's Windows build through Proton on this system.
+    /// Steam runs the app's Windows build through Proton or a Windows Steam
+    /// bottle on this system.
     pub windows_build: bool,
+    /// Installed inside a configured macOS Windows Steam bottle rather than
+    /// native Steam.
+    pub in_bottle: bool,
 }
 
 /// Bits of a manifest's `StateFlags` (Steam's `EAppState`).
@@ -79,7 +89,22 @@ fn is_tool(app_id: &str, name: &str) -> bool {
 
 /// Parse one `appmanifest_<id>.acf` found in `library`. `None` for tools,
 /// apps that are not fully installed and unreadable manifests.
+#[cfg(test)]
 pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp> {
+    parse_manifest_for(text, library, HostPlatform::current(), &HashMap::new(), &[])
+}
+
+/// Parse one `appmanifest_<id>.acf` found in `library` for `host`, consulting
+/// `compat_tools` (from `config/config.vdf`) and `compatdata_roots` (primary
+/// Steam install folders in addition to `library`) when detecting Proton
+/// Windows builds on Linux.
+pub(crate) fn parse_manifest_for(
+    text: &str,
+    library: &Path,
+    host: HostPlatform,
+    compat_tools: &HashMap<String, String>,
+    compatdata_roots: &[PathBuf],
+) -> Option<InstalledApp> {
     let doc = vdf::parse(text);
     let state = doc.get("AppState")?;
     let field = |key: &str| state.get(key).and_then(Vdf::as_str).map(str::trim);
@@ -91,7 +116,16 @@ pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp>
         return None;
     }
     let install_path = library.join("steamapps").join("common").join(install_dir);
-    let windows_build = runs_windows_build(state, library, app_id, &install_path);
+    let compat_tool = compat_tools.get(app_id).map(String::as_str);
+    let windows_build = runs_windows_build(
+        host,
+        state,
+        library,
+        app_id,
+        &install_path,
+        compat_tool,
+        compatdata_roots,
+    );
     Some(InstalledApp {
         app_id: app_id.to_string(),
         name: name.to_string(),
@@ -107,6 +141,7 @@ pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp>
             .join("steamapps")
             .join(format!("appmanifest_{app_id}.acf")),
         windows_build,
+        in_bottle: false,
     })
 }
 
@@ -114,23 +149,49 @@ pub(crate) fn parse_manifest(text: &str, library: &Path) -> Option<InstalledApp>
 /// exclusively by Windows builds.
 const WINDOWS_REDIST_APP_ID: &str = "228980";
 
+/// Prefix of Steam's native Linux runtime compatibility tools (not Proton).
+const LINUX_RUNTIME_TOOL_PREFIX: &str = "steamlinuxruntime";
+
 /// Bounds for the shallow fallback scan of an install directory when no
 /// manifest or Proton prefix signal is present yet (e.g. a newly installed
 /// Windows-only game that has not been launched).
 const DETECT_MAX_DEPTH: usize = 2;
 const DETECT_MAX_ENTRIES: usize = 64;
 
-/// Whether a manifest's app runs its Windows build on another system.
+fn is_linux_runtime_tool(name: &str) -> bool {
+    name.get(..LINUX_RUNTIME_TOOL_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(LINUX_RUNTIME_TOOL_PREFIX))
+}
+
+/// Whether a manifest's app runs its Windows build through Proton on Linux.
+///
+/// Only runs on Linux: on Windows every Steam build is already Windows, and
+/// Steam on macOS has no Proton compatibility layer.
 ///
 /// Steam writes `platform_override_source = "windows"` only when the user
 /// forces Proton on an app that also ships a Linux build; Windows-only games
 /// running through default Proton omit that key. Check cheapest signals first:
 /// 1. `UserConfig` / `MountedConfig` `platform_override_source == "windows"`.
-/// 2. `SharedDepots` referencing Steamworks Common Redistributables (`228980`).
-/// 3. An initialized Proton prefix (`steamapps/compatdata/<id>/pfx`).
-/// 4. A bounded shallow scan of `install_path` finding `.exe` binaries without
+/// 2. `config/config.vdf` `CompatToolMapping/<app_id>` forced to a non-empty
+///    tool other than `SteamLinuxRuntime*`.
+/// 3. `SharedDepots` referencing Steamworks Common Redistributables (`228980`).
+/// 4. An initialized Proton prefix (`steamapps/compatdata/<id>/pfx`) under
+///    `library` or any Steam install root in `compatdata_roots`.
+/// 5. A bounded shallow scan of `install_path` finding `.exe` binaries without
 ///    native Linux executables or launch scripts.
-fn runs_windows_build(state: &Vdf, library: &Path, app_id: &str, install_path: &Path) -> bool {
+fn runs_windows_build(
+    host: HostPlatform,
+    state: &Vdf,
+    library: &Path,
+    app_id: &str,
+    install_path: &Path,
+    compat_tool: Option<&str>,
+    compatdata_roots: &[PathBuf],
+) -> bool {
+    if host != HostPlatform::Linux {
+        return false;
+    }
+
     let has_override = ["UserConfig", "MountedConfig"].iter().any(|section| {
         state
             .get(section)
@@ -139,6 +200,12 @@ fn runs_windows_build(state: &Vdf, library: &Path, app_id: &str, install_path: &
             .is_some_and(|p| p.trim().eq_ignore_ascii_case("windows"))
     });
     if has_override {
+        return true;
+    }
+
+    if let Some(tool) = compat_tool.map(str::trim).filter(|t| !t.is_empty())
+        && !is_linux_runtime_tool(tool)
+    {
         return true;
     }
 
@@ -153,12 +220,18 @@ fn runs_windows_build(state: &Vdf, library: &Path, app_id: &str, install_path: &
         return true;
     }
 
-    let pfx = library
-        .join("steamapps")
-        .join("compatdata")
-        .join(app_id)
-        .join("pfx");
-    if pfx.is_dir() {
+    let has_pfx = |root: &Path| {
+        root.join("steamapps")
+            .join("compatdata")
+            .join(app_id)
+            .join("pfx")
+            .is_dir()
+    };
+    if has_pfx(library)
+        || compatdata_roots
+            .iter()
+            .any(|root| root != library && has_pfx(root))
+    {
         return true;
     }
 
@@ -233,34 +306,41 @@ fn is_elf_file(path: &Path) -> bool {
 pub(crate) fn steam_installs(steam_dir: &Path, home: &Path) -> Vec<PathBuf> {
     let mut installs = vec![steam_dir.to_path_buf()];
     if cfg!(target_os = "linux") {
-        installs.extend(
-            irori_core::platform::linux_steam_dirs(home)
-                .into_iter()
-                .filter(|d| d.join("steamapps/libraryfolders.vdf").is_file()),
-        );
+        let mut seen = HashSet::new();
+        seen.insert(std::fs::canonicalize(steam_dir).unwrap_or_else(|_| steam_dir.to_path_buf()));
+        for d in irori_core::platform::linux_steam_dirs(home) {
+            let has_steam = d.join("steamapps").is_dir()
+                || d.join("config/libraryfolders.vdf").is_file()
+                || d.join("steamapps/libraryfolders.vdf").is_file();
+            if has_steam && seen.insert(std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone())) {
+                installs.push(d);
+            }
+        }
     }
     installs
 }
 
 /// Each Steam install of `installs` plus every library in its
-/// `steamapps/libraryfolders.vdf`, in that order, existing ones only,
-/// without duplicates (`~/.steam/steam` is usually a link to
-/// `~/.local/share/Steam`).
+/// `config/libraryfolders.vdf`, `steamapps/libraryfolders.vdf`, and legacy
+/// `config/config.vdf`, in that order, existing ones only, without duplicates
+/// (`~/.steam/steam` is usually a link to `~/.local/share/Steam`).
 pub(crate) fn libraries(installs: &[PathBuf]) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     for steam_dir in installs {
         candidates.push(steam_dir.clone());
-        let list = steam_dir.join("steamapps").join("libraryfolders.vdf");
-        if let Ok(text) = std::fs::read_to_string(&list) {
-            candidates.extend(vdf::library_folders(&vdf::parse(&text)));
-        }
+        candidates.extend(vdf::configured_library_folders(steam_dir));
     }
     let mut seen = HashSet::new();
     candidates
         .into_iter()
         .filter(|p| p.join("steamapps").is_dir())
-        .filter(|p| seen.insert(std::fs::canonicalize(p).unwrap_or_else(|_| p.clone())))
+        .filter(|p| seen.insert(vdf::library_dedup_key(p)))
         .collect()
+}
+
+fn is_app_manifest_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("appmanifest_") && lower.ends_with(".acf")
 }
 
 /// Every game installed in the Steam libraries of `installs`, sorted by app
@@ -268,22 +348,106 @@ pub(crate) fn libraries(installs: &[PathBuf]) -> Vec<PathBuf> {
 /// library whose copy has its folder (a move to another drive that stopped
 /// half way leaves a manifest behind), else the first.
 pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
+    installed_apps_for(installs, HostPlatform::current())
+}
+
+fn installed_apps_for(installs: &[PathBuf], host: HostPlatform) -> Vec<InstalledApp> {
+    let mut compat_tools: HashMap<String, String> = HashMap::new();
+    if host == HostPlatform::Linux {
+        for steam_dir in installs {
+            let config = steam_dir.join("config").join("config.vdf");
+            if let Ok(text) = std::fs::read_to_string(&config) {
+                for (app_id, tool) in mapping::compat_tool_mappings(&text) {
+                    compat_tools.entry(app_id).or_insert(tool);
+                }
+            }
+        }
+    }
+    scan_libraries(&libraries(installs), false, host, &compat_tools, installs)
+}
+
+/// Every game installed inside a macOS Windows Steam bottle (`bottle_prefix`),
+/// scanning both the bottle's own `steamapps` and any additional libraries
+/// listed in its `libraryfolders.vdf` (translated via `<bottle>/dosdevices/`).
+pub(crate) fn installed_apps_in_bottle(bottle_prefix: &Path) -> Vec<InstalledApp> {
+    let empty = HashMap::new();
+    scan_libraries(
+        &crate::bottle::bottle_libraries(bottle_prefix),
+        true,
+        HostPlatform::current(),
+        &empty,
+        &[],
+    )
+}
+
+/// Merge native and Windows-bottle installed apps without duplicating native
+/// installs. When the same app is installed both natively and in a bottle,
+/// prefer the native install as long as its folder exists on disk.
+pub(crate) fn merge_installed_apps(
+    native: Vec<InstalledApp>,
+    bottle: Vec<InstalledApp>,
+) -> Vec<InstalledApp> {
     let mut apps: HashMap<String, InstalledApp> = HashMap::new();
-    for library in libraries(installs) {
-        let Ok(entries) = std::fs::read_dir(library.join("steamapps")) else {
+    for app in native.into_iter().chain(bottle) {
+        match apps.get(&app.app_id) {
+            Some(kept) if kept.install_path.is_dir() || !app.install_path.is_dir() => {}
+            _ => {
+                apps.insert(app.app_id.clone(), app);
+            }
+        }
+    }
+    let mut merged: Vec<InstalledApp> = apps.into_values().collect();
+    merged.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    merged
+}
+
+fn scan_libraries(
+    libs: &[PathBuf],
+    in_bottle: bool,
+    host: HostPlatform,
+    compat_tools: &HashMap<String, String>,
+    installs: &[PathBuf],
+) -> Vec<InstalledApp> {
+    let mut apps: HashMap<String, InstalledApp> = HashMap::new();
+    for library in libs {
+        let steamapps = if in_bottle {
+            crate::bottle::resolve_case_insensitive(library, &["steamapps"])
+        } else {
+            library.join("steamapps")
+        };
+        let Ok(entries) = std::fs::read_dir(&steamapps) else {
             continue;
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
+            if !is_app_manifest_filename(&name) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(entry.path()) else {
                 tracing::debug!("unreadable Steam manifest {}", entry.path().display());
                 continue;
             };
-            if let Some(app) = parse_manifest(&text, &library) {
+            if let Some(mut app) = parse_manifest_for(&text, library, host, compat_tools, installs)
+            {
+                app.manifest = entry.path();
+                if in_bottle {
+                    app.windows_build = true;
+                    app.in_bottle = true;
+                    if !app.install_path.is_dir() {
+                        let rel_dir = app
+                            .install_path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if !rel_dir.is_empty() {
+                            app.install_path = crate::bottle::resolve_case_insensitive(
+                                library,
+                                &["steamapps", "common", &rel_dir],
+                            );
+                        }
+                    }
+                }
                 match apps.get(&app.app_id) {
                     Some(kept) if kept.install_path.is_dir() || !app.install_path.is_dir() => {}
                     _ => {
@@ -302,31 +466,176 @@ pub(crate) fn installed_apps(installs: &[PathBuf]) -> Vec<InstalledApp> {
 /// user's `userdata` folder.
 const STEAMID64_BASE: u64 = 76_561_197_960_265_728;
 
-/// Minutes played per app ID, from the `localconfig.vdf` of `steamid` (the
-/// signed-in account) when Steam has one for it, else of the Steam user who
-/// used this computer last (the most recently written one).
-pub(crate) fn playtime_minutes(steam_dir: &Path, steamid: Option<&str>) -> HashMap<String, u64> {
-    let own = steamid
-        .and_then(|id| id.parse::<u64>().ok())
-        .and_then(|id| id.checked_sub(STEAMID64_BASE))
-        .map(|account| {
-            steam_dir
-                .join("userdata")
-                .join(account.to_string())
-                .join("config")
-                .join("localconfig.vdf")
-        })
-        .filter(|p| p.is_file());
-    let Some(config) = own.or_else(|| latest_local_config(steam_dir)) else {
-        return HashMap::new();
-    };
-    match std::fs::read_to_string(&config) {
-        Ok(text) => parse_playtime(&text),
-        Err(e) => {
-            tracing::debug!("reading {}: {e}", config.display());
-            HashMap::new()
+/// Steam's launch, 2003-09-12. Steam writes placeholder last-played times
+/// such as 86400 for games it never ran.
+const STEAM_EPOCH: u64 = 1_063_324_800;
+
+/// Maximum number of parsed `localconfig.vdf` files retained in memory.
+const LOCAL_CONFIG_CACHE_CAP: usize = 16;
+
+/// Upper bound for plausible Steam timestamps (`now + 1 day`), computed once
+/// per scan or sync pass instead of per app.
+pub(crate) fn plausibility_horizon() -> u64 {
+    irori_core::util::unix_now().saturating_add(86_400)
+}
+
+/// Whether a Unix time from Steam is real: not a placeholder, and not from a
+/// clock set ahead, which would pin a game as the latest for years.
+pub(crate) fn is_plausible_at(at: u64, horizon: u64) -> bool {
+    (STEAM_EPOCH..=horizon).contains(&at)
+}
+
+/// Per-app playtime, last-played, and last-activity timestamps parsed from a
+/// single `localconfig.vdf` in one pass.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LocalConfigData {
+    pub playtime_minutes: HashMap<String, u64>,
+    pub last_played: HashMap<String, u64>,
+    pub last_activity: HashMap<String, u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+#[derive(Debug, Clone)]
+struct CachedLocalConfig {
+    stamp: FileStamp,
+    data: Arc<LocalConfigData>,
+}
+
+/// Bounded `mtime` + size cache of parsed `localconfig.vdf` files so `scan()`,
+/// `remote_playtime()`, and `remote_last_played()` read and parse each
+/// account's file at most once per modification.
+#[derive(Debug, Default)]
+pub(crate) struct LocalConfigCache {
+    entries: HashMap<PathBuf, CachedLocalConfig>,
+    #[cfg(test)]
+    parses: usize,
+}
+
+impl LocalConfigCache {
+    fn get(&self, path: &Path, stamp: &FileStamp) -> Option<Arc<LocalConfigData>> {
+        self.entries
+            .get(path)
+            .filter(|entry| entry.stamp == *stamp)
+            .map(|entry| entry.data.clone())
+    }
+
+    fn insert(&mut self, path: PathBuf, stamp: FileStamp, data: Arc<LocalConfigData>) {
+        if !self.entries.contains_key(&path) && self.entries.len() >= LOCAL_CONFIG_CACHE_CAP {
+            self.entries.clear();
+        }
+        self.entries.insert(path, CachedLocalConfig { stamp, data });
+        #[cfg(test)]
+        {
+            self.parses += 1;
         }
     }
+
+    fn remove(&mut self, path: &Path) {
+        self.entries.remove(path);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+        self.entries.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn parse_count(&self) -> usize {
+        self.parses
+    }
+}
+
+/// Read `localconfig.vdf` for every account in `steamids` (or the most
+/// recently written local profile when `steamids` is empty), reusing cached
+/// single-pass parses whenever a file's `(mtime, len)` has not changed.
+pub(crate) fn read_cached_for_accounts(
+    cache: &Mutex<LocalConfigCache>,
+    steam_dir: &Path,
+    steamids: &[String],
+) -> Arc<LocalConfigData> {
+    let paths: Vec<PathBuf> = if steamids.is_empty() {
+        latest_local_config(steam_dir).into_iter().collect()
+    } else {
+        steamids
+            .iter()
+            .filter_map(|sid| account_local_config(steam_dir, sid))
+            .collect()
+    };
+    if paths.is_empty() {
+        return Arc::default();
+    }
+    let horizon = plausibility_horizon();
+    let mut loaded: Vec<Arc<LocalConfigData>> = Vec::with_capacity(paths.len());
+    for path in paths {
+        if let Some(data) = load_cached_local_config(cache, &path, horizon) {
+            loaded.push(data);
+        }
+    }
+    match loaded.len() {
+        0 => Arc::default(),
+        1 => loaded.into_iter().next().unwrap_or_default(),
+        _ => {
+            let mut merged = LocalConfigData::default();
+            for data in loaded {
+                merge_max(&mut merged.playtime_minutes, &data.playtime_minutes);
+                merge_max(&mut merged.last_played, &data.last_played);
+                merge_max(&mut merged.last_activity, &data.last_activity);
+            }
+            Arc::new(merged)
+        }
+    }
+}
+
+fn load_cached_local_config(
+    cache: &Mutex<LocalConfigCache>,
+    path: &Path,
+    horizon: u64,
+) -> Option<Arc<LocalConfigData>> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        cache.lock().remove(path);
+        return None;
+    };
+    let stamp = FileStamp {
+        modified: meta.modified().ok(),
+        len: meta.len(),
+    };
+    if let Some(hit) = cache.lock().get(path, &stamp) {
+        return Some(hit);
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => {
+            tracing::debug!("reading {}: {e}", path.display());
+            cache.lock().remove(path);
+            return None;
+        }
+    };
+    let data = Arc::new(parse_local_config(&text, horizon));
+    cache.lock().insert(path.to_path_buf(), stamp, data.clone());
+    Some(data)
+}
+
+fn merge_max(dst: &mut HashMap<String, u64>, src: &HashMap<String, u64>) {
+    for (app, &value) in src {
+        let entry = dst.entry(app.clone()).or_default();
+        *entry = (*entry).max(value);
+    }
+}
+
+fn account_local_config(steam_dir: &Path, steamid: &str) -> Option<PathBuf> {
+    let account = steamid.parse::<u64>().ok()?.checked_sub(STEAMID64_BASE)?;
+    Some(
+        steam_dir
+            .join("userdata")
+            .join(account.to_string())
+            .join("config")
+            .join("localconfig.vdf"),
+    )
 }
 
 fn latest_local_config(steam_dir: &Path) -> Option<PathBuf> {
@@ -342,23 +651,70 @@ fn latest_local_config(steam_dir: &Path) -> Option<PathBuf> {
         .map(|(_, p)| p)
 }
 
-/// `UserLocalConfigStore/Software/Valve/Steam/apps/<id>/Playtime`, in
-/// minutes. Steam's key case varies between versions; lookups ignore it.
-pub(crate) fn parse_playtime(text: &str) -> HashMap<String, u64> {
+/// Parse `Playtime` and `LastPlayed` for every app in `localconfig.vdf` in a
+/// single pass. Steam's key case varies between versions; lookups ignore it.
+/// `LastPlayed` counts as play only for apps with playtime (Steam also writes
+/// it on install or EULA acceptance); every plausible `LastPlayed` counts as
+/// recent activity.
+pub(crate) fn parse_local_config(text: &str, horizon: u64) -> LocalConfigData {
     let doc = vdf::parse(text);
     let apps = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"]
         .iter()
         .try_fold(&doc, |node, key| node.get(key));
     let Some(apps) = apps else {
-        return HashMap::new();
+        return LocalConfigData::default();
     };
-    apps.entries()
+    let mut data = LocalConfigData::default();
+    for (id, app) in apps.entries() {
+        let minutes = number(app, "Playtime").filter(|m| *m > 0);
+        if let Some(mins) = minutes {
+            data.playtime_minutes.insert(id.clone(), mins);
+        }
+        if let Some(at) = number(app, "LastPlayed").filter(|at| is_plausible_at(*at, horizon)) {
+            data.last_activity.insert(id.clone(), at);
+            if minutes.is_some() {
+                data.last_played.insert(id.clone(), at);
+            }
+        }
+    }
+    data
+}
+
+fn number(app: &Vdf, key: &str) -> Option<u64> {
+    app.get(key)?.as_str()?.trim().parse().ok()
+}
+
+/// Build per-app RFC 3339 `date_added` and `last_activity` lookup maps from
+/// local, account, and Steam client timestamps using one plausibility horizon.
+pub(crate) fn activity_maps<'a>(
+    local_activity: &'a HashMap<String, u64>,
+    account_games: &'a [crate::account::LibraryGame],
+    client_games: &'a [crate::account::LibraryGame],
+) -> (HashMap<&'a str, u64>, HashMap<&'a str, u64>) {
+    let horizon = plausibility_horizon();
+    let acquired = client_games
         .iter()
-        .filter_map(|(id, app)| {
-            let minutes: u64 = app.get("Playtime")?.as_str()?.trim().parse().ok()?;
-            (minutes > 0).then(|| (id.clone(), minutes))
-        })
-        .collect()
+        .filter(|g| is_plausible_at(g.acquired, horizon))
+        .map(|g| (g.app_id.as_str(), g.acquired))
+        .collect();
+    let mut activity: HashMap<&'a str, u64> = local_activity
+        .iter()
+        .map(|(id, at)| (id.as_str(), *at))
+        .collect();
+    for g in account_games
+        .iter()
+        .chain(client_games.iter())
+        .filter(|g| is_plausible_at(g.last_activity, horizon))
+    {
+        let at = activity.entry(g.app_id.as_str()).or_default();
+        *at = (*at).max(g.last_activity);
+    }
+    (acquired, activity)
+}
+
+pub(crate) fn rfc3339_from_map(times: &HashMap<&str, u64>, id: &str) -> Option<String> {
+    let secs = i64::try_from(*times.get(id)?).ok()?;
+    irori_core::util::rfc3339_from_unix(secs)
 }
 
 /// The name `steamid` shows as in Steam, from the accounts Steam remembers
@@ -396,7 +752,11 @@ pub(crate) fn most_recent_steamid(steam_dir: &Path) -> Option<String> {
         let recent = user
             .get("MostRecent")
             .and_then(vdf::Vdf::as_str)
-            .is_some_and(|v| v.trim() == "1");
+            .is_some_and(|v| v.trim() == "1")
+            || user
+                .get("AutoLogin")
+                .and_then(vdf::Vdf::as_str)
+                .is_some_and(|v| v.trim() == "1");
         recent.then(|| valid_id(steamid)).flatten()
     }) {
         return Some(id);
@@ -421,61 +781,8 @@ pub(crate) struct LocalArt {
     pub header: Option<PathBuf>,
 }
 
-/// File names Steam uses for each image, best first.
-const COVER_NAMES: [&str; 3] = [
-    "library_600x900_2x.jpg",
-    "library_600x900.jpg",
-    "library_capsule.jpg",
-];
-const HERO_NAMES: [&str; 1] = ["library_hero.jpg"];
-const LOGO_NAMES: [&str; 1] = ["logo.png"];
-const HEADER_NAMES: [&str; 2] = ["library_header.jpg", "header.jpg"];
-
-/// The cached art of `app_id`. Blocking: one folder listing per app.
-pub(crate) fn local_art(steam_dir: &Path, app_id: &str) -> LocalArt {
-    let root = steam_dir.join("appcache").join("librarycache").join(app_id);
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return LocalArt::default();
-    };
-    // (name, modified, path) of every image in the folder and one level down.
-    let mut files: Vec<(String, std::time::SystemTime, PathBuf)> = Vec::new();
-    let mut add = |path: PathBuf| {
-        let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
-            return;
-        };
-        let modified = std::fs::metadata(&path)
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::UNIX_EPOCH);
-        files.push((name, modified, path));
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            for inner in std::fs::read_dir(&path).into_iter().flatten().flatten() {
-                add(inner.path());
-            }
-        } else {
-            add(path);
-        }
-    }
-    // The newest file of the best-ranked name: Steam leaves older versions
-    // of an image behind when it fetches a new one.
-    let pick = |names: &[&str]| {
-        names.iter().find_map(|wanted| {
-            files
-                .iter()
-                .filter(|(name, _, _)| name == wanted)
-                .max_by_key(|(_, modified, _)| *modified)
-                .map(|(_, _, path)| path.clone())
-        })
-    };
-    LocalArt {
-        cover: pick(&COVER_NAMES),
-        hero: pick(&HERO_NAMES),
-        logo: pick(&LOGO_NAMES),
-        header: pick(&HEADER_NAMES),
-    }
-}
+mod art;
+pub(crate) use art::local_art;
 
 #[cfg(test)]
 mod tests;

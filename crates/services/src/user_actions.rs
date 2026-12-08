@@ -165,12 +165,18 @@ impl Backend {
 }
 
 /// Whether a game's prefix can take a Windows program: a Windows build run
-/// through Wine.
+/// through Wine in an Irori-managed prefix.
 fn host_runs_in_prefix(game: &irori_core::GameInfo) -> bool {
-    game.installed_platform()
-        .unwrap_or(InstallPlatform::Windows)
-        .needs_wine()
-        && HostPlatform::current() != HostPlatform::Windows
+    host_runs_in_prefix_on(game, HostPlatform::current())
+}
+
+fn host_runs_in_prefix_on(game: &irori_core::GameInfo, host: HostPlatform) -> bool {
+    game.runner().manages_installs()
+        && host.needs_wine(
+            game.installed_platform()
+                .unwrap_or(InstallPlatform::Windows),
+        )
+        && host != HostPlatform::Windows
 }
 
 #[cfg(test)]
@@ -216,5 +222,26 @@ mod tests {
         assert_eq!(spec.program, program);
         assert_eq!(spec.cwd.as_deref(), Some(dir.as_path()));
         assert!(plan(&action(" ", "", false), HostPlatform::Linux).is_err());
+    }
+
+    #[test]
+    fn steam_proton_games_do_not_run_user_actions_in_irori_prefix() {
+        let steam_proton = irori_core::GameInfo {
+            runner: Some(irori_core::Runner::Steam),
+            is_installed: true,
+            install: Some(irori_core::InstalledInfo {
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(!host_runs_in_prefix_on(&steam_proton, HostPlatform::Linux));
+
+        let gog_win = irori_core::GameInfo {
+            runner: Some(irori_core::Runner::Gog),
+            ..steam_proton
+        };
+        assert!(host_runs_in_prefix_on(&gog_win, HostPlatform::Linux));
+        assert!(!host_runs_in_prefix_on(&gog_win, HostPlatform::Windows));
     }
 }

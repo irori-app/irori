@@ -577,3 +577,145 @@ async fn refuses_what_is_not_irori_s() {
         Some(ReshadeError::AddonArch)
     ));
 }
+
+#[test]
+fn detects_unreal_and_unity_engines_from_install_folder() {
+    let empty = tempfile::tempdir().unwrap();
+    assert_eq!(detect_engine(empty.path(), None), None);
+
+    // Unreal via executable naming convention
+    let ue_exe = empty.path().join("MyGame-Win64-Shipping.exe");
+    assert_eq!(
+        detect_engine(empty.path(), Some(&ue_exe)),
+        Some(DetectedEngine::Unreal)
+    );
+
+    // Unreal via Engine/Binaries directory
+    let ue_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(ue_dir.path().join("Engine").join("Binaries")).unwrap();
+    assert_eq!(
+        detect_engine(ue_dir.path(), None),
+        Some(DetectedEngine::Unreal)
+    );
+
+    // Unreal via <Project>/Binaries/Win64 directory
+    let ue_sub = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(ue_sub.path().join("Crisol").join("Binaries").join("Win64")).unwrap();
+    assert_eq!(
+        detect_engine(ue_sub.path(), None),
+        Some(DetectedEngine::Unreal)
+    );
+
+    // Unity via UnityPlayer.dll
+    let unity_dll = tempfile::tempdir().unwrap();
+    std::fs::write(unity_dll.path().join("UnityPlayer.dll"), b"").unwrap();
+    assert_eq!(
+        detect_engine(unity_dll.path(), None),
+        Some(DetectedEngine::Unity)
+    );
+
+    // Unity via <Name>_Data/globalgamemanagers
+    let unity_data = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(unity_data.path().join("Game_Data")).unwrap();
+    std::fs::write(
+        unity_data
+            .path()
+            .join("Game_Data")
+            .join("globalgamemanagers"),
+        b"",
+    )
+    .unwrap();
+    assert_eq!(
+        detect_engine(unity_data.path(), None),
+        Some(DetectedEngine::Unity)
+    );
+}
+
+#[test]
+fn suggest_with_engine_prefers_exact_then_falls_back_to_generic_engine_mod() {
+    let dl = DOWNLOADS_URL;
+    let index = serde_json::json!({
+        "games": [
+            {
+                "title": "Hades II",
+                "mods": [{
+                    "id": "hades2",
+                    "title": "Hades II",
+                    "status": "stable",
+                    "artifacts": [{"name": "renodx-hades2.addon64", "arch": "x64"}]
+                }]
+            },
+            {
+                "title": "Unreal Tournament",
+                "mods": [{
+                    "id": "ut",
+                    "title": "Unreal Tournament",
+                    "status": "stable",
+                    "artifacts": [{"name": "renodx-ut.addon64", "arch": "x64"}]
+                }]
+            },
+            {
+                "title": "Unreal Engine",
+                "mods": [{
+                    "id": "ue-generic",
+                    "title": "Unreal Engine (Generic)",
+                    "support": "engine",
+                    "status": "stable",
+                    "artifacts": [{"name": "renodx-ue.addon64", "arch": "x64"}]
+                }]
+            },
+            {
+                "title": "Unity",
+                "mods": [{
+                    "id": "unity-generic",
+                    "title": "Unity (Generic)",
+                    "support": "generic",
+                    "status": "beta",
+                    "artifacts": [{"name": "renodx-unity.addon64", "arch": "x64"}]
+                }]
+            }
+        ]
+    });
+    let sha = "a".repeat(64);
+    let asset = |name: &str| {
+        serde_json::json!({
+            "name": name,
+            "digest": format!("sha256:{sha}"),
+            "updated_at": "2026-11-10T00:00:00Z",
+            "browser_download_url": format!("{dl}{name}"),
+        })
+    };
+    let rel = serde_json::json!({"assets": [
+        asset("renodx-hades2.addon64"),
+        asset("renodx-ut.addon64"),
+        asset("renodx-ue.addon64"),
+        asset("renodx-unity.addon64"),
+    ]});
+    let cat = Catalog::parse(index.to_string().as_bytes(), rel.to_string().as_bytes(), dl).unwrap();
+
+    let (mods, kind) = cat.suggest_with_engine("Hades II", None, Some(DetectedEngine::Unreal));
+    assert_eq!(kind, Some(MatchKind::Exact));
+    assert_eq!(
+        mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        vec!["hades2"]
+    );
+
+    let (mods, kind) =
+        cat.suggest_with_engine("Unlisted UE5 Game", None, Some(DetectedEngine::Unreal));
+    assert_eq!(kind, Some(MatchKind::Engine(DetectedEngine::Unreal)));
+    assert_eq!(
+        mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        vec!["ue-generic"]
+    );
+
+    let (mods, kind) = cat.suggest_with_engine("Unlisted Indie", None, Some(DetectedEngine::Unity));
+    assert_eq!(kind, Some(MatchKind::Engine(DetectedEngine::Unity)));
+    assert_eq!(
+        mods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        vec!["unity-generic"]
+    );
+
+    let (mods, kind) = cat.suggest_with_engine("Unknown Custom Engine", None, None);
+    assert_eq!(kind, None);
+    assert!(mods.is_empty());
+}

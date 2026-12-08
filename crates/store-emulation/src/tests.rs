@@ -24,13 +24,40 @@ pub(crate) fn test_dir(name: &str) -> PathBuf {
 /// A shared fake `dosbox-staging` binary under the test root so parallel tests
 /// never race over `engines.json`.
 pub(crate) fn test_dosbox() -> PathBuf {
-    static BIN: Lazy<PathBuf> = Lazy::new(|| {
-        let bin = test_dir("shared-engines").join("dosbox");
-        touch(&bin, b"#!/bin/sh");
-        irori_engines::install::set_custom("dosbox-staging", Some(&bin)).unwrap();
-        bin
-    });
+    static BIN: Lazy<PathBuf> = Lazy::new(|| register_fake_engine("dosbox-staging", "dosbox"));
     BIN.clone()
+}
+
+pub(crate) fn test_dosbox_x() -> PathBuf {
+    static BIN: Lazy<PathBuf> = Lazy::new(|| register_fake_engine("dosbox-x", "dosbox-x"));
+    BIN.clone()
+}
+
+pub(crate) fn test_86box() -> PathBuf {
+    static BIN: Lazy<PathBuf> = Lazy::new(|| register_fake_engine("86box", "86Box"));
+    BIN.clone()
+}
+
+pub(crate) fn test_gsplus() -> PathBuf {
+    static BIN: Lazy<PathBuf> = Lazy::new(|| register_fake_engine("gsplus", "gsplus"));
+    BIN.clone()
+}
+
+pub(crate) fn test_dreamm() -> PathBuf {
+    static BIN: Lazy<PathBuf> = Lazy::new(|| register_fake_engine("dreamm", "dreamm"));
+    BIN.clone()
+}
+
+pub(crate) fn test_gargoyle() -> PathBuf {
+    static BIN: Lazy<PathBuf> = Lazy::new(|| register_fake_engine("gargoyle", "gargoyle"));
+    BIN.clone()
+}
+
+fn register_fake_engine(id: &str, bin_name: &str) -> PathBuf {
+    let bin = test_dir("shared-engines").join(bin_name);
+    touch(&bin, b"#!/bin/sh");
+    irori_engines::install::set_custom(id, Some(&bin)).unwrap();
+    bin
 }
 
 fn touch(path: &std::path::Path, bytes: &[u8]) {
@@ -418,6 +445,31 @@ async fn launchbox_off_never_downloads_on_its_own() {
     s.download_launchbox().await.unwrap();
     assert_eq!(server.requests().len(), 1);
     assert_eq!(s.launchbox_status(), LaunchBoxStatus::Ready);
+}
+
+#[tokio::test]
+async fn init_preserves_game_added_before_disk_load_finishes() {
+    let dir = test_dir("init-merge-added");
+    let rom = dir.join("chrono.sfc");
+    touch(&rom, b"snes");
+    let s = store(&dir, AppSettings::default());
+    let id = s
+        .add_game(&rom, Some("snes"), Some("Chrono".into()))
+        .await
+        .unwrap();
+    s.publish_file(LibraryFile::default(), true);
+    assert!(s.games().iter().any(|g| g.id() == id));
+    let e = s.state.read().added[0].clone();
+    s.publish(vec![e.clone()], Vec::new(), Default::default());
+    s.uninstall(&id.app_name, RemoveArgs::default())
+        .await
+        .unwrap();
+    let stale = LibraryFile {
+        entries: vec![e],
+        ..Default::default()
+    };
+    s.publish_file(stale, true);
+    assert!(s.games().is_empty());
 }
 
 #[tokio::test]

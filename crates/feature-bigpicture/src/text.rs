@@ -53,18 +53,17 @@ pub fn store_name(runner: Runner) -> SharedString {
     }
 }
 
-/// Play time in hours and minutes ("3 h 12 min"), "< 1 min" for less.
+/// Play time in hours and minutes ("3 h 12 min", "1,234 h"), "< 1 min" for less.
 pub fn playtime(minutes: u64) -> SharedString {
-    let (h, m) = ((minutes / 60).to_string(), (minutes % 60).to_string());
-    match (minutes / 60, minutes % 60) {
-        (0, 0) => t("bigpicture.playtime.under_minute"),
-        (0, _) => t_args("bigpicture.playtime.minutes", &[("minutes", m.as_str())]),
-        (_, 0) => t_args("bigpicture.playtime.hours", &[("hours", h.as_str())]),
-        _ => t_args(
-            "bigpicture.playtime.hours_minutes",
-            &[("hours", h.as_str()), ("minutes", m.as_str())],
-        ),
+    if minutes == 0 {
+        return t("bigpicture.playtime.under_minute");
     }
+    irori_ui::i18n::format_playtime_keys(
+        minutes,
+        "bigpicture.playtime.minutes",
+        "bigpicture.playtime.hours",
+        "bigpicture.playtime.hours_minutes",
+    )
 }
 
 /// When something happened, by calendar day: "Today", "Yesterday", "3 days
@@ -251,5 +250,15 @@ mod tests {
             clock_parts(23, 59, HourCycle::H23 { pad: true }),
             ("23:59".into(), None)
         );
+    }
+
+    #[test]
+    fn playtime_groups_thousands_of_hours() {
+        crate::register_catalogs();
+        assert_eq!(playtime(0), "< 1 min");
+        assert_eq!(playtime(45), "45 min");
+        assert_eq!(playtime(125), "2 h 5 min");
+        assert_eq!(playtime(1_234 * 60), "1,234 h");
+        assert_eq!(playtime(1_234 * 60 + 5), "1,234 h 5 min");
     }
 }

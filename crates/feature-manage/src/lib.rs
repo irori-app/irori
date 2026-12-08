@@ -49,7 +49,7 @@ mod xbox {
 #[cfg(test)]
 pub(crate) use accounts::AccountsView;
 pub use accounts::epic_tools::install_epic_store;
-pub use deals::set_deals_shown;
+pub use deals::{clear_deals_cache, set_deals_shown};
 pub use downloads::{
     DownloadCommand, DownloadsBadge, DownloadsPanel, DownloadsPill, DownloadsView,
     download_command_keywords, download_commands, keep_on, open_add_download_dialog,
@@ -81,7 +81,9 @@ pub use steam_library::{
     steam_client_library_state, suggest_steam_client_library,
 };
 pub use store_window::{open_store_window, store_window_stores};
-pub use stores::{StoresView, open_store_in_browser, request_mod_store, request_stores_tab};
+pub use stores::{
+    StoresView, open_store_in_browser, request_mod_store, request_store_runner, request_stores_tab,
+};
 pub use wine::WineManagerView;
 #[cfg(target_os = "linux")]
 pub use xbox::install_xbox_store;

@@ -23,6 +23,24 @@ fn onboarding_is_left_only_when_it_turns_out_not_to_be_needed() {
 }
 
 #[test]
+fn only_the_locked_logins_notice_offers_retry_unlock() {
+    let locked =
+        irori_core::Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened").keys(
+            irori_services::LOGINS_LOCKED_NOTICE,
+            Some("shell.notice.logins_locked_message"),
+            &[],
+        );
+    assert!(is_logins_locked(&locked));
+
+    let other = irori_core::Notice::new(NoticeLevel::Warning, "Other").keys(
+        "shell.notice.login_expired",
+        None,
+        &[],
+    );
+    assert!(!is_logins_locked(&other));
+}
+
+#[test]
 fn only_the_countdown_notice_offers_to_keep_the_computer_on() {
     let notice = |message| {
         irori_core::Notice::new(NoticeLevel::Info, "Downloads finished").keys(

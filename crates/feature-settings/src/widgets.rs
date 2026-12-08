@@ -10,11 +10,14 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, rems, transparent_black,
+    IntoElement, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px, rems, transparent_black,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+
+/// Full-capsule corner radius used across settings chips, segmented options, and action buttons.
+pub(crate) const CAPSULE_RADIUS: Pixels = px(999.);
 
 /// Decorations of one field row besides its control.
 #[derive(Default)]
@@ -365,17 +368,18 @@ pub(crate) struct SegmentedOption {
     pub id: ElementId,
     pub debug_id: String,
     pub label: SharedString,
+    pub tooltip: Option<SharedString>,
     pub selected: bool,
     pub on_click: ClickHandler,
 }
 
-/// Compact one-click segmented rail for short choice settings.
+/// Compact one-click segmented capsule rail for short choice settings.
 pub(crate) fn segmented_choice(
     options: impl IntoIterator<Item = SegmentedOption>,
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
-    choice_rail(options, disabled, false, cx)
+    choice_rail(options, disabled, true, cx)
 }
 
 /// Pill-shaped capsule rail for compact multi-mode settings.
@@ -442,6 +446,9 @@ fn choice_rail(
                         })
                 })
                 .child(opt.label)
+                .when_some(opt.tooltip, |d, tip| {
+                    d.tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                })
                 .when(!disabled, |d| {
                     d.on_click(move |event, window, cx| on_click(event, window, cx))
                 })

@@ -63,3 +63,58 @@ Now:
 `handle_destroy_msg` now calls `SendMessageW` instead of asynchronous
 `PostMessageW` to notify the platform window on the same UI thread, avoiding a
 transient stale window entry while closing to the tray.
+
+### Auto-detach DirectX GPU and stop `VSyncProvider` when the last window closes
+
+Closing all windows to the tray kept `DirectXDevices` alive (~328 MiB of GPU
+committed / write-combined memory) and left the `VSyncProvider` thread running
+continuously.
+
+Now:
+
+- When `WM_GPUI_CLOSE_ONE_WINDOW` removes the last tracked window,
+  `WindowsPlatformInner::detach_gpu` signals `VSyncProvider` to stop, releases
+  `DirectWriteTextSystem`'s GPU state, calls `ClearState()` and `Flush()` on
+  the D3D11 immediate context, and drops `DirectXDevices`.
+- `DirectXRenderer::drop` releases `direct_composition` and `resources`, unbinds
+  render targets (`OMSetRenderTargets(None, None)`), and calls `Flush()` so
+  swap chains and textures free immediately without clearing shared rasterizer
+  state for other open windows.
+- `WindowsPlatform` tracks `explicit_headless` separately from an auto-detached
+  GPU so `open_window()` transparently calls `attach_gpu()` for every window
+  entry point while still rejecting windows in true headless mode.
+
+### Release path intermediate and MSAA textures on `SIZE_MINIMIZED`
+
+`DirectXResources` previously allocated full-resolution non-MSAA and 4x MSAA
+path intermediate textures (~40 to 160 MiB) eagerly and kept them alive while
+minimized.
+
+Now:
+
+- `DirectXResources` allocates `PathIntermediateResources` lazily on the first
+  path draw (`ensure_path_intermediate`) and clears it on `resize`.
+- `WM_SIZE` with `SIZE_MINIMIZED` calls
+  `DirectXRenderer::release_intermediate_textures`, which drops the textures,
+  unbinds shader resource slot 0, and flushes the D3D11 immediate context.
+
+### Re-evaluate caption buttons on mouse down/up when `WM_NCHITTEST` was stale
+
+GPUI's `on_hit_test_window_control` reads the cached `mouse_hit_test` from the
+previous mouse event instead of the coordinates in `WM_NCHITTEST`'s `lparam`.
+When a user clicks a custom title-bar minimize/maximize/close button rapidly
+from outside the window, from an inactive window, or directly from the client
+or drag area, the preceding `WM_NCHITTEST` can still return `HTCLIENT` or
+`HTCAPTION`, causing Windows to send `WM_LBUTTONDOWN` or
+`WM_NCLBUTTONDOWN(HTCAPTION)` and dropping the first click.
+
+Now:
+
+- After GPUI dispatches `MouseDown` or `MouseUp` (which updates
+  `mouse_hit_test` to the exact click/release position), `handle_mouse_down_msg`,
+  `handle_mouse_up_msg`, `handle_nc_mouse_down_msg`, and `handle_nc_mouse_up_msg`
+  re-check `hit_test_window_control` for left-button clicks that GPUI did not
+  consume, promoting stale `HTCLIENT`/`HTCAPTION` hits to
+  `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` without overriding resize edges
+  (`HTTOP`, `HTTOPRIGHT`, etc.) and cancelling on release if the cursor moved
+  off the pressed button.

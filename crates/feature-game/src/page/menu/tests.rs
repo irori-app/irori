@@ -47,3 +47,28 @@ fn menu_max_height_never_exceeds_tiny_viewport() {
     let h = menu_max_height(visible, Some(px(40.)), rem);
     assert!(h <= visible.size.height);
 }
+
+#[test]
+fn steam_proton_games_do_not_get_irori_wine_submenu() {
+    use irori_core::HostPlatform;
+    assert!(!offers_wine_submenu(
+        Runner::Steam,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux
+    ));
+    assert!(!offers_wine_submenu(
+        Runner::Launchers,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux
+    ));
+    assert!(offers_wine_submenu(
+        Runner::Gog,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux
+    ));
+    assert!(!offers_wine_submenu(
+        Runner::Gog,
+        Some(InstallPlatform::Linux),
+        HostPlatform::Linux
+    ));
+}

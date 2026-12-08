@@ -214,17 +214,45 @@ async fn client_links_go_through_the_opener() {
 }
 
 #[tokio::test]
-async fn playtime_follows_the_sync_setting() {
+async fn an_unplayed_install_is_activity_but_not_play() {
+    let dir = tempfile::tempdir().unwrap();
+    write_manifest(dir.path(), "400", "Portal");
+    let config = dir.path().join("userdata/42/config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("localconfig.vdf"),
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"LastPlayed\" \"1700000000\" } } } } } }",
+    )
+    .unwrap();
+    let s = store(dir.path(), AppSettings::default());
+    s.init().await.unwrap();
+    assert_eq!(
+        s.game("400").unwrap().last_activity.as_deref(),
+        Some("2023-11-14T22:13:20Z")
+    );
+    assert!(s.remote_last_played().await.unwrap().is_empty());
+    // `init()` (scan) and `remote_last_played()` share one single-pass VDF parse.
+    assert_eq!(s.local_config_cache.lock().parse_count(), 1);
+}
+
+#[tokio::test]
+async fn playtime_and_last_played_follow_the_sync_setting() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("userdata/42/config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(
         config.join("localconfig.vdf"),
-        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" } } } } } }",
+        "\"UserLocalConfigStore\" { \"Software\" { \"Valve\" { \"Steam\" { \"apps\" { \"400\" { \"Playtime\" \"61\" \"LastPlayed\" \"1700000000\" } \"10\" { \"Playtime\" \"5\" \"LastPlayed\" \"86400\" } \"20\" { \"Playtime\" \"5\" \"LastPlayed\" \"4102444800\" } } } } } }",
     )
     .unwrap();
     let s = store(dir.path(), AppSettings::default());
     assert_eq!(s.remote_playtime().await.unwrap()["400"], 61);
+    let last_played = s.remote_last_played().await.unwrap();
+    assert_eq!(
+        last_played,
+        HashMap::from([("400".to_string(), "2023-11-14T22:13:20Z".to_string())])
+    );
+    assert_eq!(s.local_config_cache.lock().parse_count(), 1);
     let off = store(
         dir.path(),
         AppSettings {
@@ -233,6 +261,20 @@ async fn playtime_follows_the_sync_setting() {
         },
     );
     assert!(off.remote_playtime().await.unwrap().is_empty());
+    assert!(off.remote_last_played().await.unwrap().is_empty());
+
+    // Disabling steam_local skips reading localconfig.vdf altogether.
+    let no_local = store(
+        dir.path(),
+        AppSettings {
+            steam_local: false,
+            ..Default::default()
+        },
+    );
+    no_local.init().await.unwrap();
+    assert!(no_local.remote_playtime().await.unwrap().is_empty());
+    assert!(no_local.remote_last_played().await.unwrap().is_empty());
+    assert_eq!(no_local.local_config_cache.lock().parse_count(), 0);
 }
 
 #[tokio::test]
@@ -437,4 +479,309 @@ async fn multi_account_login_dedup_persistence_and_resolution() {
     reloaded.account_logout("2").await.unwrap();
     assert_eq!(reloaded.accounts().len(), 1);
     assert_eq!(reloaded.accounts()[0].account_id, alice_id.to_string());
+}
+
+#[tokio::test]
+async fn a_game_bought_after_sign_in_is_recent_activity() {
+    use irori_depot::test_server::{Resp, TestServer};
+    let bought = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let has_bought = bought.clone();
+    let blank = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let answers_blank = blank.clone();
+    let key = "0123456789ABCDEF0123456789ABCDEF";
+    let server = TestServer::start(move |req| {
+        if req.path.starts_with("/IPlayerService/GetOwnedGames/") {
+            if answers_blank.load(std::sync::atomic::Ordering::SeqCst) {
+                return Resp::json(serde_json::json!({"response": {}}));
+            }
+            let mut games = vec![serde_json::json!({"appid": 620, "name": "Portal 2"})];
+            if has_bought.load(std::sync::atomic::Ordering::SeqCst) {
+                games.push(serde_json::json!({"appid": 400, "name": "Portal"}));
+            }
+            Resp::json(serde_json::json!({"response": {"games": games}}))
+        } else {
+            Resp::json(serde_json::json!({"response": {"players": []}}))
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let endpoints = Endpoints {
+        api: server.base(),
+        store: server.base(),
+        login: server.base(),
+        assets: server.base(),
+    };
+    let s = store_at(&steam, AppSettings::default(), endpoints.clone());
+    s.init().await.unwrap();
+    s.login(&account::api_key_login_input(76561197960265729, key))
+        .await
+        .unwrap();
+    assert_eq!(
+        s.game("620").unwrap().last_activity,
+        None,
+        "had it all along"
+    );
+
+    bought.store(true, std::sync::atomic::Ordering::SeqCst);
+    let before = irori_core::util::unix_now();
+    s.refresh(true).await.unwrap();
+    let at = |id: &str| {
+        s.game(id)
+            .unwrap()
+            .last_activity
+            .as_deref()
+            .and_then(irori_core::util::parse_rfc3339)
+    };
+    assert!(at("400").is_some_and(|t| t >= before as i64));
+    assert_eq!(at("620"), None);
+
+    let stamped = s.game("400").unwrap().last_activity.clone();
+
+    // Kept across a restart and the next refresh.
+    let again = store_at(&steam, AppSettings::default(), endpoints);
+    again.init().await.unwrap();
+    again.refresh(true).await.unwrap();
+    assert_eq!(again.game("400").unwrap().last_activity, stamped);
+
+    blank.store(true, std::sync::atomic::Ordering::SeqCst);
+    again.refresh(true).await.unwrap();
+    blank.store(false, std::sync::atomic::Ordering::SeqCst);
+    again.refresh(true).await.unwrap();
+    assert_eq!(again.game("400").unwrap().last_activity, stamped);
+
+    again
+        .account_login(
+            Some(MAIN_ACCOUNT),
+            &account::api_key_login_input(76561197960265729, key),
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.game("400").unwrap().last_activity, stamped);
+}
+
+fn write_manifest_with_flags(lib: &Path, id: &str, name: &str, flags: u32) {
+    std::fs::create_dir_all(lib.join("steamapps/common").join(name)).unwrap();
+    std::fs::write(
+        lib.join(format!("steamapps/appmanifest_{id}.acf")),
+        format!(
+            "\"AppState\" {{ \"appid\" \"{id}\" \"name\" \"{name}\" \"StateFlags\" \"{flags}\" \"installdir\" \"{name}\" \"SizeOnDisk\" \"2048\" \"buildid\" \"7\" }}"
+        ),
+    )
+    .unwrap();
+}
+
+async fn recv_steam_library_changed(
+    events: &mut tokio::sync::broadcast::Receiver<Event>,
+    timeout: Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
+            return false;
+        };
+        match tokio::time::timeout(remaining, events.recv()).await {
+            Ok(Ok(Event::LibraryChanged(Runner::Steam))) => return true,
+            Ok(Ok(_)) => continue,
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
+            Ok(Err(_)) | Err(_) => return false,
+        }
+    }
+}
+
+#[tokio::test]
+async fn watcher_detects_live_install_transition_from_downloading_to_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+
+    let s = store(&steam, AppSettings::default());
+    s.set_watch_settle(Duration::from_millis(120));
+    s.init().await.unwrap();
+    assert!(s.game("400").is_none());
+
+    let mut events = s.bus.subscribe();
+    // Downloading (StateFlags = 1026): manifest is written, game is not yet installed.
+    write_manifest_with_flags(&steam, "400", "Portal", 1026);
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    assert!(
+        s.game("400").is_none(),
+        "downloading app (StateFlags 1026) must not appear as installed"
+    );
+
+    // Finish install (StateFlags = 4): watcher detects the update and emits LibraryChanged.
+    write_manifest_with_flags(&steam, "400", "Portal", 4);
+    assert!(
+        recv_steam_library_changed(&mut events, Duration::from_secs(10)).await,
+        "expected Event::LibraryChanged(Runner::Steam) after StateFlags became 4"
+    );
+    let portal = s.game("400").expect("Portal should be in library");
+    assert!(portal.is_installed);
+}
+
+#[tokio::test]
+async fn watcher_rearms_when_libraryfolders_vdf_adds_a_new_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    let second = dir.path().join("SecondDrive");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+    std::fs::create_dir_all(second.join("steamapps")).unwrap();
+
+    let s = store(&steam, AppSettings::default());
+    s.set_watch_settle(Duration::from_millis(120));
+    s.init().await.unwrap();
+
+    let second_steamapps = std::fs::canonicalize(second.join("steamapps"))
+        .unwrap_or_else(|_| second.join("steamapps"));
+    assert!(
+        !s.watched_folders().iter().any(|p| {
+            std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == second_steamapps
+        }),
+        "second library is not watched before libraryfolders.vdf lists it"
+    );
+
+    // Update config/libraryfolders.vdf while the watcher is running.
+    let escaped = |p: &Path| p.to_string_lossy().replace('\\', "\\\\");
+    std::fs::write(
+        steam.join("config/libraryfolders.vdf"),
+        format!(
+            "\"libraryfolders\" {{ \"0\" {{ \"path\" \"{}\" }} \"1\" {{ \"path\" \"{}\" }} }}",
+            escaped(&steam),
+            escaped(&second)
+        ),
+    )
+    .unwrap();
+
+    // Wait for the watcher to re-arm onto the newly added library folder.
+    let rearmed = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if s.watched_folders()
+                .iter()
+                .any(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()) == second_steamapps)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .is_ok();
+    assert!(
+        rearmed,
+        "watcher should re-arm when config/libraryfolders.vdf adds a library"
+    );
+
+    // Writing a manifest into the newly added library is detected live.
+    let mut events = s.bus.subscribe();
+    write_manifest_with_flags(&second, "440", "Team Fortress 2", 4);
+    assert!(
+        recv_steam_library_changed(&mut events, Duration::from_secs(10)).await,
+        "expected Event::LibraryChanged(Runner::Steam) for game in newly added library"
+    );
+    let tf2 = s.game("440").expect("TF2 should be detected live");
+    assert!(tf2.is_installed);
+}
+
+#[tokio::test]
+async fn signed_in_account_scans_and_watches_local_installs_even_when_steam_local_is_false() {
+    use irori_depot::test_server::{Resp, TestServer};
+
+    let steamid = 76_561_197_960_265_729u64;
+    let key = "0123456789ABCDEF0123456789ABCDEF";
+    let server = TestServer::start(move |req| {
+        let path = req.path.as_str();
+        if path.starts_with("/IPlayerService/GetOwnedGames/") {
+            Resp::json(serde_json::json!({"response": {"game_count": 2, "games": [
+                {"appid": 620, "name": "Portal 2", "playtime_forever": 10},
+                {"appid": 400, "name": "Portal", "playtime_forever": 0}
+            ]}}))
+        } else if path.starts_with("/ISteamUser/GetPlayerSummaries/v2/") {
+            Resp::json(serde_json::json!({"response": {"players": [{
+                "steamid": steamid.to_string(),
+                "personaname": "FreshUser",
+                "personastate": 1
+            }]}}))
+        } else {
+            Resp::status(404)
+        }
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    write_manifest_with_flags(&steam, "620", "Portal 2", 4);
+    std::fs::create_dir_all(steam.join("config")).unwrap();
+
+    let endpoints = Endpoints {
+        api: server.base(),
+        store: server.base(),
+        login: server.base(),
+        assets: server.base(),
+    };
+    let s = store_at(
+        &steam,
+        AppSettings {
+            steam_local: false,
+            ..Default::default()
+        },
+        endpoints,
+    );
+    s.set_watch_settle(Duration::from_millis(120));
+    s.init().await.unwrap();
+    assert!(
+        s.games().is_empty(),
+        "nothing scanned before login when steam_local is false"
+    );
+
+    // Sign in with steam_local still false (the fresh-install default).
+    let input = account::api_key_login_input(steamid, key);
+    s.login(&input).await.unwrap();
+    assert!(
+        s.game("620").expect("Portal 2 present").is_installed,
+        "local manifest must be scanned when signed in even with steam_local = false"
+    );
+    assert!(
+        !s.game("400").expect("Portal owned").is_installed,
+        "Portal is not installed yet"
+    );
+
+    // Installing Portal in Steam is picked up live by the watcher armed during login.
+    let mut events = s.bus.subscribe();
+    write_manifest_with_flags(&steam, "400", "Portal", 4);
+    assert!(
+        recv_steam_library_changed(&mut events, Duration::from_secs(10)).await,
+        "watcher should detect live installs when signed in even with steam_local = false"
+    );
+    assert!(s.game("400").expect("Portal present").is_installed);
+}
+
+#[tokio::test]
+async fn client_action_rearms_watcher_and_rescan_local_detects_manifests_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    // Steam directory does not exist yet at init().
+    let s = store(&steam, AppSettings::default());
+    s.set_watch_settle(Duration::from_millis(120));
+    s.init().await.unwrap();
+    assert!(s.watched_folders().is_empty());
+
+    // Steam gets installed/configured after Irori started, then user clicks Install.
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    s.client_action("400", ClientAction::Install).await.unwrap();
+    assert!(
+        !s.watched_folders().is_empty(),
+        "client_action(Install) must re-arm watch_libraries"
+    );
+
+    // rescan_local detects newly installed manifests without touching the network.
+    write_manifest_with_flags(&steam, "400", "Portal", 4);
+    let mut events = s.bus.subscribe();
+    let changed = s.rescan_local().await.unwrap();
+    assert!(changed);
+    assert!(s.game("400").expect("Portal detected").is_installed);
+    assert!(matches!(
+        events.try_recv(),
+        Ok(Event::AccountChanged(Runner::Steam) | Event::LibraryChanged(Runner::Steam))
+    ));
 }

@@ -39,7 +39,7 @@ use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, visible_size};
 use irori_ui::{Route, models, navigate};
 use serde::{Deserialize, Serialize};
 
-use super::launchers::{self, Imports, Launcher, import_status};
+use super::launchers::{self, Imports, Launcher, import_status, on_import_ok};
 use crate::common::{backend_op, card};
 
 /// What the user said in the checklist.
@@ -380,9 +380,8 @@ impl GettingStarted {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(summary) = &result {
-                    irori_ui::models::refresh_library(false, cx);
-                    irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+                if let Ok(outcome) = &result {
+                    on_import_ok(outcome, window, cx);
                 }
                 this.launchers.finish(launcher, result);
                 cx.notify();
@@ -443,23 +442,22 @@ impl GettingStarted {
 
     fn render_games(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
         let any_logged_in = models(cx).accounts.read(cx).any_logged_in();
-        let found: Vec<(Launcher, launchers::ImportState)> = self.launchers.entries.clone();
-        let imports: Vec<AnyElement> = found
+        let imports = self
+            .launchers
+            .entries
+            .clone()
             .into_iter()
             .map(|(launcher, state)| {
                 let view = cx.entity().downgrade();
+                let run = move |window: &mut Window, cx: &mut App| {
+                    let _ = view.update(cx, |this, cx| this.run_import(launcher, window, cx));
+                };
                 h_flex()
                     .gap_3()
-                    .child(div().flex_1().min_w_0().text_sm().child(t_args(
-                        "manage.onboarding.launcher.title",
-                        &[("launcher", launcher.name())],
-                    )))
-                    .child(import_status(launcher, &state, move |window, cx| {
-                        let _ = view.update(cx, |this, cx| this.run_import(launcher, window, cx));
-                    }))
+                    .child(div().flex_1().min_w_0().text_sm().child(launcher.title()))
+                    .child(import_status(launcher, &state, run, cx))
                     .into_any_element()
-            })
-            .collect();
+            });
         let body = v_flex()
             .gap_3()
             .child(

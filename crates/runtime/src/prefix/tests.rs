@@ -415,3 +415,134 @@ fn proton_inner_wine() {
     };
     assert_eq!(wine_from_proton(&umu).1, PathBuf::from("/games/pfx"));
 }
+
+#[test]
+fn validate_prefix_path_expands_home_and_rejects_traversal() {
+    assert!(validate_prefix_path("").is_err());
+    assert!(validate_prefix_path("   ").is_err());
+    assert!(validate_prefix_path("relative/prefix").is_err());
+    assert!(validate_prefix_path("../escape").is_err());
+
+    let dir = tempfile::tempdir().unwrap();
+    let ok = dir.path().join("MyPrefix");
+    assert_eq!(validate_prefix_path(&ok.to_string_lossy()).unwrap(), ok);
+
+    let traversal = dir.path().join("MyPrefix").join("..").join("escape");
+    assert!(validate_prefix_path(&traversal.to_string_lossy()).is_err());
+
+    if let Some(home) = dirs::home_dir() {
+        assert_eq!(
+            validate_prefix_path("~/Games/Prefixes/Portable").unwrap(),
+            home.join("Games/Prefixes/Portable")
+        );
+    }
+}
+
+#[tokio::test]
+async fn ensure_prefix_games_dir_sanitizes_title_and_rejects_traversal() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("pfx");
+
+    let (drive_c, games_dir) = ensure_prefix_games_dir(&prefix, "Game: Director's Cut")
+        .await
+        .unwrap();
+    assert_eq!(drive_c, prefix.join("drive_c"));
+    assert_eq!(
+        games_dir,
+        drive_c.join("Games").join("Game_ Director's Cut")
+    );
+    assert!(games_dir.is_dir());
+
+    let (_, slash_dir) = ensure_prefix_games_dir(&prefix, "Fate/stay night")
+        .await
+        .unwrap();
+    assert_eq!(slash_dir, drive_c.join("Games").join("Fate_stay night"));
+    assert!(slash_dir.is_dir());
+
+    for bad in ["", "   ", ".", "..", "../escape", "a/../b", "a\\..\\b"] {
+        assert!(
+            ensure_prefix_games_dir(&prefix, bad).await.is_err(),
+            "expected traversal or blank title {bad:?} to be rejected"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn create_wine_prefix_initializes_prefix_and_games_dir_without_executable() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("wine");
+    std::fs::write(
+        &bin,
+        b"#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\ntouch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let prefixes_root = dir.path().join("Prefixes");
+    let app = AppSettings {
+        default_wine_prefix_dir: prefixes_root.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let settings = GameSettings {
+        wine_version: WineInstallation {
+            bin: bin.to_string_lossy().into_owned(),
+            name: "Test Wine".into(),
+            wineserver: Some(fake_wineserver(dir.path())),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let created = crate::create_wine_prefix(
+        &app,
+        &settings,
+        "Hollow Knight: Portable",
+        &OpContext::detached(),
+    )
+    .await
+    .unwrap();
+    assert!(created.newly_initialized);
+    assert_eq!(
+        created.prefix,
+        prefixes_root.join("Hollow Knight_ Portable")
+    );
+    assert_eq!(created.drive_c, created.prefix.join("drive_c"));
+    assert_eq!(
+        created.games_dir,
+        created
+            .drive_c
+            .join("Games")
+            .join("Hollow Knight_ Portable")
+    );
+    assert!(created.prefix.join("system.reg").is_file());
+    assert!(created.games_dir.is_dir());
+
+    // Calling again on an already-initialized prefix succeeds idempotently.
+    let second = crate::create_wine_prefix(
+        &app,
+        &settings,
+        "Hollow Knight: Portable",
+        &OpContext::detached(),
+    )
+    .await
+    .unwrap();
+    assert!(!second.newly_initialized);
+    assert_eq!(second.games_dir, created.games_dir);
+
+    // Path traversal in an explicit prefix is refused before Wine runs.
+    let mut bad_settings = settings.clone();
+    bad_settings.wine_prefix = dir
+        .path()
+        .join("Prefixes/../escape")
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        crate::create_wine_prefix(&app, &bad_settings, "Safe Title", &OpContext::detached())
+            .await
+            .is_err()
+    );
+}

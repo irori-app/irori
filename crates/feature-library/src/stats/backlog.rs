@@ -172,6 +172,8 @@ pub fn compute<'a>(
 
 /// Weeks of play the pace of the queue is measured over.
 const PACE_WEEKS: u64 = 12;
+/// Queue completion estimates farther out than this are dropped rather than shown as far-future dates.
+const MAX_ESTIMATE_DAYS: u64 = 365 * 10;
 /// A game in play or on hold without a session for this many days is on
 /// the shelf.
 pub const SHELF_DAYS: u32 = 30;
@@ -282,9 +284,13 @@ pub fn extras<'a>(
                 Some(h) if *h > 0 => (Some(*h as f32), false),
                 _ => (middle, true),
             };
-            let done = hours.filter(|_| weekly_hours > 0.).map(|h| {
+            let done = hours.filter(|_| weekly_hours > 0.).and_then(|h| {
                 ahead += h;
-                today + chrono::Days::new((ahead / weekly_hours * 7.).ceil() as u64)
+                let days = (f64::from(ahead) / f64::from(weekly_hours) * 7.).ceil();
+                if !days.is_finite() || days > MAX_ESTIMATE_DAYS as f64 {
+                    return None;
+                }
+                today.checked_add_days(chrono::Days::new((days as u64).max(1)))
             });
             Some(Queued {
                 id: game_id(key)?,
@@ -629,5 +635,20 @@ mod tests {
         assert!(e.pile.iter().map(|m| m.started).sum::<usize>() >= 3);
         assert_eq!(e.against_hltb.len(), 1);
         assert_eq!((e.against_hltb[0].hours, e.against_hltb[0].hltb), (30., 25));
+    }
+
+    #[test]
+    fn queue_estimate_is_omitted_when_pace_is_tiny() {
+        let today = day("2026-10-25");
+        let mut user = UserData::default();
+        set(&mut user, "gog:q1", PlayStatus::PlanToPlay, "2026-01-01");
+        let h = history(vec![irori_services::Session {
+            seconds: 1,
+            ..session("gog:busy", "2026-10-20", 0)
+        }]);
+        let hltb = std::collections::HashMap::from([("gog:q1".to_string(), 500u32)]);
+        let e = extras(&h, &user, ["gog:q1"], &hltb, 2026, today);
+        assert_eq!(e.queue.len(), 1);
+        assert_eq!(e.queue[0].done, None);
     }
 }

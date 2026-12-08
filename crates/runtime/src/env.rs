@@ -231,17 +231,9 @@ pub fn apply_dll_overrides(env: &mut EnvMap, overrides: &[irori_core::DllOverrid
 /// `HEROIC_APP_SOURCE` value of a runner.
 pub fn app_source(runner: Runner) -> &'static str {
     match runner {
-        Runner::Gog => "gog",
         Runner::Legendary => "epic",
         Runner::Nile => "amazon",
-        Runner::Sideload => "sideload",
-        Runner::Zoom => "zoom",
-        Runner::Itch => "itch",
-        Runner::Xbox => "xbox",
-        Runner::Steam => "steam",
-        Runner::Emulation => "emulation",
-        Runner::Launchers => "launchers",
-        Runner::Recomp => "recomp",
+        other => other.id(),
     }
 }
 
@@ -258,7 +250,8 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         | Runner::Sideload
         | Runner::Emulation
         | Runner::Launchers
-        | Runner::Recomp => None,
+        | Runner::Recomp
+        | Runner::Psn => None,
     }
 }
 
@@ -429,6 +422,8 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
         if gs.advertise_avx_for_rosetta {
             env.insert("ROSETTA_ADVERTISE_AVX".into(), "1".into());
         }
+        let fw = crate::sikarugir::cached_frameworks();
+        crate::sikarugir::apply_wine_env(&mut env, input.wine, fw.as_deref(), input.host, gs);
         apply_fps_limit(&mut env, gs, input.host, false);
         return env;
     }
@@ -662,10 +657,8 @@ pub fn wine_env_for(platform: irori_core::HostPlatform, input: &WineEnvInput<'_>
                 );
             }
         } else {
-            tracing::debug!(
-                "{} ships no lib/lib32 folders; using system libraries",
-                input.wine.name
-            );
+            let n = &input.wine.name;
+            tracing::debug!("{n} ships no lib/lib32 folders; using system libraries");
         }
     }
     if OLD_GE.is_match(&input.wine.name) {

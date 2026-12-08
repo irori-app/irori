@@ -1,40 +1,37 @@
-//! ReShade for one game, in the game's Tools section: install (asking first
-//! when the game has anticheat, and before taking over a ReShade installed
-//! by hand), turn on or off, update and remove, with the install's steps and
-//! download progress shown in place. Removing ReShade removes the RenoDX mod
-//! it loads too, so the RenoDX panel is told.
-//!
-//! Steam starts its games itself, so a Steam game under Proton loads
-//! ReShade only when Steam's launch options set `WINEDLLOVERRIDES`. After
-//! each change the panel brings that line in step when Steam is closed, and
-//! otherwise offers to, asking before it closes Steam.
+//! ReShade for one game: install, toggle, update, remove, shader packs,
+//! and `ReShade.ini` config. Removing ReShade removes RenoDX too. Steam games
+//! under Proton also keep `WINEDLLOVERRIDES` in step.
+
+mod key_capture;
+mod packs_card;
+mod render;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
-    AnyElement, Context, EventEmitter, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    SharedString, Styled as _, Window, div,
+    AppContext as _, Context, Entity, EventEmitter, PathPromptOptions, SharedString, Subscription,
+    Window,
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
-use irori_reshade::{GraphicsMod, Manifest, ReshadeError, Step};
+use irori_reshade::{GraphicsMod, Manifest, ReshadeConfigPatch, ReshadeError, ReshadeKey, Step};
 use irori_services::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
 use irori_steam::{LaunchOptionsState, SteamRunning, SteamStore};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
+use self::key_capture::{ReshadeKeyCapture, ReshadeKeyCaptured};
+use crate::form::ChoiceItem;
 use crate::graphics_mods::{
-    self, GraphicsModsChanged, Report, progress_channel, removed_notification, step_text,
+    self, GraphicsModsChanged, Report, progress_channel, removed_notification,
 };
-use crate::widgets::{RowState, field_row, group_panel, muted};
 
-enum Load {
+pub(super) enum Load {
     Idle,
     Loading,
     Ready(Box<ReshadeStatus>),
@@ -42,39 +39,50 @@ enum Load {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Busy {
+pub(super) enum Busy {
     Installing,
     Toggling,
     Removing,
 }
 
-/// The ReShade rows of one game.
+/// The ReShade panel of one game.
 pub(crate) struct ReshadePanel {
     id: GameId,
-    load: Load,
-    busy: Option<Busy>,
-    step: Option<Step>,
-    percent: Option<f32>,
-    cancel: Option<CancellationToken>,
+    pub(super) load: Load,
+    pub(super) busy: Option<Busy>,
+    pub(super) saving_config: bool,
+    pub(super) step: Option<Step>,
+    pub(super) percent: Option<f32>,
+    pub(super) cancel: Option<CancellationToken>,
     /// A Steam game under Proton: Steam's launch options, once read.
-    steam: Option<SteamLine>,
+    pub(super) steam: Option<SteamLine>,
+    overlay_key: Entity<ReshadeKeyCapture>,
+    effects_key: Entity<ReshadeKeyCapture>,
+    preset_select: Entity<SelectState<Vec<ChoiceItem>>>,
+    syncing_controls: bool,
+    pub(super) shaders_dir: Option<PathBuf>,
+    pub(super) installed_packs: Vec<irori_reshade::ShaderPackId>,
+    pub(super) installing_pack: Option<irori_reshade::ShaderPackId>,
+    #[cfg(test)]
+    force_applies: bool,
+    _subscriptions: Vec<Subscription>,
 }
 
 /// Steam's launch options of a game whose ReShade needs them.
-struct SteamLine {
+pub(super) struct SteamLine {
     store: Arc<SteamStore>,
-    state: Option<LaunchOptionsState>,
+    pub(super) state: Option<LaunchOptionsState>,
     /// The DLLs a ReShade that was removed had Steam load, to take out.
     removed: Vec<String>,
     /// Bring the line in step on the next read when Steam is closed.
     follow: bool,
-    saving: bool,
+    pub(super) saving: bool,
 }
 
 /// The launch line ReShade's install wants: its DLLs loaded from the game
 /// folder while it is on and complete, nothing about them otherwise (or
 /// about those of a ReShade just removed). `None` when the line is right.
-fn wanted_line(
+pub(super) fn wanted_line(
     current: Option<&str>,
     manifest: Option<&Manifest>,
     removed: &[String],
@@ -101,7 +109,7 @@ fn error_text(e: &anyhow::Error) -> SharedString {
 impl EventEmitter<GraphicsModsChanged> for ReshadePanel {}
 
 impl ReshadePanel {
-    pub(crate) fn new(id: GameId, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let steam = backend(cx)
             .game(&id)
             .filter(|g| reshade_needs_steam_overrides(g))
@@ -113,15 +121,135 @@ impl ReshadePanel {
                 follow: false,
                 saving: false,
             });
+        let overlay_key = cx.new(|cx| {
+            ReshadeKeyCapture::new("reshade-overlay-key", None, Some(ReshadeKey::HOME), cx)
+        });
+        let effects_key =
+            cx.new(|cx| ReshadeKeyCapture::new("reshade-effects-key", None, None, cx));
+        let preset_select = cx.new(|cx| {
+            SelectState::new(Vec::<ChoiceItem>::new(), None, window, cx).searchable(true)
+        });
+        let subs = vec![
+            cx.subscribe_in(
+                &overlay_key,
+                window,
+                |this, _, event: &ReshadeKeyCaptured, window, cx| {
+                    this.update_config(
+                        ReshadeConfigPatch {
+                            overlay_key: Some(event.0),
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                },
+            ),
+            cx.subscribe_in(
+                &effects_key,
+                window,
+                |this, _, event: &ReshadeKeyCaptured, window, cx| {
+                    this.update_config(
+                        ReshadeConfigPatch {
+                            effects_key: Some(event.0),
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                },
+            ),
+            cx.subscribe_in(
+                &preset_select,
+                window,
+                |this, _, event: &SelectEvent<Vec<ChoiceItem>>, window, cx| {
+                    if this.syncing_controls {
+                        return;
+                    }
+                    let SelectEvent::Confirm(Some(key)) = event else {
+                        return;
+                    };
+                    this.update_config(
+                        ReshadeConfigPatch {
+                            preset_path: Some(key.to_string()),
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                },
+            ),
+        ];
         Self {
             id,
             load: Load::Idle,
             busy: None,
+            saving_config: false,
             step: None,
             percent: None,
             cancel: None,
             steam,
+            overlay_key,
+            effects_key,
+            preset_select,
+            syncing_controls: false,
+            shaders_dir: None,
+            installed_packs: Vec::new(),
+            installing_pack: None,
+            #[cfg(test)]
+            force_applies: false,
+            _subscriptions: subs,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_status_for_test(
+        &mut self,
+        status: ReshadeStatus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.force_applies = true;
+        self.sync_config_controls(&status, window, cx);
+        self.load = Load::Ready(Box::new(status));
+        cx.notify();
+    }
+
+    fn sync_config_controls(
+        &mut self,
+        status: &ReshadeStatus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let disabled = self.busy.is_some() || self.saving_config;
+        let overlay = status.config.as_ref().and_then(|c| c.overlay_key);
+        let effects = status.config.as_ref().and_then(|c| c.effects_key);
+        self.overlay_key.update(cx, |k, cx| {
+            k.set_value(overlay, cx);
+            k.set_disabled(disabled, cx);
+        });
+        self.effects_key.update(cx, |k, cx| {
+            k.set_value(effects, cx);
+            k.set_disabled(disabled, cx);
+        });
+        let mut preset_names = status.presets.clone();
+        let active = status.config.as_ref().and_then(|c| c.preset_path.clone());
+        if let Some(current) = &active
+            && !preset_names.iter().any(|p| p == current)
+        {
+            preset_names.insert(0, current.clone());
+        }
+        let items: Vec<ChoiceItem> = preset_names
+            .into_iter()
+            .map(|p| ChoiceItem::new(p.clone(), p))
+            .collect();
+        self.syncing_controls = true;
+        self.preset_select.update(cx, |s, cx| {
+            s.set_items(items, window, cx);
+            if let Some(current) = &active {
+                s.set_selected_value(&SharedString::from(current.clone()), window, cx);
+            }
+        });
+        self.syncing_controls = false;
     }
 
     /// Read Steam's launch options, then write the line ReShade wants when
@@ -152,7 +280,7 @@ impl ReshadePanel {
     }
 
     /// The line to write into Steam, when it differs from Steam's.
-    fn steam_change(&self) -> Option<Option<String>> {
+    pub(super) fn steam_change(&self) -> Option<Option<String>> {
         let steam = self.steam.as_ref()?;
         let state = steam.state.as_ref()?;
         let manifest = self.status().and_then(|s| s.manifest.as_ref());
@@ -160,7 +288,7 @@ impl ReshadePanel {
     }
 
     /// Update Steam's launch options, asking to close Steam when it runs.
-    fn update_steam_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn update_steam_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.steam.as_ref().and_then(|s| s.state.as_ref()) else {
             return;
         };
@@ -233,7 +361,6 @@ impl ReshadePanel {
                         )),
                         cx,
                     ),
-                    // Steam started meanwhile: the row offers it again.
                     Err(e) if e.downcast_ref::<SteamRunning>().is_some() => {}
                     Err(e) => window.push_notification(
                         Notification::error(format!("{e:#}"))
@@ -249,14 +376,17 @@ impl ReshadePanel {
         cx.notify();
     }
 
-    /// After a change to ReShade, follow it in Steam's launch options.
     fn follow_in_steam(&mut self) {
         if let Some(steam) = &mut self.steam {
             steam.follow = true;
         }
     }
 
-    fn applies(&self, cx: &Context<Self>) -> bool {
+    pub(super) fn applies(&self, cx: &Context<Self>) -> bool {
+        #[cfg(test)]
+        if self.force_applies {
+            return true;
+        }
         backend(cx)
             .game(&self.id)
             .is_some_and(|g| supports_reshade(&g))
@@ -284,7 +414,7 @@ impl ReshadePanel {
         }
     }
 
-    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.load = Load::Loading;
         let b = backend(cx);
         let id = self.id.clone();
@@ -293,7 +423,13 @@ impl ReshadePanel {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {
                 this.load = match result {
-                    Ok(status) => Load::Ready(Box::new(status)),
+                    Ok(status) => {
+                        this.sync_config_controls(&status, window, cx);
+                        if status.manifest.is_some() {
+                            this.load_shader_packs(window, cx);
+                        }
+                        Load::Ready(Box::new(status))
+                    }
                     Err(e) => Load::Failed(error_text(&e)),
                 };
                 this.read_steam_line(window, cx);
@@ -305,15 +441,133 @@ impl ReshadePanel {
         cx.notify();
     }
 
-    fn status(&self) -> Option<&ReshadeStatus> {
+    pub(super) fn status(&self) -> Option<&ReshadeStatus> {
         match &self.load {
             Load::Ready(s) => Some(s),
             _ => None,
         }
     }
 
+    pub(super) fn update_config(
+        &mut self,
+        patch: ReshadeConfigPatch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy.is_some() || self.saving_config {
+            return;
+        }
+        self.saving_config = true;
+        self.overlay_key
+            .update(cx, |k, cx| k.set_disabled(true, cx));
+        self.effects_key
+            .update(cx, |k, cx| k.set_disabled(true, cx));
+        let b = backend(cx);
+        let id = self.id.clone();
+        let task = irori_ui::run(cx, async move { b.reshade_update_config(&id, patch).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, window, cx| {
+                this.saving_config = false;
+                match result {
+                    Ok(cfg) => {
+                        if let Load::Ready(status) = &mut this.load {
+                            status.config = Some(cfg);
+                            let snap = (**status).clone();
+                            this.sync_config_controls(&snap, window, cx);
+                        }
+                    }
+                    Err(e) => {
+                        if let Load::Ready(status) = &this.load {
+                            let snap = (**status).clone();
+                            this.sync_config_controls(&snap, window, cx);
+                        }
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("settings.reshade.config.save_failed")),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn choose_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() || self.saving_config {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t("settings.reshade.config.import_prompt")),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(src) = paths.into_iter().next()
+            {
+                this.update_in(cx, |this, window, cx| this.import_preset(src, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn import_preset(&mut self, src: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy.is_some() || self.saving_config {
+            return;
+        }
+        self.saving_config = true;
+        let b = backend(cx);
+        let id = self.id.clone();
+        let task = irori_ui::run(cx, async move { b.reshade_import_preset(&id, src).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            this.update_in(cx, |this, window, cx| {
+                this.saving_config = false;
+                match result {
+                    Ok((name, cfg, presets)) => {
+                        if let Load::Ready(status) = &mut this.load {
+                            status.config = Some(cfg);
+                            status.presets = presets;
+                            let snap = (**status).clone();
+                            this.sync_config_controls(&snap, window, cx);
+                        }
+                        window.push_notification(
+                            Notification::success(t_args(
+                                "settings.reshade.config.preset_imported",
+                                &[("name", &name)],
+                            )),
+                            cx,
+                        );
+                    }
+                    Err(e) => {
+                        if let Load::Ready(status) = &this.load {
+                            let snap = (**status).clone();
+                            this.sync_config_controls(&snap, window, cx);
+                        }
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("settings.reshade.config.import_failed")),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// Install, after asking when the game has anticheat.
-    fn ask_install(
+    pub(super) fn ask_install(
         &mut self,
         chosen: Option<PathBuf>,
         window: &mut Window,
@@ -356,8 +610,6 @@ impl ReshadePanel {
         });
     }
 
-    /// The game folder has a ReShade installed without Irori: offer to take
-    /// it over rather than refuse.
     fn ask_adopt(&mut self, chosen: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.title(cx);
         let this = cx.entity().downgrade();
@@ -380,7 +632,7 @@ impl ReshadePanel {
         });
     }
 
-    fn choose_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -400,7 +652,7 @@ impl ReshadePanel {
         .detach();
     }
 
-    fn install(
+    pub(super) fn install(
         &mut self,
         chosen: Option<PathBuf>,
         adopt: bool,
@@ -483,7 +735,12 @@ impl ReshadePanel {
         cx.notify();
     }
 
-    fn set_enabled(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_enabled(
+        &mut self,
+        enabled: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy.is_some() {
             return;
         }
@@ -511,7 +768,7 @@ impl ReshadePanel {
         cx.notify();
     }
 
-    fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.title(cx);
         let description = if self.status().is_some_and(|s| s.renodx.is_some()) {
             t("settings.reshade.remove.description_renodx")
@@ -543,7 +800,6 @@ impl ReshadePanel {
             return;
         }
         self.busy = Some(Busy::Removing);
-        // The record goes with ReShade; its DLLs leave Steam's line after.
         let overrides = self
             .status()
             .and_then(|s| s.manifest.as_ref())
@@ -581,269 +837,7 @@ impl ReshadePanel {
         .detach();
         cx.notify();
     }
-
-    fn render_installing(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut text = self
-            .step
-            .map(step_text)
-            .unwrap_or_else(|| t("settings.reshade.step.checking"))
-            .to_string();
-        if let Some(p) = self.percent {
-            text = format!("{text} {}%", p.round() as u32);
-        }
-        let row = RowState {
-            label: t("settings.reshade.label"),
-            help: text.into(),
-            ..Default::default()
-        };
-        let cancel = Button::new("reshade-cancel")
-            .outline()
-            .label(t("settings.common.cancel"))
-            .disabled(self.cancel.as_ref().is_none_or(|c| c.is_cancelled()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(c) = &this.cancel {
-                    c.cancel();
-                }
-                cx.notify();
-            }));
-        let control = h_flex()
-            .gap_2()
-            .child(Button::new("reshade-installing").ghost().loading(true))
-            .child(cancel)
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
-
-    fn render_installed(
-        &self,
-        status: &ReshadeStatus,
-        manifest: &Manifest,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let busy = self.busy.is_some();
-        let program = manifest
-            .exe
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut help = t_args(
-            "settings.reshade.installed_help",
-            &[
-                ("dll", &manifest.dll),
-                ("api", manifest.api.label()),
-                ("program", &program),
-            ],
-        )
-        .to_string();
-        if manifest.addon {
-            help.push('\n');
-            help.push_str(&t("settings.reshade.addon_note"));
-        }
-        if !manifest.overrides.is_empty() {
-            let dlls = manifest
-                .overrides
-                .iter()
-                .map(|d| format!("{d}.dll"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            help.push('\n');
-            help.push_str(&t_args("settings.reshade.wine_note", &[("dlls", &dlls)]));
-        }
-        let incomplete = !manifest.complete;
-        let label = t_args(
-            "settings.reshade.installed_label",
-            &[("version", &manifest.version)],
-        );
-        let row = RowState {
-            label: label.clone(),
-            help: help.into(),
-            error: incomplete.then(|| t("settings.reshade.incomplete")),
-            ..Default::default()
-        };
-        let toggle = Switch::new("reshade-enabled")
-            .checked(manifest.enabled)
-            .disabled(busy || incomplete)
-            .accessibility_label(t("settings.reshade.enabled"))
-            .on_change(
-                cx.listener(|this, on: &bool, window, cx| this.set_enabled(*on, window, cx)),
-            );
-        let update = status
-            .update_available()
-            .then(|| status.latest.clone())
-            .flatten()
-            .filter(|_| !incomplete);
-        let control = h_flex()
-            .gap_2()
-            .items_center()
-            .when_some(update, |row, latest| {
-                row.child(
-                    Button::new("reshade-update")
-                        .outline()
-                        .small()
-                        .label(t_args("settings.reshade.update", &[("version", &latest)]))
-                        .disabled(busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.install(None, false, window, cx)
-                            }),
-                        ),
-                )
-            })
-            .child(
-                Button::new("reshade-remove")
-                    .ghost()
-                    .small()
-                    .label(t("settings.common.remove"))
-                    .loading(self.busy == Some(Busy::Removing))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.confirm_remove(window, cx))),
-            )
-            .when(!incomplete, |row| row.child(toggle))
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
-
-    /// Whether Steam's launch options load ReShade, with a way to fix them.
-    fn render_steam_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let steam = self.steam.as_ref()?;
-        let change = self.steam_change()?;
-        let state = steam.state.as_ref()?;
-        let help = match &change {
-            Some(line) => t_args("settings.reshade.steam.needs", &[("line", line)]),
-            None => t("settings.reshade.steam.clear"),
-        };
-        let row = RowState {
-            label: t("settings.field.panel_steam_launch.label"),
-            help,
-            disabled_reason: (state.steam_running && !state.can_close_steam)
-                .then(|| t("settings.steam_launch.session")),
-            ..Default::default()
-        };
-        let button = Button::new("reshade-steam-line")
-            .outline()
-            .small()
-            .label(t("settings.reshade.steam.update"))
-            .loading(steam.saving)
-            .disabled(steam.saving || self.busy.is_some())
-            .on_click(cx.listener(|this, _, window, cx| this.update_steam_line(window, cx)))
-            .into_any_element();
-        Some(field_row(row, button, cx).into_any_element())
-    }
-
-    fn render_not_installed(&self, cx: &mut Context<Self>) -> AnyElement {
-        let busy = self.busy.is_some();
-        let row = RowState {
-            label: t("settings.reshade.label"),
-            help: t("settings.reshade.help"),
-            ..Default::default()
-        };
-        let control = h_flex()
-            .gap_2()
-            .child(
-                Button::new("reshade-choose")
-                    .ghost()
-                    .small()
-                    .label(t("settings.reshade.choose_program"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_program(window, cx))),
-            )
-            .child(
-                Button::new("reshade-install")
-                    .outline()
-                    .small()
-                    .label(t("settings.reshade.install"))
-                    .disabled(busy)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.ask_install(None, window, cx)),
-                    ),
-            )
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
-}
-
-impl Render for ReshadePanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.applies(cx) {
-            return div()
-                .py_3()
-                .child(muted(t("settings.reshade.unsupported"), cx))
-                .into_any_element();
-        }
-        let body: AnyElement = if self.busy == Some(Busy::Installing) {
-            self.render_installing(cx)
-        } else {
-            match &self.load {
-                Load::Idle | Load::Loading => div()
-                    .px_4()
-                    .py_3()
-                    .child(muted(t("settings.reshade.checking"), cx))
-                    .into_any_element(),
-                Load::Failed(e) => {
-                    let row = RowState {
-                        label: t("settings.reshade.label"),
-                        error: Some(e.clone()),
-                        ..Default::default()
-                    };
-                    let retry = Button::new("reshade-retry")
-                        .outline()
-                        .small()
-                        .label(t("settings.common.try_again"))
-                        .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
-                        .into_any_element();
-                    field_row(row, retry, cx).into_any_element()
-                }
-                Load::Ready(status) => match &status.manifest {
-                    Some(m) => self.render_installed(status, m, cx),
-                    None => self.render_not_installed(cx),
-                },
-            }
-        };
-        let steam_line = if self.busy.is_none() {
-            self.render_steam_line(cx)
-        } else {
-            None
-        };
-        v_flex()
-            .pt_2()
-            .child(group_panel(cx).child(body).children(steam_line))
-            .into_any_element()
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn manifest(enabled: bool) -> Manifest {
-        serde_json::from_value(serde_json::json!({
-            "version": "6.8.0", "exe": "/g/Game.exe", "machine": "x64", "api": "dxgi",
-            "dll": "dxgi.dll", "dir": "/g", "enabled": enabled, "complete": true,
-            "overrides": ["dxgi", "d3dcompiler_47"], "files": []
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn steams_line_follows_reshade() {
-        let on = manifest(true);
-        let line = wanted_line(Some("-novid"), Some(&on), &[])
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            line,
-            "WINEDLLOVERRIDES='dxgi=n,b;d3dcompiler_47=n,b' %command% -novid"
-        );
-        assert_eq!(wanted_line(Some(&line), Some(&on), &[]), None);
-        // Turned off: the overrides leave, the rest of the line stays.
-        assert_eq!(
-            wanted_line(Some(&line), Some(&manifest(false)), &[]),
-            Some(Some("-novid".to_string()))
-        );
-        // Removed: the remembered DLLs leave; an empty line clears it.
-        let removed = vec!["dxgi".to_string(), "d3dcompiler_47".to_string()];
-        let only = "WINEDLLOVERRIDES='dxgi=n,b;d3dcompiler_47=n,b' %command%";
-        assert_eq!(wanted_line(Some(only), None, &removed), Some(None));
-        assert_eq!(wanted_line(None, None, &[]), None);
-    }
-}
+mod tests;

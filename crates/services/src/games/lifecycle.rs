@@ -20,7 +20,13 @@ impl Backend {
         let game = self
             .game(id)
             .with_context(|| format!("{} is not in the library", id.app_name))?;
-        if !id.runner.manages_installs() {
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source; its games cannot be installed here.",
+                id.runner.store_name()
+            );
+        }
+        if !self.store_manages_installs(id.runner) {
             return self
                 .client_action(id, irori_core::ClientAction::Install)
                 .await;
@@ -51,7 +57,7 @@ impl Backend {
 
     /// Stop a running game and everything in its prefix.
     pub async fn stop(&self, id: &GameId) -> Result<()> {
-        let (pid, watch, handoff, wine_prefix) = self
+        let (pid, watch, handoff, wine_prefix, sandbox_job) = self
             .running
             .lock()
             .get_mut(id)
@@ -62,9 +68,13 @@ impl Backend {
                     r.watch.clone(),
                     r.handoff.clone(),
                     r.wine_prefix.clone(),
+                    r.sandbox_job.clone(),
                 )
             })
             .unwrap_or_default();
+        if let Some(job) = &sandbox_job {
+            job.terminate();
+        }
         if let Some(pid) = pid {
             process::kill_group(pid, false);
         }
@@ -76,7 +86,11 @@ impl Backend {
         if let Some((wine, prefix)) = wine_prefix {
             let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
         } else if let Some(game) = self.game(id)
-            && Self::target_platform(&game).needs_wine()
+            && should_kill_managed_prefix(
+                id.runner,
+                Self::target_platform(&game),
+                irori_core::HostPlatform::current(),
+            )
         {
             let app = self.settings.app();
             let _ = irori_runtime::kill_game_prefix(&app, &self.settings.game(id), &game).await;
@@ -120,7 +134,7 @@ impl Backend {
     }
 
     pub async fn uninstall(&self, id: &GameId, args: RemoveArgs) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         // An added game whose program is gone is not installed, yet removing
         // it from the library must still work.
         let game = match id.runner {
@@ -180,6 +194,9 @@ impl Backend {
         if let Err(e) = irori_extras::shortcuts::remove(&game, &app).await {
             problems.push(format!("{e:#}"));
         }
+        if let Err(e) = self.cleanup_sandbox_firewall_on_uninstall(id).await {
+            problems.push(format!("{e:#}"));
+        }
         if args.remove_settings {
             self.settings.remove_game(id);
         }
@@ -191,7 +208,7 @@ impl Backend {
 
     /// Move an installed game to another directory (`new_base/<folder>`).
     pub async fn repair(&self, id: &GameId) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let game = self.installed_game(id)?;
         let store = self.store(id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Repairing);
@@ -218,7 +235,7 @@ impl Backend {
     }
 
     pub async fn import(&self, id: &GameId, path: &Path, platform: InstallPlatform) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let store = self.store(id.runner).context("store not available")?;
         let _guard = self.statuses.guard(id, StatusKind::Importing);
         store.import(&id.app_name, path, platform).await?;
@@ -228,7 +245,7 @@ impl Backend {
 
     /// Record that a game's files now live at `path` (files already moved).
     pub async fn set_install_path(&self, id: &GameId, path: &Path) -> Result<()> {
-        Self::ensure_managed(id)?;
+        self.ensure_managed(id)?;
         let store = self.store(id.runner).context("store not available")?;
         store.set_install_path(&id.app_name, path).await?;
         self.bus.emit(Event::LibraryChanged(id.runner));
@@ -323,4 +340,45 @@ pub(super) async fn remove_prefix_dir(prefix: &Path, app: &irori_core::AppSettin
     tokio::fs::remove_dir_all(prefix)
         .await
         .with_context(|| format!("Could not delete {}", prefix.display()))
+}
+
+/// Whether stopping a game without a tracked Wine process should also run
+/// `kill_game_prefix` on Irori's Wine prefix. Non-managed stores (Steam,
+/// third-party launchers) own their own prefixes and must never be touched.
+fn should_kill_managed_prefix(
+    runner: Runner,
+    platform: InstallPlatform,
+    host: irori_core::HostPlatform,
+) -> bool {
+    runner.manages_installs() && host.needs_wine(platform)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::HostPlatform;
+
+    #[test]
+    fn steam_proton_stop_does_not_kill_irori_prefix() {
+        assert!(!should_kill_managed_prefix(
+            Runner::Steam,
+            InstallPlatform::Windows,
+            HostPlatform::Linux,
+        ));
+        assert!(!should_kill_managed_prefix(
+            Runner::Launchers,
+            InstallPlatform::Windows,
+            HostPlatform::Linux,
+        ));
+        assert!(should_kill_managed_prefix(
+            Runner::Gog,
+            InstallPlatform::Windows,
+            HostPlatform::Linux,
+        ));
+        assert!(!should_kill_managed_prefix(
+            Runner::Gog,
+            InstallPlatform::Linux,
+            HostPlatform::Linux,
+        ));
+    }
 }

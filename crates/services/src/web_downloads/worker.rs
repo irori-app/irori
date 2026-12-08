@@ -238,9 +238,9 @@ impl Backend {
     async fn execute_web_item(&self, item: WebDownload, cancel: CancellationToken) {
         let id = item.id.clone();
         let transfer_result = match item.kind {
-            WebDownloadKind::DirectUrl => self.run_direct_item(&item, &cancel).await,
+            WebDownloadKind::DirectUrl => Box::pin(self.run_direct_item(&item, &cancel)).await,
             WebDownloadKind::TorrentFile | WebDownloadKind::Magnet => {
-                self.run_bt_item(&item, &cancel).await
+                Box::pin(self.run_bt_item(&item, &cancel)).await
             }
         };
 
@@ -532,7 +532,7 @@ impl Backend {
                     state.save();
                 }
                 self.reconcile_bandwidth_limits();
-                return self.run_bt_item(&bt_item, cancel).await;
+                return Box::pin(self.run_bt_item(&bt_item, cancel)).await;
             }
             DirectProbe::File {
                 final_url,
@@ -591,7 +591,7 @@ impl Backend {
         });
 
         let finished = irori_depot::download(
-            irori_core::http::download_client(),
+            &irori_core::http::download_client(),
             Job {
                 root: &item.destination,
                 files: &[entry],
@@ -656,10 +656,11 @@ impl Backend {
         let magnet_uri = (torrent_bytes.is_none() && item.kind == WebDownloadKind::Magnet)
             .then_some(item.source.as_str());
 
-        let lease = self
-            .aria2
-            .acquire(&app.web_downloads.aria2_path, self.current_aria2_cap())
-            .await?;
+        let lease = Box::pin(
+            self.aria2
+                .acquire(&app.web_downloads.aria2_path, self.current_aria2_cap()),
+        )
+        .await?;
 
         let (b_pause, id_pause) = (self.clone(), item.id.clone());
         let is_pause = move || {

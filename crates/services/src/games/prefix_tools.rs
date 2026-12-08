@@ -16,6 +16,35 @@ use crate::Backend;
 use super::windows_elevate::run_windows_installer;
 
 impl Backend {
+    /// Create and initialize a Wine prefix ahead of launch (for example, from
+    /// Add game for a portable Windows game without an installer), along with
+    /// `<drive_c>/Games/<sanitized_title>` ready for game files.
+    pub async fn create_wine_prefix(
+        &self,
+        title: &str,
+        wine: Option<irori_core::WineInstallation>,
+        prefix: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<irori_runtime::CreatedPrefix> {
+        let app = self.settings.app();
+        let mut settings = app.game.clone();
+        if let Some(wine) = wine {
+            settings.wine_version = wine;
+        }
+        settings.wine_prefix = match prefix.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => irori_runtime::prefix::validate_prefix_path(raw)?
+                .to_string_lossy()
+                .into_owned(),
+            None => String::new(),
+        };
+        let mut ctx = irori_core::OpContext::detached();
+        ctx.cancel = cancel;
+        Box::pin(irori_runtime::create_wine_prefix(
+            &app, &settings, title, &ctx,
+        ))
+        .await
+    }
+
     /// Run a Windows program (or `winecfg`, `regedit`…) in the game's prefix.
     /// When the game is idle, tracks it in `self.running` with
     /// [`StatusKind::Playing`] and streams output to the game log so the game
@@ -92,6 +121,7 @@ impl Backend {
                         stopping: false,
                         watch: None,
                         sandbox: None,
+                        sandbox_job: None,
                         handoff: handoff.clone(),
                         wine_prefix: Some((prepared.wine.clone(), prepared.prefix.clone())),
                     },
@@ -133,7 +163,7 @@ impl Backend {
                                 "\nThe started program exited and left a process running; following it.\n",
                             );
                         }
-                        crate::follow::wait_while(handoff.probe()).await;
+                        crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn()).await;
                     }
                 }
                 let stopping = b.running.lock().get(&id).is_some_and(|r| r.stopping);
@@ -357,5 +387,126 @@ impl Backend {
         irori_runtime::protontricks::run(&steam_dir, &id.app_name, &verbs, &ctx)
             .await?
             .check()
+    }
+
+    /// Apply a Winetricks prefix profile (`"gaming"`, or a custom profile id
+    /// from `AppSettings::prefix_profiles`) to `id`'s prefix, installing only
+    /// verbs missing from `winetricks.log` and updating
+    /// `.irori-prefix-profile.json`.
+    pub async fn apply_prefix_profile(
+        &self,
+        id: &GameId,
+        profile_id: &str,
+        cancel: CancellationToken,
+    ) -> Result<irori_runtime::PrefixProfileReport> {
+        anyhow::ensure!(
+            !cfg!(windows),
+            "Winetricks profiles are not used for native Windows games"
+        );
+        let app = self.settings.app();
+        if id.runner == irori_core::Runner::Steam {
+            anyhow::ensure!(cfg!(target_os = "linux"), "Protontricks runs on Linux only");
+            let game = self.installed_game(id)?;
+            let install = game.install_path().context("unknown install location")?;
+            let prefix = irori_runtime::protontricks::prefix_of(&install, &id.app_name)
+                .context("unknown install location")?;
+            if !tokio::fs::try_exists(&prefix).await.unwrap_or(false) {
+                bail!(
+                    "Steam hasn't made a Proton prefix for {} yet. Play it once with Proton in Steam first.",
+                    game.title
+                );
+            }
+            let steam_dir = irori_runtime::locations::steam_path(&app);
+            let _guard = self.statuses.guard(id, StatusKind::Winetricks);
+            let ctx = self.op_context(id, cancel);
+            let profile =
+                irori_core::prefix_profiles::resolve_profile(profile_id, &app.prefix_profiles);
+            let wanted = irori_core::prefix_profiles::sanitize_verbs(&profile.verbs);
+            let installed_before = irori_runtime::tools::read_winetricks_log(&prefix).await;
+            let missing = irori_core::prefix_profiles::missing_verbs(&wanted, &installed_before);
+            let missing_set: std::collections::HashSet<String> =
+                missing.iter().map(|v| v.to_ascii_lowercase()).collect();
+            let mut outcomes = Vec::with_capacity(wanted.len());
+            for verb in &wanted {
+                if !missing_set.contains(&verb.to_ascii_lowercase()) {
+                    outcomes.push(irori_runtime::VerbOutcome {
+                        verb: verb.clone(),
+                        installed: false,
+                        skipped: true,
+                        error: None,
+                    });
+                }
+            }
+            let total = missing.len();
+            let mut newly_installed = Vec::new();
+            for (idx, verb) in missing.iter().enumerate() {
+                if ctx.cancel.is_cancelled() {
+                    return Err(irori_runtime::download::Cancelled.into());
+                }
+                (ctx.step)(&format!("Installing {} ({}/{})...", verb, idx + 1, total));
+                match irori_runtime::protontricks::run(
+                    &steam_dir,
+                    &id.app_name,
+                    std::slice::from_ref(verb),
+                    &ctx,
+                )
+                .await
+                {
+                    Ok(res) if res.aborted => {
+                        return Err(irori_runtime::download::Cancelled.into());
+                    }
+                    Ok(res) if res.success() => {
+                        newly_installed.push(verb.clone());
+                        outcomes.push(irori_runtime::VerbOutcome {
+                            verb: verb.clone(),
+                            installed: true,
+                            skipped: false,
+                            error: None,
+                        });
+                    }
+                    Ok(res) => {
+                        outcomes.push(irori_runtime::VerbOutcome {
+                            verb: verb.clone(),
+                            installed: false,
+                            skipped: false,
+                            error: Some(res.error_summary()),
+                        });
+                    }
+                    Err(e) if irori_runtime::is_cancelled(&e) => return Err(e),
+                    Err(e) => {
+                        outcomes.push(irori_runtime::VerbOutcome {
+                            verb: verb.clone(),
+                            installed: false,
+                            skipped: false,
+                            error: Some(format!("{e:#}")),
+                        });
+                    }
+                }
+            }
+            let mut installed_after = irori_runtime::tools::read_winetricks_log(&prefix).await;
+            installed_after.extend(newly_installed);
+            let marker = irori_runtime::tools::build_marker(&profile.id, installed_after);
+            if let Err(e) =
+                irori_runtime::tools::write_prefix_profile_marker_async(&prefix, marker).await
+            {
+                tracing::warn!("could not save prefix profile marker: {e:#}");
+            }
+            return Ok(irori_runtime::PrefixProfileReport {
+                profile_id: profile.id,
+                profile_name: profile.name,
+                outcomes,
+            });
+        }
+
+        let game = self.game(id).context("unknown game")?;
+        let settings = self.settings.game(id);
+        let _guard = self.statuses.guard(id, StatusKind::Winetricks);
+        let target = Target {
+            id,
+            game: &game,
+            platform: InstallPlatform::Windows,
+        };
+        let ctx = self.op_context(id, cancel);
+        irori_runtime::apply_prefix_profile(&app, &settings, target, profile_id, ctx).await
     }
 }

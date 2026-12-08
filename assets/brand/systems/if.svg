@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+  <path d="M3 4.5A2.5 2.5 0 0 1 5.5 2H11v18H5.5A2.5 2.5 0 0 1 3 17.5v-13zm2 0v13c0 .28.22.5.5.5H9V4H5.5a.5.5 0 0 0-.5.5zm8-2.5h5.5A2.5 2.5 0 0 1 21 4.5v13a2.5 2.5 0 0 1-2.5 2.5H13V2zm2 2v14h3.5a.5.5 0 0 0 .5-.5v-13a.5.5 0 0 0-.5-.5H15zm-9 3h2v1.5H6V7zm0 3h2v1.5H6V10zm10-3h2v1.5h-2V7zm0 3h2v1.5h-2V10z"/>
+</svg>

@@ -218,6 +218,12 @@ impl Iterator for PropertyIterator {
 #[derive(Debug)]
 pub struct Monitor(*mut ud::udev_monitor);
 
+pub enum HotplugWait {
+    Ready,
+    Retry,
+    Stop,
+}
+
 impl Monitor {
     pub fn new(udev: &Udev) -> Option<Self> {
         unsafe {
@@ -237,19 +243,46 @@ impl Monitor {
         }
     }
 
-    pub fn wait_hotplug_available(&self) -> bool {
-        unsafe {
-            let mut fds = c::pollfd {
-                fd: ud::udev_monitor_get_fd(self.0),
+    // Irori patch: poll both the udev monitor fd and a stop eventfd so `Drop`
+    // can wake and join the hotplug thread cleanly.
+    pub fn wait_hotplug_available(&self, stop_fd: c::c_int) -> HotplugWait {
+        // SAFETY: `self.0` is a valid `udev_monitor` owned by `self`.
+        let udev_fd = unsafe { ud::udev_monitor_get_fd(self.0) };
+        let mut fds = [
+            c::pollfd {
+                fd: udev_fd,
                 events: c::POLLIN,
                 revents: 0,
-            };
-            (c::poll(&mut fds, 1, -1) == 1) && (fds.revents & c::POLLIN != 0)
+            },
+            c::pollfd {
+                fd: stop_fd,
+                events: c::POLLIN,
+                revents: 0,
+            },
+        ];
+        // SAFETY: `fds` points to a valid 2-element `pollfd` array.
+        let ret = unsafe { c::poll(fds.as_mut_ptr(), fds.len() as c::nfds_t, -1) };
+        if ret < 0 {
+            return HotplugWait::Retry;
+        }
+        if fds[1].revents & (c::POLLIN | c::POLLHUP | c::POLLERR) != 0 {
+            return HotplugWait::Stop;
+        }
+        if fds[0].revents & c::POLLIN != 0 {
+            HotplugWait::Ready
+        } else {
+            HotplugWait::Retry
         }
     }
 
-    pub fn device(&self) -> Device {
-        Device(unsafe { ud::udev_monitor_receive_device(self.0) })
+    pub fn device(&self) -> Option<Device> {
+        // SAFETY: `self.0` is a valid `udev_monitor` owned by `self`.
+        let dev = unsafe { ud::udev_monitor_receive_device(self.0) };
+        if dev.is_null() {
+            None
+        } else {
+            Some(Device(dev))
+        }
     }
 }
 

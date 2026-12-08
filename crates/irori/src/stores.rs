@@ -91,6 +91,9 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
     let steam = irori_steam::SteamStore::new(bus.clone(), settings.clone());
     let _ = STEAM.set(steam.clone());
     stores.push(steam);
+    // Always present so it can be turned on from its Stores Hub card; it
+    // stays idle with zero startup network calls while `iroriPsn` is off.
+    stores.push(irori_psn::PsnStore::new(bus.clone(), settings.clone()));
     // Always present so its switch on the Stores page can turn it on; it
     // lists nothing while `third_party_launchers` is off.
     let launchers = irori_launchers::LaunchersStore::new(bus.clone(), settings.clone());
@@ -204,7 +207,11 @@ pub fn hooks() -> Hooks {
             dismiss: Arc::new(irori_manage::dismiss_steam_client_library_hint),
         }),
         show_unlocks: Some(Arc::new(irori_bigpicture::overlay::show_unlocks)),
-        uninstall: Some(Arc::new(irori_game::open_uninstall_dialog)),
+        uninstall: Some(Arc::new(|id, window, cx| {
+            if !crate::shell::block_in_viewer_mode(window, cx) {
+                irori_game::open_uninstall_dialog(id, window, cx);
+            }
+        })),
         game_setup: Some(Arc::new(irori_settings::setup_card)),
         found_sources: Some(Arc::new(irori_manage::found_sources_view)),
         wine_manager_view: Some(Arc::new(|window, cx| {
@@ -216,17 +223,24 @@ pub fn hooks() -> Hooks {
                 .into()
         })),
         play: Some(Arc::new(|id, window, cx| {
-            irori_game::ops::play(&id, None, window, cx).detach()
+            if !crate::shell::block_in_viewer_mode(window, cx) {
+                irori_game::ops::play(&id, None, window, cx).detach();
+            }
         })),
-        before_launch: Some(Arc::new(irori_game::before_recomp_launch)),
+        before_launch: Some(Arc::new(|id, params, window, cx| {
+            crate::shell::block_in_viewer_mode(window, cx)
+                || irori_game::before_recomp_launch(id, params, window, cx)
+        })),
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
-        install: Some(Arc::new(|id, window, cx| {
-            irori_game::ops::install(&id, window, cx)
-        })),
+        install: Some(Arc::new(crate::shell::install_game)),
         troubleshoot: Some(Arc::new(irori_game::open_troubleshooter)),
         open_log_sheet: Some(Arc::new(irori_game::open_log_sheet)),
         open_mod_store: Some(Arc::new(|id, _w, cx| {
             irori_manage::request_mod_store(Some(id), cx);
+            irori_ui::navigate(irori_ui::Route::Stores, cx);
+        })),
+        open_steam_store: Some(Arc::new(|_w, cx| {
+            irori_manage::request_store_runner(irori_core::Runner::Steam, cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
         })),
         add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
@@ -358,8 +372,12 @@ pub const HEROIC_IMPORTS: [(&str, ImportFn); 5] = [
 fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSummary>> {
     let backend = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
-        let dir = irori_core::paths::heroic_config_dir()
-            .ok_or_else(|| anyhow::anyhow!("No Heroic configuration was found"))?;
+        let custom = backend.settings.app().launcher_paths.heroic_path();
+        let dir = tokio::task::spawn_blocking(move || {
+            irori_core::paths::heroic_config_dir_with(custom.as_deref())
+        })
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("No Heroic configuration was found"))?;
         tracing::info!("importing from Heroic's folder {}", dir.display());
         let mut summary = ImportSummary::default();
         let imports = HEROIC_IMPORTS;
@@ -375,7 +393,12 @@ fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSumma
                 tracing::warn!("re-initialising {}: {e:#}", store.runner().store_name());
             }
         }
-        crate::import::apply_launcher_data(&backend, &dir, &mut summary).await?;
+        Box::pin(crate::import::apply_launcher_data(
+            &backend,
+            &dir,
+            &mut summary,
+        ))
+        .await?;
         backend.refresh_all(false).await;
         Ok(summary)
     })

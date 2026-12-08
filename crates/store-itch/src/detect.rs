@@ -90,6 +90,9 @@ fn walk(
             }
             continue;
         }
+        if !meta.is_file() {
+            continue;
+        }
         let candidate = match platform {
             InstallPlatform::Windows => name.ends_with(".exe"),
             InstallPlatform::Linux => is_linux_program(&path, &name),
@@ -101,6 +104,9 @@ fn walk(
     }
 }
 
+/// Matches Linux's `BINPRM_BUF_SIZE` so we inspect the first line in one read.
+const HEADER_PROBE_LEN: usize = 256;
+
 fn is_linux_program(path: &Path, name: &str) -> bool {
     if name.ends_with(".so") || name.contains(".so.") {
         return false;
@@ -111,10 +117,55 @@ fn is_linux_program(path: &Path, name: &str) -> bool {
     {
         return true;
     }
-    let mut magic = [0u8; 4];
-    std::fs::File::open(path)
-        .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
-        .is_ok_and(|()| magic == *b"\x7fELF")
+    let mut header = [0u8; HEADER_PROBE_LEN];
+    let Some(n) = read_header(path, &mut header) else {
+        return false;
+    };
+    let Some(head) = header.get(..n) else {
+        return false;
+    };
+    if head.starts_with(b"\x7fELF") {
+        return true;
+    }
+    path.extension().is_none() && !name.starts_with('.') && is_shebang_script(head)
+}
+
+fn read_header(path: &Path, buf: &mut [u8]) -> Option<usize> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut filled = 0;
+    while filled < buf.len() {
+        let Some(dst) = buf.get_mut(filled..) else {
+            break;
+        };
+        match std::io::Read::read(&mut file, dst) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    Some(filled)
+}
+
+fn is_shebang_script(head: &[u8]) -> bool {
+    let Some(rest) = head.strip_prefix(b"#!") else {
+        return false;
+    };
+    let line = match rest.iter().position(|&b| b == b'\n') {
+        Some(end) => rest.get(..end).unwrap_or_default(),
+        None => rest,
+    };
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    let Ok(line) = std::str::from_utf8(line) else {
+        return false;
+    };
+    if line.chars().any(|c| c.is_control() && c != '\t') {
+        return false;
+    }
+    let Some(program) = line.trim_matches([' ', '\t']).split([' ', '\t']).next() else {
+        return false;
+    };
+    program.starts_with('/') && program.len() > 1 && !program.ends_with('/')
 }
 
 #[cfg(test)]
@@ -169,6 +220,72 @@ mod tests {
         assert_eq!(
             find_executable(root, InstallPlatform::Windows).unwrap(),
             Path::new("bin/launcher.exe")
+        );
+    }
+
+    #[test]
+    fn selects_extensionless_shebang_launcher_over_nested_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(
+            root,
+            "Staying Alive v1.54 Linux/StayingAlive",
+            b"#!/bin/sh\nexport ALLEGRO_MODULES=./data\nexec ./data/ags64 ./data \"$@\"\n",
+        );
+        let mut engine = b"\x7fELF".to_vec();
+        engine.resize(4096, 0);
+        touch(root, "Staying Alive v1.54 Linux/data/ags64", &engine);
+        assert_eq!(
+            find_executable(root, InstallPlatform::Linux).unwrap(),
+            Path::new("Staying Alive v1.54 Linux/StayingAlive")
+        );
+    }
+
+    #[test]
+    fn accepts_env_and_spaced_shebangs() {
+        for (rel, content) in [
+            (
+                "Game/StartGame",
+                b"#!/usr/bin/env bash\necho hi\n".as_slice(),
+            ),
+            ("Game/Launch", b"#! /bin/sh\necho hi\n".as_slice()),
+            ("Game/Play", b"#!/bin/sh".as_slice()),
+            ("Game/CrlfLaunch", b"#!/bin/sh\r\necho hi\r\n".as_slice()),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            touch(root, rel, content);
+            assert_eq!(
+                find_executable(root, InstallPlatform::Linux).unwrap(),
+                Path::new(rel),
+                "expected {rel} to be detected"
+            );
+        }
+    }
+
+    #[test]
+    fn ignores_non_script_extensionless_files_and_bundled_helper_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        touch(root, "Game/README", b"Staying Alive\n");
+        touch(root, "Game/LICENSE", b"MIT License\n");
+        touch(root, "Game/NOTES", b"#! not an interpreter\n");
+        touch(root, "Game/.hidden", b"#!/bin/sh\n");
+        touch(
+            root,
+            "Game/helper.py",
+            b"#!/usr/bin/env python3\nprint('hi')\n",
+        );
+        touch(root, "Game/corrupt", b"#!\0/bin/sh\n");
+        touch(root, "Game/nul_mid", b"#!/bin/sh\0extra\n");
+        touch(root, "Game/bare_slash", b"#!/\n");
+        touch(root, "Game/bad_utf8", b"#!\xff\xfe/bin/sh\n");
+        assert!(find_executable(root, InstallPlatform::Linux).is_none());
+
+        touch(root, "Game/data/ags64", b"\x7fELF\x02\x01\x01\0");
+        assert_eq!(
+            find_executable(root, InstallPlatform::Linux).unwrap(),
+            Path::new("Game/data/ags64")
         );
     }
 }

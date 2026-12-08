@@ -60,7 +60,7 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
         if path.starts_with("/IPlayerService/GetOwnedGames/") {
             Resp::json(serde_json::json!({"response": {"game_count": 2, "games": [
                 {"appid": 620, "name": "Portal 2", "playtime_forever": 300},
-                {"appid": 70, "name": "Half-Life", "playtime_forever": 42}
+                {"appid": 70, "name": "Half-Life", "playtime_forever": 42, "rtime_last_played": 1600000000}
             ]}}))
         } else if path.starts_with("/IFamilyGroupsService/GetFamilyGroupForUser/") {
             Resp::json(serde_json::json!({"response": {"family_groupid": "9"}}))
@@ -73,6 +73,10 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
                 {"appid": 70, "assets": {
                     "asset_url_format": "steam/apps/70/abc/${FILENAME}",
                     "library_capsule": "library_capsule.jpg"
+                }, "platforms": {
+                    "windows": true,
+                    "mac": false,
+                    "steamos_linux": true
                 }}
             ]}}))
         } else if path.starts_with("/IPlayerService/GetPlayerLinkDetails/") {
@@ -112,6 +116,12 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
     assert!(s.game("620").unwrap().is_installed);
     let half_life = s.game("70").unwrap();
     assert!(!half_life.is_installed && half_life.installable);
+    assert_eq!(
+        half_life.platforms,
+        vec![InstallPlatform::Windows, InstallPlatform::Linux]
+    );
+    assert!(half_life.is_linux_native);
+    assert!(!half_life.is_mac_native);
     // Newer apps' art comes from the store's hashed address.
     assert!(
         half_life
@@ -125,6 +135,10 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
     assert_eq!(accounts[0].installed, 1);
     // The account's playtime counts where this computer has none.
     assert_eq!(s.remote_playtime().await.unwrap()["70"], 42);
+    assert_eq!(
+        s.remote_last_played().await.unwrap()["70"],
+        "2020-09-13T12:26:40Z"
+    );
     assert!(
         s.launch(
             "70",
@@ -144,11 +158,15 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
         "games that aren't installed don't start"
     );
 
-    // A new start reads the account from disk without the network.
+    // A new start reads the account and cached platforms from disk without the network.
     let again = store(&steam, AppSettings::default());
     again.init().await.unwrap();
     assert_eq!(again.games().len(), 3);
     assert_eq!(again.user().unwrap().display_name, "player");
+    assert_eq!(
+        again.game("70").unwrap().platforms,
+        vec![InstallPlatform::Windows, InstallPlatform::Linux]
+    );
 
     s.logout().await.unwrap();
     assert_eq!(s.games().len(), 1);
@@ -159,6 +177,7 @@ async fn signs_in_lists_owned_and_family_games_and_signs_out() {
 
 /// The arguments after `-applaunch <id>` of what Steam was last handed,
 /// or those of Steam's `run` link when Steam's program isn't found.
+#[cfg(not(target_os = "macos"))]
 fn launched_args(s: &SteamStore) -> Vec<String> {
     let argv: Vec<String> = s
         .opener
@@ -185,6 +204,8 @@ fn launched_args(s: &SteamStore) -> Vec<String> {
     irori_core::process::split_program_args(true, &joined)
 }
 
+// Steam runs Windows builds natively on Windows and via Proton on Linux, not on macOS.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn launch_options_reach_a_windows_build_as_written() {
     let dir = tempfile::tempdir().unwrap();
@@ -474,6 +495,26 @@ async fn renews_a_refused_access_token_instead_of_signing_out() {
         again.files.read_session().unwrap().auth(),
         Some(irori_steam_api::SteamAuth::WebSession(&new))
     );
+}
+
+#[test]
+fn details_cache_evicts_least_recently_used_and_clears() {
+    let mut cache = DetailsCache::new(2);
+    let mk = |url: &str| ExtraInfo {
+        store_url: Some(url.to_string()),
+        ..Default::default()
+    };
+    cache.insert("1".into(), mk("u1"));
+    cache.insert("2".into(), mk("u2"));
+    // Touch "1" so "2" becomes LRU.
+    assert_eq!(cache.get("1").and_then(|e| e.store_url), Some("u1".into()));
+    cache.insert("3".into(), mk("u3"));
+    assert!(cache.get("2").is_none());
+    assert_eq!(cache.get("1").and_then(|e| e.store_url), Some("u1".into()));
+    assert_eq!(cache.get("3").and_then(|e| e.store_url), Some("u3".into()));
+    cache.clear();
+    assert!(cache.get("1").is_none());
+    assert!(cache.get("3").is_none());
 }
 
 mod extra;

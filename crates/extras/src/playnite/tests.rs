@@ -673,3 +673,39 @@ fn a_missing_library_is_an_error() {
     };
     assert!(plan(&dirs).is_err());
 }
+
+#[test]
+fn resolves_custom_playnite_folders_and_falls_back_to_appdata_without_uninstaller() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+
+    // Portable copy on another disk: root, library/, and games.db directly.
+    let portable = root.join("D_Playnite");
+    let portable_lib = portable.join("library");
+    std::fs::create_dir_all(&portable_lib).unwrap();
+    std::fs::write(portable_lib.join("games.db"), b"").unwrap();
+    assert_eq!(
+        PlayniteDirs::from_custom(&portable, None).map(|d| d.library_dir),
+        Some(portable_lib.clone())
+    );
+    assert_eq!(
+        PlayniteDirs::from_custom(&portable_lib, None).map(|d| d.library_dir),
+        Some(portable_lib.clone())
+    );
+    assert_eq!(
+        PlayniteDirs::from_custom(&portable_lib.join("games.db"), None).map(|d| d.library_dir),
+        Some(portable_lib)
+    );
+
+    // Installed copy lacking unins000.exe still finds %APPDATA%\Playnite\library.
+    let appdata = root.join("AppData/Roaming");
+    let appdata_lib = appdata.join("Playnite/library");
+    std::fs::create_dir_all(&appdata_lib).unwrap();
+    std::fs::write(appdata_lib.join("games.db"), b"").unwrap();
+    let program = root.join("AppData/Local/Playnite");
+    std::fs::create_dir_all(&program).unwrap();
+    assert_eq!(
+        PlayniteDirs::from_program_dir(&program, &appdata).library_dir,
+        appdata_lib
+    );
+}

@@ -119,8 +119,11 @@ pub fn open_modify_sheet(id: GameId, window: &mut Window, cx: &mut App) {
 }
 
 fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) {
-    // Steam installs its own games, with its own dialog.
-    if !id.runner.manages_installs() {
+    if id.runner.is_read_only() {
+        return;
+    }
+    // Steam (without Aurelia) and third-party launchers install their own games, with their own dialogs.
+    if !backend(cx).store_manages_installs(id.runner) {
         if mode == InstallMode::Install {
             crate::ops::client_action(&id, irori_core::ClientAction::Install, window, cx);
         }

@@ -92,3 +92,77 @@ fn summarizes_connected_stores_only() {
     assert!(summary.contains("1027 games"), "got {summary}");
     assert_eq!(connected_summary_text(&[empty_card(Runner::Nile)]), None);
 }
+
+#[test]
+fn sorts_and_reorders_connected_stores_by_priority() {
+    use super::model::{reordered_after_drop, reordered_after_shift};
+
+    let mut cards = vec![
+        empty_card(Runner::Legendary),
+        empty_card(Runner::Gog),
+        empty_card(Runner::Steam),
+    ];
+    let priority = [Runner::Steam, Runner::Gog, Runner::Legendary];
+    sort_connected_by_priority(&mut cards, &priority);
+    let runners: Vec<Runner> = cards.iter().map(|c| c.runner).collect();
+    assert_eq!(runners, vec![Runner::Steam, Runner::Gog, Runner::Legendary]);
+
+    let full = Runner::ALL.to_vec();
+    let visible = vec![Runner::Legendary, Runner::Gog, Runner::Steam];
+
+    // Dropping a store onto itself is a no-op.
+    assert_eq!(
+        reordered_after_drop(&full, &visible, Runner::Gog, Runner::Gog),
+        None
+    );
+
+    // Dragging Steam onto Epic places Steam first and preserves disconnected stores below.
+    let moved_up = reordered_after_drop(&full, &visible, Runner::Steam, Runner::Legendary)
+        .expect("drop should reorder");
+    assert_eq!(
+        &moved_up[..4],
+        &[Runner::Steam, Runner::Legendary, Runner::Gog, Runner::Nile]
+    );
+    assert_eq!(moved_up.len(), Runner::ALL.len());
+
+    // Dragging Epic onto Steam moves Epic to the end of connected stores.
+    let moved_down = reordered_after_drop(&full, &visible, Runner::Legendary, Runner::Steam)
+        .expect("drop down should reorder");
+    assert_eq!(
+        &moved_down[..4],
+        &[Runner::Gog, Runner::Steam, Runner::Legendary, Runner::Nile]
+    );
+
+    // Shift up/down respects bounds.
+    assert_eq!(
+        reordered_after_shift(&full, &visible, Runner::Legendary, -1),
+        None
+    );
+    assert_eq!(
+        reordered_after_shift(&full, &visible, Runner::Steam, 1),
+        None
+    );
+    let shifted = reordered_after_shift(&full, &visible, Runner::Gog, -1)
+        .expect("shift up should swap with Epic");
+    assert_eq!(
+        &shifted[..3],
+        &[Runner::Gog, Runner::Legendary, Runner::Steam]
+    );
+}
+
+#[test]
+fn psn_is_opt_in_and_read_only() {
+    let mut app = irori_core::AppSettings::default();
+    assert!(!model::store_enabled(&app, Runner::Psn));
+    model::set_store_enabled(&mut app, Runner::Psn, true);
+    assert!(model::store_enabled(&app, Runner::Psn));
+    assert!(Runner::Psn.is_read_only());
+
+    let mut psn_disabled = empty_card(Runner::Psn);
+    psn_disabled.disabled = true;
+    assert_eq!(classify_card(&psn_disabled), AccountSection::Inactive);
+
+    let mut psn_connected = empty_card(Runner::Psn);
+    psn_connected.user = Some("KratosPSN".into());
+    assert_eq!(classify_card(&psn_connected), AccountSection::Connected);
+}

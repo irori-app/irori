@@ -24,7 +24,9 @@ const MAX_MOUNTS: usize = 32;
 pub enum SourceKind {
     EmuDeck,
     RetroDeck,
-    /// A local eXo game collection (`eXoDOS`, `eXoWin3x`, `eXoScummVM`, `eXoDemoscene`).
+    /// A local eXo game collection (`eXoDOS`, `eXoWin3x`, `eXoWin9x`,
+    /// `eXoScummVM`, `eXoDemoscene`, `eXoAppleIIGS`, `eXoDREAMM`, `eXoIF`,
+    /// or `Retro Learning Pack`).
     Exo,
     /// A `ROMs` folder of the user's own.
     Folder,
@@ -49,13 +51,30 @@ fn layouts(base: &Path) -> Vec<(PathBuf, SourceKind)> {
         (base.join("retrodeck").join("roms"), SourceKind::RetroDeck),
         (base.join("eXoDOS"), SourceKind::Exo),
         (base.join("eXoWin3x"), SourceKind::Exo),
+        (base.join("eXoWin9x"), SourceKind::Exo),
         (base.join("eXoScummVM"), SourceKind::Exo),
         (base.join("eXoDemoscene"), SourceKind::Exo),
+        (base.join("eXoAppleIIGS"), SourceKind::Exo),
+        (base.join("eXoDREAMM"), SourceKind::Exo),
+        (base.join("eXoIF"), SourceKind::Exo),
+        (base.join("RLP"), SourceKind::Exo),
+        (base.join("eXoRLP"), SourceKind::Exo),
+        (base.join("Retro Learning Pack"), SourceKind::Exo),
         (base.join("eXo"), SourceKind::Exo),
         (base.join("Games").join("eXoDOS"), SourceKind::Exo),
         (base.join("Games").join("eXoWin3x"), SourceKind::Exo),
+        (base.join("Games").join("eXoWin9x"), SourceKind::Exo),
         (base.join("Games").join("eXoScummVM"), SourceKind::Exo),
         (base.join("Games").join("eXoDemoscene"), SourceKind::Exo),
+        (base.join("Games").join("eXoAppleIIGS"), SourceKind::Exo),
+        (base.join("Games").join("eXoDREAMM"), SourceKind::Exo),
+        (base.join("Games").join("eXoIF"), SourceKind::Exo),
+        (base.join("Games").join("RLP"), SourceKind::Exo),
+        (base.join("Games").join("eXoRLP"), SourceKind::Exo),
+        (
+            base.join("Games").join("Retro Learning Pack"),
+            SourceKind::Exo,
+        ),
         (base.join("Games").join("eXo"), SourceKind::Exo),
         (base.join("Games").join("ROMs"), SourceKind::Folder),
         (base.join("Games").join("roms"), SourceKind::Folder),
@@ -188,9 +207,64 @@ pub fn read_source(root: &Path, kind: SourceKind) -> Option<RomSource> {
     })
 }
 
+/// Map an eXo LaunchBox XML platform stem to its Irori `systems.json` id.
+fn exo_stem_system(stem: &str) -> Option<&'static str> {
+    match stem.trim().to_ascii_lowercase().as_str() {
+        "ms-dos"
+        | "msdos"
+        | "dos"
+        | "exodos"
+        | "exodemoscene"
+        | "demoscene"
+        | "ms-dos demoscene"
+        | "retro learning pack"
+        | "rlp"
+        | "exorlp" => Some("dos"),
+        "windows 3x" | "windows 3.x" | "win3x" | "exowin3x" => Some("win3x"),
+        "windows 9x" | "windows 95" | "windows 98" | "win9x" | "exowin9x" => Some("win9x"),
+        "scummvm" | "scummvm svn" | "exoscummvm" => Some("scummvm"),
+        "apple iigs" | "apple 2gs" | "apple2gs" | "exoappleiigs" => Some("apple2gs"),
+        "dreamm" | "exodreamm" => Some("dreamm"),
+        "interactive fiction" | "exoif" | "if" => Some("if"),
+        _ => None,
+    }
+}
+
 /// Inspect a local eXo collection root (`eXo/` + `Data/Platforms/` or `xml/all/`)
+/// or a parent `eXo/` directory holding multiple separate collection roots,
 /// cheaply by XML file names without parsing full catalogs.
 fn read_exo_source(root: &Path) -> Option<RomSource> {
+    if let Some(single) = read_single_exo_root(root) {
+        return Some(single);
+    }
+    // Selecting a parent `eXo/` folder containing separate per-collection roots
+    // (`eXo/eXoDOS`, `eXo/eXoWin9x`, `eXo/eXoAppleIIGS`, ...) auto-detects all of them.
+    let mut systems = Vec::new();
+    let mut unknown = Vec::new();
+    for child in children_sorted(root) {
+        let Some(sub) = read_single_exo_root(&child) else {
+            continue;
+        };
+        for (id, _) in sub.systems {
+            if !systems.iter().any(|(existing, _)| existing == &id) {
+                systems.push((id, root.to_path_buf()));
+            }
+        }
+        for name in sub.unknown {
+            if !unknown.contains(&name) {
+                unknown.push(name);
+            }
+        }
+    }
+    (!systems.is_empty() || !unknown.is_empty()).then(|| RomSource {
+        root: root.to_path_buf(),
+        kind: SourceKind::Exo,
+        systems,
+        unknown,
+    })
+}
+
+fn read_single_exo_root(root: &Path) -> Option<RomSource> {
     if !root.join("eXo").is_dir() {
         return None;
     }
@@ -226,13 +300,7 @@ fn read_exo_source(root: &Path) -> Option<RomSource> {
     let mut systems = Vec::new();
     let mut unknown = Vec::new();
     for stem in names {
-        let sys_id = match stem.trim().to_ascii_lowercase().as_str() {
-            "ms-dos" | "msdos" | "dos" | "exodos" | "exodemoscene" | "demoscene" => Some("dos"),
-            "windows 3x" | "windows 3.x" | "win3x" | "exowin3x" => Some("win3x"),
-            "scummvm" | "scummvm svn" | "exoscummvm" => Some("scummvm"),
-            _ => None,
-        };
-        match sys_id {
+        match exo_stem_system(&stem) {
             Some(id) if !systems.iter().any(|(existing, _)| existing == id) => {
                 systems.push((id.to_string(), root.to_path_buf()));
             }
@@ -506,6 +574,10 @@ mod tests {
         write(&exo.join("Data/Platforms/MS-DOS.xml"));
         write(&exo.join("Data/Platforms/Windows 3x.xml"));
         write(&exo.join("Data/Platforms/Windows 9x.xml"));
+        write(&exo.join("Data/Platforms/Apple IIGS.xml"));
+        write(&exo.join("Data/Platforms/DREAMM.xml"));
+        write(&exo.join("Data/Platforms/Interactive Fiction.xml"));
+        write(&exo.join("Data/Platforms/Commodore 64.xml"));
         std::fs::create_dir_all(exo.join("eXo/eXoDOS")).unwrap();
 
         // A folder named `eXo` without XML catalogs is ignored.
@@ -516,14 +588,40 @@ mod tests {
         assert_eq!(found[0].kind, SourceKind::Exo);
         assert_eq!(found[0].root, exo);
         let ids: Vec<&str> = found[0].systems.iter().map(|(s, _)| s.as_str()).collect();
-        assert_eq!(ids, ["dos", "win3x"]);
-        assert_eq!(found[0].unknown, ["Windows 9x"]);
+        assert_eq!(ids, ["apple2gs", "dreamm", "if", "dos", "win3x", "win9x"]);
+        assert_eq!(found[0].unknown, ["Commodore 64"]);
 
         // Planning adds the unified eXo root once.
         let p = plan(&found, &[], |_| true);
         assert_eq!(p.add.len(), 1);
         assert_eq!(p.add[0].1, exo);
-        assert_eq!(p.unplayable, ["Windows 9x"]);
+        assert_eq!(p.unplayable, ["Commodore 64"]);
+    }
+
+    #[test]
+    fn parent_exo_folder_auto_detects_all_separate_collection_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let parent_exo = home.join("eXo");
+
+        for (sub, xml) in [
+            ("eXoWin9x", "Data/Platforms/Windows 9x.xml"),
+            ("eXoAppleIIGS", "Data/Platforms/Apple IIGS.xml"),
+            ("eXoDREAMM", "Data/Platforms/DREAMM.xml"),
+            ("eXoIF", "Data/Platforms/Interactive Fiction.xml"),
+            ("RLP", "Data/Platforms/Retro Learning Pack.xml"),
+        ] {
+            let root = parent_exo.join(sub);
+            write(&root.join(xml));
+            std::fs::create_dir_all(root.join("eXo").join(sub)).unwrap();
+        }
+
+        let found = find(&home, &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].kind, SourceKind::Exo);
+        assert_eq!(found[0].root, parent_exo);
+        let ids: Vec<&str> = found[0].systems.iter().map(|(s, _)| s.as_str()).collect();
+        assert_eq!(ids, ["dos", "apple2gs", "dreamm", "if", "win9x"]);
     }
 
     #[test]

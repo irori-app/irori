@@ -163,11 +163,15 @@ pub enum LibrarySort {
     TimesPlayed,
     /// The user's highest-rated first.
     Rating,
+    /// Latest activity first: the store's own time, else the newer of last
+    /// played and the store's date added.
+    RecentActivity,
 }
 
 impl LibrarySort {
-    pub const ALL: [LibrarySort; 10] = [
+    pub const ALL: [LibrarySort; 11] = [
         LibrarySort::Title,
+        LibrarySort::RecentActivity,
         LibrarySort::LastPlayed,
         LibrarySort::Playtime,
         LibrarySort::TimesPlayed,
@@ -191,6 +195,66 @@ impl LibrarySort {
             LibrarySort::Score => "Score",
             LibrarySort::TimesPlayed => "Times played",
             LibrarySort::Rating => "Your rating",
+            LibrarySort::RecentActivity => "Recent activity",
+        }
+    }
+}
+
+/// Which review score source to sort and display when sorting by score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScoreProvider {
+    Metacritic,
+    OpenCritic,
+    Igdb,
+    /// Existing aggregated score (`GameInfo::rating`). Last so unknown values
+    /// written by a newer Irori fall back cleanly.
+    #[default]
+    #[serde(other)]
+    Default,
+}
+
+impl ScoreProvider {
+    pub const ALL: [ScoreProvider; 4] = [
+        ScoreProvider::Default,
+        ScoreProvider::Metacritic,
+        ScoreProvider::OpenCritic,
+        ScoreProvider::Igdb,
+    ];
+
+    pub fn is_default(&self) -> bool {
+        *self == ScoreProvider::Default
+    }
+
+    /// Score for `game` under this provider. Specific providers never fall
+    /// back to `GameInfo::rating` or other providers.
+    pub fn score_of(self, game: &GameInfo) -> Option<u8> {
+        match self {
+            ScoreProvider::Default => game.rating,
+            ScoreProvider::Metacritic => game.scores.metacritic,
+            ScoreProvider::OpenCritic => game.scores.opencritic,
+            ScoreProvider::Igdb => game.scores.igdb,
+        }
+    }
+
+    /// Short badge prefix shown on grid cards and list rows for specific
+    /// providers (`"MC"`, `"OC"`, `"IGDB"`).
+    pub fn short_label(self) -> Option<&'static str> {
+        match self {
+            ScoreProvider::Default => None,
+            ScoreProvider::Metacritic => Some("MC"),
+            ScoreProvider::OpenCritic => Some("OC"),
+            ScoreProvider::Igdb => Some("IGDB"),
+        }
+    }
+
+    /// Untranslated provider brand name (or `"Any"` for [`Self::Default`]).
+    pub fn brand_name(self) -> &'static str {
+        match self {
+            ScoreProvider::Default => "Any",
+            ScoreProvider::Metacritic => "Metacritic",
+            ScoreProvider::OpenCritic => "OpenCritic",
+            ScoreProvider::Igdb => "IGDB",
         }
     }
 }
@@ -214,6 +278,8 @@ pub struct LibraryFilter {
     pub category: Option<String>,
     pub updates_only: bool,
     pub sort: LibrarySort,
+    #[serde(default, skip_serializing_if = "ScoreProvider::is_default")]
+    pub score_provider: ScoreProvider,
     pub descending: bool,
 }
 
@@ -376,7 +442,10 @@ impl LibraryFilter {
             LibrarySort::InstalledFirst => games.sort_by_key(|g| !g.is_installed),
             LibrarySort::ReleaseDate => return known_first(games, self.descending, released),
             LibrarySort::DateAdded => return known_first(games, self.descending, added),
-            LibrarySort::Score => return known_first(games, self.descending, |g| g.rating),
+            LibrarySort::Score => {
+                let provider = self.score_provider;
+                return known_first(games, self.descending, |g| provider.score_of(g));
+            }
             // Never played and unrated games come last either way.
             LibrarySort::TimesPlayed => {
                 return known_first(games, self.descending, |g| {
@@ -388,12 +457,45 @@ impl LibraryFilter {
                     user.ratings.get(&g.id().key()).copied()
                 });
             }
+            LibrarySort::RecentActivity => {
+                return known_first(games, self.descending, |g| {
+                    recent_activity(
+                        g.last_activity.as_deref(),
+                        user.playtime
+                            .get(&g.id().key())
+                            .and_then(|p| p.last_played.as_deref()),
+                        g.date_added.as_deref(),
+                    )
+                });
+            }
         }
         if self.descending {
             games.reverse();
         }
         games
     }
+}
+
+/// Unix time of a game's latest activity: the store's own activity time,
+/// or Irori's last session when that is newer. Without a store time, the
+/// newer of last played and the store's date added. All are RFC 3339;
+/// `added` may be a bare `YYYY-MM-DD` (read as that day's midnight UTC).
+pub fn recent_activity(
+    store_activity: Option<&str>,
+    last_played: Option<&str>,
+    added: Option<&str>,
+) -> Option<i64> {
+    let played = last_played.and_then(parse_date_time);
+    match store_activity.and_then(parse_date_time) {
+        Some(at) => Some(at).max(played),
+        None => played.max(added.and_then(parse_date_time)),
+    }
+}
+
+/// Unix time of an RFC 3339 time or a bare `YYYY-MM-DD` (that day's
+/// midnight UTC).
+pub fn parse_date_time(s: &str) -> Option<i64> {
+    irori_core::util::parse_date_time(s)
 }
 
 /// Sort by `key`, largest first (oldest or lowest first when `ascending`),
@@ -475,65 +577,108 @@ impl Backend {
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
         let program_icons = self.settings.app().ui.program_icon_art;
         let tag_limit = self.settings.app().steam_tag_limit;
+        let has_field_rules = !user.field_rules.is_empty();
         let games: Vec<Arc<GameInfo>> = self
             .stores
             .values()
             .flat_map(|s| s.games())
             .filter(|g| !g.is_dlc)
-            .map(|g| match user.overrides.get(&g.id().key()) {
-                Some(o) => {
-                    let mut g = (*g).clone();
+            .map(|g| {
+                let key = g.id().key();
+                let override_entry = user.overrides.get(&key);
+                let mut owned: Option<GameInfo> = override_entry.map(|o| {
+                    let mut cloned = (*g).clone();
                     if let Some(t) = &o.title
-                        && *t != g.title
+                        && *t != cloned.title
                     {
-                        g.alt_titles
-                            .push(std::mem::replace(&mut g.title, t.clone()));
+                        cloned
+                            .alt_titles
+                            .push(std::mem::replace(&mut cloned.title, t.clone()));
                     }
                     if let Some(c) = &o.art_cover {
-                        g.art_cover = Some(c.clone());
+                        cloned.art_cover = Some(c.clone());
                     }
                     if let Some(s) = &o.art_square {
-                        g.art_square = Some(s.clone());
+                        cloned.art_square = Some(s.clone());
                     }
                     if let Some(w) = &o.art_wide {
-                        g.art_wide = Some(w.clone());
+                        cloned.art_wide = Some(w.clone());
                     }
                     if let Some(b) = &o.art_background {
-                        g.art_background = Some(b.clone());
+                        cloned.art_background = Some(b.clone());
                     }
                     if let Some(l) = &o.art_logo {
-                        g.art_logo = Some(l.clone());
+                        cloned.art_logo = Some(l.clone());
                     }
-                    self.facts.complete(&mut g);
-                    self.store_facts.complete(&mut g);
-                    user.field_rules.apply(&mut g);
-                    // After what was learned elsewhere: the user's details win.
-                    o.apply_metadata(&mut g);
-                    let app = self.steam_links.linked(&g).app_id();
-                    self.steam_tags
-                        .complete(&mut g, tag_language, app, tag_limit);
-                    if let Some(modes) = &o.game_modes {
-                        g.game_modes = irori_core::game_mode::normalized(modes.clone());
-                    }
-                    if program_icons {
-                        self.program_icons.complete(&mut g);
-                    }
-                    Arc::new(g.finalize())
+                    cloned
+                });
+
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if self.facts.would_complete(&key, current) {
+                    self.facts
+                        .complete(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                None => {
-                    let mut g = (*g).clone();
-                    self.facts.complete(&mut g);
-                    self.store_facts.complete(&mut g);
-                    user.field_rules.apply(&mut g);
-                    let app = self.steam_links.linked(&g).app_id();
-                    self.steam_tags
-                        .complete(&mut g, tag_language, app, tag_limit);
-                    if program_icons {
-                        self.program_icons.complete(&mut g);
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if self.store_facts.would_complete(&key, current) {
+                    self.store_facts
+                        .complete(owned.get_or_insert_with(|| (*g).clone()));
+                }
+                if has_field_rules {
+                    user.field_rules
+                        .apply(owned.get_or_insert_with(|| (*g).clone()));
+                }
+                if let Some(o) = override_entry {
+                    // After what was learned elsewhere: the user's details win.
+                    o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
+                }
+                let app = self
+                    .steam_links
+                    .linked(owned.as_ref().unwrap_or(g.as_ref()))
+                    .app_id();
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if self
+                    .steam_tags
+                    .would_complete(current, tag_language, app, tag_limit)
+                {
+                    self.steam_tags.complete(
+                        owned.get_or_insert_with(|| (*g).clone()),
+                        tag_language,
+                        app,
+                        tag_limit,
+                    );
+                }
+                if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
+                    owned.get_or_insert_with(|| (*g).clone()).game_modes =
+                        irori_core::game_mode::normalized(modes.clone());
+                }
+                if program_icons {
+                    let current = owned.as_ref().unwrap_or(g.as_ref());
+                    if self.program_icons.would_complete(&key, current) {
+                        self.program_icons
+                            .complete(owned.get_or_insert_with(|| (*g).clone()));
                     }
-                    // Always again: a store's cache may hold a key made
-                    // by an older Irori.
-                    Arc::new(g.finalize())
+                }
+
+                match owned {
+                    Some(mut modified) => {
+                        let expected = irori_core::sort_key(&modified.title);
+                        if modified.sort_title != expected {
+                            modified.sort_title = expected;
+                        }
+                        Arc::new(modified)
+                    }
+                    None => {
+                        // Reuse the store's `Arc<GameInfo>` without cloning when nothing
+                        // changed and its sort key is already current.
+                        let expected = irori_core::sort_key(&g.title);
+                        if g.sort_title == expected {
+                            g
+                        } else {
+                            let mut modified = (*g).clone();
+                            modified.sort_title = expected;
+                            Arc::new(modified)
+                        }
+                    }
                 }
             })
             .collect();
@@ -571,7 +716,8 @@ impl Backend {
         }
         let app = self.settings.app();
         let ui = &app.ui;
-        let mut grouped = crate::copies::group(games, &user, ui.group_copies, ui.primary_store);
+        let store_priority = ui.effective_store_priority();
+        let mut grouped = crate::copies::group(games, &user, ui.group_copies, &store_priority);
         // Edits of a favourite, status or rating reach every copy.
         self.userdata.set_copy_groups(&grouped.groups);
         grouped.entries.sort_by(|a, b| {
@@ -600,6 +746,9 @@ impl Backend {
         let mut snapshot = LibrarySnapshot::new(revision, grouped, owners);
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
+        if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+            self.last_refresh_rev.store(revision, Ordering::Release);
+        }
         self.bus.emit(Event::LibraryUpdated(revision));
     }
 }

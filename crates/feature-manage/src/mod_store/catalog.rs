@@ -2,22 +2,21 @@
 //! with responsive 1/2/3/4-column layout, inline Remove on installed mods, and
 //! a centered detail dialog.
 
+mod detail;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement as _, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
+    StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems, uniform_list,
 };
 use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
 use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
@@ -26,6 +25,10 @@ use irori_ui::i18n::{t, t_args};
 use crate::common::card;
 
 use super::{CatalogLoad, ModStoreSection};
+
+/// Fixed height for every catalog card so `uniform_list` measures a stable row
+/// height instead of collapsing cards with `overflow_hidden()`.
+const MOD_CARD_HEIGHT_REM: f32 = 19.5;
 
 impl ModStoreSection {
     pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -81,6 +84,7 @@ impl ModStoreSection {
 
         let controls_row = h_flex()
             .w_full()
+            .flex_shrink_0()
             .flex_wrap()
             .items_center()
             .justify_between()
@@ -102,7 +106,12 @@ impl ModStoreSection {
                 )
             });
 
-        let mut col = v_flex().w_full().gap_3().child(controls_row);
+        let mut col = v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .gap_3()
+            .child(controls_row);
 
         let vp_w: f32 = window.viewport_size().width.into();
         let cols = if vp_w >= 1550.0 {
@@ -241,36 +250,60 @@ impl ModStoreSection {
                             }),
                     );
                 } else {
-                    let cards_el: Vec<AnyElement> = page
-                        .cards
-                        .iter()
-                        .enumerate()
-                        .map(|(ix, item)| self.render_card(ix, item, window, cx))
-                        .collect();
-                    col = col.child(
-                        div()
-                            .w_full()
-                            .grid()
-                            .grid_cols(cols)
-                            .gap_3p5()
-                            .children(cards_el),
-                    );
+                    let cols_usize = (cols as usize).max(1);
+                    let row_count = page.cards.len().div_ceil(cols_usize);
+                    let list = uniform_list(
+                        "mod-store-catalog-rows",
+                        row_count,
+                        cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                            let CatalogLoad::Ready(page) = &this.catalog else {
+                                return Vec::new();
+                            };
+                            let cards = page.cards.clone();
+                            range
+                                .map(|row_ix| {
+                                    let start = row_ix * cols_usize;
+                                    let end = (start + cols_usize).min(cards.len());
+                                    let row_cards: Vec<AnyElement> = (start..end)
+                                        .map(|ix| this.render_card(ix, &cards[ix], window, cx))
+                                        .collect();
+                                    div()
+                                        .w_full()
+                                        .pb_3p5()
+                                        .pr_1()
+                                        .grid()
+                                        .grid_cols(cols)
+                                        .gap_3p5()
+                                        .children(row_cards)
+                                        .into_any_element()
+                                })
+                                .collect()
+                        }),
+                    )
+                    .size_full()
+                    .track_scroll(&self.catalog_scroll);
+                    col = col.child(div().flex_1().min_h_0().w_full().child(list));
                 }
 
                 if page.has_more {
                     let next_page = self.page + 1;
                     col = col.child(
-                        h_flex().w_full().justify_center().pt_1().child(
-                            Button::new("mod-store-load-more")
-                                .outline()
-                                .small()
-                                .loading(self.loading_more)
-                                .disabled(self.loading_more)
-                                .label(t("manage.mod_store.load_more"))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.load_catalog(next_page, true, w, cx);
-                                })),
-                        ),
+                        h_flex()
+                            .w_full()
+                            .flex_shrink_0()
+                            .justify_center()
+                            .pt_1()
+                            .child(
+                                Button::new("mod-store-load-more")
+                                    .outline()
+                                    .small()
+                                    .loading(self.loading_more)
+                                    .disabled(self.loading_more)
+                                    .label(t("manage.mod_store.load_more"))
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.load_catalog(next_page, true, w, cx);
+                                    })),
+                            ),
                     );
                 }
             }
@@ -375,6 +408,7 @@ impl ModStoreSection {
 
         let banner = div()
             .relative()
+            .flex_shrink_0()
             .w_full()
             .h(rems(9.0))
             .rounded(radius)
@@ -433,6 +467,7 @@ impl ModStoreSection {
         card(cx)
             .id(ElementId::Name(format!("mod-card-{ix}").into()))
             .w_full()
+            .h(rems(MOD_CARD_HEIGHT_REM))
             .min_w_0()
             .p_3()
             .gap_2p5()
@@ -445,6 +480,7 @@ impl ModStoreSection {
             .child(
                 v_flex()
                     .w_full()
+                    .flex_shrink_0()
                     .min_w_0()
                     .gap_0p5()
                     .child(
@@ -495,6 +531,7 @@ impl ModStoreSection {
             .child(
                 h_flex()
                     .w_full()
+                    .flex_shrink_0()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -525,270 +562,6 @@ impl ModStoreSection {
                     .child(action_controls),
             )
             .into_any_element()
-    }
-
-    fn open_detail_dialog(&self, item: ModStoreCard, window: &mut Window, cx: &mut Context<Self>) {
-        let section = cx.entity().downgrade();
-        let selected_game = self.selected_game.clone();
-        let running = self.is_selected_running(cx);
-        let title = SharedString::from(item.name.clone());
-        let is_free_nexus = matches!(item.action, ModStoreAction::NexusBrowser { .. });
-        let width = window.rem_size() * 38.;
-
-        window.open_dialog(cx, move |dialog, w, cx| {
-            let art = item
-                .icon_url
-                .as_deref()
-                .and_then(|u| art_img(u, physical_width(rems(34.0), w), false, cx));
-            let theme = cx.theme();
-            let card_dl = item.clone();
-            let sec_dl = section.clone();
-            let page_url = item.page_url.clone();
-            let show_open_page =
-                page_url.is_some() && !(is_free_nexus && item.installed_mod_id.is_none());
-
-            let dl_stat = t_args(
-                "manage.mod_store.sheet.downloads",
-                &[("count", &format_compact_count(item.downloads))],
-            );
-            let like_stat = t_args(
-                "manage.mod_store.sheet.likes",
-                &[("count", &format_compact_count(item.likes))],
-            );
-
-            let mut footer = DialogFooter::new();
-            if show_open_page && let Some(url) = page_url {
-                let is_nexus = item.provider == StoreModProviderKind::Nexus;
-                let nexus_job = match (&item.action, selected_game.clone()) {
-                    (
-                        ModStoreAction::NexusBrowser { domain, mod_id, .. }
-                        | ModStoreAction::DirectNexus { domain, mod_id, .. },
-                        Some(game_id),
-                    ) => Some(super::nexus_window::PendingNexusJob {
-                        game_id,
-                        domain: domain.clone(),
-                        mod_id: *mod_id,
-                        mod_name: item.name.clone(),
-                        version: item.version.clone(),
-                        author: (!item.author.is_empty()).then(|| item.author.clone()),
-                        summary: (!item.summary.is_empty()).then(|| item.summary.clone()),
-                    }),
-                    _ => None,
-                };
-                let sec_web = section.clone();
-                footer = footer.child(
-                    Button::new("mod-dialog-open-web")
-                        .outline()
-                        .rounded(gpui_kit::px(999.0))
-                        .icon(IconName::ExternalLink)
-                        .label(t("manage.mod_store.open_page"))
-                        .on_click(move |_, w, cx| {
-                            if is_nexus {
-                                let opened = if let Some(job) = nexus_job.clone() {
-                                    super::nexus_window::open_nexus_mod_window(
-                                        job,
-                                        url.clone(),
-                                        sec_web.clone(),
-                                        w,
-                                        cx,
-                                    )
-                                } else {
-                                    super::nexus_window::open_nexus_page(
-                                        url.clone(),
-                                        sec_web.clone(),
-                                        w,
-                                        cx,
-                                    )
-                                };
-                                if opened {
-                                    return;
-                                }
-                            }
-                            if let Some(valid) = irori_ui::web_url(&url) {
-                                cx.open_url(&valid);
-                            }
-                        }),
-                );
-            }
-
-            if let Some(installed_id) = item.installed_mod_id.clone() {
-                let sec_rm = section.clone();
-                let mod_name = item.name.clone();
-                let card_upd = item.clone();
-                let sec_upd = section.clone();
-                if item.has_update {
-                    footer = footer.child(
-                        Button::new("mod-dialog-update")
-                            .primary()
-                            .rounded(gpui_kit::px(999.0))
-                            .icon(IconName::Download)
-                            .label(t("manage.mod_store.update"))
-                            .disabled(running)
-                            .on_click(move |_, w, cx| {
-                                w.close_dialog(cx);
-                                let _ = sec_upd.update(cx, |s, cx| {
-                                    s.download_card(card_upd.clone(), w, cx);
-                                });
-                            }),
-                    );
-                }
-                footer = footer.child(
-                    Button::new("mod-dialog-remove")
-                        .danger()
-                        .outline()
-                        .rounded(gpui_kit::px(999.0))
-                        .icon(IconName::Trash)
-                        .label(t("manage.mod_store.remove"))
-                        .disabled(running)
-                        .on_click(move |_, w, cx| {
-                            w.close_dialog(cx);
-                            let _ = sec_rm.update(cx, |s, cx| {
-                                s.request_remove_mod(installed_id.clone(), mod_name.clone(), w, cx);
-                            });
-                        }),
-                );
-            } else {
-                footer = footer.child(
-                    Button::new("mod-dialog-download")
-                        .primary()
-                        .rounded(gpui_kit::px(999.0))
-                        .icon(IconName::Download)
-                        .label(if is_free_nexus {
-                            t("manage.mod_store.get_on_nexus")
-                        } else {
-                            t("manage.mod_store.download")
-                        })
-                        .disabled(running)
-                        .on_click(move |_, w, cx| {
-                            w.close_dialog(cx);
-                            let _ = sec_dl.update(cx, |s, cx| {
-                                s.download_card(card_dl.clone(), w, cx);
-                            });
-                        }),
-                );
-            }
-
-            let summary_text = if item.summary.is_empty() {
-                t("manage.mod_store.no_description")
-            } else {
-                SharedString::from(item.summary.clone())
-            };
-            let long_summary = item.summary.len() > 260;
-            let desc_box: AnyElement = {
-                let base = div()
-                    .w_full()
-                    .p_3p5()
-                    .rounded(theme.radius)
-                    .bg(theme.secondary)
-                    .border_1()
-                    .border_color(theme.border)
-                    .text_sm()
-                    .text_color(theme.foreground)
-                    .child(summary_text);
-                if long_summary {
-                    base.max_h(rems(12.0))
-                        .overflow_y_scrollbar()
-                        .into_any_element()
-                } else {
-                    base.into_any_element()
-                }
-            };
-
-            dialog.title(title.clone()).width(width).child(
-                v_flex()
-                    .w_full()
-                    .gap_3p5()
-                    .child(
-                        div()
-                            .relative()
-                            .flex_shrink_0()
-                            .w_full()
-                            .h(rems(14.5))
-                            .rounded(theme.radius_lg)
-                            .overflow_hidden()
-                            .bg(theme.muted)
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(match art {
-                                Some(img) => img
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .into_any_element(),
-                                None => div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(IconName::Puzzle).large())
-                                    .into_any_element(),
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(Tag::secondary().xsmall().child(item.provider.label()))
-                                    .when_some(item.version.clone(), |row, v| {
-                                        row.child(Tag::secondary().xsmall().outline().child(v))
-                                    })
-                                    .when(item.installed_mod_id.is_some(), |row| {
-                                        row.child(
-                                            Tag::success()
-                                                .xsmall()
-                                                .child(t("manage.mod_store.installed_badge")),
-                                        )
-                                    })
-                                    .child(
-                                        div().text_xs().text_color(theme.muted_foreground).child(
-                                            t_args(
-                                                "manage.mod_store.by_author",
-                                                &[("author", item.author.as_str())],
-                                            ),
-                                        ),
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_3()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(Icon::new(IconName::Download).xsmall())
-                                            .child(dl_stat),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(Icon::new(IconName::Star).xsmall())
-                                            .child(like_stat),
-                                    ),
-                            ),
-                    )
-                    .child(desc_box)
-                    .when(is_free_nexus && item.installed_mod_id.is_none(), |col| {
-                        col.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(t("manage.mod_store.nexus.free_hint")),
-                        )
-                    })
-                    .child(footer),
-            )
-        });
     }
 }
 

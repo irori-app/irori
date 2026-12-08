@@ -34,7 +34,7 @@ fn an_entry_of_several_copies_shows_each_by_its_store() {
     ];
     let lib = LibrarySnapshot::new(
         1,
-        crate::copies::group(games, &UserData::default(), true, None),
+        crate::copies::group(games, &UserData::default(), true, &[]),
         HashMap::new(),
     );
     let (steam, epic) = (
@@ -241,7 +241,7 @@ fn category_terms_narrow_a_search_by_any_copy() {
     );
     let lib = LibrarySnapshot::new(
         1,
-        crate::copies::group(games, &user, true, None),
+        crate::copies::group(games, &user, true, &[]),
         HashMap::new(),
     );
     let none = HashSet::new();
@@ -318,4 +318,200 @@ fn date_and_score_sorts_put_unknowns_last() {
         titles(LibrarySort::DateAdded, false),
         ["Alpha", "Beta", "Gamma"]
     );
+}
+
+#[test]
+fn provider_score_sorting_is_strict_with_no_fallback_and_none_at_end() {
+    let mut a = GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "a".into(),
+        title: "Alpha".into(),
+        rating: Some(99),
+        scores: irori_core::ReviewScores {
+            metacritic: Some(80),
+            opencritic: None,
+            igdb: Some(92),
+        },
+        ..Default::default()
+    }
+    .finalize();
+    a.is_installed = true;
+    let b = GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "b".into(),
+        title: "Beta".into(),
+        rating: Some(60),
+        scores: irori_core::ReviewScores {
+            metacritic: Some(95),
+            opencritic: Some(85),
+            igdb: None,
+        },
+        ..Default::default()
+    }
+    .finalize();
+    let c = GameInfo {
+        runner: Some(Runner::Legendary),
+        app_name: "c".into(),
+        title: "Gamma".into(),
+        rating: Some(98),
+        scores: irori_core::ReviewScores {
+            metacritic: None,
+            opencritic: Some(91),
+            igdb: Some(75),
+        },
+        ..Default::default()
+    }
+    .finalize();
+    let lib = snapshot(vec![Arc::new(a), Arc::new(b), Arc::new(c)]);
+    let user = UserData::default();
+    let none = HashSet::new();
+    let order = |score_provider: ScoreProvider, descending: bool| -> Vec<String> {
+        LibraryFilter {
+            sort: LibrarySort::Score,
+            score_provider,
+            descending,
+            ..Default::default()
+        }
+        .apply(&lib, &user, &none)
+        .iter()
+        .map(|g| g.title.clone())
+        .collect()
+    };
+
+    // Default uses aggregated `rating`: Alpha (99), Gamma (98), Beta (60).
+    assert_eq!(
+        order(ScoreProvider::Default, false),
+        ["Alpha", "Gamma", "Beta"]
+    );
+
+    // Metacritic: Beta (95), Alpha (80), Gamma (None -> end, despite rating 98!).
+    assert_eq!(
+        order(ScoreProvider::Metacritic, false),
+        ["Beta", "Alpha", "Gamma"]
+    );
+    assert_eq!(
+        order(ScoreProvider::Metacritic, true),
+        ["Alpha", "Beta", "Gamma"]
+    );
+
+    // OpenCritic: Gamma (91), Beta (85), Alpha (None -> end, despite rating 99!).
+    assert_eq!(
+        order(ScoreProvider::OpenCritic, false),
+        ["Gamma", "Beta", "Alpha"]
+    );
+    assert_eq!(
+        order(ScoreProvider::OpenCritic, true),
+        ["Beta", "Gamma", "Alpha"]
+    );
+
+    // IGDB: Alpha (92), Gamma (75), Beta (None -> end, despite MC 95!).
+    assert_eq!(
+        order(ScoreProvider::Igdb, false),
+        ["Alpha", "Gamma", "Beta"]
+    );
+    assert_eq!(order(ScoreProvider::Igdb, true), ["Gamma", "Alpha", "Beta"]);
+
+    // CamelCase serde roundtrip and unknown fallback.
+    let val = serde_json::to_value(ScoreProvider::OpenCritic).unwrap();
+    assert_eq!(val, serde_json::json!("openCritic"));
+    assert_eq!(
+        serde_json::from_value::<ScoreProvider>(val).unwrap(),
+        ScoreProvider::OpenCritic
+    );
+    assert_eq!(
+        serde_json::from_str::<ScoreProvider>(r#""futureSource""#).unwrap(),
+        ScoreProvider::Default
+    );
+    let default_json = serde_json::to_value(LibraryFilter::default()).unwrap();
+    assert!(default_json.get("score_provider").is_none());
+}
+
+#[test]
+fn recent_activity_sorts_by_the_newer_of_last_played_and_added() {
+    let with = |app: &str, title: &str, added: Option<&str>| {
+        Arc::new(
+            GameInfo {
+                runner: Some(Runner::Gog),
+                app_name: app.into(),
+                title: title.into(),
+                date_added: added.map(Into::into),
+                ..Default::default()
+            }
+            .finalize(),
+        )
+    };
+    let lib = snapshot(vec![
+        with("1", "Alpha", Some("2020-01-01T00:00:00Z")),
+        with("2", "Beta", Some("2026-03-01")),
+        with("3", "Delta", Some("2025-06-01T12:00:00Z")),
+        with("4", "Epsilon", Some("2025-06-01T12:00:00+00:00")),
+        with("5", "Gamma", None),
+        with("6", "Zeta", None),
+    ]);
+    let mut user = UserData::default();
+    let mut play = |key: &str, when: &str| {
+        user.playtime.insert(
+            key.into(),
+            irori_core::game::PlaytimeRecord {
+                last_played: Some(when.into()),
+                ..Default::default()
+            },
+        );
+    };
+    play("gog:1", "2026-05-01T08:00:00Z");
+    play("gog:3", "2025-06-01T12:00:00Z");
+    play("gog:6", "2024-01-01T00:00:00Z");
+    // Irori's first sight of a game isn't activity: every sync stamps it on
+    // all the games it finds.
+    user.first_seen
+        .insert("gog:5".into(), "2026-12-01T00:00:00Z".into());
+    let none = HashSet::new();
+    let titles = |descending: bool| -> Vec<String> {
+        LibraryFilter {
+            sort: LibrarySort::RecentActivity,
+            descending,
+            ..Default::default()
+        }
+        .apply(&lib, &user, &none)
+        .iter()
+        .map(|g| g.title.clone())
+        .collect()
+    };
+    assert_eq!(
+        titles(false),
+        ["Alpha", "Beta", "Delta", "Epsilon", "Zeta", "Gamma"]
+    );
+    assert_eq!(
+        titles(true),
+        ["Zeta", "Delta", "Epsilon", "Beta", "Alpha", "Gamma"]
+    );
+}
+
+#[test]
+fn recent_activity_is_the_newer_known_time() {
+    let at = |s: &str| irori_core::util::parse_rfc3339(s);
+    let (old, new) = ("2020-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+    assert_eq!(recent_activity(None, Some(new), Some(old)), at(new));
+    assert_eq!(recent_activity(None, Some(old), Some(new)), at(new));
+    assert_eq!(recent_activity(None, None, Some(old)), at(old));
+    assert_eq!(recent_activity(None, Some(old), None), at(old));
+    assert_eq!(recent_activity(None, Some("soon"), Some(old)), at(old));
+    assert_eq!(recent_activity(None, None, Some("2026-01-01")), at(new));
+    assert_eq!(recent_activity(None, None, None), None);
+}
+
+#[test]
+fn a_store_activity_time_comes_first() {
+    let at = |s: &str| irori_core::util::parse_rfc3339(s);
+    let (old, mid, new) = (
+        "2020-01-01T00:00:00Z",
+        "2023-01-01T00:00:00Z",
+        "2026-01-01T00:00:00Z",
+    );
+    assert_eq!(recent_activity(Some(mid), Some(old), Some(old)), at(mid));
+    // A session in Irori after the store's time still counts.
+    assert_eq!(recent_activity(Some(mid), Some(new), None), at(new));
+    // The store's time already covers when the game was added.
+    assert_eq!(recent_activity(Some(mid), None, Some(new)), at(mid));
+    assert_eq!(recent_activity(Some("soon"), Some(old), Some(mid)), at(mid));
 }

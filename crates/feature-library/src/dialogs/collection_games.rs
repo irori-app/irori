@@ -603,9 +603,10 @@ mod tests {
     use super::*;
 
     fn snapshot_of(games: Vec<Arc<GameInfo>>, user: &UserData) -> LibrarySnapshot {
+        let store_priority = irori_core::settings::UiPrefs::default().effective_store_priority();
         LibrarySnapshot::new(
             1,
-            irori_services::copies::group(games, user, true, None),
+            irori_services::copies::group(games, user, true, &store_priority),
             HashMap::new(),
         )
     }

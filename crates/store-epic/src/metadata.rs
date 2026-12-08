@@ -1,20 +1,12 @@
-//! Store metadata of the account's apps ([`GameRecord`]) and its mapping to
-//! [`GameInfo`].
-//!
-//! The catalogue is kept as [`CatalogEntry`] values: the install-independent
-//! part of a game plus the few metadata fields that depend on the installed
-//! platform. [`compose`] combines an entry with the install state.
+//! Mapping Epic's typed [`GameRecord`] metadata directly to [`GameInfo`].
 
 use std::collections::{HashMap, HashSet};
 
 use irori_core::age_rating;
 use irori_core::{AgeRating, DlcInfo, ExtraInfo, GameInfo, InstallPlatform, RatingSystem, Runner};
+use irori_epic_api::library::{AgeGating, GameRecord, ReleaseInfo};
 use once_cell::sync::Lazy;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
-use irori_epic_api::library::GameRecord;
 
 use crate::state::InstalledMap;
 
@@ -34,128 +26,27 @@ pub(crate) fn assets_of<'a>(records: impl IntoIterator<Item = &'a GameRecord>) -
     out
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct GameMetadata {
-    pub app_name: String,
-    pub app_title: String,
-    pub asset_infos: HashMap<String, Value>,
-    pub metadata: MetadataInner,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub(crate) struct MetadataInner {
-    pub namespace: String,
-    pub categories: Vec<Category>,
-    pub description: String,
-    pub short_description: Option<String>,
-    pub key_images: Vec<KeyImage>,
-    pub title: String,
-    pub developer: Option<String>,
-    pub dlc_item_list: Vec<DlcItem>,
-    pub release_info: Vec<ReleaseInfo>,
-    pub custom_attributes: HashMap<String, Value>,
-    pub main_game_item: Option<Value>,
-    /// Age ratings by board, when the publisher filled them in (most leave
-    /// it `{}`).
-    pub age_gatings: Value,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct Category {
-    pub path: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct KeyImage {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub url: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub(crate) struct DlcItem {
-    pub title: String,
-    pub release_info: Vec<ReleaseInfo>,
-    pub custom_attributes: HashMap<String, Value>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub(crate) struct ReleaseInfo {
-    pub app_id: String,
-    pub platform: Option<Vec<String>>,
-}
-
-fn attr<'a>(attrs: &'a HashMap<String, Value>, name: &str) -> Option<&'a str> {
-    attrs
-        .get(name)?
-        .get("value")?
-        .as_str()
-        .filter(|s| !s.is_empty())
-}
-
-/// The catalog item's `ageGatings`: an object of boards (or a list), each
-/// `{ratingSystem, gameRating, ageControl, descriptor}` with the descriptors
-/// as one comma-separated text or a list.
-pub(crate) fn age_ratings(gatings: &Value) -> Vec<AgeRating> {
-    let entries: Vec<(Option<&str>, &Value)> = match gatings {
-        Value::Object(map) => map.iter().map(|(k, v)| (Some(k.as_str()), v)).collect(),
-        Value::Array(list) => list.iter().map(|v| (None, v)).collect(),
-        _ => Vec::new(),
-    };
-    let text = |v: &Value, key: &str| match v.get(key) {
-        Some(Value::String(s)) => Some(s.trim().to_string()).filter(|s| !s.is_empty()),
-        Some(Value::Number(n)) => Some(n.to_string()),
-        _ => None,
-    };
-    let mut out: Vec<AgeRating> = entries
-        .into_iter()
-        .filter(|(_, v)| v.is_object())
-        .filter_map(|(key, v)| {
-            let system = text(v, "ratingSystem")
+/// Convert typed catalog `ageGatings` entries into normalized [`AgeRating`]s.
+pub(crate) fn age_ratings(gatings: &[AgeGating]) -> Vec<AgeRating> {
+    let mut out: Vec<AgeRating> = gatings
+        .iter()
+        .filter_map(|g| {
+            let system = g
+                .rating_system
                 .as_deref()
                 .and_then(RatingSystem::from_key)
-                .or_else(|| key.and_then(RatingSystem::from_key))?;
-            let rating = text(v, "gameRating")
-                .or_else(|| text(v, "rating"))
-                .unwrap_or_default();
-            let age = v
-                .get("ageControl")
-                .and_then(|a| a.as_u64().or_else(|| a.as_str()?.trim().parse().ok()))
-                .and_then(|a| u8::try_from(a).ok());
-            let descriptors = match v.get("descriptor").or_else(|| v.get("descriptors")) {
-                Some(Value::String(s)) => age_rating::split_descriptors(s, true),
-                Some(Value::Array(list)) => list
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect(),
-                _ => Vec::new(),
+                .or_else(|| g.key.as_deref().and_then(RatingSystem::from_key))?;
+            let rating = g.game_rating.as_deref().unwrap_or_default();
+            let descriptors = match &g.descriptor {
+                Some(s) => age_rating::split_descriptors(s, true),
+                None => g.descriptors.clone(),
             };
-            AgeRating::new(system, &rating, descriptors, age)
+            AgeRating::new(system, rating, descriptors, g.age_control)
         })
         .collect();
     out.sort_by_key(|r| r.system);
     out.dedup_by_key(|r| r.system);
     out
-}
-
-/// The install-independent part of a library entry, cached on disk.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct CatalogEntry {
-    pub game: GameInfo,
-    pub save_folder_win: String,
-    pub save_folder_mac: String,
-    /// Platforms of the first release info (`Windows`, `Win32`, `Mac`…).
-    pub metadata_platforms: Vec<String>,
-    /// `AdditionalCommandLine` attribute (used for DLC launch options).
-    pub additional_command_line: Option<String>,
 }
 
 /// `https://www.epicgames.com/store/product/<clean title>`.
@@ -193,21 +84,30 @@ fn platform_of(name: &str) -> Option<InstallPlatform> {
     }
 }
 
-/// Build the catalogue entry of `app_name`, or `None` for entries Heroic
-/// hides: Unreal Engine assets, mods and mobile-only titles.
-pub(crate) fn build_entry(app_name: &str, meta: &GameMetadata) -> Option<CatalogEntry> {
-    let m = &meta.metadata;
-    let categories: Vec<&str> = m.categories.iter().map(|c| c.path.as_str()).collect();
+/// Build a [`GameInfo`] directly from a [`GameRecord`] and the current install
+/// state, or `None` for entries Irori hides (Unreal Engine assets, mods, and
+/// mobile-only titles).
+pub(crate) fn compose_record(
+    rec: &GameRecord,
+    installed: &InstalledMap,
+    owned: &HashSet<String>,
+    assets: &Assets,
+) -> Option<GameInfo> {
+    let m = &rec.metadata;
     let is_ue_asset = m.namespace == "ue"
-        || categories
+        || m.categories
             .iter()
-            .any(|c| ["assets", "asset-format", "plugins", "projects"].contains(c));
-    if is_ue_asset || categories.contains(&"mods") || is_mobile_only(&m.release_info) {
+            .any(|c| ["assets", "asset-format", "plugins", "projects"].contains(&c.path.as_str()));
+    if is_ue_asset
+        || m.categories.iter().any(|c| c.path == "mods")
+        || is_mobile_only(&m.release_info)
+    {
         return None;
     }
-    let attrs = &m.custom_attributes;
-    let third_party = attr(attrs, "ThirdPartyManagedApp")
-        .or_else(|| attr(attrs, "ThirdPartyManagedProvider"))
+
+    let attr = |name: &str| m.attr(name).filter(|s| !s.is_empty());
+    let third_party = attr("ThirdPartyManagedApp")
+        .or_else(|| attr("ThirdPartyManagedProvider"))
         .map(str::to_string);
     // Compared without case, spaces or punctuation: Epic spells the same
     // launcher several ways ("The EA App", "EA app", "Ubisoft Connect").
@@ -230,183 +130,145 @@ pub(crate) fn build_entry(app_name: &str, meta: &GameMetadata) -> Option<Catalog
 
     // Every release counts: a port added later (Cyberpunk 2077 on Mac) can
     // arrive as a release of its own beside the original Windows one.
-    let mut metadata_platforms: Vec<String> = Vec::new();
+    let mut metadata_platforms: Vec<&str> = Vec::new();
     let listed = m
         .release_info
         .iter()
-        .filter_map(|r| r.platform.clone())
-        .flatten()
         .chain(
             m.main_game_item
-                .as_ref()
-                .and_then(|main| main.get("releaseInfo")?.as_array().cloned())
-                .into_iter()
-                .flatten()
-                .filter_map(|r| {
-                    serde_json::from_value::<Vec<String>>(r.get("platform")?.clone()).ok()
-                })
-                .flatten(),
-        );
+                .iter()
+                .flat_map(|main| main.release_info.iter()),
+        )
+        .filter_map(|r| r.platform.as_deref())
+        .flatten();
     for p in listed {
-        if !metadata_platforms.contains(&p) {
-            metadata_platforms.push(p);
+        if !metadata_platforms.contains(&p.as_str()) {
+            metadata_platforms.push(p.as_str());
         }
     }
 
     let mut platforms: Vec<InstallPlatform> = Vec::new();
-    let names: Vec<&String> = if meta.asset_infos.is_empty() {
-        metadata_platforms.iter().collect()
+    if rec.asset_infos.is_empty() {
+        for p in metadata_platforms.iter().filter_map(|n| platform_of(n)) {
+            if !platforms.contains(&p) {
+                platforms.push(p);
+            }
+        }
     } else {
-        let mut keys: Vec<&String> = meta.asset_infos.keys().collect();
-        keys.sort();
-        keys
-    };
-    for p in names.into_iter().filter_map(|n| platform_of(n)) {
-        if !platforms.contains(&p) {
-            platforms.push(p);
+        for p in rec.asset_infos.keys().filter_map(|n| platform_of(n)) {
+            if !platforms.contains(&p) {
+                platforms.push(p);
+            }
         }
     }
 
     let mut seen = HashSet::new();
-    let dlcs = m
+    let dlcs: Vec<DlcInfo> = m
         .dlc_item_list
         .iter()
         .filter_map(|d| {
             let app = d.release_info.first()?.app_id.clone();
             (!app.is_empty() && seen.insert(app.clone())).then(|| DlcInfo {
+                is_installed: installed.contains_key(&app),
+                owned: owned.contains(&app),
                 app_name: app,
                 title: d.title.clone(),
-                ..Default::default()
             })
         })
         .collect();
 
     let title = if m.title.is_empty() {
-        meta.app_title.clone()
+        rec.app_title.clone()
     } else {
         m.title.clone()
     };
     let url = store_url(&title);
     let short = m.short_description.clone().unwrap_or_default();
-    let game = GameInfo {
-        runner: Some(Runner::Legendary),
-        app_name: app_name.to_string(),
-        title,
-        developer: m.developer.clone().filter(|d| !d.is_empty()),
-        description: Some(m.description.clone()).filter(|d| !d.is_empty()),
-        namespace: Some(m.namespace.clone()).filter(|n| !n.is_empty()),
-        store_url: Some(url.clone()),
-        art_cover: tall.clone().or(tall_front).or(wide.clone()),
-        art_square: wide.clone().or(tall),
-        art_logo: image(&["DieselGameBoxLogo"]),
-        art_background: wide,
-        installable: !meta.asset_infos.is_empty() || third_party.is_some(),
-        can_run_offline: attr(attrs, "CanRunOffline") == Some("true"),
-        folder_name: Some(attr(attrs, "FolderName").unwrap_or(app_name).to_string()),
-        is_ea_managed: tp_lower
-            .as_deref()
-            .is_some_and(|t| ["origin", "theeaapp", "eaapp", "eadesktop"].contains(&t)),
-        is_ubisoft_managed: tp_lower
-            .as_deref()
-            .is_some_and(|t| ["ubisoftconnect", "uplay"].contains(&t)),
-        third_party_managed_app: third_party,
-        platforms,
-        dlcs,
-        is_dlc: m.main_game_item.is_some(),
-        age_ratings: age_ratings(&m.age_gatings),
-        extra: Some(ExtraInfo {
-            description: Some(m.description.clone()),
-            short_description: Some(short),
-            store_url: Some(url),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    Some(CatalogEntry {
-        game,
-        save_folder_win: attr(attrs, "CloudSaveFolder")
-            .unwrap_or_default()
-            .to_string(),
-        save_folder_mac: attr(attrs, "CloudSaveFolder_MAC")
-            .unwrap_or_default()
-            .to_string(),
-        metadata_platforms,
-        additional_command_line: attr(attrs, "AdditionalCommandLine").map(str::to_string),
-    })
-}
-
-/// The catalogue entry of a library record (see [`build_entry`]).
-pub(crate) fn entry_of(rec: &GameRecord) -> Option<CatalogEntry> {
-    let meta = GameMetadata {
-        app_name: rec.app_name.clone(),
-        app_title: rec.app_title.clone(),
-        asset_infos: rec
-            .asset_infos
-            .keys()
-            .map(|k| (k.clone(), Value::Null))
-            .collect(),
-        metadata: match serde_json::from_value(rec.metadata.clone()) {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::warn!("Could not read the Epic metadata of {}: {e}", rec.app_name);
-                return None;
-            }
-        },
-    };
-    build_entry(&rec.app_name, &meta)
-}
-
-/// Combine a catalogue entry with the current install state.
-pub(crate) fn compose(
-    entry: &CatalogEntry,
-    installed: &InstalledMap,
-    owned: &HashSet<String>,
-    assets: &Assets,
-) -> GameInfo {
-    let mut g = entry.game.clone();
-    let info = installed.get(&g.app_name);
+    let info = installed.get(&rec.app_name);
     let on_mac = info.is_some_and(|i| i.platform == "Mac");
-    let folder = if on_mac {
-        &entry.save_folder_mac
+    let save_folder = if on_mac {
+        attr("CloudSaveFolder_MAC")
     } else {
-        &entry.save_folder_win
-    };
-    g.cloud_save_enabled = !folder.is_empty();
-    g.save_folder = Some(folder.clone()).filter(|f| !f.is_empty());
-    g.is_installed = info.is_some();
-    g.install = info.map(|i| i.to_installed_info());
-    g.save_path = info
-        .and_then(|i| i.save_path.clone())
-        .filter(|p| !p.is_empty());
-    // Not installed: native when Epic offers a Mac build, whether its
-    // catalogue says so or only the Mac asset list does.
-    g.is_mac_native = match info {
+        attr("CloudSaveFolder")
+    }
+    .map(str::to_string);
+    let is_mac_native = match info {
         Some(i) => i.platform == "Mac",
         None => {
-            entry.metadata_platforms.iter().any(|p| p == "Mac")
-                || g.platforms.contains(&InstallPlatform::Mac)
+            metadata_platforms.contains(&"Mac")
+                || platforms.contains(&InstallPlatform::Mac)
                 || assets
                     .get("Mac")
-                    .is_some_and(|m| m.contains_key(&g.app_name))
+                    .is_some_and(|map| map.contains_key(&rec.app_name))
         }
     };
-    g.is_linux_native = false;
-    for d in &mut g.dlcs {
-        d.is_installed = installed.contains_key(&d.app_name);
-        d.owned = owned.contains(&d.app_name);
-    }
     let platform = info.map(|i| i.platform_arg()).unwrap_or("Windows");
-    g.version = assets
+    let version = assets
         .get(platform)
-        .and_then(|m| m.get(&g.app_name))
-        .or_else(|| assets.values().find_map(|m| m.get(&g.app_name)))
+        .and_then(|map| map.get(&rec.app_name))
+        .or_else(|| assets.values().find_map(|map| map.get(&rec.app_name)))
         .cloned();
-    g.finalize()
+
+    Some(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: rec.app_name.clone(),
+            title,
+            developer: m.developer.clone().filter(|d| !d.is_empty()),
+            description: Some(m.description.clone()).filter(|d| !d.is_empty()),
+            namespace: Some(m.namespace.clone()).filter(|n| !n.is_empty()),
+            store_url: Some(url.clone()),
+            art_cover: tall.clone().or(tall_front).or(wide.clone()),
+            art_square: wide.clone().or(tall),
+            art_logo: image(&["DieselGameBoxLogo"]),
+            art_background: wide,
+            installable: !rec.asset_infos.is_empty() || third_party.is_some(),
+            can_run_offline: attr("CanRunOffline") == Some("true"),
+            folder_name: Some(attr("FolderName").unwrap_or(&rec.app_name).to_string()),
+            is_ea_managed: tp_lower
+                .as_deref()
+                .is_some_and(|t| ["origin", "theeaapp", "eaapp", "eadesktop"].contains(&t)),
+            is_ubisoft_managed: tp_lower
+                .as_deref()
+                .is_some_and(|t| ["ubisoftconnect", "uplay"].contains(&t)),
+            third_party_managed_app: third_party,
+            platforms,
+            dlcs,
+            is_dlc: m.main_game_item.is_some(),
+            age_ratings: age_ratings(&m.age_gatings),
+            extra: Some(ExtraInfo {
+                description: Some(m.description.clone()),
+                short_description: Some(short),
+                store_url: Some(url),
+                ..Default::default()
+            }),
+            cloud_save_enabled: save_folder.is_some(),
+            save_folder,
+            is_installed: info.is_some(),
+            install: info.map(|i| i.to_installed_info()),
+            save_path: info
+                .and_then(|i| i.save_path.clone())
+                .filter(|p| !p.is_empty()),
+            is_mac_native,
+            is_linux_native: false,
+            version,
+            ..Default::default()
+        }
+        .finalize(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    use irori_epic_api::library::CatalogMetadata;
+    use serde_json::Value;
+
     use super::*;
+
+    fn ratings_of(v: Value) -> Vec<AgeRating> {
+        let meta = CatalogMetadata::from_value(serde_json::json!({ "ageGatings": v }));
+        age_ratings(&meta.age_gatings)
+    }
 
     #[test]
     fn maps_age_gatings() {
@@ -417,7 +279,7 @@ mod tests {
             "IARC": {"ratingSystem": "IARC", "gameRating": "12"},
             "broken": "x"
         });
-        let ratings = age_ratings(&gatings);
+        let ratings = ratings_of(gatings.clone());
         let titles: Vec<String> = ratings.iter().map(AgeRating::title).collect();
         assert_eq!(titles, ["ESRB T", "PEGI 16"]);
         assert_eq!(
@@ -425,19 +287,25 @@ mod tests {
             ["Violence", "Blood", "Mild Language"]
         );
         assert_eq!(ratings[1].age, Some(16));
-        assert!(age_ratings(&serde_json::json!({})).is_empty());
-        assert!(age_ratings(&Value::Null).is_empty());
+        assert!(ratings_of(serde_json::json!({})).is_empty());
+        assert!(ratings_of(Value::Null).is_empty());
         let list = serde_json::json!([{"ratingSystem": "USK", "ageControl": 12}]);
-        assert_eq!(age_ratings(&list)[0].title(), "USK 12");
+        assert_eq!(ratings_of(list)[0].title(), "USK 12");
         // A catalog item carries them into its library entry.
-        let meta: GameMetadata = serde_json::from_value(serde_json::json!({
+        let rec: GameRecord = serde_json::from_value(serde_json::json!({
             "app_name": "Rated", "app_title": "Rated",
             "metadata": {"title": "Rated", "ageGatings": gatings,
                          "releaseInfo": [{"appId": "Rated", "platform": ["Windows"]}]}
         }))
         .unwrap();
-        let entry = build_entry("Rated", &meta).unwrap();
-        assert_eq!(entry.game.age_ratings, ratings);
+        let game = compose_record(
+            &rec,
+            &InstalledMap::new(),
+            &HashSet::new(),
+            &Assets::default(),
+        )
+        .unwrap();
+        assert_eq!(game.age_ratings, ratings);
     }
 
     fn parse_installed(text: &str) -> InstalledMap {
@@ -479,15 +347,23 @@ mod tests {
       }
     }"#;
 
-    fn entry(json: &str) -> Option<CatalogEntry> {
-        let meta: GameMetadata = serde_json::from_str(json).unwrap();
-        build_entry(&meta.app_name.clone(), &meta)
+    fn record(json: &str) -> GameRecord {
+        serde_json::from_str(json).unwrap()
+    }
+
+    fn game(json: &str) -> Option<GameInfo> {
+        let rec = record(json);
+        compose_record(
+            &rec,
+            &InstalledMap::new(),
+            &HashSet::new(),
+            &Assets::default(),
+        )
     }
 
     #[test]
     fn maps_metadata_to_game_info() {
-        let e = entry(META).unwrap();
-        let g = &e.game;
+        let g = game(META).unwrap();
         assert_eq!(g.title, "Sugar: The Game™");
         assert_eq!(g.art_cover.as_deref(), Some("https://img/tall"));
         assert_eq!(g.art_square.as_deref(), Some("https://img/wide"));
@@ -507,7 +383,7 @@ mod tests {
 
     #[test]
     fn composes_install_state() {
-        let e = entry(META).unwrap();
+        let rec = record(META);
         let installed = parse_installed(
             r#"{"Sugar":{"install_path":"/g/SugarGame","install_size":1048576,"platform":"Mac",
                           "version":"0.9","save_path":"/saves"},
@@ -515,7 +391,7 @@ mod tests {
         );
         let assets = parse_assets(r#"{"Mac":{"Sugar":"1.1"}}"#);
         let owned: HashSet<String> = ["Sugar".to_string()].into();
-        let g = compose(&e, &installed, &owned, &assets);
+        let g = compose_record(&rec, &installed, &owned, &assets).unwrap();
         assert!(g.is_installed);
         assert!(g.is_mac_native);
         assert_eq!(g.save_folder.as_deref(), Some("{AppData}/SugarMac"));
@@ -527,7 +403,7 @@ mod tests {
         assert!(!g.dlcs[0].owned);
         assert_eq!(g.sort_title, "sugar: the game™");
 
-        let not_installed = compose(&e, &InstalledMap::new(), &owned, &assets);
+        let not_installed = compose_record(&rec, &InstalledMap::new(), &owned, &assets).unwrap();
         assert!(!not_installed.is_installed);
         assert!(not_installed.is_mac_native);
         assert_eq!(
@@ -544,38 +420,38 @@ mod tests {
             r#""releaseInfo": [{"appId":"Sugar","id":"r1","platform":["Windows"]},
                               {"appId":"Sugar","id":"r3","platform":["Mac"]}]"#,
         );
-        let e = entry(&json).unwrap();
+        let rec = record(&json);
         let owned: HashSet<String> = ["Sugar".to_string()].into();
-        let g = compose(&e, &InstalledMap::new(), &owned, &Assets::default());
+        let g = compose_record(&rec, &InstalledMap::new(), &owned, &Assets::default()).unwrap();
         assert!(g.is_mac_native);
     }
 
     #[test]
     fn a_mac_asset_alone_makes_it_native() {
         let json = META.replace(r#","Mac"]"#, "]");
-        let e = entry(&json).unwrap();
+        let rec = record(&json);
         let owned: HashSet<String> = ["Sugar".to_string()].into();
-        let none = compose(&e, &InstalledMap::new(), &owned, &Assets::default());
+        let none = compose_record(&rec, &InstalledMap::new(), &owned, &Assets::default()).unwrap();
         assert!(!none.is_mac_native);
         let assets = parse_assets(r#"{"Mac":{"Sugar":"1.1"}}"#);
-        let g = compose(&e, &InstalledMap::new(), &owned, &assets);
+        let g = compose_record(&rec, &InstalledMap::new(), &owned, &assets).unwrap();
         assert!(g.is_mac_native);
     }
 
     #[test]
     fn filters_assets_mods_and_mobile() {
         let ue = r#"{"app_name":"a","metadata":{"namespace":"ue","releaseInfo":[{"appId":"a"}]}}"#;
-        assert!(entry(ue).is_none());
+        assert!(game(ue).is_none());
         let plugin = r#"{"app_name":"a","metadata":{"namespace":"x","categories":[{"path":"plugins"}],"releaseInfo":[{"appId":"a"}]}}"#;
-        assert!(entry(plugin).is_none());
+        assert!(game(plugin).is_none());
         let mods = r#"{"app_name":"a","metadata":{"categories":[{"path":"mods"}],"releaseInfo":[{"appId":"a"}]}}"#;
-        assert!(entry(mods).is_none());
+        assert!(game(mods).is_none());
         let mobile = r#"{"app_name":"a","metadata":{"releaseInfo":[{"appId":"a","platform":["Android","iOS"]}]}}"#;
-        assert!(entry(mobile).is_none());
+        assert!(game(mobile).is_none());
         let empty = r#"{"app_name":"a","metadata":{"releaseInfo":[]}}"#;
-        assert!(entry(empty).is_none());
+        assert!(game(empty).is_none());
         let pc = r#"{"app_name":"a","metadata":{"releaseInfo":[{"appId":"a","platform":["Android","Windows"]}]}}"#;
-        assert!(entry(pc).is_some());
+        assert!(game(pc).is_some());
     }
 
     #[test]
@@ -583,20 +459,20 @@ mod tests {
         let ea = r#"{"app_name":"ea","metadata":{"title":"EA Game","releaseInfo":[{"appId":"ea"}],
             "customAttributes":{"ThirdPartyManagedApp":{"type":"STRING","value":"The EA App"}},
             "mainGameItem":{"id":"x"}}}"#;
-        let g = entry(ea).unwrap().game;
+        let g = game(ea).unwrap();
         assert!(g.is_ea_managed);
         assert!(!g.is_ubisoft_managed);
         assert!(g.is_dlc);
         assert!(g.installable);
         let ubi = r#"{"app_name":"u","metadata":{"releaseInfo":[{"appId":"u"}],
             "customAttributes":{"ThirdPartyManagedProvider":{"type":"STRING","value":"UbisoftConnect"}}}}"#;
-        assert!(entry(ubi).unwrap().game.is_ubisoft_managed);
+        assert!(game(ubi).unwrap().is_ubisoft_managed);
         let spaced = r#"{"app_name":"s","metadata":{"releaseInfo":[{"appId":"s"}],
             "customAttributes":{"ThirdPartyManagedApp":{"type":"STRING","value":"Ubisoft Connect"}}}}"#;
-        assert!(entry(spaced).unwrap().game.is_ubisoft_managed);
+        assert!(game(spaced).unwrap().is_ubisoft_managed);
         let ea_app = r#"{"app_name":"e","metadata":{"releaseInfo":[{"appId":"e"}],
             "customAttributes":{"ThirdPartyManagedApp":{"type":"STRING","value":"EA app"}}}}"#;
-        assert!(entry(ea_app).unwrap().game.is_ea_managed);
+        assert!(game(ea_app).unwrap().is_ea_managed);
     }
 
     #[test]

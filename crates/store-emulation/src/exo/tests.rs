@@ -342,3 +342,341 @@ async fn emulation_store_publishes_exo_metadata_art_and_install_state() {
     assert!(packed.install.is_none());
     let _ = PathBuf::from(&packed.app_name);
 }
+
+#[test]
+fn extracts_win9x_year_subdirs_without_clobbering_four_digit_shortcodes() {
+    use crate::exo::xml::extract_game_path_parts;
+
+    // eXoWin9x: 4-digit year folder followed by title directory is skipped into year_dir.
+    let win9x = extract_game_path_parts(
+        r"eXo\eXoWin9x\!win9x\1995\Connect4 (1995)\Connect4 (1995).bat",
+        &["!win9x"],
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(win9x.year_dir.as_deref(), Some("1995"));
+    assert_eq!(win9x.shortcode, "Connect4 (1995)");
+    assert_eq!(win9x.lang_dir, None);
+
+    // Real 4-digit shortcode with no nested directory survives intact (e.g. eXoDOS `1939`).
+    let dos_1939 = extract_game_path_parts(
+        r"eXo\eXoDOS\!dos\1939\1939 (1994).bat",
+        &["!dos"],
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(dos_1939.year_dir, None);
+    assert_eq!(dos_1939.shortcode, "1939");
+
+    // Path traversal segments are rejected cleanly.
+    assert!(
+        extract_game_path_parts(
+            r"eXo\eXoWin9x\!win9x\..\..\etc\passwd",
+            &["!win9x"],
+            None,
+            true,
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn scans_all_five_remaining_exo_collections_and_parent_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let exo = dir.path().join("eXo");
+
+    // 1. eXoWin9x: year subdirs, DOSBox-X (Play.conf) + 86Box (util/win9x.txt & play.cfg).
+    let win9x_xml = r#"<LaunchBox>
+  <Game>
+    <Title>Connect4</Title>
+    <Platform>Windows 9x</Platform>
+    <ReleaseDate>1995-01-01T00:00:00+00:00</ReleaseDate>
+    <ApplicationPath>eXo\eXoWin9x\!win9x\1995\Connect4 (1995)\Connect4 (1995).bat</ApplicationPath>
+  </Game>
+  <Game>
+    <Title>Boso View Express</Title>
+    <Platform>Windows 9x</Platform>
+    <ReleaseDate>1996-01-01T00:00:00+00:00</ReleaseDate>
+    <ApplicationPath>eXo\eXoWin9x\!win9x\1996\Boso View Express (1996)\Boso View Express (1996).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#;
+    touch(
+        &exo.join("Data/Platforms/Windows 9x.xml"),
+        win9x_xml.as_bytes(),
+    );
+    touch(
+        &exo.join("eXo/util/win9x.txt"),
+        b"Connect4 (1995):x98.bat\nBoso View Express (1996):86Box.bat\n",
+    );
+    touch(
+        &exo.join("eXo/eXoWin9x/!win9x/1995/Connect4 (1995)/Play.conf"),
+        b"[autoexec]\nboot c:\n",
+    );
+    touch(
+        &exo.join("eXo/eXoWin9x/1995/Connect4 (1995)/Connect4.vhd"),
+        b"vhd",
+    );
+    touch(
+        &exo.join("eXo/eXoWin9x/!win9x/1996/Boso View Express (1996)/play.cfg"),
+        b"[Hard disks]\nhdd_01_fn = .\\eXoWin9x\\1996\\Boso View Express (1996)\\c.vhd\n",
+    );
+    touch(
+        &exo.join("eXo/eXoWin9x/1996/Boso View Express (1996).zip"),
+        b"PK\x05\x06",
+    );
+
+    // 2. eXoAppleIIGS: flat directory + !appleiigs/<dir>/config.txt.
+    let iigs_xml = r#"<LaunchBox>
+  <Game>
+    <Title>Arkanoid</Title>
+    <Platform>Apple IIGS</Platform>
+    <ApplicationPath>eXo\eXoAppleIIGS\!appleiigs\Arkanoid (1988)\Arkanoid (1988).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#;
+    touch(
+        &exo.join("Data/Platforms/Apple IIGS.xml"),
+        iigs_xml.as_bytes(),
+    );
+    touch(
+        &exo.join("eXo/eXoAppleIIGS/!appleiigs/Arkanoid (1988)/config.txt"),
+        b"s5d1 = game.po\n",
+    );
+    touch(
+        &exo.join("eXo/eXoAppleIIGS/Arkanoid (1988)/Game.po"),
+        b"disk",
+    );
+
+    // 3. eXoDREAMM: LucasArts game folder.
+    let dreamm_xml = r#"<LaunchBox>
+  <Game>
+    <Title>The Secret of Monkey Island</Title>
+    <Platform>DREAMM</Platform>
+    <ApplicationPath>eXo\eXoDREAMM\!dreamm\monkey\Monkey Island.bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#;
+    touch(
+        &exo.join("Data/Platforms/DREAMM.xml"),
+        dreamm_xml.as_bytes(),
+    );
+    touch(&exo.join("eXo/eXoDREAMM/monkey/MONKEY.000"), b"scumm");
+
+    // 4. eXoIF: Interactive Fiction story file.
+    let if_xml = r#"<LaunchBox>
+  <Game>
+    <Title>Zork I</Title>
+    <Platform>Interactive Fiction</Platform>
+    <ApplicationPath>eXo\eXoIF\!if\zork1\Zork I (1980).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#;
+    touch(
+        &exo.join("Data/Platforms/Interactive Fiction.xml"),
+        if_xml.as_bytes(),
+    );
+    touch(&exo.join("eXo/eXoIF/zork1/zork1.z5"), b"zcode");
+
+    // 5. Retro Learning Pack (RLP): DOS-based educational pack.
+    let rlp_xml = r#"<LaunchBox>
+  <Game>
+    <Title>The Oregon Trail</Title>
+    <Platform>Retro Learning Pack</Platform>
+    <ApplicationPath>eXo\RLP\!rlp\oregon\The Oregon Trail (1990).bat</ApplicationPath>
+  </Game>
+</LaunchBox>"#;
+    touch(
+        &exo.join("Data/Platforms/Retro Learning Pack.xml"),
+        rlp_xml.as_bytes(),
+    );
+    touch(
+        &exo.join("eXo/RLP/!rlp/oregon/dosbox.conf"),
+        b"[autoexec]\n",
+    );
+    touch(&exo.join("eXo/RLP/oregon/OREGON.EXE"), b"MZ");
+
+    // Selecting the unified root, the inner `eXo/eXo` folder, or the parent dir all work.
+    let found = scan_root(&exo, &exo);
+    assert_eq!(found.len(), 6, "{found:#?}");
+
+    let via_inner_exo = scan_root(&exo.join("eXo"), &exo.join("eXo"));
+    assert_eq!(via_inner_exo.len(), 6);
+
+    let via_parent = scan(
+        &[dir.path().to_path_buf()],
+        &ScanCache::new(),
+        &dir.path().join("playlists"),
+        &|_| {},
+    );
+    assert_eq!(via_parent.entries.len(), 6);
+
+    let connect4 = found.iter().find(|e| e.title == "Connect4").unwrap();
+    let c4_exo = connect4.exo.as_ref().unwrap();
+    assert_eq!(connect4.system, "win9x");
+    assert_eq!(c4_exo.collection, ExoCollectionKind::ExoWin9x);
+    assert_eq!(c4_exo.year_dir.as_deref(), Some("1995"));
+    assert_eq!(c4_exo.preferred_engine.as_deref(), Some("dosbox-x"));
+    assert!(c4_exo.installed);
+
+    let boso = found
+        .iter()
+        .find(|e| e.title == "Boso View Express")
+        .unwrap();
+    let boso_exo = boso.exo.as_ref().unwrap();
+    assert_eq!(boso.system, "win9x");
+    assert_eq!(boso_exo.year_dir.as_deref(), Some("1996"));
+    assert_eq!(boso_exo.preferred_engine.as_deref(), Some("86box"));
+    assert!(!boso_exo.installed);
+    assert!(boso_exo.archive_path.is_some());
+
+    let arkanoid = found.iter().find(|e| e.title == "Arkanoid").unwrap();
+    assert_eq!(arkanoid.system, "apple2gs");
+    assert_eq!(
+        arkanoid.exo.as_ref().unwrap().collection,
+        ExoCollectionKind::ExoAppleIigs
+    );
+
+    let monkey = found
+        .iter()
+        .find(|e| e.title == "The Secret of Monkey Island")
+        .unwrap();
+    assert_eq!(monkey.system, "dreamm");
+    assert_eq!(
+        monkey.exo.as_ref().unwrap().collection,
+        ExoCollectionKind::ExoDreamm
+    );
+
+    let zork = found.iter().find(|e| e.title == "Zork I").unwrap();
+    assert_eq!(zork.system, "if");
+    assert_eq!(
+        zork.exo.as_ref().unwrap().collection,
+        ExoCollectionKind::ExoIf
+    );
+    assert!(zork.path.ends_with("zork1.z5"));
+
+    let oregon = found
+        .iter()
+        .find(|e| e.title == "The Oregon Trail")
+        .unwrap();
+    assert_eq!(oregon.system, "dos");
+    assert_eq!(
+        oregon.exo.as_ref().unwrap().collection,
+        ExoCollectionKind::ExoRlp
+    );
+    assert!(oregon.tags.contains(&"RLP".to_string()));
+}
+
+#[test]
+fn win9x_vhd_inspection_and_apple2gs_config_translation_work_offline() {
+    use crate::exo::apple2gs::{find_rom, synthesize_gsplus_config, translate_gsplus_config};
+    use crate::exo::interactive_fiction::{find_story_file, is_story_file};
+    use crate::exo::win9x::{
+        Win9xEngine, Win9xEngineMap, detect_engine, inspect_vhds, translate_86box_cfg,
+        translate_dosbox_x_conf,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let exo = dir.path().join("eXo");
+
+    // Win9x VHD inspection + config translation.
+    let w9x_game = exo.join("eXo/eXoWin9x/1995/Connect4 (1995)");
+    touch(&w9x_game.join("Win98_Child.vhd"), b"c");
+    touch(&w9x_game.join("Connect4_Game.vhd"), b"d");
+    let vhds = inspect_vhds(&w9x_game);
+    assert!(
+        vhds.os_c_vhd
+            .as_ref()
+            .is_some_and(|p| p.ends_with("Win98_Child.vhd"))
+    );
+    assert!(
+        vhds.game_d_vhd
+            .as_ref()
+            .is_some_and(|p| p.ends_with("Connect4_Game.vhd"))
+    );
+
+    let map =
+        Win9xEngineMap::parse("Connect4 (1995):x98.bat\nWing Commander IV (1996):86BoxME.bat\n");
+    let cfg_dir = exo.join("eXo/eXoWin9x/!win9x/1996/WC4");
+    touch(&cfg_dir.join("Host.cfg"), b"[General]\n");
+    assert_eq!(
+        detect_engine(
+            &cfg_dir,
+            "Wing Commander IV (1996)",
+            "Wing Commander IV",
+            &map
+        ),
+        Win9xEngine::Box86
+    );
+    assert_eq!(
+        detect_engine(&cfg_dir, "Unlisted", "Unlisted", &Win9xEngineMap::default()),
+        Win9xEngine::Box86
+    );
+
+    touch(&exo.join("eXo/emulators/dosbox/win98Jap.vhd"), b"parent");
+    let dbx_out = translate_dosbox_x_conf(
+        "[sdl]\nfullscreen=true\n[autoexec]\nimgmount c .\\emulators\\dosbox\\Win98jap.vhd\n",
+        &exo.join("eXo"),
+        false,
+    );
+    assert!(dbx_out.contains("fullscreen = false\n"));
+    assert!(
+        dbx_out
+            .to_ascii_lowercase()
+            .contains("emulators/dosbox/win98jap.vhd")
+    );
+
+    let box_out = translate_86box_cfg(
+        "[Hard disks]\nhdd_01_fn = .\\Win98_Child.vhd\nhdd_02_fn = .\\Connect4_Game.vhd\n",
+        &exo.join("eXo"),
+        &w9x_game,
+    );
+    assert!(box_out.contains("Win98_Child.vhd"));
+    assert!(box_out.contains("Connect4_Game.vhd"));
+
+    // Apple IIGS: ROM1/ROM3 resolution, case-insensitive disk lookup, missing disk omitted,
+    // g_status_enable = 0 enforced.
+    touch(&exo.join("eXo/emulators/GSPlus/ROM1"), b"rom1");
+    touch(&exo.join("eXo/emulators/GSPlus/ROM3"), b"rom3");
+    let iigs_game = exo.join("eXo/eXoAppleIIGS/Arkanoid (1988)");
+    touch(&iigs_game.join("Game.po"), b"po");
+    touch(&iigs_game.join("Data.2MG"), b"2mg");
+
+    assert!(find_rom(&exo, Some("ROM1")).is_some_and(|p| p.ends_with("ROM1")));
+    assert!(find_rom(&exo, Some("ROM3")).is_some_and(|p| p.ends_with("ROM3")));
+
+    let raw_cfg = "g_cfg_rom_path = ..\\..\\..\\GSPlus\\ROM1\n\
+                   g_status_enable = 1\n\
+                   s5d1 = game.po\n\
+                   s5d2 = data.2mg\n\
+                   s7d1 = missing_disk.hdv\n";
+    let gs_out = translate_gsplus_config(raw_cfg, &iigs_game, &exo.join("eXo"), &exo);
+    assert!(gs_out.contains("g_status_enable = 0\n"), "{gs_out}");
+    assert!(!gs_out.contains("g_status_enable = 1"), "{gs_out}");
+    assert!(gs_out.contains("ROM1"), "{gs_out}");
+    assert!(gs_out.contains("s5d1 = "), "{gs_out}");
+    assert!(gs_out.contains("Game.po"), "{gs_out}");
+    assert!(gs_out.contains("Data.2MG"), "{gs_out}");
+    assert!(!gs_out.contains("missing_disk.hdv"), "{gs_out}");
+
+    // Synthesized config for MAME-style Apple IIGS game with no config.txt.
+    let synth_dir = exo.join("eXo/eXoAppleIIGS/HardDriveGame");
+    touch(&synth_dir.join("Disk.hdv"), b"hdv");
+    let synth = synthesize_gsplus_config(&synth_dir, &exo).unwrap();
+    assert!(synth.contains("g_status_enable = 0\n"));
+    assert!(synth.contains("ROM3"));
+    assert!(synth.contains("s7d1 = "));
+
+    // Interactive Fiction story extensions & preference ranking.
+    for ext in [
+        "z3", "z4", "z5", "z8", "ulx", "gblorb", "zblorb", "t3", "gam",
+    ] {
+        assert!(is_story_file(Path::new(&format!("story.{ext}"))), "{ext}");
+    }
+    assert!(!is_story_file(Path::new("readme.txt")));
+
+    let if_dir = exo.join("eXo/eXoIF/photopia");
+    touch(&if_dir.join("readme.txt"), b"hi");
+    touch(&if_dir.join("photopia.z5"), b"z5");
+    touch(&if_dir.join("photopia.gblorb"), b"gblorb");
+    let picked = find_story_file(&if_dir, &exo.join("eXo/eXoIF/!if/photopia")).unwrap();
+    assert!(picked.ends_with("photopia.gblorb"));
+}

@@ -128,6 +128,7 @@ pub struct EditGameDialog {
     modes: BTreeSet<GameMode>,
     /// The SteamGridDB picker, shown instead of the form while open.
     picker: Option<Entity<ArtPicker>>,
+    images: Entity<irori_ui::art::LruImageCache>,
     _picker_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -189,6 +190,7 @@ impl EditGameDialog {
             known_modes,
             modes,
             picker: None,
+            images: irori_ui::art::LruImageCache::new(16, cx),
             _picker_subscription: None,
             _subscriptions: subscriptions,
         }
@@ -355,6 +357,7 @@ impl Render for EditGameDialog {
             return v_flex().id("edit-game-art").child(picker.clone());
         }
         v_flex()
+            .image_cache(self.images.clone())
             .id("edit-game-form")
             .gap_4()
             .child(

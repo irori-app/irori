@@ -581,35 +581,44 @@ impl LibraryView {
         let caption_text = caption(game, &state, status.as_ref());
         // The caption names the value the library is sorted by, so the order
         // reads at a glance; sections by play status or playtime read as a
-        // backlog, so there each cover says how long it has been played.
-        let sorted_by = (caption_kind == CoverCaption::Full)
-            .then(|| {
-                let lib = models(cx).library.read(cx);
-                let minutes = lib.playtime_minutes(&id);
-                let added = game
-                    .date_added
-                    .clone()
-                    .or_else(|| lib.user.first_seen.get(&key).cloned());
-                let sort = self.filters.read(cx).filter().sort;
-                let backlog = self.frame.groups.first().is_some_and(|g| {
+        // backlog, so there each cover says how long it has been played. When
+        // `coverPlaytime` is on and the tile is wide enough, any other sort
+        // also shows per-game playtime without duplicating it.
+        let card_meta = if caption_kind == CoverCaption::Full {
+            let lib = models(cx).library.read(cx);
+            let minutes = lib.playtime_minutes(&id);
+            let (sort, score_provider) = {
+                let f = self.filters.read(cx).filter();
+                (f.sort, f.score_provider)
+            };
+            let added = (sort == irori_services::LibrarySort::DateAdded)
+                .then(|| {
+                    game.date_added
+                        .as_deref()
+                        .or_else(|| lib.user.first_seen.get(&key).map(String::as_str))
+                })
+                .flatten();
+            let backlog_grouped =
+                self.frame.groups.first().is_some_and(|g| {
                     matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
                 });
-                crate::format::sort_value(
+            crate::format::card_metadata(
+                crate::format::CardMetadataOptions {
                     sort,
-                    game,
-                    minutes,
-                    lib.last_played(&id),
-                    added.as_deref(),
-                    crate::format::now(),
-                )
-                .or_else(|| {
-                    backlog
-                        .then(|| crate::format::playtime(minutes))
-                        .flatten()
-                        .map(|p| (IconName::Clock, p))
-                })
-            })
-            .flatten();
+                    score_provider,
+                    backlog_grouped,
+                    cover_playtime: self.ui_prefs.cover_playtime,
+                    tile_width_rem: width.0,
+                },
+                game,
+                minutes,
+                lib.last_played(&id),
+                added,
+                crate::format::now(),
+            )
+        } else {
+            crate::format::CardMetadata::default()
+        };
         v_flex()
             .id(ElementId::Name(format!("tile:{key}").into()))
             .w(width)
@@ -663,22 +672,55 @@ impl LibraryView {
                             )
                             .when(
                                 caption_kind == CoverCaption::Full
-                                    && (!caption_text.is_empty() || sorted_by.is_some()),
+                                    && (!caption_text.is_empty()
+                                        || card_meta.sorted_by.is_some()
+                                        || card_meta.playtime.is_some()),
                                 |el| {
+                                    let has_playtime = card_meta.playtime.is_some();
+                                    let has_caption = !caption_text.is_empty();
                                     el.child(
                                         h_flex()
                                             .min_w_0()
+                                            .overflow_hidden()
                                             .gap_1()
                                             .text_xs()
                                             .text_color(muted)
-                                            .when_some(sorted_by, |el, (icon, value)| {
+                                            .when_some(card_meta.sorted_by, |el, (icon, value)| {
                                                 el.child(Icon::new(icon).xsmall().flex_none())
-                                                    .child(div().flex_none().child(value))
-                                                    .when(!caption_text.is_empty(), |el| {
+                                                    .child(div().min_w_0().truncate().child(value))
+                                                    .when(has_playtime || has_caption, |el| {
                                                         el.child(div().flex_none().child("·"))
                                                     })
                                             })
-                                            .child(div().min_w_0().truncate().child(caption_text)),
+                                            .when_some(card_meta.playtime, |el, playtime| {
+                                                el.child(
+                                                    h_flex()
+                                                        .debug_selector(move || {
+                                                            format!("tile-playtime:{key}")
+                                                        })
+                                                        .min_w_0()
+                                                        .gap_1()
+                                                        .child(
+                                                            Icon::new(IconName::Clock)
+                                                                .xsmall()
+                                                                .flex_none(),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .min_w_0()
+                                                                .truncate()
+                                                                .child(playtime),
+                                                        ),
+                                                )
+                                                .when(has_caption, |el| {
+                                                    el.child(div().flex_none().child("·"))
+                                                })
+                                            })
+                                            .when(has_caption, |el| {
+                                                el.child(
+                                                    div().min_w_0().truncate().child(caption_text),
+                                                )
+                                            }),
                                     )
                                 },
                             ),

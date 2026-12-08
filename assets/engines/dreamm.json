@@ -1,0 +1,61 @@
+{
+  "id": "dreamm",
+  "name": "DREAMM",
+  "license": "Freeware",
+  "homepage": "https://aarongiles.com/dreamm/",
+  "kind": "standalone",
+  "systems": [
+    "dreamm"
+  ],
+  "sources": [
+    {
+      "type": "page",
+      "url": "https://aarongiles.com/dreamm/",
+      "base": "https://aarongiles.com/dreamm/",
+      "assets": {
+        "linux-x86_64": "releases[/\\\\]dreamm-(?P<version>[\\d.]+)-linux-x64\\.tgz",
+        "linux-aarch64": "releases[/\\\\]dreamm-(?P<version>[\\d.]+)-linux-arm64\\.tgz",
+        "macos-aarch64": "releases[/\\\\]dreamm-(?P<version>[\\d.]+)-macos\\.dmg",
+        "macos-x86_64": "releases[/\\\\]dreamm-(?P<version>[\\d.]+)-macos\\.dmg",
+        "windows-x86_64": "releases[/\\\\]dreamm-(?P<version>[\\d.]+)-win32-x64\\.zip",
+        "windows-aarch64": "releases[/\\\\]dreamm-(?P<version>[\\d.]+)-win32-arm64\\.zip"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "dreamm"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "DREAMM.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\DREAMM\\dreamm.exe",
+        "%LocalAppData%\\DREAMM\\dreamm.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "dreamm"
+    ],
+    "macos": [
+      "DREAMM.app",
+      "dreamm"
+    ],
+    "windows": [
+      "dreamm.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      "{rom}"
+    ]
+  },
+  "options": [],
+  "exitHotkey": "Alt+F4"
+}

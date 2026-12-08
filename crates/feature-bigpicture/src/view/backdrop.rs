@@ -87,8 +87,27 @@ fn layer(game: Option<&GameInfo>, c: Colors, cx: &mut App) -> gpui_kit::Div {
 }
 
 impl BigPictureView {
+    fn sync_active_picture(
+        &mut self,
+        next: Option<&std::sync::Arc<gpui_kit::Image>>,
+        cx: &mut App,
+    ) {
+        let same = match (&self.active_picture, next) {
+            (Some(cur), Some(nxt)) => std::sync::Arc::ptr_eq(cur, nxt) || cur.id == nxt.id,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        if let Some(old) = self.active_picture.take() {
+            old.remove_asset(cx);
+        }
+        self.active_picture = next.cloned();
+    }
+
     pub(super) fn render_backdrop(
-        &self,
+        &mut self,
         c: Colors,
         _window: &mut Window,
         cx: &mut App,
@@ -110,7 +129,12 @@ impl BigPictureView {
                 )))
         };
         let base = div().absolute().inset_0().size_full().bg(c.background);
-        match self.look.theme().background.clone() {
+        let theme_bg = self.look.theme().background.clone();
+        match &theme_bg {
+            Background::Picture(picture) => self.sync_active_picture(Some(&picture.image), cx),
+            _ => self.sync_active_picture(None, cx),
+        }
+        match theme_bg {
             Background::Art => {}
             Background::Solid => return base.into_any_element(),
             Background::Gradient { from, to, angle } => {

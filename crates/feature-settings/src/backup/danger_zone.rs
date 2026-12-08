@@ -143,7 +143,8 @@ impl BackupPanel {
             })
             .await
             .context("resetting settings")?;
-            b.set_steamgrid_api_key(None).await
+            b.set_steamgrid_api_key(None).await?;
+            b.set_github_api_token(None).await
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

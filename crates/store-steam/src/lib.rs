@@ -24,12 +24,15 @@
 
 mod account;
 mod achievements;
+pub mod aurelia;
+pub mod bottle;
 mod client;
 mod client_library;
 mod compat;
 mod entries;
 mod friends;
 mod hidden;
+mod library_watch;
 mod scan;
 pub mod signin;
 mod stats_file;
@@ -38,7 +41,7 @@ mod watch;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -53,6 +56,7 @@ use irori_steam_api::{Client, Endpoints};
 use parking_lot::{Mutex, RwLock};
 
 use account::{AccountFiles, LibraryCache, LibraryGame, RemoteArt, Session};
+pub use bottle::DetectedBottle;
 use client::ClientLink;
 use client_library::{ClientCache, ClientFiles, ClientSettings};
 pub use client_library::{ClientLibraryError, ClientLibraryMode, ClientLibraryState};
@@ -89,8 +93,11 @@ struct Library {
     by_app: HashMap<String, Arc<GameInfo>>,
     /// Manifest of each installed game, by app ID.
     manifests: HashMap<String, PathBuf>,
-    /// Installed games Steam runs as Windows builds through Proton.
+    /// Installed games Steam runs as Windows builds through Proton or a macOS
+    /// Windows Steam bottle.
     windows_builds: HashSet<String>,
+    /// Installed games located inside the configured macOS Windows Steam bottle.
+    bottle_apps: HashSet<String>,
     /// Games Steam's cache has no cover for.
     missing_art: Vec<String>,
     /// Irori could read which games are hidden in Steam.
@@ -121,6 +128,12 @@ struct AccountSlot {
     expired: Option<String>,
 }
 
+mod details_cache;
+use details_cache::DetailsCache;
+
+/// Maximum number of Steam store-page `ExtraInfo` records retained in memory.
+const DETAILS_CACHE_CAP: usize = 64;
+
 /// The Steam library store.
 pub struct SteamStore {
     bus: EventBus,
@@ -136,18 +149,23 @@ pub struct SteamStore {
     remote_art: RwLock<HashMap<String, RemoteArt>>,
     /// Cached `config/loginusers.vdf` entries so UI queries stay off disk.
     local_users: RwLock<HashMap<String, LocalSteamUser>>,
+    /// Bounded cache of single-pass `localconfig.vdf` parses shared by
+    /// `scan()`, `remote_playtime()`, and `remote_last_played()`.
+    local_config_cache: Arc<Mutex<scan::LocalConfigCache>>,
     /// Serialises account add/remove operations.
     account_ops: tokio::sync::Mutex<()>,
     /// Count of currently watched Steam games started by Irori.
     active_watches: Arc<AtomicUsize>,
-    /// Store pages already read, by app ID.
-    details: Mutex<HashMap<String, ExtraInfo>>,
+    /// Store pages already read, by app ID (LRU-bounded).
+    details: Mutex<DetailsCache>,
     /// One refresh at a time.
     refreshing: tokio::sync::Mutex<()>,
     me: std::sync::Weak<SteamStore>,
     achievement_cache: irori_core::achievement_cache::AchievementCache,
     /// Watches Steam's library folders (the ones in the key).
     watcher: Mutex<Option<(Vec<PathBuf>, notify::RecommendedWatcher)>>,
+    /// Debounce quiet window for filesystem watch events, in milliseconds.
+    watch_settle_ms: AtomicU64,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// The account's friends as last read; one read at a time.
     friends: tokio::sync::Mutex<Friends>,
@@ -160,6 +178,8 @@ pub struct SteamStore {
     client_reading: tokio::sync::Mutex<()>,
     /// Hands links and launches to Steam.
     opener: client::Opener,
+    /// Cached located optional Aurelia executable (updated off UI thread).
+    aurelia_binary: RwLock<Option<aurelia::LocatedAurelia>>,
 }
 
 impl SteamStore {
@@ -228,12 +248,14 @@ impl SteamStore {
             account_slots: RwLock::new(Vec::new()),
             remote_art: RwLock::new(HashMap::new()),
             local_users: RwLock::new(HashMap::new()),
+            local_config_cache: Arc::new(Mutex::new(scan::LocalConfigCache::default())),
             account_ops: tokio::sync::Mutex::new(()),
             active_watches: Arc::new(AtomicUsize::new(0)),
-            details: Mutex::new(HashMap::new()),
+            details: Mutex::new(DetailsCache::new(DETAILS_CACHE_CAP)),
             refreshing: tokio::sync::Mutex::new(()),
             me: me.clone(),
             watcher: Mutex::new(None),
+            watch_settle_ms: AtomicU64::new(SETTLE.as_millis() as u64),
             runtime: Mutex::new(None),
             friends: tokio::sync::Mutex::new(Friends::default()),
             client_files,
@@ -242,13 +264,42 @@ impl SteamStore {
             client_marker: RwLock::new(false),
             client_reading: tokio::sync::Mutex::new(()),
             opener,
+            aurelia_binary: RwLock::new(None),
         })
+    }
+
+    /// Drop cached Steam store-page details to release memory (e.g. on tray
+    /// hide or logout).
+    pub fn clear_details_cache(&self) {
+        self.details.lock().clear();
+        self.local_config_cache.lock().clear();
     }
 
     /// Whether reading Steam's local installation and watching `steamapps` is
     /// enabled (`iroriSteamLocal`).
     pub(crate) fn local_enabled(&self) -> bool {
         (self.settings)().steam_local
+    }
+
+    /// Whether Irori should scan and watch local Steam library manifests: true
+    /// when local Steam detection is enabled or any Steam account is signed in.
+    pub(crate) fn scans_local(&self) -> bool {
+        self.local_enabled() || self.has_account()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_watch_settle(&self, settle: Duration) {
+        self.watch_settle_ms
+            .store(settle.as_millis().max(1) as u64, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn watched_folders(&self) -> Vec<PathBuf> {
+        self.watcher
+            .lock()
+            .as_ref()
+            .map(|(folders, _)| folders.clone())
+            .unwrap_or_default()
     }
 
     /// Steam's folder: the "Steam path" setting, Flatpak Steam, or the
@@ -459,7 +510,13 @@ impl SteamStore {
                         }
                         existing.playtime_minutes =
                             existing.playtime_minutes.max(game.playtime_minutes);
+                        existing.playtime_windows_forever = existing
+                            .playtime_windows_forever
+                            .max(game.playtime_windows_forever);
+                        existing.playtime_mac_forever =
+                            existing.playtime_mac_forever.max(game.playtime_mac_forever);
                         existing.last_played = existing.last_played.max(game.last_played);
+                        existing.last_activity = existing.last_activity.max(game.last_activity);
                         existing.hidden |= game.hidden;
                     }
                 }
@@ -468,6 +525,27 @@ impl SteamStore {
         let mut games: Vec<LibraryGame> = by_app.into_values().collect();
         games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
         games
+    }
+
+    fn steamids(&self) -> Vec<String> {
+        self.account_slots
+            .read()
+            .iter()
+            .map(|s| s.session.steamid.clone())
+            .collect()
+    }
+
+    async fn read_local_config(&self) -> Result<Arc<scan::LocalConfigData>> {
+        if !self.local_enabled() {
+            return Ok(Arc::default());
+        }
+        let cache = self.local_config_cache.clone();
+        let dir = self.steam_dir();
+        let steamids = self.steamids();
+        Ok(tokio::task::spawn_blocking(move || {
+            scan::read_cached_for_accounts(&cache, &dir, &steamids)
+        })
+        .await?)
     }
 
     fn client(&self) -> Result<&Client> {
@@ -479,71 +557,50 @@ impl SteamStore {
     /// Re-read Steam's files and publish the installed games together with
     /// the accounts'. Reports whether the library changed.
     async fn scan(&self) -> Result<bool> {
-        if !self.local_enabled() && !self.has_account() {
-            return Ok(self.publish(false, &[], &HashMap::new(), None));
+        if !self.scans_local() {
+            return Ok(self.publish(false, &[], &HashMap::new(), None, &HashMap::new()));
         }
         let dir = self.steam_dir();
-        let local_enabled = self.local_enabled();
         let installs = self.steam_installs();
+        let bottle_prefix = self
+            .active_mac_bottle_config()
+            .map(|c| c.expanded_prefix_path());
         let account_games = self.merged_account_games();
         let client = self.client_games();
-        let steamids: Vec<String> = self
-            .account_slots
-            .read()
+        let extra_ids: Vec<String> = account_games
             .iter()
-            .map(|s| s.session.steamid.clone())
+            .map(|g| g.app_id.clone())
+            .chain(client.games.iter().map(|g| g.app_id.clone()))
             .collect();
-        let (found, apps, art, hidden, local_users) = tokio::task::spawn_blocking(move || {
-            let local_users: HashMap<String, LocalSteamUser> =
-                compat::login_switch::local_users(&dir)
-                    .into_iter()
-                    .map(|u| (u.steamid.clone(), u))
-                    .collect();
-            if !local_enabled {
-                return (false, Vec::new(), HashMap::new(), None, local_users);
-            }
-            let found = dir.join("steamapps").is_dir();
-            let hidden = if steamids.is_empty() {
-                hidden::user_dir(&dir, None).and_then(|u| hidden::hidden_apps(&u))
-            } else {
-                let mut combined: Option<HashSet<String>> = None;
-                for sid in &steamids {
-                    if let Some(u) = hidden::user_dir(&dir, Some(sid))
-                        && let Some(set) = hidden::hidden_apps(&u)
-                    {
-                        combined.get_or_insert_with(HashSet::new).extend(set);
-                    }
-                }
-                combined
-            };
-            let apps = scan::installed_apps(&installs);
-            let ids = apps
-                .iter()
-                .map(|a| a.app_id.as_str())
-                .chain(account_games.iter().map(|g| g.app_id.as_str()))
-                .chain(client.games.iter().map(|g| g.app_id.as_str()));
-            let art: HashMap<String, LocalArt> = ids
-                .map(|id| (id.to_string(), scan::local_art(&dir, id)))
-                .collect();
-            (found, apps, art, hidden, local_users)
-        })
-        .await?;
+        let (found, apps, art, hidden, local_users, local_config) = self
+            .scan_local_blocking(dir, installs, bottle_prefix, extra_ids)
+            .await?;
         *self.local_users.write() = local_users;
-        Ok(self.publish(found, &apps, &art, hidden.as_ref()))
+        Ok(self.publish(
+            found,
+            &apps,
+            &art,
+            hidden.as_ref(),
+            &local_config.last_activity,
+        ))
     }
 
     /// Build and keep the library. `hidden` is what Steam's files say the
-    /// user hid, `None` when they couldn't say.
+    /// user hid, `None` when they couldn't say; `local_activity` is each
+    /// app's latest activity on this computer (Unix time).
     fn publish(
         &self,
         found: bool,
         apps: &[InstalledApp],
         art: &HashMap<String, LocalArt>,
         hidden: Option<&HashSet<String>>,
+        local_activity: &HashMap<String, u64>,
     ) -> bool {
         let account_games = self.merged_account_games();
         let client = self.client_games();
         let remote = self.remote_art.read().clone();
+        let (acquired, activity) =
+            scan::activity_maps(local_activity, &account_games, &client.games);
         let client_hidden: HashSet<&str> = client
             .games
             .iter()
@@ -553,11 +610,19 @@ impl SteamStore {
         let is_hidden =
             |id: &str| hidden.is_some_and(|h| h.contains(id)) || client_hidden.contains(id);
         let hidden_known = hidden.is_some() || (client.hidden_known && !client.games.is_empty());
+        let workshop_apps: HashSet<&str> = account_games
+            .iter()
+            .filter(|g| g.has_workshop)
+            .map(|g| g.app_id.as_str())
+            .collect();
         let mut games: Vec<Arc<GameInfo>> = apps
             .iter()
             .map(|a| {
                 let mut game = entries::installed(a, art.get(&a.app_id), remote.get(&a.app_id));
                 game.store_hidden = is_hidden(&a.app_id);
+                game.date_added = scan::rfc3339_from_map(&acquired, &a.app_id);
+                game.last_activity = scan::rfc3339_from_map(&activity, &a.app_id);
+                game.has_workshop = workshop_apps.contains(a.app_id.as_str());
                 Arc::new(game)
             })
             .collect();
@@ -572,6 +637,8 @@ impl SteamStore {
                 .map(|g| {
                     let mut game = entries::owned(g, art.get(&g.app_id), remote.get(&g.app_id));
                     game.store_hidden = is_hidden(&g.app_id);
+                    game.date_added = scan::rfc3339_from_map(&acquired, &g.app_id);
+                    game.last_activity = scan::rfc3339_from_map(&activity, &g.app_id);
                     Arc::new(game)
                 }),
         );
@@ -579,7 +646,7 @@ impl SteamStore {
         let missing_art = games
             .iter()
             .map(|g| g.app_name.clone())
-            .filter(|id| !remote.contains_key(id) && entries::needs_remote_art(art.get(id)))
+            .filter(|id| entries::needs_remote_assets(remote.get(id)))
             .collect();
         let changed = {
             let old = self.library.read();
@@ -605,12 +672,18 @@ impl SteamStore {
             .filter(|a| a.windows_build)
             .map(|a| a.app_id.clone())
             .collect();
+        let bottle_apps = apps
+            .iter()
+            .filter(|a| a.in_bottle)
+            .map(|a| a.app_id.clone())
+            .collect();
         *self.library.write() = Arc::new(Library {
             found,
             games,
             by_app,
             manifests,
             windows_builds,
+            bottle_apps,
             missing_art,
             hidden_known,
         });
@@ -662,7 +735,7 @@ impl SteamStore {
         }
         .await;
 
-        let (steamid, games) = match fetched {
+        let (steamid, mut games) = match fetched {
             Ok(v) => {
                 if let Some(s) = self
                     .account_slots
@@ -698,6 +771,18 @@ impl SteamStore {
             }
         };
 
+        // Saving an empty list would lose the activity times `keep_activity`
+        // recorded.
+        if games.is_empty() && !slot.library.games.is_empty() && slot.library.steamid == steamid {
+            tracing::warn!("Steam listed no games for an account; keeping its last list");
+            return Ok(false);
+        }
+        account::keep_activity(
+            &mut games,
+            &slot.library,
+            &steamid,
+            irori_core::util::unix_now(),
+        );
         let mut cache = (*slot.library).clone();
         let changed = cache.games != games || cache.steamid != steamid;
         cache.steamid = steamid;
@@ -749,7 +834,14 @@ impl SteamStore {
         let mut changed = false;
         for id in missing {
             let key = id.to_string();
-            let art = found.get(&id).map(entries::remote_art).unwrap_or_default();
+            let art = match found.get(&id) {
+                Some(assets) => entries::remote_art(assets),
+                None => {
+                    let mut existing = updated_art.get(&key).cloned().unwrap_or_default();
+                    existing.platforms = Some(irori_steam_api::Platforms::default());
+                    existing
+                }
+            };
             if updated_art.get(&key) != Some(&art) {
                 updated_art.insert(key, art);
                 changed = true;
@@ -825,80 +917,6 @@ impl SteamStore {
         }
     }
 
-    /// Watch the `steamapps` folders of every Steam library and read the
-    /// library again once they settle, so installs and removals made in Steam
-    /// show without a refresh. Re-armed when the libraries change.
-    fn watch_libraries(&self) {
-        use notify::{RecursiveMode, Watcher as _};
-        if !self.local_enabled() {
-            *self.watcher.lock() = None;
-            return;
-        }
-        let folders: Vec<PathBuf> = scan::libraries(&self.steam_installs())
-            .into_iter()
-            .map(|l| l.join("steamapps"))
-            .collect();
-        let mut slot = self.watcher.lock();
-        if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
-            return;
-        }
-        *slot = None;
-        if folders.is_empty() {
-            return;
-        }
-        let Some(runtime) = self.runtime.lock().clone() else {
-            return;
-        };
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            // Only manifests and the library list matter; game files
-            // changing under `common/` are not watched.
-            let relevant = event.is_ok_and(|e| {
-                !e.kind.is_access()
-                    && e.paths
-                        .iter()
-                        .any(|p| p.extension().is_some_and(|x| x == "acf" || x == "vdf"))
-            });
-            if relevant {
-                let _ = tx.send(());
-            }
-        });
-        let mut watcher = match watcher {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("watching Steam libraries: {e}");
-                return;
-            }
-        };
-        for folder in &folders {
-            if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
-                tracing::warn!("watching {}: {e}", folder.display());
-            }
-        }
-        let me = self.me.clone();
-        runtime.spawn(async move {
-            while rx.recv().await.is_some() {
-                loop {
-                    match tokio::time::timeout(SETTLE, rx.recv()).await {
-                        Ok(Some(())) => continue,
-                        Ok(None) => return,
-                        Err(_) => break,
-                    }
-                }
-                let Some(store) = me.upgrade() else { return };
-                if !store.local_enabled() {
-                    return;
-                }
-                match store.scan().await {
-                    Ok(true) => store.bus.emit(Event::LibraryChanged(Runner::Steam)),
-                    Ok(false) => {}
-                    Err(e) => tracing::warn!("reading the Steam library again: {e:#}"),
-                }
-            }
-        });
-        *slot = Some((folders, watcher));
-    }
-
     fn require_game(&self, app_name: &str) -> Result<Arc<GameInfo>> {
         match self.game(app_name) {
             Some(g) => Ok(g),
@@ -962,49 +980,22 @@ impl SteamStore {
         !self.account_slots.read().is_empty()
     }
 
-    /// The account's friends, with what they are playing; `None` without a
-    /// signed-in account. A list read within [`friends::MAX_AGE`] is reused
-    /// unless `force`.
-    pub async fn friends(&self, force: bool) -> Result<Option<Friends>> {
-        if !self.has_account() {
-            return Ok(None);
+    /// Switch the local Steam client to the account resolved for `app_name`
+    /// when more than one Steam account is signed in to Irori.
+    async fn prepare_account_for_app(&self, app_name: &str) -> Result<()> {
+        if self.account_slots.read().len() > 1
+            && matches!(self.opener, client::Opener::System)
+            && let Some(target_slot) = self.resolve_launch_account(app_name)
+        {
+            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
+            compat::prepare_account_for_launch(
+                &self.steam_dir(),
+                &target_slot.session.steamid,
+                other_running,
+            )
+            .await?;
         }
-        let mut cached = self.friends.lock().await;
-        if !force && cached.is_fresh() {
-            return Ok(Some(cached.clone()));
-        }
-        let session = self
-            .live_session()
-            .await
-            .context("Steam couldn't renew your sign-in. Check your connection and try again.")?;
-        let auth = session
-            .auth()
-            .context("Steam sign-in changed. Sign in to Steam again.")?;
-        let client = self.client()?;
-        let read = async {
-            let ids = client.friend_list(auth, session.steamid()?).await?;
-            client.player_summaries(auth, &ids).await
-        };
-        let players = read.await.map_err(|e| {
-            if e.downcast_ref() == Some(&irori_steam_api::SteamError::NotShared) {
-                e.context("Steam didn't share your friends list with Irori's sign-in")
-            } else {
-                e.context("Couldn't read your Steam friends")
-            }
-        })?;
-        *cached = Friends {
-            list: friends::from_summaries(players),
-            read_at: Some(Instant::now()),
-        };
-        Ok(Some(cached.clone()))
-    }
-
-    /// Open `link` in the Steam client.
-    pub async fn open_friend_link(&self, link: FriendLink) -> Result<()> {
-        self.opener
-            .open_link(&self.steam_dir(), &link.url())
-            .await
-            .context("Steam didn't open")
+        Ok(())
     }
 }
 
@@ -1014,9 +1005,20 @@ impl Store for SteamStore {
         Runner::Steam
     }
 
+    fn manages_installs(&self) -> bool {
+        self.aurelia_enabled_and_available()
+    }
+
+    fn supports_cloud_saves(&self) -> bool {
+        self.aurelia_enabled_and_available()
+    }
+
     /// Reads Steam's files and every saved Steam account (no network).
     async fn init(&self) -> Result<()> {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
+        if (self.settings)().steam_use_aurelia {
+            let _ = self.refresh_aurelia_binary().await;
+        }
         let files = self.files.clone();
         let dir = self.steam_dir();
         let (slots, art, local_users) = tokio::task::spawn_blocking(move || {
@@ -1076,7 +1078,7 @@ impl Store for SteamStore {
         *self.local_users.write() = local_users;
         *self.remote_art.write() = art;
         *self.account_slots.write() = slots;
-        if self.local_enabled() || self.has_account() {
+        if self.scans_local() {
             self.scan().await?;
         }
         self.watch_libraries();
@@ -1156,7 +1158,7 @@ impl Store for SteamStore {
         let session = account::parse_login_input(input)?;
         let client = self.client()?;
         let session = account::fresh(client, &session).await?.unwrap_or(session);
-        let (games, renewed) = account::fetch_library_renewing(client, &session).await?;
+        let (mut games, renewed) = account::fetch_library_renewing(client, &session).await?;
         let mut session = renewed.unwrap_or(session);
         if session.account_name.trim().is_empty()
             && let Some(auth) = session.auth()
@@ -1210,6 +1212,22 @@ impl Store for SteamStore {
             }
         };
 
+        // Signing in again to an account that expired keeps what its
+        // refreshes noticed.
+        let old = self
+            .account_slots
+            .read()
+            .iter()
+            .find(|s| s.id == target_slot)
+            .map(|s| s.library.clone());
+        if let Some(old) = old {
+            account::keep_activity(
+                &mut games,
+                &old,
+                &session.steamid,
+                irori_core::util::unix_now(),
+            );
+        }
         let files = self.files.for_slot(&target_slot);
         let cache = LibraryCache {
             steamid: session.steamid.clone(),
@@ -1248,6 +1266,7 @@ impl Store for SteamStore {
         self.scan().await?;
         let _ = self.refresh_missing_art().await;
         let _ = self.scan().await;
+        self.watch_libraries();
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(UserInfo {
@@ -1267,6 +1286,7 @@ impl Store for SteamStore {
         for id in slot_ids {
             self.account_logout(&id).await?;
         }
+        self.clear_details_cache();
         Ok(())
     }
 
@@ -1295,8 +1315,10 @@ impl Store for SteamStore {
         self.account_slots.write().retain(|s| s.id != slot);
         if !self.has_account() {
             *self.friends.lock().await = Friends::default();
+            self.clear_details_cache();
         }
         self.scan().await?;
+        self.watch_libraries();
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(())
@@ -1360,6 +1382,7 @@ impl Store for SteamStore {
         }
         *self.watcher.lock() = None;
         *self.library.write() = Arc::default();
+        self.clear_details_cache();
         self.bus.emit(Event::AccountChanged(Runner::Steam));
         self.bus.emit(Event::LibraryChanged(Runner::Steam));
         Ok(())
@@ -1383,7 +1406,7 @@ impl Store for SteamStore {
     /// are published even when Steam can't be reached.
     async fn refresh(&self, full: bool) -> Result<()> {
         let _one = self.refreshing.lock().await;
-        if !self.local_enabled() && !self.has_account() {
+        if !self.scans_local() {
             *self.watcher.lock() = None;
             return Ok(());
         }
@@ -1410,6 +1433,23 @@ impl Store for SteamStore {
         account.map(|_| ())
     }
 
+    async fn rescan_local(&self) -> Result<bool> {
+        if !self.scans_local() {
+            *self.watcher.lock() = None;
+            return Ok(false);
+        }
+        let found = self.library.read().found;
+        let changed = self.scan().await?;
+        if self.library.read().found != found {
+            self.bus.emit(Event::AccountChanged(Runner::Steam));
+        }
+        if changed {
+            self.bus.emit(Event::LibraryChanged(Runner::Steam));
+        }
+        self.watch_libraries();
+        Ok(changed)
+    }
+
     fn games(&self) -> Vec<Arc<GameInfo>> {
         self.library.read().games.clone()
     }
@@ -1423,7 +1463,7 @@ impl Store for SteamStore {
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
         let game = self.require_game(app_name)?;
         if let Some(known) = self.details.lock().get(app_name) {
-            return Ok(known.clone());
+            return Ok(known);
         }
         let fallback = ExtraInfo {
             store_url: game.store_url.clone(),
@@ -1447,42 +1487,77 @@ impl Store for SteamStore {
 
     async fn install_info(
         &self,
-        _app_name: &str,
-        _platform: InstallPlatform,
-        _query: &InstallInfoQuery,
+        app_name: &str,
+        platform: InstallPlatform,
+        query: &InstallInfoQuery,
     ) -> Result<InstallInfo> {
+        if let Some(client) = self.aurelia_client() {
+            return self
+                .aurelia_install_info(&client, app_name, platform, query)
+                .await;
+        }
         bail!(NOT_MANAGED)
     }
 
-    /// Steam keeps its games up to date itself.
+    /// Steam keeps its games up to date itself unless optional Aurelia is active.
     async fn updatable_games(&self) -> Result<Vec<String>> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_updatable_games(&client).await;
+        }
         Ok(Vec::new())
     }
 
     async fn install(
         &self,
-        _app_name: &str,
-        _request: &InstallRequest,
-        _ctx: OpContext,
+        app_name: &str,
+        request: &InstallRequest,
+        ctx: OpContext,
     ) -> Result<Outcome> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_install(&client, app_name, request, ctx).await;
+        }
         Ok(Outcome::Error(NOT_MANAGED.into()))
     }
 
     async fn update(
         &self,
-        _app_name: &str,
-        _request: &UpdateRequest,
-        _ctx: OpContext,
+        app_name: &str,
+        request: &UpdateRequest,
+        ctx: OpContext,
     ) -> Result<Outcome> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_update(&client, app_name, request, ctx).await;
+        }
         Ok(Outcome::Error(NOT_MANAGED.into()))
     }
 
-    async fn repair(&self, _app_name: &str, _ctx: OpContext) -> Result<Outcome> {
+    async fn repair(&self, app_name: &str, ctx: OpContext) -> Result<Outcome> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_repair(&client, app_name, ctx).await;
+        }
         Ok(Outcome::Error(NOT_MANAGED.into()))
     }
 
-    async fn uninstall(&self, _app_name: &str, _args: RemoveArgs) -> Result<()> {
+    async fn uninstall(&self, app_name: &str, args: RemoveArgs) -> Result<()> {
+        if let Some(client) = self.aurelia_client() {
+            return self.aurelia_uninstall(&client, app_name, args).await;
+        }
         bail!(NOT_MANAGED)
+    }
+
+    async fn sync_saves(
+        &self,
+        app_name: &str,
+        direction: irori_core::SyncDirection,
+        save_path: &str,
+        ctx: OpContext,
+    ) -> Result<String> {
+        if let Some(client) = self.aurelia_client() {
+            return self
+                .aurelia_sync_saves(&client, app_name, direction, save_path, ctx)
+                .await;
+        }
+        bail!("cloud saves are not supported by this store")
     }
 
     async fn import(
@@ -1516,11 +1591,15 @@ impl Store for SteamStore {
         if !game.is_installed {
             bail!("{} isn't installed. Install it in Steam first.", game.title);
         }
-        let (manifest, windows_build) = {
+        if let Some(plan) = self.try_aurelia_launch(&game, request).await? {
+            return Ok(plan);
+        }
+        let (manifest, windows_build, in_bottle) = {
             let library = self.library.read();
             (
                 library.manifests.get(app_name).cloned().unwrap_or_default(),
                 library.windows_builds.contains(app_name),
+                library.bottle_apps.contains(app_name),
             )
         };
         let args = client::game_args(
@@ -1529,22 +1608,16 @@ impl Store for SteamStore {
             cfg!(windows) || windows_build,
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
-        if self.account_slots.read().len() > 1
-            && matches!(self.opener, client::Opener::System)
-            && let Some(target_slot) = self.resolve_launch_account(app_name)
-        {
-            let other_running = self.active_watches.load(Ordering::SeqCst) > 0;
-            compat::prepare_account_for_launch(
-                &self.steam_dir(),
-                &target_slot.session.steamid,
-                other_running,
-            )
-            .await?;
-        }
-        // Steam is handed the game here, detached, rather than started as the
-        // session's program: a Steam this starts must not end with the
-        // session or depend on Irori.
-        let commands = client::launch_commands(&self.steam_dir(), &game.app_name, &args).await;
+        let commands = if in_bottle {
+            self.prepare_bottle_launch_commands(&game.app_name, &args)
+                .await?
+        } else {
+            self.prepare_account_for_app(app_name).await?;
+            // Steam is handed the game here, detached, rather than started as the
+            // session's program: a Steam this starts must not end with the
+            // session or depend on Irori.
+            client::launch_commands(&self.steam_dir(), &game.app_name, &args).await
+        };
         let command = self
             .opener
             .hand_over(commands)
@@ -1565,18 +1638,39 @@ impl Store for SteamStore {
         })
     }
 
-    /// Opens the matching `steam://` link; Steam asks the user itself.
+    /// Opens the matching `steam://` link; Steam asks the user itself. On macOS,
+    /// games installed in (or Windows-only installs targeting) the configured
+    /// Windows Steam bottle route through the bottle's Windows Steam client.
     async fn client_action(&self, app_name: &str, action: ClientAction) -> Result<()> {
+        self.prepare_account_for_app(app_name).await?;
+        if matches!(
+            action,
+            ClientAction::Install | ClientAction::Uninstall | ClientAction::Verify
+        ) {
+            self.watch_libraries();
+        }
         let link = match action {
             ClientAction::Install => ClientLink::Install,
             ClientAction::Uninstall => ClientLink::Uninstall,
             ClientAction::Verify => ClientLink::Verify,
             ClientAction::Show => ClientLink::Details,
         };
+        let url = link.url(app_name);
+        if self
+            .try_bottle_client_action(app_name, action, &url)
+            .await?
+        {
+            return Ok(());
+        }
+        self.prepare_native_for_action(app_name, action).await?;
         self.opener
-            .open_link(&self.steam_dir(), &link.url(app_name))
+            .open_link(&self.steam_dir(), &url)
             .await
             .context("Steam didn't open")
+    }
+
+    async fn install_in_bottle(&self, app_name: &str) -> Result<()> {
+        self.install_in_mac_bottle(app_name).await
     }
 
     /// The larger of what Steam recorded on this computer and what the
@@ -1607,27 +1701,8 @@ impl Store for SteamStore {
         if (self.settings)().disable_playtime_sync {
             return Ok(HashMap::new());
         }
-        let dir = self.steam_dir();
-        let steamids: Vec<String> = self
-            .account_slots
-            .read()
-            .iter()
-            .map(|s| s.session.steamid.clone())
-            .collect();
-        let mut minutes = tokio::task::spawn_blocking(move || {
-            if steamids.is_empty() {
-                return scan::playtime_minutes(&dir, None);
-            }
-            let mut combined: HashMap<String, u64> = HashMap::new();
-            for sid in &steamids {
-                for (app, mins) in scan::playtime_minutes(&dir, Some(sid)) {
-                    let entry = combined.entry(app).or_default();
-                    *entry = (*entry).max(mins);
-                }
-            }
-            combined
-        })
-        .await?;
+        let mut minutes = self.read_local_config().await?.playtime_minutes.clone();
+        self.merge_bottle_playtime(&mut minutes).await?;
         let account_games = self.merged_account_games();
         let client = self.client_games();
         for game in account_games.iter().chain(client.games.iter()) {
@@ -1637,6 +1712,30 @@ impl Store for SteamStore {
             }
         }
         Ok(minutes)
+    }
+
+    async fn remote_last_played(&self) -> Result<HashMap<String, String>> {
+        if (self.settings)().disable_playtime_sync {
+            return Ok(HashMap::new());
+        }
+        let mut times = self.read_local_config().await?.last_played.clone();
+        let horizon = scan::plausibility_horizon();
+        let account_games = self.merged_account_games();
+        let client = self.client_games();
+        for game in account_games.iter().chain(client.games.iter()) {
+            if scan::is_plausible_at(game.last_played, horizon) {
+                let entry = times.entry(game.app_id.clone()).or_default();
+                *entry = (*entry).max(game.last_played);
+            }
+        }
+        Ok(times
+            .into_iter()
+            .filter_map(|(app, at)| {
+                let at = i64::try_from(at).ok()?;
+                let at = irori_core::util::rfc3339_from_unix(at)?;
+                Some((app, at))
+            })
+            .collect())
     }
 }
 

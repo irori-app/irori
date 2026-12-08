@@ -335,6 +335,7 @@ impl Render for SideloadDialog {
         };
 
         v_flex()
+            .image_cache(self.images.clone())
             .id("sideload-form")
             .gap_3p5()
             .children(hints)

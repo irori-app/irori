@@ -336,6 +336,26 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     .keywords(&["timeout", "slow", "network", "connection", "seconds"]),
     // ---- General: Integrations ----
     app(
+        "iroriUi.viewerMode",
+        "settings.field.ui_viewer_mode.label",
+        General,
+        "settings.group.library",
+        Toggle,
+    )
+    .help("settings.field.ui_viewer_mode.help")
+    .tooltip("settings.field.ui_viewer_mode.tip")
+    .keywords(&[
+        "viewer",
+        "viewer mode",
+        "read-only",
+        "browse",
+        "hide play",
+        "launch",
+        "install",
+        "showcase",
+        "kiosk",
+    ]),
+    app(
         "iroriUi.groupCopies",
         "settings.field.ui_group_copies.label",
         General,

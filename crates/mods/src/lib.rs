@@ -40,6 +40,7 @@ pub mod profiles;
 pub mod provider;
 pub mod proxy;
 pub mod thunderstore;
+pub mod workshop;
 
 pub use config_editor::{
     ConfigDocument, ConfigEntry, ConfigFileSummary, ConfigFormat, ConfigSection, ConfigValue,

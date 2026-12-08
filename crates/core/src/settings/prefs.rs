@@ -504,6 +504,16 @@ pub struct OptiscalerDefaults {
     /// Default `[Menu] ShortcutKey` Windows VK hex code (e.g. `"0x2E"`, `"0x24"`),
     /// or empty for OptiScaler's default (`auto` / Insert).
     pub shortcut_key: String,
+    /// Force NVIDIA Reflex state (`0` = follow game, `1` = force disable, `2` = force enable).
+    pub force_reflex: u8,
+    /// Force LatencyFlex low-latency limiter (`true` / `false`).
+    pub force_latency_flex: bool,
+    /// LatencyFlex mode (`0` = Conservative, `1` = Aggressive, `2` = Reflex frame IDs).
+    pub latency_flex_mode: u8,
+    /// Force FSR 4 INT8 path (for RDNA 3 / older GPUs).
+    pub force_fsr4_i8: bool,
+    /// Force Machine Learning Frame Generation on RDNA 3 GPUs.
+    pub force_mlfg_rdna3: bool,
 }
 
 impl Default for OptiscalerDefaults {
@@ -514,6 +524,11 @@ impl Default for OptiscalerDefaults {
             proxy_dll: "dxgi.dll".into(),
             enable_optipatcher: false,
             shortcut_key: String::new(),
+            force_reflex: 0,
+            force_latency_flex: false,
+            latency_flex_mode: 0,
+            force_fsr4_i8: false,
+            force_mlfg_rdna3: false,
         }
     }
 }
@@ -577,6 +592,81 @@ impl WebDownloadPrefs {
     }
 }
 
+/// Which macOS Windows compatibility container holds the Windows Steam client
+/// (`iroriMacSteamBottle.kind`). Irori-only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MacSteamBottleKind {
+    #[serde(alias = "crossover")]
+    CrossOver,
+    Whisky,
+    #[default]
+    Managed,
+    Custom,
+}
+
+impl MacSteamBottleKind {
+    /// Human-readable label for the bottle kind.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CrossOver => "CrossOver",
+            Self::Whisky => "Whisky",
+            Self::Managed => "Irori managed",
+            Self::Custom => "Custom",
+        }
+    }
+}
+
+/// Configured macOS Windows Steam bottle (`iroriMacSteamBottle`). Irori-only.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MacSteamBottleConfig {
+    pub kind: MacSteamBottleKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottle_name: Option<String>,
+    pub prefix_path: std::path::PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wine_bin: Option<std::path::PathBuf>,
+    pub enabled: bool,
+}
+
+impl MacSteamBottleConfig {
+    /// Whether the bottle is enabled and points at a non-empty prefix path.
+    pub fn is_active(&self) -> bool {
+        self.enabled && !self.prefix_path.as_os_str().is_empty()
+    }
+
+    /// `prefix_path` with a leading `~` expanded.
+    pub fn expanded_prefix_path(&self) -> std::path::PathBuf {
+        crate::paths::expand_home(&self.prefix_path.to_string_lossy())
+    }
+
+    /// `wine_bin` with a leading `~` expanded, when configured and non-empty.
+    pub fn expanded_wine_bin(&self) -> Option<std::path::PathBuf> {
+        let bin = self.wine_bin.as_ref()?;
+        let text = bin.to_string_lossy();
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| crate::paths::expand_home(trimmed))
+    }
+
+    /// Short display name for UI badges and selectors.
+    pub fn display_label(&self) -> String {
+        if let Some(name) = self
+            .bottle_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            return name.to_string();
+        }
+        self.prefix_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| self.kind.label().to_string())
+    }
+}
+
 /// Pure folder resolution helper for [`WebDownloadPrefs::resolved_default_folder`].
 pub(crate) fn resolve_web_download_folder_with(
     configured: &str,
@@ -603,4 +693,72 @@ pub(crate) fn resolve_web_download_folder_with(
         return crate::paths::expand_home(install);
     }
     crate::paths::Paths::get().data.join("downloads")
+}
+
+/// Custom data folders for external game launchers (`iroriLauncherPaths`),
+/// used when a launcher is portable, installed on another drive, or uses a
+/// non-standard config path. Empty strings fall back to automatic discovery.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LauncherPaths {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub heroic: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub lutris: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub bottles: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub faugus: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub playnite: String,
+}
+
+impl LauncherPaths {
+    fn non_empty(raw: &str) -> Option<std::path::PathBuf> {
+        let trimmed = raw.trim();
+        (!trimmed.is_empty()).then(|| crate::paths::expand_home(trimmed))
+    }
+
+    pub fn heroic_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.heroic)
+    }
+
+    pub fn lutris_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.lutris)
+    }
+
+    pub fn bottles_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.bottles)
+    }
+
+    pub fn faugus_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.faugus)
+    }
+
+    pub fn playnite_path(&self) -> Option<std::path::PathBuf> {
+        Self::non_empty(&self.playnite)
+    }
+
+    pub fn for_id(&self, id: &str) -> Option<std::path::PathBuf> {
+        match id {
+            "heroic" => self.heroic_path(),
+            "lutris" => self.lutris_path(),
+            "bottles" => self.bottles_path(),
+            "faugus" => self.faugus_path(),
+            "playnite" => self.playnite_path(),
+            _ => None,
+        }
+    }
+
+    pub fn set_for_id(&mut self, id: &str, value: Option<String>) {
+        let next = value.unwrap_or_default();
+        match id {
+            "heroic" => self.heroic = next,
+            "lutris" => self.lutris = next,
+            "bottles" => self.bottles = next,
+            "faugus" => self.faugus = next,
+            "playnite" => self.playnite = next,
+            _ => {}
+        }
+    }
 }

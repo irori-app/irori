@@ -20,15 +20,16 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
 use super::launchers::{Launcher, import_status};
-use super::{
-    ImportState, OnboardingView, import_summary_lines, signed_in_display_name, store_is_signed_in,
-};
+use super::{OnboardingView, signed_in_display_name, store_is_signed_in};
 use crate::accounts::{AccountSection, StoreCard, classify_card, set_store_enabled, store_icon};
 use crate::common::backend_op;
 use crate::login::open_login_dialog;
 
 impl OnboardingView {
-    fn render_heroic_row(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_launcher_row(&self, launcher: Launcher, cx: &mut Context<Self>) -> AnyElement {
+        let Some(state) = self.launchers.state(launcher) else {
+            return div().into_any_element();
+        };
         let theme = cx.theme();
         let (muted, border, bg, secondary, primary, radius) = (
             theme.muted_foreground,
@@ -38,151 +39,61 @@ impl OnboardingView {
             theme.primary,
             theme.radius,
         );
-        let right_action: Option<AnyElement> = match &self.import {
-            ImportState::Idle | ImportState::Running => Some(
-                Button::new("import")
-                    .small()
-                    .primary()
-                    .icon(IconName::Import)
-                    .label(t("manage.onboarding.import.run"))
-                    .loading(matches!(self.import, ImportState::Running))
-                    .on_click(cx.listener(|this, _, window, cx| this.run_import(window, cx)))
-                    .into_any_element(),
-            ),
-            ImportState::Done(_) => Some(
-                Tag::success()
-                    .xsmall()
-                    .child(t("manage.onboarding.import.done"))
-                    .into_any_element(),
-            ),
-            ImportState::Failed(_) => None,
-        };
-        let extra: Option<AnyElement> = match &self.import {
-            ImportState::Idle | ImportState::Running => None,
-            ImportState::Done(summary) => {
-                let lines = import_summary_lines(summary);
-                let text = if lines.is_empty() {
-                    t("manage.onboarding.import.nothing").to_string()
-                } else {
-                    lines.join(" · ")
-                };
-                Some(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(text)
-                        .into_any_element(),
-                )
-            }
-            ImportState::Failed(message) => Some(
-                v_flex()
-                    .gap_2()
-                    .child(
-                        Alert::error("import-failed", message.clone())
-                            .title(t("manage.onboarding.import.failed")),
-                    )
-                    .child(
-                        div().child(
-                            Button::new("import-retry")
-                                .small()
-                                .label(t("manage.onboarding.import.retry"))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.run_import(window, cx)),
-                                ),
-                        ),
-                    )
-                    .into_any_element(),
-            ),
-        };
+        let view = cx.entity().downgrade();
+        let status = import_status(
+            launcher,
+            state,
+            move |window, cx| {
+                let _ = view.update(cx, |this, cx| {
+                    this.run_launcher_import(launcher, window, cx)
+                });
+            },
+            cx,
+        );
+        let id = launcher.id();
         v_flex()
+            .id(SharedString::from(format!("onboarding-launcher-{id}")))
+            .debug_selector(move || format!("onboarding-launcher-{id}"))
             .gap_2()
             .p_3()
             .rounded(radius)
             .border_1()
-            .border_color(primary.opacity(0.4))
-            .bg(secondary)
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_start()
-                            .gap_2p5()
-                            .child(
-                                div()
-                                    .p_2()
-                                    .rounded(radius)
-                                    .bg(bg)
-                                    .border_1()
-                                    .border_color(border)
-                                    .flex_shrink_0()
-                                    .child(Icon::new(IconName::Import).small().text_color(primary)),
-                            )
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .child(t("manage.onboarding.import.title")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .child(t("manage.onboarding.import.description")),
-                                    ),
-                            ),
-                    )
-                    .when_some(right_action, |row, act| {
-                        row.child(div().flex_shrink_0().child(act))
-                    }),
-            )
-            .children(extra)
-            .into_any_element()
-    }
-
-    fn render_launcher_row(&self, launcher: Launcher, cx: &mut Context<Self>) -> AnyElement {
-        let Some(state) = self.launchers.state(launcher) else {
-            return div().into_any_element();
-        };
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let view = cx.entity().downgrade();
-        let status = import_status(launcher, state, move |window, cx| {
-            let _ = view.update(cx, |this, cx| {
-                this.run_launcher_import(launcher, window, cx)
-            });
-        });
-        v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .border_color(if launcher == Launcher::Heroic {
+                primary.opacity(0.4)
+            } else {
+                border
+            })
+            .bg(if launcher == Launcher::Heroic {
+                secondary
+            } else {
+                bg
+            })
             .child(
                 h_flex()
                     .gap_2p5()
                     .items_start()
-                    .child(launcher.icon().small().text_color(muted))
+                    .child(
+                        div()
+                            .p_2()
+                            .rounded(radius)
+                            .bg(bg)
+                            .border_1()
+                            .border_color(border)
+                            .flex_shrink_0()
+                            .child(launcher.icon().small().text_color(
+                                if launcher == Launcher::Heroic {
+                                    primary
+                                } else {
+                                    muted
+                                },
+                            )),
+                    )
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
                             .gap_0p5()
-                            .child(div().text_sm().font_semibold().child(t_args(
-                                "manage.onboarding.launcher.title",
-                                &[("launcher", launcher.name())],
-                            )))
+                            .child(div().text_sm().font_semibold().child(launcher.title()))
                             .child(
                                 div()
                                     .text_xs()
@@ -196,16 +107,15 @@ impl OnboardingView {
     }
 
     fn render_detected_launchers(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.heroic && self.launchers.entries.is_empty() {
+        if self.launchers.entries.is_empty() {
             return None;
         }
-        let mut items: Vec<AnyElement> = Vec::new();
-        if self.heroic {
-            items.push(self.render_heroic_row(cx));
-        }
-        for (launcher, _) in &self.launchers.entries {
-            items.push(self.render_launcher_row(*launcher, cx));
-        }
+        let items: Vec<AnyElement> = self
+            .launchers
+            .entries
+            .iter()
+            .map(|(launcher, _)| self.render_launcher_row(*launcher, cx))
+            .collect();
         Some(v_flex().gap_2p5().children(items).into_any_element())
     }
 
@@ -781,6 +691,19 @@ impl OnboardingView {
                 col.child(v_flex().gap_2p5().children(store_grid_rows))
             })
             .child(emulation)
+            .child(
+                h_flex().justify_start().child(
+                    Button::new("onboarding-locate-launcher")
+                        .debug_selector(|| "onboarding-locate-launcher".into())
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::FolderSearch)
+                        .label(t("manage.onboarding.launcher.locate"))
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.locate_launcher(window, cx)),
+                        ),
+                ),
+            )
             .into_any_element()
     }
 }

@@ -546,13 +546,24 @@ impl Store for ItchStore {
         let dir = self
             .base_dir(request)
             .join(irori_core::paths::sanitize(game.title.trim()));
-        self.run_pipeline(
+        if let Some(installer) = request.installer.as_deref() {
+            return Box::pin(self.run_offline_install(
+                app_name,
+                &game.title,
+                installer,
+                dir,
+                request.platform,
+                &ctx,
+            ))
+            .await;
+        }
+        Box::pin(self.run_pipeline(
             app_name,
             dir,
             request.platform,
             install::Mode::Install,
             &ctx,
-        )
+        ))
         .await
     }
 
@@ -563,26 +574,26 @@ impl Store for ItchStore {
         ctx: OpContext,
     ) -> Result<Outcome> {
         let record = self.require_record(app_name)?;
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             PathBuf::from(&record.install_path),
             record.platform,
             install::Mode::Update,
             &ctx,
-        )
+        ))
         .await
     }
 
     /// Downloads the installed upload again and replaces the files.
     async fn repair(&self, app_name: &str, ctx: OpContext) -> Result<Outcome> {
         let record = self.require_record(app_name)?;
-        self.run_pipeline(
+        Box::pin(self.run_pipeline(
             app_name,
             PathBuf::from(&record.install_path),
             record.platform,
             install::Mode::Update,
             &ctx,
-        )
+        ))
         .await
     }
 

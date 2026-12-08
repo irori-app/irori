@@ -1,8 +1,4 @@
-//! Unified PC Mod Store backend service (`Stores > Mods` + Big Picture mods):
-//! aggregates Thunderstore, GameBanana, and Nexus Mods behind a single search
-//! and 1-click download flow, plus Mod Profiles, visual Config Editor, per-file
-//! conflict exclusions, 1-click updates, and soft-remove Undo.
-
+//! Unified PC Mod Store backend service (`Stores > Mods` + Big Picture mods).
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,27 +62,21 @@ pub struct GameModSummaryItem {
     pub enabled: bool,
 }
 
-/// Lightweight summary of a game's installed mods and profiles, read directly
-/// from `mods.json` without scanning mod directories on disk.
+/// Lightweight summary of a game's installed mods and profiles.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GameModsSummary {
     pub total_mods: usize,
     pub enabled_mods: usize,
     pub active_profile_id: String,
-    /// `(profile_id, profile_name)` pairs; always has at least `"default"` when
-    /// `total_mods > 0`.
     pub profiles: Vec<(String, String)>,
-    /// Installed mods in load order for 1-click per-mod toggling.
     pub items: Vec<GameModSummaryItem>,
 }
 
 impl GameModsSummary {
-    /// Whether the game has installed mods to control from Big Picture.
     pub fn has_controls(&self) -> bool {
         self.total_mods > 0
     }
 
-    /// Display name of the currently active profile.
     pub fn active_profile_name(&self) -> &str {
         self.profiles
             .iter()
@@ -595,8 +585,6 @@ impl Backend {
                 mod_id,
                 files_url,
             } => {
-                // Ensure `nxm://` handler is registered so "Mod Manager Download" hands off to Irori,
-                // and watch `~/Downloads` on demand so "Slow / Manual download" also auto-imports.
                 let _ = self.handle_nxm_links().await;
                 self.watch_nexus_browser_download(id, domain, *mod_id, &card.name)
                     .await;
@@ -606,6 +594,15 @@ impl Backend {
                 Ok(StoreInstallOutcome::WaitingForNxm {
                     url: direct_url,
                     mod_name: card.name.clone(),
+                })
+            }
+            StoreModAction::SteamWorkshopSubscribe {
+                published_file_id, ..
+            } => {
+                self.workshop_subscribe_and_install(id, *published_file_id)
+                    .await?;
+                Ok(StoreInstallOutcome::Installed {
+                    names: vec![card.name.clone()],
                 })
             }
         }
@@ -793,7 +790,7 @@ impl Backend {
                         });
                     }
                 }
-                ModSource::Archive { .. } => {}
+                ModSource::Archive { .. } | ModSource::SteamWorkshop { .. } => {}
             }
         }
         Ok(updates)

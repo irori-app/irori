@@ -173,23 +173,47 @@ pub(crate) fn build_menu(
     );
     menu = menu.scrollable(true).max_h(max_h);
     let idle = idle(&game, cx);
+    let viewer = irori_ui::models::viewer_mode(cx);
     let sideload = id.runner == Runner::Sideload;
     let hidden = models(cx).library.read(cx).is_hidden(id);
     let item = |key: &str, icon: IconName| PopupMenuItem::new(t(key)).icon(icon);
 
-    // Steam's client installs, verifies and removes its games.
-    let client = id.runner == Runner::Steam;
+    let manages_installs = backend(cx).store_manages_installs(id.runner);
+    let client = id.runner == Runner::Steam && !manages_installs;
     let ubisoft_launcher = id.runner == Runner::Launchers && id.app_name.starts_with("ubisoft:");
     let in_client = |key: &str, icon: IconName| {
         PopupMenuItem::new(t_args(key, &[("store", id.runner.store_name())])).icon(icon)
     };
-    if !game.is_installed && client {
+    if viewer {
+        if game.is_installed {
+            let i = id.clone();
+            menu = menu.item(
+                item("game.menu.open_install_folder", IconName::FolderOpen)
+                    .disabled(game.install_path().is_none())
+                    .on_click(move |_, window, cx| ops::open_install_folder(&i, window, cx)),
+            );
+            if id.runner.manages_installs() {
+                let i = id.clone();
+                menu =
+                    menu.item(item("game.menu.open_log", IconName::ScrollText).on_click(
+                        move |_, window, cx| crate::open_log_sheet(i.clone(), window, cx),
+                    ));
+            }
+        }
+    } else if !game.is_installed && client {
         let i = id.clone();
         menu = menu.item(
             in_client("game.menu.install_in_client", IconName::Download).on_click(
                 move |_, window, cx| ops::client_action(&i, ClientAction::Install, window, cx),
             ),
         );
+        if super::prepare_strip::menu_offers_windows_bottle(&game, page.as_ref(), cx) {
+            let i = id.clone();
+            menu = menu.item(
+                item("game.menu.install_in_bottle", IconName::Package)
+                    .on_click(move |_, window, cx| ops::install_in_bottle(&i, window, cx)),
+            );
+        }
     } else if !game.is_installed && ubisoft_launcher {
         let i = id.clone();
         menu = menu.item(
@@ -211,7 +235,7 @@ pub(crate) fn build_menu(
                     .on_click(move |_, window, cx| ops::locate_program(&i, window, cx)),
             );
         }
-        if !sideload && id.runner.manages_installs() {
+        if !sideload && manages_installs {
             let i = id.clone();
             menu = menu.item(
                 item("game.common.install_ellipsis", IconName::Download)
@@ -220,14 +244,16 @@ pub(crate) fn build_menu(
                         install::open_install_sheet(i.clone(), window, cx)
                     }),
             );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.import", IconName::FolderInput)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| {
-                        manage::open_import_dialog(i.clone(), window, cx)
-                    }),
-            );
+            if id.runner != Runner::Steam {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.import", IconName::FolderInput)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            manage::open_import_dialog(i.clone(), window, cx)
+                        }),
+                );
+            }
             // Steam starts Irori for the shortcut, which offers the install.
             if game.installable {
                 let i = id.clone();
@@ -275,6 +301,17 @@ pub(crate) fn build_menu(
                 },
             ));
         }
+        if irori_runtime::sandbox::applies_to(id.runner) && game.browser_url.is_none() {
+            let (i, page, cfg) = (id.clone(), page.clone(), backend(cx).sandbox_of(id));
+            menu = menu.item(
+                item("game.menu.play_sandboxed", IconName::ShieldCheck)
+                    .disabled(!playable)
+                    .on_click(move |_, window, cx| {
+                        let p = super::sandbox::run_sandboxed_params(cfg, None);
+                        launch(page.as_ref(), &i, p, window, cx)
+                    }),
+            );
+        }
         if id.runner.manages_installs()
             && id.runner != Runner::Emulation
             && game.browser_url.is_none()
@@ -310,7 +347,7 @@ pub(crate) fn build_menu(
         }
         // The user's own actions, then the way to add or edit them.
         menu = irori_ui::user_actions::menu_items(menu, id, true, cx);
-        if id.runner == Runner::Emulation {
+        if !viewer && id.runner == Runner::Emulation {
             let i = id.clone();
             menu = menu.item(item("game.play_with.menu", IconName::Joystick).on_click(
                 move |_, window, cx| crate::open_play_with_dialog(i.clone(), window, cx),
@@ -321,7 +358,7 @@ pub(crate) fn build_menu(
         let store_managed = !sideload
             && id.runner != Runner::Emulation
             && game.third_party_managed_app.is_none()
-            && id.runner.manages_installs();
+            && manages_installs;
         if store_managed {
             let i = id.clone();
             menu = menu.item(
@@ -355,18 +392,24 @@ pub(crate) fn build_menu(
                         }),
                 );
             }
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.move", IconName::FolderInput)
-                    .disabled(!idle || id.runner == Runner::Zoom)
-                    .on_click(move |_, window, cx| manage::open_move_dialog(i.clone(), window, cx)),
-            );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.change_location", IconName::FolderSearch)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| ops::change_install_location(&i, window, cx)),
-            );
+            if id.runner != Runner::Steam {
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.move", IconName::FolderInput)
+                        .disabled(!idle || id.runner == Runner::Zoom)
+                        .on_click(move |_, window, cx| {
+                            manage::open_move_dialog(i.clone(), window, cx)
+                        }),
+                );
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.menu.change_location", IconName::FolderSearch)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            ops::change_install_location(&i, window, cx)
+                        }),
+                );
+            }
             menu = menu.separator();
         }
         if crate::mods::applies(&game) {
@@ -388,13 +431,6 @@ pub(crate) fn build_menu(
                     move |_, window, cx| crate::open_launch_options_dialog(i.clone(), window, cx),
                 ),
             );
-            if ops::offers_steam_play(id) {
-                let i = id.clone();
-                menu = menu.item(
-                    item("game.menu.steam_play", IconName::Wine)
-                        .on_click(move |_, _, cx| ops::open_steam_play(&i, cx)),
-                );
-            }
             let i = id.clone();
             menu = menu.item(
                 in_client("game.menu.verify_in_client", IconName::ShieldCheck)
@@ -440,10 +476,11 @@ pub(crate) fn build_menu(
                 ),
             );
         }
-        let uses_wine = game
-            .installed_platform()
-            .unwrap_or(InstallPlatform::Windows)
-            .needs_wine();
+        let uses_wine = offers_wine_submenu(
+            id.runner,
+            game.installed_platform(),
+            irori_core::HostPlatform::current(),
+        );
         if uses_wine {
             let wine_id = id.clone();
             menu = submenu(
@@ -584,7 +621,7 @@ pub(crate) fn build_menu(
                 let _ = p.update(cx, |_, cx| cx.emit(GamePageEvent::RequestEdit(i.clone())));
             }),
         );
-        if id.runner == Runner::Emulation {
+        if !viewer && id.runner == Runner::Emulation {
             let (i, p) = (id.clone(), page.clone());
             menu = menu.item(
                 item("game.menu.play_as_pc_game", IconName::Monitor).on_click(move |_, _, cx| {
@@ -705,7 +742,7 @@ pub(crate) fn build_menu(
                 }),
         );
     }
-    if game.is_installed && (client || ubisoft_launcher) {
+    if !viewer && game.is_installed && (client || ubisoft_launcher) {
         menu = menu.separator();
         let i = id.clone();
         let store = if ubisoft_launcher {
@@ -726,8 +763,9 @@ pub(crate) fn build_menu(
     // Emulated games are kept out of Uninstall unless backed by a local
     // installable archive (such as eXo `.zip` packs), where Uninstall removes
     // only the extracted folder and preserves the archive.
-    if (game.is_installed || sideload)
-        && id.runner.manages_installs()
+    if !viewer
+        && (game.is_installed || sideload)
+        && manages_installs
         && (id.runner != Runner::Emulation || game.installable)
     {
         menu = menu.separator();
@@ -743,39 +781,8 @@ pub(crate) fn build_menu(
     menu
 }
 
-/// "Your rating" with the star counts and "Clear rating", for the page's own
-/// menus (the rating's stars sit on the page too).
-pub(crate) fn rating_submenu(
-    menu: PopupMenu,
-    id: &GameId,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let current = models(cx).library.read(cx).rating(id);
-    let id = id.clone();
-    menu.separator().submenu_with_icon(
-        Some(IconName::Star.into()),
-        t("game.rating.label"),
-        window,
-        cx,
-        move |mut menu, _, _| {
-            for stars in 1..=irori_services::userdata::MAX_RATING {
-                let i = id.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(super::hero::rate_label(stars))
-                        .checked(current == Some(stars))
-                        .on_click(move |_, _, cx| ops::set_rating(&i, Some(stars), cx)),
-                );
-            }
-            let i = id.clone();
-            menu.separator().item(
-                PopupMenuItem::new(t("game.rating.clear"))
-                    .disabled(current.is_none())
-                    .on_click(move |_, _, cx| ops::set_rating(&i, None, cx)),
-            )
-        },
-    )
-}
+mod helpers;
+pub(crate) use helpers::{offers_wine_submenu, rating_submenu};
 
 #[cfg(test)]
 mod tests;

@@ -32,8 +32,9 @@ impl LibraryView {
             n => t_args("library.bulk.count_other", &[("count", &n.to_string())]),
         };
         let nothing = count == 0;
+        let viewer = irori_ui::models::viewer_mode(cx);
 
-        let install = (!installable.is_empty()).then(|| {
+        let install = (!viewer && !installable.is_empty()).then(|| {
             let games = installable.clone();
             Button::new("bulk-install")
                 .small()
@@ -48,7 +49,7 @@ impl LibraryView {
                     this.install_picked(games.to_vec(), window, cx)
                 }))
         });
-        let uninstall = (!removable.is_empty()).then(|| {
+        let uninstall = (!viewer && !removable.is_empty()).then(|| {
             let games = removable.clone();
             Button::new("bulk-uninstall")
                 .small()
@@ -69,7 +70,7 @@ impl LibraryView {
             .into_iter()
             .filter(|f| !f.path.trim().is_empty())
             .collect();
-        let move_to = (folders.len() > 1 && !removable.is_empty()).then(|| {
+        let move_to = (!viewer && folders.len() > 1 && !removable.is_empty()).then(|| {
             let games = removable.clone();
             Button::new("bulk-move")
                 .small()
@@ -99,7 +100,7 @@ impl LibraryView {
                     menu
                 })
         });
-        let remove = (!to_remove.remove.is_empty()).then(|| {
+        let remove = (!viewer && !to_remove.remove.is_empty()).then(|| {
             let plan = to_remove.clone();
             Button::new("bulk-remove")
                 .small()
@@ -115,7 +116,7 @@ impl LibraryView {
                     this.confirm_remove((*plan).clone(), window, cx)
                 }))
         });
-        let steam = (!for_steam.is_empty()).then(|| {
+        let steam = (!viewer && !for_steam.is_empty()).then(|| {
             let games = for_steam.clone();
             Button::new("bulk-steam")
                 .small()
@@ -130,7 +131,7 @@ impl LibraryView {
                     this.add_picked_to_steam(games.to_vec(), window, cx)
                 }))
         });
-        let steam_remove = (!for_steam.is_empty()).then(|| {
+        let steam_remove = (!viewer && !for_steam.is_empty()).then(|| {
             let games = for_steam.clone();
             Button::new("bulk-steam-remove")
                 .debug_selector(|| "bulk-steam-remove".into())

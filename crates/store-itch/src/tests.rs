@@ -545,3 +545,150 @@ async fn syncs_playtime_uploads_offline_queue_and_reads_summaries() {
     assert!(store.is_logged_in());
     assert!(store.sessions_unsupported.load(Ordering::Acquire));
 }
+
+#[tokio::test]
+async fn installs_native_linux_archive_offline_skips_updates_and_keeps_source() {
+    isolate_paths();
+    let f = fixture();
+    let s = &f.store;
+    s.init().await.unwrap();
+    s.login(KEY).await.unwrap();
+    s.refresh(false).await.unwrap();
+
+    let archive_path = f._dir.path().join("downloads/tiny-dungeon-linux.zip");
+    std::fs::create_dir_all(archive_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &archive_path,
+        zip_bytes(&[
+            ("Game/tiny-dungeon.x86_64", b"\x7fELFlinux"),
+            ("Game/data/world.dat", b"assets"),
+        ]),
+    )
+    .unwrap();
+
+    // Point a restarted store at an unreachable API base to prove zero network
+    // traffic occurs during offline installation.
+    let offline_store = ItchStore::with_layout(
+        EventBus::new(),
+        s.settings.clone(),
+        s.layout.clone(),
+        "http://127.0.0.1:1",
+    );
+    offline_store.init().await.unwrap();
+
+    let outcome = offline_store
+        .install(
+            "7",
+            &InstallRequest {
+                path: f.games.clone(),
+                platform: InstallPlatform::Linux,
+                installer: Some(archive_path.clone()),
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(outcome, Outcome::Done);
+
+    let game = offline_store.game("7").unwrap();
+    assert!(game.is_installed);
+    let inst = game.install.as_ref().unwrap();
+    let install_dir = f.games.join("Tiny Dungeon");
+    assert_eq!(inst.platform, InstallPlatform::Linux);
+    assert_eq!(inst.install_path, install_dir.to_string_lossy());
+    assert_eq!(
+        Path::new(&inst.executable),
+        Path::new("Game").join("tiny-dungeon.x86_64")
+    );
+    assert!(install_dir.join("Game/data/world.dat").is_file());
+    assert!(
+        archive_path.is_file(),
+        "original offline archive must remain untouched on disk"
+    );
+
+    // Offline install records upload_id = 0, so update checks skip it cleanly
+    // without falsely prompting an update or touching the unreachable API.
+    assert_eq!(offline_store.record("7").unwrap().upload_id, 0);
+    assert!(offline_store.updatable_games().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn insufficient_free_space_leaves_no_staging_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let games = dir.path().join("Games");
+    std::fs::create_dir_all(&games).unwrap();
+    let server = TestServer::start(move |req| {
+        let p = req.path.split('?').next().unwrap_or("");
+        match p {
+            "/profile" => Resp::json(json!({"user": {"id": 1, "username": "player"}})),
+            "/profile/owned-keys" => Resp::json(json!({
+                "owned_keys": [{
+                    "id": 42,
+                    "game_id": 7,
+                    "game": {
+                        "id": 7,
+                        "title": "Huge Game",
+                        "classification": "game",
+                        "type": "default",
+                        "platforms": {"windows": "all"}
+                    }
+                }]
+            })),
+            "/games/7/uploads" => Resp::json(json!({
+                "uploads": [{
+                    "id": 100,
+                    "filename": "huge.zip",
+                    "platforms": {"windows": "all"},
+                    "size": u64::MAX / 4,
+                    "storage": "hosted",
+                    "type": "default"
+                }]
+            })),
+            _ => Resp::status(404),
+        }
+    });
+    let games_cfg = games.clone();
+    let settings: SettingsFn = Arc::new(move || {
+        Arc::new(AppSettings {
+            itch_io: true,
+            default_install_path: games_cfg.to_string_lossy().into_owned(),
+            ..Default::default()
+        })
+    });
+    let layout = Layout {
+        config: dir.path().join("config"),
+        cache: dir.path().join("cache"),
+    };
+    let store = ItchStore::with_layout(EventBus::new(), settings, layout, &server.base());
+    store.init().await.unwrap();
+    store.login(KEY).await.unwrap();
+    store.refresh(false).await.unwrap();
+
+    let outcome = store
+        .install(
+            "7",
+            &InstallRequest {
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    match outcome {
+        Outcome::Error(msg) => assert!(
+            msg.contains("Not enough free disk space"),
+            "unexpected error: {msg}"
+        ),
+        other => panic!("expected insufficient-space error, got {other:?}"),
+    }
+    assert!(
+        !games.join(".itch-download").exists(),
+        "refused install must not leave .itch-download behind"
+    );
+    assert!(
+        !games.join("Huge Game").exists(),
+        "refused install must not create empty game folder"
+    );
+}

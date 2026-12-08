@@ -135,9 +135,14 @@ impl GamePage {
         }
     }
 
-    pub(super) fn select_media(&mut self, sel: MediaSelection, cx: &mut Context<Self>) {
+    pub(super) fn select_media(
+        &mut self,
+        sel: MediaSelection,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         match sel {
-            MediaSelection::Trailer(ix) => self.select_trailer(ix, cx),
+            MediaSelection::Trailer(ix) => self.select_trailer(ix, window, cx),
             MediaSelection::Screenshot(ix) => {
                 self.pause_trailer(cx);
                 self.media_selection = MediaSelection::Screenshot(ix);
@@ -146,14 +151,19 @@ impl GamePage {
         }
     }
 
-    fn step_media(&mut self, d: isize, cx: &mut Context<Self>) -> bool {
+    fn step_media(
+        &mut self,
+        d: isize,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let tr = self.extra.ready().map_or(0, |e| e.videos.len());
         let sh = self.screenshots().len();
         let cur = self.media_selection.resolve(tr, sh);
         let Some(sel) = cur.and_then(|c| c.step(d, tr, sh)) else {
             return false;
         };
-        self.select_media(sel, cx);
+        self.select_media(sel, window, cx);
         true
     }
 
@@ -186,13 +196,13 @@ impl GamePage {
         let inner = inner.w_full().child(stage).children(rail);
         let card = super::panel(self.ink.panel, cx).p_3().id("game-media-card");
         let card = card.debug_selector(|| "game-media-card".into());
-        let on_key = cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+        let on_key = cx.listener(|this, ev: &KeyDownEvent, window, cx| {
             let d = match ev.keystroke.key.as_str() {
                 "left" => -1,
                 "right" => 1,
                 _ => return,
             };
-            if this.step_media(d, cx) {
+            if this.step_media(d, Some(window), cx) {
                 cx.stop_propagation();
             } else {
                 cx.propagate();
@@ -255,8 +265,8 @@ impl GamePage {
         let nav = |id, ic, key, d| {
             let mut b = Button::new(id).ghost().xsmall().icon(ic);
             b = b.accessibility_label(t(key));
-            b.on_click(cx.listener(move |this, _, _, cx| {
-                this.step_media(d, cx);
+            b.on_click(cx.listener(move |this, _, window, cx| {
+                this.step_media(d, Some(window), cx);
             }))
         };
         let (p_k, n_k) = ("game.screenshots.previous", "game.screenshots.next");
@@ -335,7 +345,7 @@ impl GamePage {
             row = row.cursor_pointer().hover(move |s| s.bg(hov));
             row = row.child(mini.bg(mbg).child(thumb)).child(info);
             let sel_t = MediaSelection::Trailer(ix);
-            let f = cx.listener(move |t, _, _, cx| t.select_media(sel_t, cx));
+            let f = cx.listener(move |t, _, window, cx| t.select_media(sel_t, Some(window), cx));
             tr.push(row.on_click(f).into_any_element());
         }
         let shown = shots.len().min(layout.shot_count);
@@ -370,7 +380,7 @@ impl GamePage {
                 if ex.is_some() {
                     t.open_screenshot(ix, w, cx);
                 } else {
-                    t.select_media(sel_s, cx);
+                    t.select_media(sel_s, Some(w), cx);
                 }
             });
             st.push(tile.on_click(click).into_any_element());

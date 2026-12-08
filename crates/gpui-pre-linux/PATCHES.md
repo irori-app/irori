@@ -30,3 +30,66 @@ Now:
   (and `closed_window` on Wayland), and clear `*gpu_context.borrow_mut() = None`.
 - Reopening a window from the tray recreates the `WgpuContext` on demand in
   `open_window`.
+
+### Vulkan-first `wgpu::Instance` initialization (`src/linux.rs`, `wayland/window.rs`, `x11/window.rs`)
+
+Upstream `WgpuContext::instance` initialized `Backends::VULKAN | Backends::GL`
+upfront, causing Mesa to load EGL/libGL, spawn ~9 GL worker threads, open an
+extra DRM client, and permanently map `libLLVM.so` (~30 MiB) even when Vulkan
+is selected.
+
+Now:
+
+- When `gpu_context` is empty, `try_init_vulkan_gpu_context` attempts to create
+  a `Backends::VULKAN`-only `wgpu::Instance` (carrying the display handle) and
+  `WgpuContext::new` against a temporary probe surface.
+- If Vulkan initialization fails (e.g. systems without Vulkan), it falls back
+  to upstream `WgpuRenderer::new` (`VULKAN | GL`).
+
+### Wayland/X11 protocol leaks, `Suspended` handling, deferred cursor SHM, and minimize VRAM release
+
+- `wayland/window.rs`: store the `WpFractionalScaleV1` proxy returned by
+  `get_fractional_scale` and `.destroy()` it in `WaylandWindow::drop` before
+  destroying `wl_surface`.
+- `wayland/window.rs`: when entering `xdg_toplevel::State::Suspended` (hidden
+  after initial configure), do not request a redraw or leave a frame callback
+  armed; commit `ack_configure`, call `renderer.unconfigure_surface()` to
+  release swapchain and intermediate/MSAA VRAM, and restore via
+  `renderer.replace_surface(...)` on un-suspend (guarding `draw` while
+  unconfigured). `reconfigure_surface` passes `preferred_present_mode: None`
+  (matching `x11/window.rs`) so `WgpuRenderer::replace_surface` preserves the
+  capability-validated present mode from `WgpuRenderer::new()` instead of
+  forcing `PresentMode::Mailbox` unconditionally (which triggers `SIGABRT` in
+  `wgpu` on GL fallback or FIFO-only Wayland surfaces).
+- `x11/window.rs`: on `WindowVisibility::Hidden` (`UnmapNotify` /
+  `FULLY_OBSCURED`), call `renderer.unconfigure_surface()` and restore via
+  `renderer.replace_surface(...)` when visible again.
+- `wayland/client.rs`: always call `token.destroy()` in
+  `xdg_activation_token_v1::Event::Done` even when `get_window` returns `None`.
+- `wayland/cursor.rs` & `wayland/clipboard.rs` & `wayland/client.rs`: defer
+  `CursorTheme::load` when `wp_cursor_shape_manager_v1` is present (including
+  across portal `CursorTheme`/`CursorSize` updates), and clear `loaded_theme`
+  plus `cached_read`/`cached_primary_read` in `drop_window` when
+  `windows.is_empty()`.
+- `x11/window.rs`: destroy the XSync counter (`sync::destroy_counter`) and free
+  custom 32-bit colormaps (`xcb.free_colormap`) on both `X11Window::drop` and
+  `X11WindowState::new` error paths.
+
+### Pass `set_app_identity` identifier as notification icon and `desktop-entry` hint (`src/linux/platform.rs`, `src/linux/system_notifications.rs`)
+
+Upstream `LinuxPlatform::set_app_identity` stored only `name` and dropped
+`identifier`, so `SystemNotificationState::show` sent notifications with an
+empty `app_icon` and no `desktop-entry` hint. Desktop notification servers
+therefore showed no application icon and could not associate notifications with
+the application's `.desktop` entry.
+
+Now:
+
+- `LinuxCommon` (`src/linux/platform.rs`) stores `app_identifier` alongside
+  `app_name` in `set_app_identity` and passes both to
+  `SystemNotificationState::show`.
+- `SystemNotificationState::show` (`src/linux/system_notifications.rs`) sets
+  both `builder.icon(desktop_id)` and
+  `builder.hint(notify_rust::Hint::DesktopEntry(desktop_id.to_owned()))` when
+  a non-empty identifier is configured (stripping a trailing `.desktop` suffix
+  if present).

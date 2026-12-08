@@ -50,7 +50,7 @@ fn windows_path(host: &str) -> String {
 
 /// On Windows the user selects EGL's native Data folder or its Manifests
 /// subfolder. On Wine hosts the selection remains the Wine prefix.
-fn linked_manifests_dir(root: &Path) -> PathBuf {
+pub(crate) fn linked_manifests_dir(root: &Path) -> PathBuf {
     if cfg!(windows) {
         if root
             .file_name()
@@ -66,20 +66,31 @@ fn linked_manifests_dir(root: &Path) -> PathBuf {
 }
 
 /// Remove an install's EGL record (and `.egstore` when its files go).
-pub(crate) fn forget_export(prefix: &Path, installed: &InstalledGame, delete_files: bool) {
+pub(crate) fn forget_export(
+    prefix: &Path,
+    installed: &InstalledGame,
+    delete_files: bool,
+    settings: &irori_core::AppSettings,
+) {
     let pfx = if cfg!(windows) {
         prefix.to_path_buf()
     } else {
-        let Some(pfx) = real_prefix(prefix) else {
-            return;
-        };
-        pfx
+        real_prefix(prefix).unwrap_or_else(|| prefix.to_path_buf())
     };
-    if let Err(e) = egl::delete_item(&linked_manifests_dir(&pfx), &installed.egl_guid) {
+    if !installed.egl_guid.is_empty()
+        && let Err(e) = egl::delete_item(&linked_manifests_dir(&pfx), &installed.egl_guid)
+    {
         tracing::warn!("removing the EGL record of {}: {e:#}", installed.app_name);
     }
-    if delete_files {
-        let _ = std::fs::remove_dir_all(egl::egstore_dir(Path::new(&installed.install_path)));
+    if delete_files && !installed.install_path.is_empty() {
+        let egstore = egl::egstore_dir(Path::new(&installed.install_path));
+        if egstore.exists() {
+            if let Err(e) = irori_core::fs_guard::ensure_deletable(&egstore, settings) {
+                tracing::warn!("refusing to delete {}: {e:#}", egstore.display());
+            } else if let Err(e) = std::fs::remove_dir_all(&egstore) {
+                tracing::warn!("removing {}: {e}", egstore.display());
+            }
+        }
     }
 }
 

@@ -28,7 +28,7 @@ irori import-faugus                              import Faugus Launcher's games 
 irori import-playnite                            import Playnite's games, art and playtime (Windows, read-only)
 irori refresh                                    refresh every library
 irori list [--installed]
-irori list --json                                installed games as JSON, for other tools
+irori list --json [--include-clients]            installed games as JSON, for other tools
 irori info <runner>/<app> [--platform P]
 irori playtime <runner>/<app>
 irori install <runner>/<app> [--path DIR] [--platform windows|linux]
@@ -45,8 +45,10 @@ shortcuts Irori made and backs Steam's file up first.
 
 `irori list --json` prints the games Irori installs and runs itself, for tools that work on a
 game's files or Wine prefix (SCSKiller compiles their shader caches ahead of time with it).
-Steam's games, third-party launchers' games and the ROM library aren't listed: they run through
-their own clients or emulators.
+By default, Steam's games, third-party launchers' games and the ROM library aren't listed: they
+run through their own clients or emulators. Pass `--include-clients` (`irori list --json
+--include-clients`) to also include installed Steam and third-party launcher games for desktop
+launchers, search providers and widgets (their `wine` field is always `null`).
 
 ```json
 {
@@ -70,16 +72,21 @@ their own clients or emulators.
         "bin": "/home/me/.local/share/Steam/compatibilitytools.d/GE-Proton10-1/proton",
         "umu": true,
         "environment": [["DXVK_ASYNC", "1"]]
-      }
+      },
+      "icon": "/home/me/.local/share/irori/icons/legendary-Quail.png",
+      "cover": "/home/me/.cache/irori/images/orig/f8ebf6e202ed59a990ae6254"
     }
   ]
 }
 ```
 
-`wine` is `null` for a game that runs natively. `prefix` is what Irori passes as `WINEPREFIX`, or
-as `STEAM_COMPAT_DATA_PATH` for Proton, whose `drive_c` is then in `pfx/`. `kind` is `wine`,
-`proton`, `crossover` or `toolkit`. Within a `version`, fields are only ever added, so ignore the
-ones you don't know. A game Irori starts gets `IRORI_GAME_ID=<runner>/<app>` in its
+`wine` is `null` for a game that runs natively or through its own client. `prefix` is what Irori
+passes as `WINEPREFIX`, or as `STEAM_COMPAT_DATA_PATH` for Proton, whose `drive_c` is then in
+`pfx/`. `kind` is `wine`, `proton`, `crossover` or `toolkit`. `icon` and `cover` are optional
+absolute paths to existing local image files on disk (omitted when Irori has no local file; no
+network requests are made). `icon` prefers Irori's generated shortcut icon, then the game's icon
+or program icon, then square or cover art. Within a `version`, fields are only ever added, so
+ignore the ones you don't know. A game Irori starts gets `IRORI_GAME_ID=<runner>/<app>` in its
 environment, the same id as `id`.
 
 ## Options for the app

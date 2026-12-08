@@ -170,6 +170,11 @@ impl Clipboard {
         self.current_primary_offer = data_offer;
     }
 
+    pub fn clear_cached_reads(&mut self) {
+        self.cached_read = None;
+        self.cached_primary_read = None;
+    }
+
     pub fn self_mime(&self) -> String {
         self.self_mime.clone()
     }

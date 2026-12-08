@@ -43,26 +43,139 @@ pub struct PlayniteDirs {
 }
 
 impl PlayniteDirs {
-    /// The Playnite whose program the `playnite://` link opens, on Windows.
-    /// `None` elsewhere, or without Playnite.
+    /// The Playnite installation on Windows: URI handler (`HKCU`, `HKLM`),
+    /// Windows Uninstall registry entries, standard `%LOCALAPPDATA%`/`%APPDATA%`
+    /// directories, and common Scoop portable installs. `None` outside Windows.
     pub fn discover() -> Option<Self> {
-        let program = registered_program()?;
+        Self::discover_with(None)
+    }
+
+    /// Like [`discover`](Self::discover), preferring a user-selected custom
+    /// Playnite folder or `games.db` file when provided.
+    pub fn discover_with(custom: Option<&Path>) -> Option<Self> {
+        if let Some(custom) = custom {
+            let appdata = std::env::var_os("APPDATA").map(PathBuf::from);
+            return Self::from_custom(custom, appdata.as_deref());
+        }
+        if !cfg!(windows) {
+            return None;
+        }
         let appdata = std::env::var_os("APPDATA").map(PathBuf::from)?;
-        let dirs = Self::from_program_dir(program.parent()?, &appdata);
-        dirs.library_dir.join("games.db").is_file().then_some(dirs)
+        for program_dir in candidate_program_dirs() {
+            let dirs = Self::from_program_dir(&program_dir, &appdata);
+            if dirs.library_dir.join("games.db").is_file() {
+                return Some(dirs);
+            }
+        }
+        // Standard `%APPDATA%\Playnite` library even when the program folder or
+        // registry keys are missing.
+        let local_program = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .map(|l| l.join("Playnite"))
+            .unwrap_or_else(|| appdata.join("Playnite"));
+        let roaming = Self::from_config_root(&local_program, &appdata.join("Playnite"), &appdata);
+        roaming
+            .library_dir
+            .join("games.db")
+            .is_file()
+            .then_some(roaming)
+    }
+
+    /// Resolve a user-selected Playnite folder or `games.db` file (supports
+    /// portable folders, installed program folders, `%APPDATA%\Playnite`,
+    /// `library/`, or `games.db` directly).
+    pub fn from_custom(path: &Path, appdata: Option<&Path>) -> Option<Self> {
+        if path.is_file() {
+            let is_games_db = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case("games.db"));
+            if !is_games_db {
+                return None;
+            }
+            let library_dir = path.parent()?.to_path_buf();
+            let program_dir = library_dir
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| library_dir.clone());
+            return Some(Self {
+                program_dir,
+                library_dir,
+            });
+        }
+        if !path.is_dir() {
+            return None;
+        }
+        if path.join("games.db").is_file() {
+            let program_dir = path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| path.to_path_buf());
+            return Some(Self {
+                program_dir,
+                library_dir: path.to_path_buf(),
+            });
+        }
+        let fallback_appdata = appdata
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| path.to_path_buf());
+        let dirs = Self::from_program_dir(path, &fallback_appdata);
+        if dirs.library_dir.join("games.db").is_file() {
+            return Some(dirs);
+        }
+        let direct = Self::from_config_root(path, path, &fallback_appdata);
+        direct
+            .library_dir
+            .join("games.db")
+            .is_file()
+            .then_some(direct)
     }
 
     /// The library of the Playnite installed in `program_dir`, with Windows'
     /// roaming application data folder at `appdata`. A copy without its
-    /// uninstaller is portable and keeps its configuration beside itself;
-    /// `DatabasePath` in `config.json` moves the library.
+    /// uninstaller is treated as portable when it keeps its own configuration
+    /// or library beside itself; `DatabasePath` in `config.json` moves the
+    /// library.
     pub fn from_program_dir(program_dir: &Path, appdata: &Path) -> Self {
-        let portable = !program_dir.join("unins000.exe").is_file();
-        let config_root = if portable {
+        let has_uninstaller = program_dir.join("unins000.exe").is_file()
+            || program_dir.join("unins001.exe").is_file();
+        let has_local_data = program_dir.join("config.json").is_file()
+            || program_dir.join("library").join("games.db").is_file();
+        let portable = if has_uninstaller {
+            false
+        } else {
+            has_local_data
+                || (!appdata.join("Playnite").join("config.json").is_file()
+                    && !appdata
+                        .join("Playnite")
+                        .join("library")
+                        .join("games.db")
+                        .is_file())
+        };
+        let primary_root = if portable {
             program_dir.to_path_buf()
         } else {
             appdata.join("Playnite")
         };
+        let primary = Self::from_config_root(program_dir, &primary_root, appdata);
+        if primary.library_dir.join("games.db").is_file() {
+            return primary;
+        }
+        // Fallback to the opposite root if only one of them actually holds games.db.
+        let secondary_root = if portable {
+            appdata.join("Playnite")
+        } else {
+            program_dir.to_path_buf()
+        };
+        let secondary = Self::from_config_root(program_dir, &secondary_root, appdata);
+        if secondary.library_dir.join("games.db").is_file() {
+            secondary
+        } else {
+            primary
+        }
+    }
+
+    fn from_config_root(program_dir: &Path, config_root: &Path, appdata: &Path) -> Self {
         let configured = std::fs::read(config_root.join("config.json"))
             .ok()
             .and_then(|raw| {
@@ -73,8 +186,7 @@ impl PlayniteDirs {
             .filter(|p| !p.trim().is_empty());
         let library_dir = match configured {
             Some(path) => expand_database_path(&path, program_dir, appdata),
-            None if portable => program_dir.join("library"),
-            None => appdata.join("Playnite").join("library"),
+            None => config_root.join("library"),
         };
         Self {
             program_dir: program_dir.to_path_buf(),
@@ -85,16 +197,27 @@ impl PlayniteDirs {
 
 /// Whether Playnite is installed on this computer (Windows only).
 pub fn is_installed() -> bool {
-    cfg!(windows) && PlayniteDirs::discover().is_some()
+    is_installed_with(None)
+}
+
+/// Whether Playnite is available, checking an explicit custom folder first.
+pub fn is_installed_with(custom: Option<&Path>) -> bool {
+    PlayniteDirs::discover_with(custom).is_some()
 }
 
 /// Playnite's `DatabasePath` with its variables expanded, as Playnite
-/// expands it: `{PlayniteDir}`, `%AppData%`, and relative paths against the
-/// program's folder (where Playnite runs).
+/// expands it: `{PlayniteDir}`, `%AppData%`, `%LocalAppData%`,
+/// `%UserProfile%`, and relative paths against the program's folder.
 fn expand_database_path(path: &str, program_dir: &Path, appdata: &Path) -> PathBuf {
     let program = program_dir.to_string_lossy();
     let mut text = replace_ignore_case(path.trim(), "{PlayniteDir}", &program);
     text = replace_ignore_case(&text, "%AppData%", &appdata.to_string_lossy());
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        text = replace_ignore_case(&text, "%LocalAppData%", &local.to_string_lossy());
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        text = replace_ignore_case(&text, "%UserProfile%", &profile.to_string_lossy());
+    }
     if is_absolute_windows(&text) || Path::new(&text).is_absolute() {
         native(&text)
     } else {
@@ -132,21 +255,55 @@ fn native(text: &str) -> PathBuf {
     }
 }
 
-/// The program of the `playnite://` link: the registry's
-/// `HKCU\Software\Classes\Playnite\shell\open\command`, which Playnite
-/// writes as `"<folder>\Playnite.DesktopApp.exe" --uridata "%1"`.
+/// Candidate Playnite program folders on Windows, in priority order:
+/// 1. `HKCU` and `HKLM` `playnite://` URI command registration
+/// 2. Windows Uninstall registry (`Playnite_is1` `InstallLocation`)
+/// 3. Standard `%LOCALAPPDATA%\Playnite` and Scoop portable installs.
 #[cfg(windows)]
-fn registered_program() -> Option<PathBuf> {
-    let key = windows_registry::CURRENT_USER
-        .open(r"Software\Classes\Playnite\shell\open\command")
-        .ok()?;
-    let command = key.get_string("").ok()?;
-    command_program(&command).filter(|p| p.is_file())
+fn candidate_program_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut push = |dir: PathBuf| {
+        if dir.is_dir() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    for root in [
+        windows_registry::CURRENT_USER,
+        windows_registry::LOCAL_MACHINE,
+    ] {
+        if let Ok(key) = root.open(r"Software\Classes\Playnite\shell\open\command")
+            && let Ok(command) = key.get_string("")
+            && let Some(program) = command_program(&command).filter(|p| p.is_file())
+            && let Some(parent) = program.parent()
+        {
+            push(parent.to_path_buf());
+        }
+        for subkey in [
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Playnite_is1",
+            r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Playnite_is1",
+        ] {
+            if let Ok(key) = root.open(subkey)
+                && let Ok(loc) = key.get_string("InstallLocation")
+            {
+                let trimmed = loc.trim().trim_matches('"');
+                if !trimmed.is_empty() {
+                    push(PathBuf::from(trimmed));
+                }
+            }
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        push(PathBuf::from(local).join("Playnite"));
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        push(PathBuf::from(profile).join(r"scoop\apps\playnite\current"));
+    }
+    dirs
 }
 
 #[cfg(not(windows))]
-fn registered_program() -> Option<PathBuf> {
-    None
+fn candidate_program_dirs() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// The program a registry command line starts: its first word, quoted or
@@ -521,15 +678,25 @@ fn install_dir(dirs: &PlayniteDirs, doc: &Document) -> Option<PathBuf> {
         .filter(|p| p.components().count() > 1)
 }
 
-/// A path from a game's data with Playnite's `{PlayniteDir}` expanded;
-/// `None` unless it is then absolute (other variables, such as
-/// `{InstallDir}` or `{EmulatorDir}`, name nothing Irori can follow).
+/// A path from a game's data with Playnite's `{PlayniteDir}` and standard
+/// Windows environment variables expanded; `None` unless it is then absolute
+/// (other variables, such as `{InstallDir}` or `{EmulatorDir}`, name nothing
+/// Irori can follow).
 fn expand_game_path(text: &str, dirs: &PlayniteDirs) -> Option<PathBuf> {
     let text = text.trim().trim_matches('"');
     if text.is_empty() {
         return None;
     }
-    let text = replace_ignore_case(text, "{PlayniteDir}", &dirs.program_dir.to_string_lossy());
+    let mut text = replace_ignore_case(text, "{PlayniteDir}", &dirs.program_dir.to_string_lossy());
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        text = replace_ignore_case(&text, "%AppData%", &appdata.to_string_lossy());
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        text = replace_ignore_case(&text, "%LocalAppData%", &local.to_string_lossy());
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        text = replace_ignore_case(&text, "%UserProfile%", &profile.to_string_lossy());
+    }
     if text.contains('{') {
         return None;
     }

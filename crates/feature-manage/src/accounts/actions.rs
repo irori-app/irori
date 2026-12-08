@@ -12,7 +12,8 @@ use crate::common::{backend_op, notify_error, notify_success};
 use super::AccountsView;
 use super::importers::{self, ExternalLauncher};
 use super::model::{
-    AccountSection, STORE_WIDE, SourceSelection, account_name, classify_card, store_cards,
+    AccountSection, STORE_WIDE, SourceSelection, account_name, classify_card, reordered_after_drop,
+    reordered_after_shift, store_cards, store_priority_rank,
 };
 
 impl AccountsView {
@@ -80,10 +81,17 @@ impl AccountsView {
         if valid {
             return;
         }
+        let priority = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
         let next = self
             .cards
             .iter()
-            .find(|c| classify_card(c) == AccountSection::Connected)
+            .filter(|c| classify_card(c) == AccountSection::Connected)
+            .min_by_key(|c| store_priority_rank(&priority, c.runner))
             .or_else(|| {
                 self.cards
                     .iter()
@@ -109,8 +117,9 @@ impl AccountsView {
     }
 
     pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(importers::probe_all)
+            tokio::task::spawn_blocking(move || importers::probe_all(&paths))
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -125,16 +134,175 @@ impl AccountsView {
         .detach();
     }
 
-    /// Issue #484: toggle `runner` as the primary store for multi-store copy grouping.
-    pub(super) fn toggle_primary_store(&mut self, runner: Runner, cx: &mut Context<Self>) {
-        let current = models(cx).settings.read(cx).app.ui.primary_store;
-        let next = if current == Some(runner) {
-            None
-        } else {
-            Some(runner)
+    /// Pick a custom data folder for an external launcher importer (e.g. a
+    /// portable install or config stored on another disk).
+    pub(super) fn pick_importer_folder(
+        &mut self,
+        launcher: ExternalLauncher,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t_args(
+                "manage.importers.folder_prompt",
+                &[("launcher", launcher.display_name())],
+            )),
+        });
+        let b = backend(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            let validated = b
+                .spawn_blocking(move || launcher.validate_custom_folder(&folder))
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update_in(cx, |this, window, cx| match validated {
+                Some(resolved) => {
+                    let id = launcher.id();
+                    let folder_str = resolved.to_string_lossy().into_owned();
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| {
+                            s.launcher_paths.set_for_id(id, Some(folder_str.clone()));
+                        });
+                    });
+                    notify_success(
+                        t_args(
+                            "manage.importers.folder_saved",
+                            &[("launcher", launcher.display_name())],
+                        ),
+                        window,
+                        cx,
+                    );
+                    this.probe_importers(window, cx);
+                }
+                None => {
+                    notify_error(
+                        t_args(
+                            "manage.importers.folder_invalid",
+                            &[("launcher", launcher.display_name())],
+                        ),
+                        &anyhow::anyhow!(""),
+                        window,
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Clear a custom data folder override for an external launcher, returning
+    /// to automatic detection.
+    pub(super) fn reset_importer_folder(
+        &mut self,
+        launcher: ExternalLauncher,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = launcher.id();
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| {
+                s.launcher_paths.set_for_id(id, None);
+            });
+        });
+        notify_success(
+            t_args(
+                "manage.importers.folder_reset",
+                &[("launcher", launcher.display_name())],
+            ),
+            window,
+            cx,
+        );
+        self.probe_importers(window, cx);
+    }
+
+    fn connected_runners_ordered(&self, priority: &[Runner]) -> Vec<Runner> {
+        let mut connected: Vec<Runner> = self
+            .cards
+            .iter()
+            .filter(|c| classify_card(c) == AccountSection::Connected)
+            .map(|c| c.runner)
+            .collect();
+        connected.sort_by_key(|&r| store_priority_rank(priority, r));
+        connected
+    }
+
+    /// Reorder connected stores after dropping `from` onto `to` in the rail.
+    pub(crate) fn drop_connected_store(
+        &mut self,
+        from: Runner,
+        to: Runner,
+        cx: &mut Context<Self>,
+    ) {
+        let full = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
+        let visible = self.connected_runners_ordered(&full);
+        let Some(next) = reordered_after_drop(&full, &visible, from, to) else {
+            return;
         };
         backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.primary_store = next);
+            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        });
+    }
+
+    /// Shift `runner` by `delta` (`-1` up, `+1` down) among connected stores.
+    pub(super) fn shift_connected_store(
+        &mut self,
+        runner: Runner,
+        delta: isize,
+        cx: &mut Context<Self>,
+    ) {
+        let full = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
+        let visible = self.connected_runners_ordered(&full);
+        let Some(next) = reordered_after_shift(&full, &visible, runner, delta) else {
+            return;
+        };
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        });
+    }
+
+    /// Move `runner` to the top of connected stores (highest copy priority).
+    pub(super) fn move_connected_store_to_top(&mut self, runner: Runner, cx: &mut Context<Self>) {
+        let full = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .effective_store_priority();
+        let visible = self.connected_runners_ordered(&full);
+        let Some(&first) = visible.first() else {
+            return;
+        };
+        let Some(next) = reordered_after_drop(&full, &visible, runner, first) else {
+            return;
+        };
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.set_store_priority(next));
+        });
+    }
+
+    /// Clear custom store priority back to Irori's default order.
+    pub(super) fn reset_store_priority(&mut self, cx: &mut Context<Self>) {
+        backend_op(cx, move |b| {
+            b.settings.update_app(|s| s.ui.reset_store_priority());
         });
     }
 

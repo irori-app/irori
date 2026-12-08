@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -15,9 +15,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas,
-    div, linear_color_stop, linear_gradient, point, px, rems,
+    AnyElement, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas, div,
+    linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::{GameInfo, StatusKind};
 use irori_services::LaunchParams;
@@ -133,20 +133,26 @@ impl GamePage {
         };
         let top_left = top_left.outline().small().rounded(PILL);
         let top_right = self.render_hero_store_pill(game, store, cx);
-        let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let mut primary = div().rounded(PILL);
-        if matches!(action, PrimaryAction::Play)
-            && let Some(tint) = self.art_tint(game, cx)
-        {
-            primary = primary.shadow(vec![BoxShadow {
-                color: tint.opacity(0.42),
-                offset: point(px(0.), px(4.)),
-                blur_radius: px(22.),
-                spread_radius: px(0.),
-                inset: false,
-            }]);
-        }
-        let primary = primary.child(self.render_primary(action, game, false, cx));
+        let primary = self
+            .primary_action(cx)
+            .filter(|a| *a != PrimaryAction::ReadOnly)
+            .map(|action| {
+                let mut primary = div()
+                    .debug_selector(|| "game-primary-action".into())
+                    .rounded(PILL);
+                if matches!(action, PrimaryAction::Play)
+                    && let Some(tint) = self.art_tint(game, cx)
+                {
+                    primary = primary.shadow(vec![BoxShadow {
+                        color: tint.opacity(0.42),
+                        offset: point(px(0.), px(4.)),
+                        blur_radius: px(22.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }]);
+                }
+                primary.child(self.render_primary(action, game, false, cx))
+            });
         let tools = self.render_tools(game, cx);
         let (measure, scroll) = (Rc::clone(&self.header_height), self.scroll.clone());
         let marker = canvas(
@@ -184,7 +190,7 @@ impl GamePage {
             .items_center()
             .gap_2p5()
             .flex_wrap()
-            .child(primary)
+            .children(primary)
             .children(account_pill);
         let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
         id_col = id_col
@@ -296,7 +302,11 @@ impl GamePage {
                     .join(", "),
             ),
         }
-        .filter(|p| !p.is_empty() && game.runner() != irori_core::Runner::Emulation);
+        .filter(|p| {
+            !p.is_empty()
+                && game.runner() != irori_core::Runner::Emulation
+                && !game.runner().is_read_only()
+        });
         let genres = self.shown_genres(game, cx);
         let parts: Vec<String> = date
             .into_iter()
@@ -381,6 +391,46 @@ impl GamePage {
                 el = el.cursor_pointer().hover(move |s| s.bg(hov)).on_click(f);
             }
             out.push(el.into_any_element());
+        }
+        let extra_has_vac = self.extra.ready().is_some_and(|e| e.has_vac);
+        if let Some(reason) = backend(cx).steam_aurelia_vac_fallback(&self.id, extra_has_vac) {
+            let fg = legible(warn, &[ink.panel], TEXT_CONTRAST, cx);
+            let lbl = t("game.hero.aurelia_vac_fallback_badge");
+            let tip = match reason {
+                irori_services::workshop::SteamVacFallback::Vac => {
+                    t("game.hero.aurelia_vac_fallback_tip")
+                }
+                irori_services::workshop::SteamVacFallback::AntiCheat(products) => t_args(
+                    "game.hero.aurelia_anticheat_fallback_tip",
+                    &[("products", &products.join(", "))],
+                ),
+            };
+            let ic = Icon::new(IconName::ShieldCheck)
+                .xsmall()
+                .text_color(fg)
+                .into_any_element();
+            out.push(
+                h_flex()
+                    .id("hero-badge-aurelia-vac-fallback")
+                    .debug_selector(|| "hero-badge-aurelia-vac-fallback".into())
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded(rad)
+                    .bg(ink.panel)
+                    .border_1()
+                    .border_color(warn.opacity(0.45))
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(fg)
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(ic)
+                    .child(lbl)
+                    .into_any_element(),
+            );
         }
         if backend(cx).last_crash_diagnosis(&self.id).is_some() {
             let fg = legible(bad, &[ink.panel], TEXT_CONTRAST, cx);
@@ -649,11 +699,13 @@ impl GamePage {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let action = self.primary_action(cx).unwrap_or(PrimaryAction::Install);
-        let primary = match action {
-            PrimaryAction::Play => self.render_play_pill(false, true, cx),
-            other => self.render_primary(other, game, false, cx),
-        };
+        let primary = self
+            .primary_action(cx)
+            .filter(|a| *a != PrimaryAction::ReadOnly)
+            .map(|action| match action {
+                PrimaryAction::Play => self.render_play_pill(false, true, cx),
+                other => self.render_primary(other, game, false, cx),
+            });
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let th = cx.theme();
@@ -700,7 +752,7 @@ impl GamePage {
         let mut bar = div().id("game-sticky-bar").absolute().top_0();
         bar = bar.left_0().right_0().bg(bg).border_b_1();
         bar = bar.border_color(border).shadow_md();
-        bar = bar.child(inner.child(meta).child(acts.child(primary)));
+        bar = bar.child(inner.child(meta).child(acts.children(primary)));
         irori_ui::motion::drop_in("game-sticky-bar-in", bar, STICKY_DROP_PX)
     }
 
@@ -730,20 +782,30 @@ impl GamePage {
         stacked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if irori_ui::models::viewer_mode(cx) && !matches!(action, PrimaryAction::Stop) {
+            return gpui_kit::Empty.into_any_element();
+        }
         let id = self.id.clone();
         let row: Div = if stacked {
             v_flex().gap_2()
         } else {
-            h_flex().gap_2()
+            h_flex().gap_2().flex_wrap()
         };
         match action {
-            PrimaryAction::Install => row
-                .child(
+            PrimaryAction::Install => {
+                let show_bottle = super::prepare_strip::can_install_in_windows_bottle(
+                    cfg!(target_os = "macos"),
+                    game,
+                    self.extra.ready(),
+                    super::prepare_strip::bottle_is_active(cx),
+                );
+                let bottle_id = id.clone();
+                row.child(
                     Button::new("primary-action")
                         .primary()
                         .large()
                         .icon(IconName::Download)
-                        .label(if id.runner.manages_installs() {
+                        .label(if backend(cx).store_manages_installs(id.runner) {
                             t("game.common.install_ellipsis")
                         } else {
                             t_args(
@@ -753,9 +815,24 @@ impl GamePage {
                         })
                         .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
                 )
-                .into_any_element(),
+                .when(show_bottle, |r| {
+                    r.child(
+                        Button::new("install-in-windows-bottle")
+                            .large()
+                            .outline()
+                            .rounded(PILL)
+                            .icon(IconName::Package)
+                            .label(t("game.hero.install_in_bottle"))
+                            .tooltip(t("game.hero.install_in_bottle.tip"))
+                            .on_click(move |_, window, cx| {
+                                ops::install_in_bottle(&bottle_id, window, cx)
+                            }),
+                    )
+                })
+                .into_any_element()
+            }
             PrimaryAction::Play => row
-                .child(self.render_play_button(stacked, cx))
+                .child(self.render_play_button(stacked, game.browser_url.is_some(), cx))
                 .when(stacked && self.launch_options.len() > 1, |r| {
                     r.child(
                         Select::new(&self.launch_select)
@@ -972,6 +1049,7 @@ impl GamePage {
                         .disabled(true),
                 )
                 .into_any_element(),
+            PrimaryAction::ReadOnly => div().into_any_element(),
         }
     }
 
@@ -1007,128 +1085,8 @@ impl GamePage {
             .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx)))
             .into_any_element()
     }
-
-    /// Play as a split button: launch options (when the store offers
-    /// several), the user's own actions and one-off variants (verbose logs,
-    /// no update check).
-    fn render_play_button(&self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
-        let play = self.render_play_pill(stacked, false, cx);
-        let page = cx.entity();
-        let options = if self.launch_options.len() > 1 {
-            self.launch_options.clone()
-        } else {
-            Vec::new()
-        };
-        let has_actions = !irori_ui::user_actions::list(&self.id, cx).is_empty();
-        if options.is_empty() && !has_actions && !self.id.runner.manages_installs() {
-            return play;
-        }
-        let current = self.selected_option.clone();
-        let emulated = self.id.runner == irori_core::Runner::Emulation;
-        let show_prepare = self.needs_prepare;
-        let id = self.id.clone();
-        let more = Button::new("play-with")
-            .outline()
-            .rounded(PILL)
-            .large()
-            .icon(IconName::ChevronDown)
-            .accessibility_label(t("game.hero.play_with"))
-            .tooltip(t("game.hero.play_with"))
-            .dropdown_menu(move |mut menu, _, cx| {
-                menu = menu.label(t("game.hero.play_with"));
-                if show_prepare {
-                    let i = id.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("game.menu.prepare_first_launch"))
-                                .icon(IconName::Wrench)
-                                .on_click(move |_, window, cx| {
-                                    ops::prepare_game(&i, window, cx).detach();
-                                }),
-                        )
-                        .separator();
-                }
-                for option in &options {
-                    let page = page.clone();
-                    let chosen = option.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(option.label())
-                            .checked(current.as_ref() == Some(option))
-                            .on_click(move |_, window, cx| {
-                                let chosen = chosen.clone();
-                                page.update(cx, |p, cx| p.play(Some(chosen), window, cx));
-                            }),
-                    );
-                }
-                if !options.is_empty() {
-                    menu = menu.separator();
-                }
-                if emulated {
-                    let id = id.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("game.play_with.menu"))
-                                .icon(IconName::Joystick)
-                                .on_click(move |_, window, cx| {
-                                    crate::open_play_with_dialog(id.clone(), window, cx)
-                                }),
-                        )
-                        .separator();
-                }
-                menu = irori_ui::user_actions::menu_items(menu, &id, true, cx).separator();
-                for (label, icon, params) in super::menu::PLAY_VARIANTS {
-                    let page = page.clone();
-                    let option = current.clone();
-                    menu = menu.item(PopupMenuItem::new(t(label)).icon(icon).on_click(
-                        move |_, window, cx| {
-                            let p = params(LaunchParams {
-                                option: option.clone(),
-                                ..Default::default()
-                            });
-                            page.update(cx, |page, cx| page.play_with(p, window, cx));
-                        },
-                    ));
-                }
-                menu
-            });
-        h_flex()
-            .when(stacked, |r| r.w_full())
-            .items_center()
-            .gap_2()
-            .child(play)
-            .child(more)
-            .into_any_element()
-    }
 }
 
-/// Opens the game's own page, from the library's views of it.
-pub(super) fn open_page_button(id: &irori_core::GameId) -> Button {
-    let id = id.clone();
-    Button::new("game-open-page")
-        .ghost()
-        .icon(IconName::Maximize2)
-        .label(t("game.panel.open_page"))
-        .on_click(move |_, _, cx| irori_ui::navigate(irori_ui::Route::Game(id.clone()), cx))
-}
-
-/// Returns to where the page was opened from: the library when that is where
-/// the user came from or there is no history (opened from a link), "Back"
-/// otherwise.
-fn back_button(cx: &App) -> Button {
-    let previous = irori_ui::nav::navigator(cx).read(cx).previous().cloned();
-    let button = Button::new("game-back").ghost().icon(IconName::ArrowLeft);
-    match previous {
-        None => button
-            .label(t("game.page.library"))
-            .tooltip(t("game.page.back_to_library"))
-            .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Library, cx)),
-        Some(route) => button
-            .label(if route == irori_ui::Route::Library {
-                t("game.page.library")
-            } else {
-                t("game.page.back")
-            })
-            .tooltip(t("game.page.back"))
-            .on_click(|_, _, cx| irori_ui::nav::go_back(cx)),
-    }
-}
+mod actions;
+use actions::back_button;
+pub(super) use actions::open_page_button;

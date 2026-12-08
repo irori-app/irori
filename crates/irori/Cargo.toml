@@ -13,10 +13,11 @@ path = "src/main.rs"
 
 [features]
 default = ["mimalloc"]
-mimalloc = ["dep:mimalloc"]
+mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 
 [dependencies]
-mimalloc = { workspace = true, optional = true }
+mimalloc = { workspace = true, features = ["extended"], optional = true }
+libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"], optional = true }
 dirs.workspace = true
 irori-core.workspace = true
 irori-secrets.workspace = true
@@ -36,6 +37,7 @@ irori-steam.workspace = true
 irori-itch.workspace = true
 irori-xbox.workspace = true
 irori-recomp.workspace = true
+irori-psn.workspace = true
 irori-manage.workspace = true
 irori-settings.workspace = true
 irori-bigpicture.workspace = true

@@ -1,5 +1,7 @@
 use super::*;
 use crate::play_status::PlayStatus;
+use crate::userdata::record_seconds;
+use irori_core::game::PlaytimeRecord;
 
 /// Minutes, as milliseconds after a fixed start.
 fn t(minutes: i64) -> Millis {
@@ -1096,4 +1098,47 @@ fn wide_art_web_url_syncs_while_local_path_stays_local() {
         b.data.overrides["gog:2"].art_wide.as_deref(),
         Some("/home/me/local-wide.png")
     );
+}
+
+#[test]
+fn play_count_syncs_monotonically_and_with_playtime_only_scope() {
+    let mut a = Device::new("a");
+    let mut b = Device::new("b");
+    a.data.playtime.insert(
+        "psn:PPSA01341_00".into(),
+        PlaytimeRecord {
+            total_minutes: 630,
+            last_played: Some(rfc(t(10))),
+            play_count: Some(14),
+            ..Default::default()
+        },
+    );
+    b.data.playtime.insert(
+        "psn:PPSA01341_00".into(),
+        PlaytimeRecord {
+            total_minutes: 700,
+            last_played: Some(rfc(t(20))),
+            play_count: Some(19),
+            ..Default::default()
+        },
+    );
+    round(&mut a, &mut b, t(30));
+    assert_eq!(a.data.playtime["psn:PPSA01341_00"].play_count, Some(19));
+    assert_eq!(b.data.playtime["psn:PPSA01341_00"].play_count, Some(19));
+
+    // PlaytimeOnly devices also receive and preserve play_count.
+    let mut deck = Device::new("deck");
+    deck.scope = Scope::PlaytimeOnly;
+    deck.sync(t(40), &[&a]);
+    assert_eq!(deck.data.playtime["psn:PPSA01341_00"].play_count, Some(19));
+
+    // A later higher count on device a propagates back to b without conflicts.
+    a.data
+        .playtime
+        .get_mut("psn:PPSA01341_00")
+        .unwrap()
+        .play_count = Some(25);
+    a.tick(t(50));
+    round(&mut a, &mut b, t(60));
+    assert_eq!(b.data.playtime["psn:PPSA01341_00"].play_count, Some(25));
 }

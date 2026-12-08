@@ -14,6 +14,7 @@ pub(crate) mod quick;
 pub(crate) mod remove;
 mod render_grid;
 mod render_list;
+mod score_fetch;
 pub(crate) mod sort;
 mod tabs_manager;
 mod toolbar;
@@ -61,8 +62,8 @@ use crate::{
     ExtendPageDown, ExtendPageUp, ExtendRight, ExtendUp, FocusSearch, GRID_CONTEXT,
     LIBRARY_CONTEXT, LibraryEvent, NextLibraryView, OpenSelected, PickFocused, RemovePicked,
     SelectAllGames, SelectDown, SelectFirst, SelectLast, SelectLeft, SelectPageDown, SelectPageUp,
-    SelectRight, SelectUp, ShowFocus, ShowGrid, ShowList, ToggleDrawer, ToggleModeGroups,
-    ToggleStatusGroups,
+    SelectRight, SelectUp, ShowFocus, ShowGrid, ShowList, ToggleDrawer, ToggleHiddenGames,
+    ToggleModeGroups, ToggleStatusGroups,
 };
 use irori_ui::art::LruImageCache;
 
@@ -162,6 +163,13 @@ pub struct LibraryView {
     compat_tasks: HashMap<GameId, gpui_kit::Task<()>>,
     /// Last observed offline state for compatibility badge lookups.
     compat_was_offline: bool,
+    /// Active 1-click bulk fetch for provider review scores (cancels on Drop).
+    score_fetch: Option<score_fetch::ScoreFetchGuard>,
+    /// Games already attempted for a provider in this session so missing scores
+    /// do not re-prompt immediately after a fetch completes.
+    score_fetch_attempted: HashSet<(GameId, irori_services::ScoreProvider)>,
+    /// In-flight disk-only local score cache harvest task.
+    score_harvest_task: Option<gpui_kit::Task<()>>,
     /// Whether a game has desktop/app-menu shortcuts, with when it was
     /// checked. Checked when a game is hovered or focused, so its menu can
     /// offer the one shortcut command that applies.
@@ -334,7 +342,7 @@ impl LibraryView {
             ),
         ];
 
-        Self {
+        let mut view = Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
@@ -386,11 +394,16 @@ impl LibraryView {
             compat: crate::compat_badges::CompatQueue::default(),
             compat_tasks: HashMap::new(),
             compat_was_offline: false,
+            score_fetch: None,
+            score_fetch_attempted: HashSet::new(),
+            score_harvest_task: None,
             shortcuts: HashMap::new(),
             shortcut_checks: HashSet::new(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _subscriptions: subscriptions,
-        }
+        };
+        view.on_score_sort_changed(cx);
+        view
     }
 
     /// Current view criteria.
@@ -1343,6 +1356,9 @@ impl Render for LibraryView {
                 cx.listener(|this, _: &ToggleStatusGroups, _, cx| this.toggle_status_groups(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleModeGroups, _, cx| this.toggle_mode_groups(cx)))
+            .on_action(cx.listener(|this, _: &ToggleHiddenGames, window, cx| {
+                crate::toggle_hidden_mode(this.filters.clone(), window, cx)
+            }))
             .when(self.ui_prefs.library_quick_controls, |el| {
                 el.on_action(
                     cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, w, cx| {

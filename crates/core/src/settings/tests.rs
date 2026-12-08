@@ -675,6 +675,7 @@ fn list_columns_defaults_and_round_trip() {
     assert!(cols.last_played);
     assert!(cols.status);
     assert_eq!(cols.compat, cfg!(target_os = "linux"));
+    assert!(!cols.score);
     let ui: UiPrefs = serde_json::from_str("{}").unwrap();
     assert_eq!(ui.library_list_columns, cols);
     assert_eq!(ui.cover_compat_badges, cfg!(target_os = "linux"));
@@ -687,6 +688,7 @@ fn list_columns_defaults_and_round_trip() {
             last_played: true,
             status: false,
             compat: true,
+            score: true,
         },
         ..UiPrefs::default()
     };
@@ -694,6 +696,7 @@ fn list_columns_defaults_and_round_trip() {
     assert_eq!(value["libraryListColumns"]["size"], Value::Bool(true));
     assert_eq!(value["libraryListColumns"]["store"], Value::Bool(false));
     assert_eq!(value["libraryListColumns"]["compat"], Value::Bool(true));
+    assert_eq!(value["libraryListColumns"]["score"], Value::Bool(true));
     assert_eq!(
         value["coverCompatBadges"],
         Value::Bool(!cfg!(target_os = "linux"))
@@ -738,6 +741,25 @@ fn hover_caption_defaults_and_round_trip() {
     let back: UiPrefs = serde_json::from_value(value).unwrap();
     assert_eq!(back.cover_caption, CoverCaption::Hover);
     assert_eq!(back.library_focus_cover_caption, Some(CoverCaption::Title));
+}
+
+#[test]
+fn cover_playtime_defaults_true_and_round_trips() {
+    assert!(UiPrefs::default().cover_playtime);
+    let from_empty: UiPrefs = serde_json::from_str("{}").unwrap();
+    assert!(from_empty.cover_playtime);
+
+    let off = UiPrefs {
+        cover_playtime: false,
+        ..UiPrefs::default()
+    };
+    let value = serde_json::to_value(&off).unwrap();
+    assert_eq!(value["coverPlaytime"], Value::Bool(false));
+    let back: UiPrefs = serde_json::from_value(value).unwrap();
+    assert!(!back.cover_playtime);
+
+    let on: UiPrefs = serde_json::from_str(r#"{"coverPlaytime":true}"#).unwrap();
+    assert!(on.cover_playtime);
 }
 
 #[test]
@@ -890,4 +912,207 @@ fn overlay_chord_remapping_swaps_clears_and_round_trips() {
     let json = serde_json::to_string(&prefs).unwrap();
     let back: OverlayPrefs = serde_json::from_str(&json).unwrap();
     assert_eq!(back, prefs);
+}
+
+#[test]
+fn store_priority_defaults_migrates_primary_store_and_stays_in_sync() {
+    // Default uses Runner::ALL and reports no custom priority.
+    let mut ui = UiPrefs::default();
+    assert!(!ui.has_custom_store_priority());
+    assert_eq!(ui.effective_store_priority(), Runner::ALL.to_vec());
+
+    // Legacy config with primaryStore only migrates it to index 0.
+    let legacy: UiPrefs = serde_json::from_str(r#"{"primaryStore":"steam"}"#).unwrap();
+    assert!(legacy.store_priority.is_empty());
+    assert_eq!(legacy.primary_store, Some(Runner::Steam));
+    assert!(legacy.has_custom_store_priority());
+    let migrated = legacy.effective_store_priority();
+    assert_eq!(migrated.len(), Runner::ALL.len());
+    assert_eq!(migrated[0], Runner::Steam);
+    assert_eq!(migrated[1], Runner::Legendary);
+    assert_eq!(migrated[2], Runner::Gog);
+
+    // Partial storePriority missing primary_store puts primary_store at index 0
+    // and appends remaining runners in Runner::ALL order without duplicates.
+    let mixed: UiPrefs =
+        serde_json::from_str(r#"{"primaryStore":"nile","storePriority":["steam","gog","steam"]}"#)
+            .unwrap();
+    let order = mixed.effective_store_priority();
+    assert_eq!(order.len(), Runner::ALL.len());
+    assert_eq!(
+        &order[..4],
+        &[Runner::Nile, Runner::Steam, Runner::Gog, Runner::Legendary]
+    );
+
+    // set_store_priority normalises order and keeps legacy primary_store at index 0.
+    ui.set_store_priority(vec![Runner::Gog, Runner::Steam]);
+    assert!(ui.has_custom_store_priority());
+    assert_eq!(ui.primary_store, Some(Runner::Gog));
+    assert_eq!(
+        &ui.store_priority[..3],
+        &[Runner::Gog, Runner::Steam, Runner::Legendary]
+    );
+
+    // JSON round-trip uses camelCase `storePriority`.
+    let json = serde_json::to_value(&ui).unwrap();
+    assert_eq!(json["primaryStore"], "gog");
+    assert_eq!(json["storePriority"][0], "gog");
+    assert_eq!(json["storePriority"][1], "steam");
+    assert_eq!(json["storePriority"][2], "legendary");
+    let reloaded: UiPrefs = serde_json::from_value(json).unwrap();
+    assert_eq!(reloaded, ui);
+
+    // Reordering via set_store_priority updates primary_store to index 0.
+    ui.set_store_priority(vec![Runner::Steam, Runner::Gog]);
+    assert_eq!(ui.primary_store, Some(Runner::Steam));
+    assert_eq!(ui.store_priority[0], Runner::Steam);
+    assert_eq!(ui.store_priority[1], Runner::Gog);
+
+    // Setting back to Runner::ALL or calling reset_store_priority clears custom state.
+    ui.set_store_priority(Runner::ALL.to_vec());
+    assert!(!ui.has_custom_store_priority());
+    assert_eq!(ui.primary_store, None);
+    assert!(ui.store_priority.is_empty());
+    assert_eq!(ui.effective_store_priority(), Runner::ALL.to_vec());
+
+    ui.set_store_priority(vec![Runner::Gog]);
+    assert!(ui.has_custom_store_priority());
+    ui.reset_store_priority();
+    assert!(!ui.has_custom_store_priority());
+    assert_eq!(ui.primary_store, None);
+    assert!(ui.store_priority.is_empty());
+}
+
+#[test]
+fn mac_steam_bottle_defaults_and_round_trips() {
+    let default_app = AppSettings::default();
+    assert_eq!(default_app.mac_steam_bottle, None);
+    let default_json = serde_json::to_value(&default_app).unwrap();
+    assert!(default_json.get("iroriMacSteamBottle").is_none());
+
+    let legacy: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(legacy.mac_steam_bottle, None);
+
+    let cfg = MacSteamBottleConfig {
+        kind: MacSteamBottleKind::CrossOver,
+        bottle_name: Some("Steam".into()),
+        prefix_path: PathBuf::from(
+            "/Users/test/Library/Application Support/CrossOver/Bottles/Steam",
+        ),
+        wine_bin: Some(PathBuf::from(
+            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine",
+        )),
+        enabled: true,
+    };
+    assert!(cfg.is_active());
+    assert_eq!(cfg.display_label(), "Steam");
+
+    let app = AppSettings {
+        mac_steam_bottle: Some(cfg.clone()),
+        ..AppSettings::default()
+    };
+    let json = serde_json::to_value(&app).unwrap();
+    assert_eq!(json["iroriMacSteamBottle"]["kind"], "crossOver");
+    assert_eq!(json["iroriMacSteamBottle"]["bottleName"], "Steam");
+    assert_eq!(
+        json["iroriMacSteamBottle"]["prefixPath"],
+        "/Users/test/Library/Application Support/CrossOver/Bottles/Steam"
+    );
+    assert_eq!(json["iroriMacSteamBottle"]["enabled"], true);
+
+    let back: AppSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(back.mac_steam_bottle, Some(cfg));
+
+    // Accepts lowercase alias "crossover" as well.
+    let alias: MacSteamBottleConfig =
+        serde_json::from_str(r#"{"kind":"crossover","prefixPath":"/tmp/b","enabled":false}"#)
+            .unwrap();
+    assert_eq!(alias.kind, MacSteamBottleKind::CrossOver);
+    assert!(!alias.is_active());
+    assert_eq!(alias.display_label(), "b");
+}
+
+#[test]
+fn firewall_mode_defaults_and_round_trips() {
+    let app: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(app.firewall_mode, FirewallMode::Persistent);
+
+    let json = serde_json::to_value(&app).unwrap();
+    assert_eq!(
+        json["iroriFirewallMode"],
+        Value::String("persistent".into())
+    );
+
+    let persistent: FirewallMode = serde_json::from_str(r#""persistent""#).unwrap();
+    assert_eq!(persistent, FirewallMode::Persistent);
+    let temporary: FirewallMode = serde_json::from_str(r#""temporary""#).unwrap();
+    assert_eq!(temporary, FirewallMode::Temporary);
+
+    let custom: AppSettings = serde_json::from_str(r#"{"iroriFirewallMode":"temporary"}"#).unwrap();
+    assert_eq!(custom.firewall_mode, FirewallMode::Temporary);
+    let custom_json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(
+        custom_json["iroriFirewallMode"],
+        Value::String("temporary".into())
+    );
+    let back: AppSettings = serde_json::from_value(custom_json).unwrap();
+    assert_eq!(back.firewall_mode, FirewallMode::Temporary);
+}
+
+#[test]
+fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
+    let mut app: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(app.store_sandbox.is_empty());
+    assert_eq!(
+        app.store_sandbox_for(Runner::Gog),
+        SandboxSettings::default()
+    );
+
+    app.game.sandbox = SandboxSettings {
+        no_network: true,
+        no_home: false,
+    };
+    assert_eq!(app.store_sandbox_for(Runner::Gog), app.game.sandbox);
+
+    let parsed: AppSettings = serde_json::from_str(
+        r#"{
+            "iroriSandbox": {"noNetwork": true, "noHome": false},
+            "iroriStoreSandbox": {
+                "gog": {"noNetwork": false, "noHome": true},
+                "futureStore": {"noNetwork": true, "noHome": true}
+            }
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.store_sandbox_for(Runner::Gog),
+        SandboxSettings {
+            no_network: false,
+            no_home: true,
+        }
+    );
+    assert_eq!(
+        parsed.store_sandbox_for(Runner::Legendary),
+        SandboxSettings {
+            no_network: true,
+            no_home: false,
+        }
+    );
+    assert_eq!(
+        parsed.store_sandbox.get("futureStore").copied(),
+        Some(SandboxSettings {
+            no_network: true,
+            no_home: true,
+        })
+    );
+
+    let serialized = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(serialized["iroriStoreSandbox"]["gog"]["noNetwork"], false);
+    assert_eq!(serialized["iroriStoreSandbox"]["gog"]["noHome"], true);
+    assert_eq!(
+        serialized["iroriStoreSandbox"]["futureStore"]["noNetwork"],
+        true
+    );
+    let back: AppSettings = serde_json::from_value(serialized).unwrap();
+    assert_eq!(back.store_sandbox, parsed.store_sandbox);
 }

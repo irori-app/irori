@@ -13,6 +13,7 @@ fn targets(install: Option<InstallFilter>, favourites: Option<bool>) -> Vec<Stri
         layout: LibraryLayout::Grid,
         install,
         favourites,
+        hidden: None,
         hidden_pin: None,
     };
     Palette::items(
@@ -63,6 +64,7 @@ fn every_category_of_both_kinds_is_offered() {
         layout: LibraryLayout::Grid,
         install: None,
         favourites: None,
+        hidden: None,
         hidden_pin: None,
     };
     Palette::items(
@@ -104,6 +106,7 @@ fn the_hidden_games_pin_is_offered_only_while_unlocked() {
             layout: LibraryLayout::Grid,
             install: None,
             favourites: None,
+            hidden: None,
             hidden_pin,
         };
         Palette::items(
@@ -168,6 +171,7 @@ fn shell_actions_are_offered_in_palette_items() {
         layout: LibraryLayout::Grid,
         install: None,
         favourites: None,
+        hidden: None,
         hidden_pin: None,
     };
     Palette::items(
@@ -774,6 +778,7 @@ fn groupings_by_a_games_facts_are_offered_and_undone() {
             layout: LibraryLayout::Grid,
             install: None,
             favourites: None,
+            hidden: None,
             hidden_pin: None,
         };
         Palette::items(
@@ -816,6 +821,7 @@ fn library_look_palette_entry_is_offered() {
         layout: LibraryLayout::Grid,
         install: None,
         favourites: None,
+        hidden: None,
         hidden_pin: None,
     };
     Palette::items(
@@ -833,4 +839,69 @@ fn library_look_palette_entry_is_offered() {
             .any(|t| matches!(t, PaletteTarget::LibraryLook)),
         "palette should offer Customize library look"
     );
+}
+
+#[test]
+fn hidden_games_filter_commands_offer_the_other_modes() {
+    let offered = |hidden: Option<HiddenMode>| {
+        let mut targets = Vec::new();
+        let library = LibraryCommands {
+            grouped: None,
+            grouped_by_mode: None,
+            grouped_by_genre: None,
+            grouped_by_category: None,
+            grouping: None,
+            categories: &[],
+            views: &[],
+            layout: LibraryLayout::Grid,
+            install: None,
+            favourites: None,
+            hidden,
+            hidden_pin: None,
+        };
+        Palette::items(
+            None,
+            None,
+            library,
+            false,
+            &[],
+            (false, false),
+            &mut targets,
+        );
+        targets
+            .into_iter()
+            .filter_map(|t| match t {
+                PaletteTarget::Hidden(mode) => Some(mode),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(offered(None).is_empty());
+    assert_eq!(
+        offered(Some(HiddenMode::Hide)),
+        [HiddenMode::Show, HiddenMode::Only]
+    );
+    assert_eq!(
+        offered(Some(HiddenMode::Show)),
+        [HiddenMode::Hide, HiddenMode::Only]
+    );
+    assert_eq!(
+        offered(Some(HiddenMode::Only)),
+        [HiddenMode::Show, HiddenMode::Hide]
+    );
+}
+
+#[test]
+fn hidden_games_toggle_has_library_shortcut_in_preview() {
+    let show = preview::shortcut(&PaletteTarget::Hidden(HiddenMode::Show));
+    assert_eq!(
+        show.map(|(_, ctx)| ctx),
+        Some(Some(irori_library::LIBRARY_CONTEXT))
+    );
+    let hide = preview::shortcut(&PaletteTarget::Hidden(HiddenMode::Hide));
+    assert_eq!(
+        hide.map(|(_, ctx)| ctx),
+        Some(Some(irori_library::LIBRARY_CONTEXT))
+    );
+    assert!(preview::shortcut(&PaletteTarget::Hidden(HiddenMode::Only)).is_none());
 }

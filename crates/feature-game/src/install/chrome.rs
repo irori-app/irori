@@ -49,6 +49,7 @@ pub(super) fn protondb_tone(tier: &str) -> CompatBadgeTone {
 /// badges, ambient art tint, close button and live 3-metric storage summary.
 pub(super) struct InstallHeader {
     sheet: Entity<InstallSheet>,
+    images: Entity<irori_ui::art::LruImageCache>,
     _observe: Vec<Subscription>,
 }
 
@@ -61,6 +62,7 @@ impl InstallHeader {
         ];
         Self {
             sheet,
+            images: irori_ui::art::LruImageCache::new(8, cx),
             _observe: observe,
         }
     }
@@ -339,6 +341,7 @@ impl Render for InstallHeader {
         };
 
         div()
+            .image_cache(self.images.clone())
             .id("install-header")
             .debug_selector(|| "install-header".into())
             .relative()

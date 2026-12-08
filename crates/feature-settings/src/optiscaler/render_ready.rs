@@ -294,36 +294,48 @@ impl OptiscalerPanel {
             );
 
         // Card 2: Upscaler
-        let spoof_dxgi_group = ButtonGroup::new("optiscaler-spoof-dxgi")
-            .outline()
-            .xsmall()
-            .child(
-                Button::new("optiscaler-spoof-dxgi-auto")
-                    .label(self.labels.tri_auto.clone())
-                    .disabled(busy)
-                    .selected(self.config.spoof_dxgi.is_none()),
-            )
-            .child(
-                Button::new("optiscaler-spoof-dxgi-on")
-                    .label(self.labels.tri_on.clone())
-                    .disabled(busy)
-                    .selected(self.config.spoof_dxgi == Some(true)),
-            )
-            .child(
-                Button::new("optiscaler-spoof-dxgi-off")
-                    .label(self.labels.tri_off.clone())
-                    .disabled(busy)
-                    .selected(self.config.spoof_dxgi == Some(false)),
-            )
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                this.config.spoof_dxgi = match clicked.first().copied() {
-                    Some(1) => Some(true),
-                    Some(2) => Some(false),
-                    _ => None,
-                };
-                this.config_initialized = true;
-                cx.notify();
-            }));
+        let spoof_dxgi_group = capsule_choice(
+            [
+                SegmentedOption {
+                    id: ElementId::Name("optiscaler-spoof-dxgi-auto".into()),
+                    debug_id: "optiscaler-spoof-dxgi-auto".into(),
+                    label: self.labels.tri_auto.clone(),
+                    tooltip: None,
+                    selected: self.config.spoof_dxgi.is_none(),
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.config.spoof_dxgi = None;
+                        this.config_initialized = true;
+                        cx.notify();
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("optiscaler-spoof-dxgi-on".into()),
+                    debug_id: "optiscaler-spoof-dxgi-on".into(),
+                    label: self.labels.tri_on.clone(),
+                    tooltip: None,
+                    selected: self.config.spoof_dxgi == Some(true),
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.config.spoof_dxgi = Some(true);
+                        this.config_initialized = true;
+                        cx.notify();
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("optiscaler-spoof-dxgi-off".into()),
+                    debug_id: "optiscaler-spoof-dxgi-off".into(),
+                    label: self.labels.tri_off.clone(),
+                    tooltip: None,
+                    selected: self.config.spoof_dxgi == Some(false),
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.config.spoof_dxgi = Some(false);
+                        this.config_initialized = true;
+                        cx.notify();
+                    })),
+                },
+            ],
+            busy,
+            cx,
+        );
 
         let upscaler_body = v_flex()
             .w_full()
@@ -410,36 +422,48 @@ impl OptiscalerPanel {
             });
 
         // Card 3: Frame generation
-        let streamline_group = ButtonGroup::new("optiscaler-streamline-spoofing")
-            .outline()
-            .xsmall()
-            .child(
-                Button::new("optiscaler-streamline-auto")
-                    .label(self.labels.tri_auto.clone())
-                    .disabled(busy)
-                    .selected(self.config.streamline_spoofing.is_none()),
-            )
-            .child(
-                Button::new("optiscaler-streamline-on")
-                    .label(self.labels.tri_on.clone())
-                    .disabled(busy)
-                    .selected(self.config.streamline_spoofing == Some(true)),
-            )
-            .child(
-                Button::new("optiscaler-streamline-off")
-                    .label(self.labels.tri_off.clone())
-                    .disabled(busy)
-                    .selected(self.config.streamline_spoofing == Some(false)),
-            )
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                this.config.streamline_spoofing = match clicked.first().copied() {
-                    Some(1) => Some(true),
-                    Some(2) => Some(false),
-                    _ => None,
-                };
-                this.config_initialized = true;
-                cx.notify();
-            }));
+        let streamline_group = capsule_choice(
+            [
+                SegmentedOption {
+                    id: ElementId::Name("optiscaler-streamline-auto".into()),
+                    debug_id: "optiscaler-streamline-auto".into(),
+                    label: self.labels.tri_auto.clone(),
+                    tooltip: None,
+                    selected: self.config.streamline_spoofing.is_none(),
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.config.streamline_spoofing = None;
+                        this.config_initialized = true;
+                        cx.notify();
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("optiscaler-streamline-on".into()),
+                    debug_id: "optiscaler-streamline-on".into(),
+                    label: self.labels.tri_on.clone(),
+                    tooltip: None,
+                    selected: self.config.streamline_spoofing == Some(true),
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.config.streamline_spoofing = Some(true);
+                        this.config_initialized = true;
+                        cx.notify();
+                    })),
+                },
+                SegmentedOption {
+                    id: ElementId::Name("optiscaler-streamline-off".into()),
+                    debug_id: "optiscaler-streamline-off".into(),
+                    label: self.labels.tri_off.clone(),
+                    tooltip: None,
+                    selected: self.config.streamline_spoofing == Some(false),
+                    on_click: Box::new(cx.listener(|this, _, _, cx| {
+                        this.config.streamline_spoofing = Some(false);
+                        this.config_initialized = true;
+                        cx.notify();
+                    })),
+                },
+            ],
+            busy,
+            cx,
+        );
 
         let framegen_body = v_flex()
             .w_full()
@@ -522,7 +546,8 @@ impl OptiscalerPanel {
                 self.labels.card_framegen.clone(),
                 framegen_body,
                 cx,
-            ));
+            ))
+            .child(self.render_latency_card(busy, cx));
 
         // Footer card: Game program & folder
         let target_folder = self.target_dir(status, cx);
@@ -531,6 +556,7 @@ impl OptiscalerPanel {
             Button::new("optiscaler-open-folder")
                 .ghost()
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::FolderOpen)
                 .label(self.labels.open_folder.clone())
                 .disabled(folder.is_none())
@@ -540,6 +566,16 @@ impl OptiscalerPanel {
                     }
                 })
         };
+        let open_ini_btn = status.manifest.as_ref().map(|m| {
+            let ini = m.dir.join("OptiScaler.ini");
+            Button::new("optiscaler-open-ini")
+                .ghost()
+                .small()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::FileText)
+                .label(t("settings.optiscaler.open_ini"))
+                .on_click(move |_, _, cx| cx.open_with_system(&ini))
+        });
         let target_card = group_panel(cx).child(field_row(
             RowState {
                 label: self.labels.target_label.clone(),
@@ -553,6 +589,7 @@ impl OptiscalerPanel {
                     Button::new("optiscaler-choose")
                         .outline()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .label(self.labels.choose_program.clone())
                         .disabled(busy)
                         .on_click(
@@ -560,6 +597,7 @@ impl OptiscalerPanel {
                         ),
                 )
                 .child(open_folder_btn)
+                .children(open_ini_btn)
                 .into_any_element(),
             cx,
         ));
@@ -610,6 +648,7 @@ impl Render for OptiscalerPanel {
                     let retry = Button::new("optiscaler-retry")
                         .outline()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .label(self.labels.try_again.clone())
                         .on_click(cx.listener(|this, _, window, cx| this.reload(window, cx)))
                         .into_any_element();

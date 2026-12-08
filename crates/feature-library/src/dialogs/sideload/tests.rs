@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use irori_core::{EnvVar, GameInfo, Runner};
-use irori_sideload::SideloadPlatform;
+use irori_core::{EnvVar, GameInfo, GameMode, GameOverrides, Runner};
+use irori_sideload::{SideloadApp, SideloadPlatform};
 
 use super::helpers::*;
 use super::openers::{dropped_app, rom_as_app};
@@ -157,4 +157,302 @@ fn double_flash_curve_peaks_twice_and_settles_at_zero() {
     assert!(double_flash_strength(0.5) < 0.01);
     assert!((double_flash_strength(0.75) - 1.0).abs() < 1e-5);
     assert!(double_flash_strength(1.0) < 0.01);
+}
+
+#[test]
+fn effective_sideload_art_prefers_overrides_over_store_values() {
+    let existing = SideloadApp {
+        cover_art: Some("/store/cover.png".into()),
+        background_art: Some("/store/bg.png".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_sideload_art(&existing, None),
+        (
+            Some("/store/cover.png".into()),
+            Some("/store/bg.png".into())
+        )
+    );
+
+    let overrides = GameOverrides {
+        art_cover: Some("https://cdn.example/new-cover.png".into()),
+        art_background: Some("   ".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        effective_sideload_art(&existing, Some(&overrides)),
+        (
+            Some("https://cdn.example/new-cover.png".into()),
+            Some("/store/bg.png".into())
+        )
+    );
+}
+
+#[test]
+fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrides() {
+    let mut overrides = GameOverrides {
+        art_cover: Some("/old/override-cover.png".into()),
+        art_background: Some("/old/override-bg.png".into()),
+        art_wide: Some("/keep/wide.png".into()),
+        art_logo: Some("/keep/logo.png".into()),
+        game_modes: Some(vec![GameMode::Single]),
+        ..Default::default()
+    };
+
+    assert!(sync_saved_sideload_overrides(
+        &mut overrides,
+        Some(vec![GameMode::Single])
+    ));
+    assert_eq!(overrides.art_cover, None);
+    assert_eq!(overrides.art_background, None);
+    assert_eq!(overrides.art_wide.as_deref(), Some("/keep/wide.png"));
+    assert_eq!(overrides.art_logo.as_deref(), Some("/keep/logo.png"));
+    assert_eq!(overrides.game_modes, Some(vec![GameMode::Single]));
+
+    // Calling again with identical state reports no changes.
+    assert!(!sync_saved_sideload_overrides(
+        &mut overrides,
+        Some(vec![GameMode::Single])
+    ));
+}
+
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new(tag: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("irori-sideload-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn portable_exe_detector_picks_main_exe_and_skips_redistributables() {
+    use super::prefix::{PortableExeMatch, detect_portable_executable};
+
+    let dir = TestDir::new("redist");
+    let root = dir.path();
+    let touch = |rel: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"MZ").unwrap();
+        p
+    };
+
+    // Only ignored installers/uninstallers/redistributables -> None.
+    touch("unins000.exe");
+    touch("vcredist_x64.exe");
+    touch("vc_redist.x86.exe");
+    touch("DXSETUP.exe");
+    touch("setup.exe");
+    touch("dotNetFx40_Full_x86_x64.exe");
+    touch("DirectX_Redist.exe");
+    touch("_CommonRedist/vcredist/2019/VC_redist.x64.exe");
+    assert_eq!(
+        detect_portable_executable(root, "Hollow Knight"),
+        PortableExeMatch::None
+    );
+
+    // Adding the real game exe picks it cleanly despite all redistributables.
+    let game = touch("HollowKnight.exe");
+    assert_eq!(
+        detect_portable_executable(root, "Hollow Knight"),
+        PortableExeMatch::Found(game.clone())
+    );
+
+    // A secondary config tool does not make the main game exe ambiguous.
+    touch("HollowKnightConfig.exe");
+    assert_eq!(
+        detect_portable_executable(root, "Hollow Knight"),
+        PortableExeMatch::Found(game)
+    );
+}
+
+#[test]
+fn portable_exe_detector_uses_title_match_and_flags_ambiguous_multi_exe() {
+    use super::prefix::{PortableExeMatch, detect_portable_executable};
+
+    let dir = TestDir::new("ambiguous");
+    let root = dir.path();
+    let touch = |rel: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, b"MZ").unwrap();
+        p
+    };
+
+    let main_exe = touch("ChronoTrigger.exe");
+    let bonus_exe = touch("BonusArtViewer.exe");
+
+    // Unique exact title match wins automatically.
+    assert_eq!(
+        detect_portable_executable(root, "Chrono Trigger"),
+        PortableExeMatch::Found(main_exe.clone())
+    );
+
+    // When neither exe uniquely matches the title, report Ambiguous so the UI opens the picker.
+    assert_eq!(
+        detect_portable_executable(root, "Retro Collection"),
+        PortableExeMatch::Ambiguous(vec![bonus_exe, main_exe])
+    );
+}
+
+#[test]
+fn sideload_sandbox_inherits_store_default_without_writing_override() {
+    use super::sandbox::plan_sideload_sandbox_override;
+    use irori_core::SandboxSettings;
+
+    let store_default = SandboxSettings {
+        no_network: true,
+        no_home: false,
+    };
+
+    // Unchanged from store default on initial add -> no per-game override written.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            store_default,
+            store_default,
+            false,
+            true,
+        ),
+        None
+    );
+
+    // Explicitly toggling both flags off when store default enables both writes a `false` override.
+    let store_all_on = SandboxSettings {
+        no_network: true,
+        no_home: true,
+    };
+    let explicit_off = SandboxSettings {
+        no_network: false,
+        no_home: false,
+    };
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            explicit_off,
+            store_all_on,
+            false,
+            true,
+        ),
+        Some(Some(explicit_off))
+    );
+    // Keeping the explicit `false` override unchanged on edit preserves `Some(explicit_off)`.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            explicit_off,
+            store_all_on,
+            true,
+            true,
+        ),
+        Some(Some(explicit_off))
+    );
+    // Explicitly toggling `no_network` off when store default enables it writes `false` override.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            explicit_off,
+            store_default,
+            false,
+            true,
+        ),
+        Some(Some(explicit_off))
+    );
+
+    // Editing a previously customized game and resetting back to store default clears override.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            store_default,
+            store_default,
+            true,
+            true,
+        ),
+        Some(None)
+    );
+
+    // Browser platform does not persist a sandbox override (clears stale override on edit).
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Browser,
+            SandboxSettings {
+                no_network: true,
+                no_home: true,
+            },
+            store_default,
+            false,
+            true,
+        ),
+        None
+    );
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Browser,
+            SandboxSettings::default(),
+            store_default,
+            true,
+            true,
+        ),
+        Some(None)
+    );
+
+    // Unsupported host platform does not write an override.
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Linux,
+            explicit_off,
+            store_default,
+            false,
+            false,
+        ),
+        None
+    );
+}
+
+#[test]
+fn editing_unoverridden_sideload_game_inherits_store_sandbox_default() {
+    use super::sandbox::{initial_sideload_sandbox, plan_sideload_sandbox_override};
+    use irori_core::SandboxSettings;
+
+    let store_default = SandboxSettings {
+        no_network: true,
+        no_home: false,
+    };
+    let stale_global = SandboxSettings::default();
+
+    // Editing an un-overridden sideload game inherits `store_default` even if
+    // the raw game config lacks an `iroriSandbox` entry.
+    let initial = initial_sideload_sandbox(false, stale_global, store_default);
+    assert_eq!(initial, store_default);
+    assert_eq!(
+        plan_sideload_sandbox_override(
+            SideloadPlatform::Windows,
+            initial,
+            store_default,
+            false,
+            true,
+        ),
+        None
+    );
+
+    // An explicitly overridden sideload game preserves its explicit `false` flags.
+    let initial_override = initial_sideload_sandbox(true, stale_global, store_default);
+    assert_eq!(initial_override, stale_global);
 }

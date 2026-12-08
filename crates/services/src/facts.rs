@@ -61,6 +61,19 @@ impl FactsService {
         }
     }
 
+    /// Whether [`Self::complete`] would modify `game`.
+    pub fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
+        if game.release_date.is_some() && game.rating.is_some() {
+            return false;
+        }
+        let known = self.known.read();
+        let Some(facts) = known.get(key) else {
+            return false;
+        };
+        (game.release_date.is_none() && facts.release_date.is_some())
+            || (game.rating.is_none() && facts.rating.is_some())
+    }
+
     /// Fill in a game's missing release date and score from what is known.
     pub fn complete(&self, game: &mut GameInfo) {
         let known = self.known.read();

@@ -47,7 +47,6 @@ use tokio::io::AsyncWriteExt as _;
 
 use crate::cache::TimedCache;
 use crate::install_info::BuildSummary;
-use crate::metadata::CatalogEntry;
 use crate::state::{InstalledGame, InstalledMap, Layout, real_prefix, remove_quietly};
 
 pub(crate) use prepare::FirstLaunchInputs;
@@ -59,6 +58,8 @@ const SEVEN_DAYS: Duration = Duration::from_secs(7 * 24 * 3600);
 const STATUS_TTL: Duration = Duration::from_secs(60);
 /// Manifests fetched for the install dialog are reused by the install.
 const BUILD_TTL: Duration = Duration::from_secs(10 * 60);
+/// Maximum number of parsed manifests kept in memory at once.
+const MAX_CACHED_BUILDS: usize = 8;
 const SETUP_MARKER: &str = ".irori-legendary-setup.json";
 const EA_INSTALLER: (&str, &str) = (
     "EAappInstaller.exe",
@@ -82,34 +83,35 @@ pub(crate) struct FetchedBuild {
     pub manifest: Manifest,
 }
 
+/// Cached manifest entry with fetch time (TTL) and last-use time (LRU).
+struct CachedBuild {
+    fetched_at: Instant,
+    last_used: Instant,
+    build: Arc<FetchedBuild>,
+}
+
 #[derive(Default)]
 struct State {
     records: HashMap<String, Arc<GameRecord>>,
-    catalog: HashMap<String, Arc<CatalogEntry>>,
     installed: InstalledMap,
     games: HashMap<String, Arc<GameInfo>>,
 }
 
 impl State {
     fn set_records(&mut self, list: Vec<Arc<GameRecord>>) {
-        self.catalog = list
-            .iter()
-            .filter_map(|r| metadata::entry_of(r))
-            .map(|e| (e.game.app_name.clone(), Arc::new(e)))
-            .collect();
         self.records = list.into_iter().map(|r| (r.app_name.clone(), r)).collect();
     }
 
-    /// Publish fresh `GameInfo`s from the catalogue and install state.
+    /// Publish fresh `GameInfo`s directly from the typed records and install state.
     fn recompose(&mut self) {
         let owned: HashSet<String> = self.records.keys().cloned().collect();
         let assets = metadata::assets_of(self.records.values().map(|r| r.as_ref()));
         self.games = self
-            .catalog
+            .records
             .iter()
-            .map(|(k, e)| {
-                let g = metadata::compose(e, &self.installed, &owned, &assets);
-                (k.clone(), Arc::new(g))
+            .filter_map(|(k, rec)| {
+                let g = metadata::compose_record(rec, &self.installed, &owned, &assets)?;
+                Some((k.clone(), Arc::new(g)))
             })
             .collect();
     }
@@ -133,7 +135,7 @@ pub struct EpicStore {
     overrides: TimedCache,
     umu: TimedCache,
     achievement_cache: irori_core::achievement_cache::AchievementCache,
-    builds: Mutex<HashMap<String, (Instant, Arc<FetchedBuild>)>>,
+    builds: Mutex<HashMap<String, CachedBuild>>,
     service_status: Mutex<Option<(Instant, bool)>>,
     list_lock: tokio::sync::Mutex<()>,
     /// Serialises read-modify-write of the install records.
@@ -495,13 +497,16 @@ impl EpicStore {
         }
     }
 
-    /// The current build of `app` on `platform` (cached briefly).
+    /// The current build of `app` on `platform` (cached briefly, bounded by TTL and LRU).
     async fn fetch_build(&self, app: &str, platform: &str) -> Result<Arc<FetchedBuild>> {
         let key = format!("{app}:{platform}");
-        if let Some((at, b)) = self.builds.lock().get(&key)
-            && at.elapsed() < BUILD_TTL
         {
-            return Ok(b.clone());
+            let mut builds = self.builds.lock();
+            builds.retain(|_, entry| entry.fetched_at.elapsed() < BUILD_TTL);
+            if let Some(entry) = builds.get_mut(&key) {
+                entry.last_used = Instant::now();
+                return Ok(Arc::clone(&entry.build));
+            }
         }
         let record = self.require_record(app)?;
         let asset = record
@@ -521,16 +526,39 @@ impl EpicStore {
             .await?;
         let bytes = client.download_manifest(&info).await?;
         let secrets = info.secrets.clone();
-        let parse_bytes = bytes.clone();
-        let manifest = Self::blocking(move || Manifest::parse(&parse_bytes, &secrets)).await??;
+        let (bytes, manifest) = Self::blocking(move || {
+            let manifest = Manifest::parse(&bytes, &secrets)?;
+            Ok::<_, anyhow::Error>((bytes, manifest))
+        })
+        .await??;
         let build = Arc::new(FetchedBuild {
             info,
             bytes,
             manifest,
         });
-        self.builds
-            .lock()
-            .insert(key, (Instant::now(), build.clone()));
+        let now = Instant::now();
+        let mut builds = self.builds.lock();
+        builds.retain(|_, entry| entry.fetched_at.elapsed() < BUILD_TTL);
+        while builds.len() >= MAX_CACHED_BUILDS {
+            let oldest = builds
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(k, _)| k.clone());
+            match oldest {
+                Some(k) => {
+                    builds.remove(&k);
+                }
+                None => break,
+            }
+        }
+        builds.insert(
+            key,
+            CachedBuild {
+                fetched_at: now,
+                last_used: now,
+                build: Arc::clone(&build),
+            },
+        );
         Ok(build)
     }
 
@@ -783,20 +811,32 @@ impl EpicStore {
         if installed.install_path.is_empty() || !dir.is_dir() {
             return Ok(());
         }
+        let settings = (self.settings)();
         let Some(manifest) = self.installed_manifest(installed).await else {
             if installed.is_dlc {
                 // A DLC shares its game's folder: never delete it wholesale.
                 tracing::warn!("no manifest for {}; leaving its files", installed.app_name);
                 return Ok(());
             }
-            irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
+            irori_core::fs_guard::ensure_deletable(&dir, &settings)?;
             return tokio::fs::remove_dir_all(&dir)
                 .await
                 .with_context(|| format!("Could not delete {}", dir.display()));
         };
         let tags = installed.install_tags.clone();
         let keep_root = installed.is_dlc;
-        Self::blocking(move || deploy::delete_listed(&dir, &manifest, &tags, keep_root)).await?
+        Self::blocking(move || {
+            if !keep_root {
+                let egstore = irori_epic_api::egl::egstore_dir(&dir);
+                if egstore.exists() {
+                    irori_core::fs_guard::ensure_deletable(&egstore, &settings)?;
+                    std::fs::remove_dir_all(&egstore)
+                        .with_context(|| format!("Could not delete {}", egstore.display()))?;
+                }
+            }
+            deploy::delete_listed(&dir, &manifest, &tags, keep_root)
+        })
+        .await?
     }
 }
 
@@ -1138,7 +1178,13 @@ impl Store for EpicStore {
         if !installed.egl_guid.is_empty()
             && let Some(prefix) = self.egl_prefix()
         {
-            egl_sync::forget_export(&prefix, &installed, args.delete_files);
+            let entry = installed.clone();
+            let delete_files = args.delete_files;
+            let settings = (self.settings)();
+            Self::blocking(move || {
+                egl_sync::forget_export(&prefix, &entry, delete_files, &settings)
+            })
+            .await?;
         }
         if args.delete_files {
             self.delete_install_files(&installed)

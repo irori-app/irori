@@ -369,14 +369,16 @@ pub enum Sort {
     RecentlyPlayed,
     MostPlayed,
     RecentlyAdded,
+    RecentActivity,
 }
 
 impl Sort {
-    pub const ALL: [Sort; 4] = [
+    pub const ALL: [Sort; 5] = [
         Sort::Title,
         Sort::RecentlyPlayed,
         Sort::MostPlayed,
         Sort::RecentlyAdded,
+        Sort::RecentActivity,
     ];
 
     pub fn label(self) -> SharedString {
@@ -385,6 +387,7 @@ impl Sort {
             Sort::RecentlyPlayed => "bigpicture.sort.recent",
             Sort::MostPlayed => "bigpicture.sort.most_played",
             Sort::RecentlyAdded => "bigpicture.sort.added",
+            Sort::RecentActivity => "bigpicture.sort.recent_activity",
         })
     }
 }
@@ -575,6 +578,14 @@ pub fn library_games(
             };
             added(b).cmp(&added(a)).then_with(|| by_title(a, b))
         }),
+        Sort::RecentActivity => games.sort_by_cached_key(|g| {
+            let activity = irori_services::recent_activity(
+                g.last_activity.as_deref(),
+                played(g).and_then(|p| p.last_played.as_deref()),
+                g.date_added.as_deref(),
+            );
+            (Reverse(activity), sort_key(g))
+        }),
     }
     games
 }
@@ -607,6 +618,8 @@ pub struct GameState {
     pub needs_prepare: bool,
     /// Another launcher (Steam) installs and removes it.
     pub external: bool,
+    /// Read-only source (PlayStation Network): no install, launch, or game settings.
+    pub read_only: bool,
 }
 
 /// A command that runs through the backend.
@@ -818,6 +831,9 @@ pub fn page_rows(
     mods_count: usize,
     mods_expanded: bool,
 ) -> Vec<PageRow> {
+    if state.read_only {
+        return vec![PageRow::Favourite, PageRow::Hidden];
+    }
     let main = main_action(state);
     let mut out = vec![PageRow::Action(main)];
     if state.playing {
@@ -891,6 +907,9 @@ pub fn click_acts(click_count: usize) -> bool {
 /// under the mouse, and Alt): Play or Install when it can run now. Anything
 /// else (Stop, a download, a busy game) is left to the page.
 pub fn cover_action(state: GameState) -> Option<GameAction> {
+    if state.read_only {
+        return None;
+    }
     let main = main_action(state);
     (matches!(main, GameAction::Play | GameAction::Install)
         && disabled_reason(main, state).is_none())

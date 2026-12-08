@@ -2872,6 +2872,112 @@ fn sideload_dialog_renders_split_preview_and_collapsible_sections(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_rename(
+    cx: &mut TestAppContext,
+) {
+    if irori_core::HostPlatform::current() == irori_core::HostPlatform::Windows {
+        return;
+    }
+    let _backend = start(cx);
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(960.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| SideloadDialog::with_app(None, None, window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Portable Quest", window, cx);
+            d.toggle_compat_for_test(true, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+
+    // Before creation, Compatibility -> Prefix exposes the Create prefix button.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("sideload-create-prefix").is_some(),
+            "Compatibility -> Prefix section must render the Create prefix button"
+        );
+        assert!(vcx.debug_bounds("sideload-prefix-ready").is_none());
+    }
+
+    // Applying a created prefix switches to the 1-click Open folder and Find executable actions.
+    let root = std::env::temp_dir().join(format!("irori-prefix-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let prefix = root.join("Prefixes/Portable Quest");
+    let drive_c = prefix.join("drive_c");
+    let games_dir = drive_c.join("Games/Portable Quest");
+    std::fs::create_dir_all(&games_dir).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root);
+    let created = irori_runtime::CreatedPrefix {
+        prefix: prefix.clone(),
+        drive_c,
+        games_dir,
+        newly_initialized: true,
+    };
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| d.apply_created_prefix(created, window, cx));
+    })
+    .unwrap();
+    draw(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("sideload-prefix-ready").is_some());
+        assert!(vcx.debug_bounds("sideload-prefix-open-folder").is_some());
+        assert!(vcx.debug_bounds("sideload-prefix-find-exe").is_some());
+    }
+
+    // Renaming the title before saving must keep the frozen created prefix unchanged.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Portable Quest Remastered", window, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+
+    cx.update(|cx| {
+        let d = dialog.read(cx);
+        let setup = d
+            .wine_setup_for_test(cx)
+            .expect("Windows sideload app should have wine setup");
+        assert_eq!(setup.prefix, prefix.to_string_lossy());
+        assert_eq!(
+            d.created_prefix_for_test().map(|c| c.prefix.as_path()),
+            Some(prefix.as_path())
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &mut TestAppContext) {
     use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtSource};
     use gpui_kit::component::WindowExt as _;
@@ -4112,6 +4218,43 @@ fn look_popover_categories_pill_and_open_look_helper(cx: &mut TestAppContext) {
         settle(cx);
     }
     assert!(!backend.settings.app().ui.cover_categories);
+
+    // Playtime pill toggles coverPlaytime off, and Reset restores it to true.
+    assert!(backend.settings.app().ui.cover_playtime);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let pill = vcx
+            .debug_bounds("look-playtime")
+            .expect("Playtime pill rendered in Grid Look popover");
+        vcx.simulate_click(pill.center(), Default::default());
+    }
+    settle(cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while backend.settings.app().ui.cover_playtime && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        settle(cx);
+    }
+    assert!(
+        !backend.settings.app().ui.cover_playtime,
+        "clicking Playtime pill in Look must disable coverPlaytime"
+    );
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let reset = vcx
+            .debug_bounds("library-look-reset")
+            .expect("Reset button rendered in Grid Look popover");
+        vcx.simulate_click(reset.center(), Default::default());
+    }
+    settle(cx);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !backend.settings.app().ui.cover_playtime && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+        settle(cx);
+    }
+    assert!(
+        backend.settings.app().ui.cover_playtime,
+        "clicking Reset in Look must restore coverPlaytime default (true)"
+    );
 }
 
 #[gpui_kit::test]
@@ -5009,5 +5152,544 @@ fn top_section_heading_aligns_with_header_actions_without_empty_gap(cx: &mut Tes
     assert!(
         disabled_actions.top() <= px(24.),
         "expected header actions in top tabs row when top section is off: {disabled_actions:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn ctrl_h_toggles_hidden_games_and_respects_pin_lock(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+
+    let backend = start(cx);
+    let hidden_game = GameId::new(Runner::Gog, "3");
+    backend.userdata.set_hidden(&hidden_game, true);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !cx.read(|cx| {
+        models(cx)
+            .library
+            .read(cx)
+            .user
+            .hidden
+            .contains(&hidden_game.key())
+    }) {
+        assert!(
+            Instant::now() < deadline,
+            "hidden game update never arrived"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let titles = |cx: &mut TestAppContext| -> Vec<String> {
+        cx.read(|cx| {
+            view.read(cx)
+                .visible_games()
+                .iter()
+                .map(|g| g.title.clone())
+                .collect()
+        })
+    };
+
+    draw(cx);
+    cx.update_window(window, |_, window, cx| {
+        view.read(cx).grid_focus_handle().focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+
+    // Hidden games are excluded by default.
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+
+    // Ctrl+H reveals hidden games alongside the rest of the library.
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Show));
+    assert!(titles(cx).contains(&"Hades".to_string()));
+    assert!(titles(cx).contains(&"Alan Wake".to_string()));
+
+    // Ctrl+H again hides them immediately.
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+
+    // From Only hidden, Ctrl+H also returns directly to Hide.
+    cx.update_window(window, |_, window, cx| {
+        crate::set_hidden_mode(crate::HiddenMode::Only, window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Only));
+    assert_eq!(titles(cx), ["Hades"]);
+
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+
+    // When a PIN locks hidden games, Ctrl+H opens the unlock dialog instead
+    // of revealing them.
+    backend
+        .set_hidden_pin(None, Some("1234"))
+        .expect("PIN saved");
+    backend.lock_hidden();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !cx.read(irori_ui::hidden_lock::locked) {
+        assert!(Instant::now() < deadline, "hidden lock never arrived");
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    draw(cx);
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(
+        !cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap()
+    );
+
+    cx.simulate_keystrokes(window, "ctrl-h");
+    draw(cx);
+    assert!(
+        cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap(),
+        "Ctrl+H must prompt for the PIN when hidden games are locked"
+    );
+    assert_eq!(cx.read(crate::hidden_mode), Some(crate::HiddenMode::Hide));
+    assert!(!titles(cx).contains(&"Hades".to_string()));
+}
+
+#[gpui_kit::test]
+fn art_picker_enter_in_search_keeps_dialog_open_and_searches(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::{Context, IntoElement, ParentElement as _, Render, Window, div};
+    use irori_extras::launchbox::{BoxArt, IndexState, LaunchBoxGame, SystemIndex, table_key};
+    use irori_ui::art_picker::ArtSlot;
+
+    use crate::dialogs::steamgrid::{ArtKind, ArtPicker, open_art_picker_dialog};
+
+    struct EmptyHost;
+    impl Render for EmptyHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    let backend = start(cx);
+    cx.update(crate::init);
+
+    // Offline LaunchBox index so Enter in the search box executes a real
+    // search without touching the network.
+    let dir = Paths::get().cache.join("ui-art-picker-enter");
+    let rom = dir.join("roms/Super Mario Bros. 3 (USA).nes");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"NES\x1a").unwrap();
+    let settings = backend.settings.clone();
+    let emu_store = irori_emulation::EmulationStore::with_dirs(
+        backend.bus.clone(),
+        Arc::new(move || settings.app()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    let index = dir.join("cache/launchbox");
+    irori_core::json_store::write(
+        &index.join("systems/nes.json"),
+        &SystemIndex {
+            games: vec![
+                LaunchBoxGame {
+                    id: 10,
+                    name: "Super Mario Bros. 3".into(),
+                    alternate: Vec::new(),
+                    boxes: vec![BoxArt {
+                        file: "smb3.jpg".into(),
+                        region: Some("North America".into()),
+                        reconstructed: false,
+                    }],
+                },
+                LaunchBoxGame {
+                    id: 11,
+                    name: "Metroid".into(),
+                    alternate: Vec::new(),
+                    boxes: vec![BoxArt {
+                        file: "metroid.jpg".into(),
+                        region: Some("North America".into()),
+                        reconstructed: false,
+                    }],
+                },
+            ],
+        },
+    )
+    .unwrap();
+    irori_core::json_store::write(
+        &index.join("state.json"),
+        &IndexState {
+            updated_at: irori_extras::launchbox::now(),
+            systems: vec!["nes".into()],
+            table: table_key(&irori_emulation::launchbox::platforms()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let rt = backend.runtime();
+    rt.block_on(emu_store.init()).unwrap();
+    let rom_id = rt.block_on(emu_store.add_game(&rom, None, None)).unwrap();
+    cx.update(|cx| crate::install_emulation_store(emu_store, cx));
+
+    let (window, _) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| cx.new(|_| EmptyHost),
+            )
+        })
+        .expect("window opens");
+
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let has_dialog = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| window.has_active_dialog(cx))
+            .unwrap()
+    };
+
+    // Part 1: standalone `open_art_picker_dialog`.
+    let picked = Arc::new(parking_lot::Mutex::new(None::<String>));
+    let sink = picked.clone();
+    cx.update_window(window, |_, window, cx| {
+        open_art_picker_dialog(
+            ArtSlot::Cover,
+            "Super Mario Bros. 3",
+            Some(&rom_id),
+            std::rc::Rc::new(move |url, _, _| {
+                *sink.lock() = Some(url);
+            }),
+            window,
+            cx,
+        );
+    })
+    .unwrap();
+    draw(cx);
+    assert!(has_dialog(cx), "art picker dialog should open");
+
+    // Type a new query in the focused search input and press Enter.
+    let select_all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    cx.simulate_keystrokes(window, select_all);
+    cx.simulate_input(window, "Metroid");
+    draw(cx);
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
+    assert!(
+        has_dialog(cx),
+        "pressing Enter in the search box must not close the artwork dialog"
+    );
+
+    // Wait for the offline LaunchBox search to load Metroid's box art, then
+    // pick it via Down + Enter and confirm picking DOES close the dialog.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while picked.lock().is_none() && Instant::now() < deadline {
+        cx.simulate_keystrokes(window, "down");
+        draw(cx);
+        cx.simulate_keystrokes(window, "enter");
+        draw(cx);
+        if picked.lock().is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let chosen = picked.lock().clone();
+    assert!(
+        chosen
+            .as_deref()
+            .is_some_and(|u| u.ends_with("metroid.jpg")),
+        "expected Enter in search box to search for Metroid, picked={chosen:?}"
+    );
+    assert!(
+        !has_dialog(cx),
+        "picking an artwork image should close the dialog"
+    );
+
+    // Part 2: embedded `ArtPicker` in a plain host dialog (without `.on_ok(|_, _, _| false)`,
+    // matching EditGameDialog / SideloadDialog / AddFolderDialog).
+    let embedded = cx
+        .update_window(window, |_, window, cx| {
+            let picker = cx.new(|cx| {
+                ArtPicker::for_game(
+                    ArtKind::Cover,
+                    Some(&rom_id),
+                    "Super Mario Bros. 3",
+                    window,
+                    cx,
+                )
+            });
+            let p = picker.clone();
+            window.open_dialog(cx, move |dialog, _, _| dialog.child(p.clone()));
+            picker
+        })
+        .unwrap();
+    draw(cx);
+    assert!(has_dialog(cx));
+
+    // Enter while focused in the search input must keep the host dialog open.
+    cx.update_window(window, |_, window, cx| {
+        embedded.read(cx).query_focus(cx).focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
+    assert!(
+        has_dialog(cx),
+        "pressing Enter in embedded ArtPicker search box must not close host dialog"
+    );
+
+    // Enter while the picker grid is focused with no cursor selected must also
+    // keep the host dialog open.
+    cx.update_window(window, |_, window, cx| {
+        embedded.read(cx).grid_focus().focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    assert_eq!(cx.read(|cx| embedded.read(cx).cursor()), None);
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
+    assert!(
+        has_dialog(cx),
+        "pressing Enter on ArtPicker grid without a cursor must not close host dialog"
+    );
+
+    // Escape still closes the dialog cleanly.
+    cx.simulate_keystrokes(window, "escape");
+    draw(cx);
+    assert!(!has_dialog(cx), "Escape should still close the dialog");
+}
+
+#[gpui_kit::test]
+fn sideload_dialog_syncs_artwork_bidirectionally_with_userdata_overrides(cx: &mut TestAppContext) {
+    use irori_core::GameOverrides;
+
+    let backend = start(cx);
+    let settings = backend.settings.clone();
+    let store = SideloadStore::new(backend.bus.clone(), Arc::new(move || settings.app()));
+    cx.update(|cx| crate::install_sideload_store(store.clone(), cx));
+    let id = backend
+        .runtime()
+        .block_on(store.add_app(SideloadApp {
+            title: "Sync Art App".into(),
+            platform: SideloadPlatform::Browser,
+            browser_url: Some("https://example.com/game".into()),
+            cover_art: Some("https://example.invalid/store-cover.png".into()),
+            background_art: Some("https://example.invalid/store-bg.png".into()),
+            ..Default::default()
+        }))
+        .expect("app added");
+
+    // Simulate Game Settings (ArtworkPanel) overriding cover, wide, and logo.
+    backend.userdata.set_overrides(
+        &id,
+        GameOverrides {
+            art_cover: Some("/local/override-cover.png".into()),
+            art_wide: Some("/local/override-wide.png".into()),
+            art_logo: Some("/local/override-logo.png".into()),
+            ..Default::default()
+        },
+    );
+
+    // Opening "Edit app" must show the effective cover override from UserData,
+    // while falling back to SideloadStore for background.
+    let app_name = id.app_name.to_string();
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| SideloadDialog::with_app(Some(app_name.clone()), None, window, cx))
+            })
+        })
+        .expect("window opens");
+    cx.run_until_parked();
+
+    let loaded = cx.read(|cx| dialog.read(cx).collect(cx));
+    assert_eq!(
+        loaded.cover_art.as_deref(),
+        Some("/local/override-cover.png")
+    );
+    assert_eq!(
+        loaded.background_art.as_deref(),
+        Some("https://example.invalid/store-bg.png")
+    );
+
+    // Updating Cover and clearing Background in "Edit app" must persist to
+    // SideloadStore AND clear stale art_cover/art_background overrides while
+    // keeping unrelated overrides (art_wide, art_logo) intact.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_art_for_test(
+                Some("https://example.invalid/edited-cover.png"),
+                Some(""),
+                window,
+                cx,
+            );
+            d.save_for_test(window, cx);
+        });
+    })
+    .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        cx.run_until_parked();
+        let saved = store.app(&app_name);
+        if saved.as_ref().and_then(|a| a.cover_art.as_deref())
+            == Some("https://example.invalid/edited-cover.png")
+            && backend
+                .userdata
+                .snapshot()
+                .overrides
+                .get(&id.key())
+                .is_none_or(|o| o.art_cover.is_none() && o.art_background.is_none())
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "sideload save did not sync store and overrides"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let stored = store.app(&app_name).expect("stored app");
+    assert_eq!(
+        stored.cover_art.as_deref(),
+        Some("https://example.invalid/edited-cover.png")
+    );
+    assert_eq!(stored.background_art, None);
+
+    let remaining = backend
+        .userdata
+        .snapshot()
+        .overrides
+        .get(&id.key())
+        .cloned()
+        .expect("unrelated overrides stay");
+    assert_eq!(remaining.art_cover, None);
+    assert_eq!(remaining.art_background, None);
+    assert_eq!(
+        remaining.art_wide.as_deref(),
+        Some("/local/override-wide.png")
+    );
+    assert_eq!(
+        remaining.art_logo.as_deref(),
+        Some("/local/override-logo.png")
+    );
+}
+
+#[gpui_kit::test]
+fn viewer_mode_hides_card_play_and_space_opens_game_page(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    draw(cx);
+
+    // Focus the grid and move to Celeste (`gog:2`, installed).
+    cx.update_window(window, |_, window, cx| {
+        let grid = view.read(cx).grid_focus_handle();
+        grid.focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    cx.simulate_keystrokes(window, "down right");
+    draw(cx);
+    let celeste = GameId::new(Runner::Gog, "2");
+    assert_eq!(
+        cx.read(|cx| view.read(cx).focused_game().cloned()),
+        Some(celeste.clone())
+    );
+
+    // Outside Viewer mode, the focused installed card shows its Play primary CTA.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("tile-primary:gog:2").is_some(),
+            "Play button should render on focused installed card outside Viewer mode"
+        );
+    }
+
+    // Turn on Viewer mode: the Play button disappears immediately.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).ui.viewer_mode = true;
+            cx.notify();
+        });
+    });
+    draw(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("tile-primary:gog:2").is_none(),
+            "Play button must be hidden on card in Viewer mode"
+        );
+    }
+
+    // Pressing Space on the focused game in Viewer mode opens the Game Page instead of launching.
+    cx.simulate_keystrokes(window, "space");
+    draw(cx);
+    assert_eq!(
+        cx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Game(celeste)
     );
 }

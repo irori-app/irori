@@ -17,6 +17,7 @@ mod log;
 mod move_install;
 mod prefix_tools;
 mod prepare;
+mod sandbox_spawn;
 mod saves;
 #[cfg(test)]
 mod tests;
@@ -54,6 +55,8 @@ pub struct LaunchParams {
     /// Play without the cloud-save download first: the user chose to play
     /// on this device's saves after it failed ([`SaveDownloadFailed`]).
     pub skip_save_download: bool,
+    /// One-off sandbox override for this session (used by "Run in sandbox").
+    pub sandbox: Option<irori_core::SandboxSettings>,
 }
 
 /// How long the cloud-save sync before a launch, or after a session, may
@@ -83,6 +86,9 @@ pub struct RunningGame {
     pub watch: Option<Arc<dyn irori_core::GameWatch>>,
     /// What the game's sandbox keeps from it; `None` when it runs without one.
     pub sandbox: Option<irori_core::SandboxSettings>,
+    /// Win32 Job Object owning a Windows sandboxed process tree, so Stop
+    /// terminates every child process cleanly.
+    pub(crate) sandbox_job: Option<crate::windows_sandbox::SandboxJob>,
     /// What the started program leaves running when it hands over to the
     /// game and exits; stopping ends that too.
     pub(crate) handoff: Option<Arc<crate::follow::Handoff>>,
@@ -122,20 +128,26 @@ pub(crate) fn failed_start(
     status.is_none_or(|s| !s.success() && seconds < FAILED_START_SECONDS)
 }
 
-/// The sandbox a launch runs in. A game's own choice stands; the game
-/// defaults' applies only where a sandbox can hold the game (Linux, a store
-/// or added game Irori starts itself, not a ROM or a web app), so turning it
-/// on for every game never stops the others from starting.
+/// The sandbox a launch runs in. Precedence for eligible games
+/// (`applies_to(runner)` and not `InstallPlatform::Browser`):
+/// `one_off_sandbox` > persisted per-game `iroriSandbox` override >
+/// per-store `iroriStoreSandbox[runner.id()]` > global `game.iroriSandbox`.
+/// Ineligible games (ROMs, Steam, third-party launchers, browser apps) run
+/// unsandboxed unless explicitly overridden per game.
 pub(crate) fn launch_sandbox(
     runner: irori_core::Runner,
     platform: InstallPlatform,
-    own_choice: bool,
-    sandbox: irori_core::SandboxSettings,
+    sandbox_overridden: bool,
+    game_sandbox: irori_core::SandboxSettings,
+    store_sandbox: Option<irori_core::SandboxSettings>,
+    global_sandbox: irori_core::SandboxSettings,
+    one_off_sandbox: Option<irori_core::SandboxSettings>,
 ) -> irori_core::SandboxSettings {
-    if own_choice
-        || (irori_runtime::sandbox::applies_to(runner) && platform != InstallPlatform::Browser)
-    {
-        sandbox
+    if sandbox_overridden {
+        return one_off_sandbox.unwrap_or(game_sandbox);
+    }
+    if irori_runtime::sandbox::applies_to(runner) && platform != InstallPlatform::Browser {
+        one_off_sandbox.or(store_sandbox).unwrap_or(global_sandbox)
     } else {
         irori_core::SandboxSettings::default()
     }
@@ -362,11 +374,27 @@ impl Backend {
         self.screenshots().folder_of(&keys)
     }
 
-    /// Refuse to touch the files of a game another launcher manages (Steam),
-    /// before anything moves or is deleted.
-    pub(super) fn ensure_managed(id: &GameId) -> Result<()> {
+    /// Whether `runner` currently installs, updates, repairs, and removes games
+    /// itself. Queries the registered [`Store::manages_installs`] dynamically,
+    /// falling back to [`Runner::manages_installs`].
+    pub fn store_manages_installs(&self, runner: irori_core::Runner) -> bool {
+        self.stores
+            .get(&runner)
+            .map_or_else(|| runner.manages_installs(), |s| s.manages_installs())
+    }
+
+    /// Refuse to touch the files of a game another launcher manages (Steam
+    /// without Aurelia) or a read-only source (PlayStation Network), before
+    /// anything moves or is deleted.
+    pub(super) fn ensure_managed(&self, id: &GameId) -> Result<()> {
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source; its games cannot be installed or modified here.",
+                id.runner.store_name()
+            );
+        }
         anyhow::ensure!(
-            id.runner.manages_installs(),
+            self.store_manages_installs(id.runner),
             "{} installs, updates and removes its own games. Use {} for that.",
             id.runner.store_name(),
             id.runner.store_name()
@@ -374,9 +402,38 @@ impl Backend {
         Ok(())
     }
 
-    /// Ask the client of a store that installs its own games (Steam) to
-    /// install, remove, verify or show `id`. Irori's files are untouched.
+    /// Ask the client of a store that installs its own games (Steam, third-party
+    /// launchers) to install, remove, verify or show `id`. Irori's files are untouched.
     pub async fn client_action(&self, id: &GameId, action: irori_core::ClientAction) -> Result<()> {
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source and has no desktop client.",
+                id.runner.store_name()
+            );
+        }
+        anyhow::ensure!(
+            !self.store_manages_installs(id.runner),
+            "Irori installs {} games itself",
+            id.runner.store_name()
+        );
+        let store = self
+            .store(id.runner)
+            .with_context(|| format!("{} is not available", id.runner.store_name()))?;
+        store.client_action(&id.app_name, action).await?;
+        if matches!(
+            action,
+            irori_core::ClientAction::Install
+                | irori_core::ClientAction::Uninstall
+                | irori_core::ClientAction::Verify
+        ) {
+            self.note_client_action(id.runner, irori_core::util::unix_now());
+        }
+        Ok(())
+    }
+
+    /// Ask the store's Windows bottle client (such as a configured macOS
+    /// Windows Steam bottle) to install `id` inside the bottle.
+    pub async fn install_in_bottle(&self, id: &GameId) -> Result<()> {
         anyhow::ensure!(
             !id.runner.manages_installs(),
             "Irori installs {} games itself",
@@ -385,7 +442,7 @@ impl Backend {
         let store = self
             .store(id.runner)
             .with_context(|| format!("{} is not available", id.runner.store_name()))?;
-        store.client_action(&id.app_name, action).await
+        store.install_in_bottle(&id.app_name).await
     }
 
     pub(crate) fn installed_game(&self, id: &GameId) -> Result<Arc<GameInfo>> {
@@ -405,6 +462,7 @@ impl Backend {
 
     /// The sandbox `id` starts in, as its settings stand now.
     pub fn sandbox_of(&self, id: &GameId) -> irori_core::SandboxSettings {
+        let app = self.settings.app();
         let platform = self
             .game(id)
             .map_or(InstallPlatform::Windows, |g| Self::target_platform(&g));
@@ -413,6 +471,9 @@ impl Backend {
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             self.settings.game(id).sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
         )
     }
 
@@ -435,6 +496,7 @@ impl Backend {
             if game.is_dlc
                 || !game.is_installed
                 || game.id() == *id
+                || !game.runner().manages_installs()
                 || !Self::target_platform(game).needs_wine()
             {
                 continue;
@@ -469,6 +531,7 @@ impl Backend {
                 !g.is_dlc
                     && g.is_installed
                     && g.id() != *id
+                    && g.runner().manages_installs()
                     && Self::target_platform(g).needs_wine()
             })
             .map(|g| {

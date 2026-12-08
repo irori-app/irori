@@ -231,6 +231,9 @@ impl WindowsWindowInner {
             self.state
                 .restore_from_minimized
                 .set(self.state.callbacks.request_frame.take());
+            if let Ok(mut renderer) = self.state.renderer.try_borrow_mut() {
+                renderer.release_intermediate_textures();
+            }
             return Some(0);
         }
 
@@ -494,12 +497,27 @@ impl WindowsWindowInner {
         let handled = !func(input).propagate;
         self.state.callbacks.input.set(Some(func));
 
-        if handled { Some(0) } else { Some(1) }
+        if handled {
+            if button == MouseButton::Left {
+                self.state.nc_button_pressed.set(None);
+            }
+            return Some(0);
+        }
+
+        if button == MouseButton::Left {
+            let pressed = resolve_nc_button_down(None, self.hit_test_nc_button());
+            self.state.nc_button_pressed.set(pressed);
+            if pressed.is_some() {
+                return Some(0);
+            }
+        }
+
+        Some(1)
     }
 
     fn handle_mouse_up_msg(
         &self,
-        _handle: HWND,
+        handle: HWND,
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
@@ -522,7 +540,18 @@ impl WindowsWindowInner {
         let handled = !func(input).propagate;
         self.state.callbacks.input.set(Some(func));
 
-        if handled { Some(0) } else { Some(1) }
+        if handled {
+            if button == MouseButton::Left {
+                self.state.nc_button_pressed.set(None);
+            }
+            return Some(0);
+        }
+
+        if button == MouseButton::Left && self.complete_nc_button_press(handle, None) {
+            return Some(0);
+        }
+
+        Some(1)
     }
 
     fn handle_xbutton_msg(
@@ -1083,23 +1112,26 @@ impl WindowsWindowInner {
             self.state.callbacks.input.set(Some(func));
 
             if handled {
+                if button == MouseButton::Left {
+                    self.state.nc_button_pressed.set(None);
+                }
                 return Some(0);
             }
-        } else {
-        };
-
-        // Since these are handled in handle_nc_mouse_up_msg we must prevent the default window proc
-        if button == MouseButton::Left {
-            match wparam.0 as u32 {
-                HTMINBUTTON => self.state.nc_button_pressed.set(Some(HTMINBUTTON)),
-                HTMAXBUTTON => self.state.nc_button_pressed.set(Some(HTMAXBUTTON)),
-                HTCLOSE => self.state.nc_button_pressed.set(Some(HTCLOSE)),
-                _ => return None,
-            };
-            Some(0)
-        } else {
-            None
         }
+
+        // Since these are handled on mouse up we must prevent the default window proc.
+        // Re-check the window control area after GPUI refreshes `mouse_hit_test` for
+        // the click position so a stale `WM_NCHITTEST` (`HTCAPTION`) does not drop
+        // the first click on a caption button.
+        if button == MouseButton::Left {
+            let pressed =
+                resolve_nc_button_down(Some(wparam.0 as u32), self.hit_test_nc_button());
+            self.state.nc_button_pressed.set(pressed);
+            if pressed.is_some() {
+                return Some(0);
+            }
+        }
+        None
     }
 
     fn handle_nc_mouse_up_msg(
@@ -1127,45 +1159,67 @@ impl WindowsWindowInner {
             self.state.callbacks.input.set(Some(func));
 
             if handled {
+                if button == MouseButton::Left {
+                    self.state.nc_button_pressed.set(None);
+                }
                 return Some(0);
             }
-        } else {
         }
 
-        let last_pressed = self.state.nc_button_pressed.take();
         if button == MouseButton::Left
-            && let Some(last_pressed) = last_pressed
+            && self.complete_nc_button_press(handle, Some(wparam.0 as u32))
         {
-            let handled = match (wparam.0 as u32, last_pressed) {
-                (HTMINBUTTON, HTMINBUTTON) if self.is_minimizable => {
-                    unsafe { ShowWindowAsync(handle, SW_MINIMIZE).ok().log_err() };
-                    true
-                }
-                (HTMINBUTTON, HTMINBUTTON) => true,
-                (HTMAXBUTTON, HTMAXBUTTON) if self.is_resizable => {
-                    if self.state.is_maximized() {
-                        unsafe { ShowWindowAsync(handle, SW_NORMAL).ok().log_err() };
-                    } else {
-                        unsafe { ShowWindowAsync(handle, SW_MAXIMIZE).ok().log_err() };
-                    }
-                    true
-                }
-                (HTMAXBUTTON, HTMAXBUTTON) => true,
-                (HTCLOSE, HTCLOSE) => {
-                    unsafe {
-                        PostMessageW(Some(handle), WM_CLOSE, WPARAM::default(), LPARAM::default())
-                            .log_err()
-                    };
-                    true
-                }
-                _ => false,
-            };
-            if handled {
-                return Some(0);
-            }
+            return Some(0);
         }
 
         None
+    }
+
+    fn hit_test_nc_button(&self) -> Option<Option<u32>> {
+        if self.state.is_fullscreen() {
+            return Some(None);
+        }
+        let mut callback = self.state.callbacks.hit_test_window_control.take()?;
+        let area = callback();
+        self.state
+            .callbacks
+            .hit_test_window_control
+            .set(Some(callback));
+        Some(area.and_then(|area| {
+            window_control_to_nc_button(area, self.is_minimizable, self.is_resizable)
+        }))
+    }
+
+    fn complete_nc_button_press(&self, handle: HWND, wparam_hit: Option<u32>) -> bool {
+        let last_pressed = self.state.nc_button_pressed.take();
+        let Some(hit) = resolve_nc_button_up(last_pressed, wparam_hit, self.hit_test_nc_button())
+        else {
+            return false;
+        };
+        match hit {
+            HTMINBUTTON if self.is_minimizable => {
+                unsafe { ShowWindowAsync(handle, SW_MINIMIZE).ok().log_err() };
+                true
+            }
+            HTMINBUTTON => true,
+            HTMAXBUTTON if self.is_resizable => {
+                if self.state.is_maximized() {
+                    unsafe { ShowWindowAsync(handle, SW_NORMAL).ok().log_err() };
+                } else {
+                    unsafe { ShowWindowAsync(handle, SW_MAXIMIZE).ok().log_err() };
+                }
+                true
+            }
+            HTMAXBUTTON => true,
+            HTCLOSE => {
+                unsafe {
+                    PostMessageW(Some(handle), WM_CLOSE, WPARAM::default(), LPARAM::default())
+                        .log_err()
+                };
+                true
+            }
+            _ => false,
+        }
     }
 
     fn handle_cursor_changed(&self, lparam: LPARAM) -> Option<isize> {
@@ -1812,5 +1866,131 @@ fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+fn window_control_to_nc_button(
+    area: WindowControlArea,
+    is_minimizable: bool,
+    is_resizable: bool,
+) -> Option<u32> {
+    match area {
+        WindowControlArea::Min if is_minimizable => Some(HTMINBUTTON),
+        WindowControlArea::Max if is_resizable => Some(HTMAXBUTTON),
+        WindowControlArea::Close => Some(HTCLOSE),
+        _ => None,
+    }
+}
+
+fn resolve_nc_button_down(
+    wparam_hit: Option<u32>,
+    fresh_hit: Option<Option<u32>>,
+) -> Option<u32> {
+    match wparam_hit {
+        None | Some(HTCLIENT | HTCAPTION | HTMINBUTTON | HTMAXBUTTON | HTCLOSE) => {
+            match fresh_hit {
+                Some(hit) => hit,
+                None => match wparam_hit {
+                    Some(hit @ (HTMINBUTTON | HTMAXBUTTON | HTCLOSE)) => Some(hit),
+                    _ => None,
+                },
+            }
+        }
+        Some(_) => None,
+    }
+}
+
+fn resolve_nc_button_up(
+    last_pressed: Option<u32>,
+    wparam_hit: Option<u32>,
+    fresh_hit: Option<Option<u32>>,
+) -> Option<u32> {
+    let pressed = last_pressed?;
+    let current = match fresh_hit {
+        Some(hit) => hit?,
+        None => wparam_hit?,
+    };
+    (current == pressed).then_some(pressed)
+}
+
+#[cfg(test)]
+mod nc_button_tests {
+    use gpui::WindowControlArea;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HTCAPTION, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPRIGHT,
+    };
+
+    use super::{resolve_nc_button_down, resolve_nc_button_up, window_control_to_nc_button};
+
+    #[test]
+    fn maps_window_control_areas_respecting_capabilities() {
+        assert_eq!(
+            window_control_to_nc_button(WindowControlArea::Min, true, true),
+            Some(HTMINBUTTON)
+        );
+        assert_eq!(
+            window_control_to_nc_button(WindowControlArea::Min, false, true),
+            None
+        );
+        assert_eq!(
+            window_control_to_nc_button(WindowControlArea::Max, true, true),
+            Some(HTMAXBUTTON)
+        );
+        assert_eq!(
+            window_control_to_nc_button(WindowControlArea::Max, true, false),
+            None
+        );
+        assert_eq!(
+            window_control_to_nc_button(WindowControlArea::Close, false, false),
+            Some(HTCLOSE)
+        );
+        assert_eq!(
+            window_control_to_nc_button(WindowControlArea::Drag, true, true),
+            None
+        );
+    }
+
+    #[test]
+    fn upgrades_stale_client_or_caption_down_to_fresh_button_without_hijacking_resize_edges() {
+        // Stale WM_NCHITTEST returned HTCLIENT or HTCAPTION before the click updated mouse_hit_test.
+        assert_eq!(resolve_nc_button_down(None, Some(Some(HTCLOSE))), Some(HTCLOSE));
+        assert_eq!(
+            resolve_nc_button_down(Some(HTCAPTION), Some(Some(HTMAXBUTTON))),
+            Some(HTMAXBUTTON)
+        );
+        // Empty drag area stays None so DefWindowProcW handles window dragging.
+        assert_eq!(resolve_nc_button_down(Some(HTCAPTION), Some(None)), None);
+        // Resize edges must never be hijacked by caption buttons.
+        assert_eq!(resolve_nc_button_down(Some(HTTOP), Some(Some(HTCLOSE))), None);
+        assert_eq!(
+            resolve_nc_button_down(Some(HTTOPRIGHT), Some(Some(HTCLOSE))),
+            None
+        );
+        assert_eq!(resolve_nc_button_down(Some(HTRIGHT), Some(Some(HTCLOSE))), None);
+    }
+
+    #[test]
+    fn release_triggers_only_when_cursor_remains_on_pressed_button() {
+        assert_eq!(
+            resolve_nc_button_up(Some(HTCLOSE), None, Some(Some(HTCLOSE))),
+            Some(HTCLOSE)
+        );
+        assert_eq!(
+            resolve_nc_button_up(Some(HTCLOSE), Some(HTCAPTION), Some(Some(HTCLOSE))),
+            Some(HTCLOSE)
+        );
+        // Dragged off the button before releasing: cancel even if wparam was stale.
+        assert_eq!(
+            resolve_nc_button_up(Some(HTCLOSE), Some(HTCLOSE), Some(None)),
+            None
+        );
+        assert_eq!(
+            resolve_nc_button_up(Some(HTCLOSE), Some(HTMAXBUTTON), Some(Some(HTMAXBUTTON))),
+            None
+        );
+        assert_eq!(
+            resolve_nc_button_up(None, Some(HTCLOSE), Some(Some(HTCLOSE))),
+            None
+        );
     }
 }

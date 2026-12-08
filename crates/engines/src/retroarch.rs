@@ -196,7 +196,7 @@ pub(crate) async fn install_core_from(
     let downloads = crate::dirs::cache().join("downloads").join("cores");
     let progress = ctx.progress.clone();
     let finished = irori_depot::download(
-        irori_core::http::download_client(),
+        &irori_core::http::download_client(),
         Job {
             root: &downloads,
             files: &[FileEntry::whole(

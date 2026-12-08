@@ -45,6 +45,12 @@ impl SettingsForm {
             {
                 return false;
             }
+            // Per-store sandbox defaults belong only on Settings -> Game defaults.
+            if matches!(f.kind, FieldKind::Panel(PanelKind::StoreSandbox))
+                && !matches!(self.target, FormTarget::Defaults)
+            {
+                return false;
+            }
             // Steam's own launch options belong to Steam games only.
             if matches!(f.kind, FieldKind::Panel(PanelKind::SteamLaunchOptions))
                 && !matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam)
@@ -123,7 +129,7 @@ impl SettingsForm {
                     .as_deref()
                     .is_some_and(irori_services::supports_reshade);
                 let overrides = b.settings.overrides(id);
-                self.defaults = app.game.clone();
+                self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
                 self.effective = overrides.apply(&self.defaults);
                 self.snapshot = serde_json::to_value(&self.effective).unwrap_or_default();
@@ -200,7 +206,12 @@ impl SettingsForm {
                                 this.commit_text(path, window, cx)
                             }
                             InputEvent::Change => {
-                                if this.errors.remove(path).is_some() {
+                                let mut notify = this.errors.remove(path).is_some();
+                                if path == "githubApiToken" {
+                                    this.github_test = super::github::GithubTokenTest::Idle;
+                                    notify = true;
+                                }
+                                if notify {
                                     cx.notify();
                                 }
                             }
@@ -367,6 +378,12 @@ impl SettingsForm {
                 cx.new(crate::general_widgets::AchievementDetailsPanel::new)
                     .into(),
             ),
+            PanelKind::WindowsSandbox => Some(
+                cx.new(|cx| crate::windows_sandbox::WindowsSandboxPanel::new(window, cx))
+                    .into(),
+            ),
+            PanelKind::StoreSandbox => matches!(self.target, FormTarget::Defaults)
+                .then(|| cx.new(crate::store_sandbox::StoreSandboxPanel::new).into()),
             PanelKind::LaunchBox => crate::stores::emulation(cx).map(|store| {
                 let entity = cx.new(|cx| crate::launchbox::LaunchBoxPanel::new(store, cx));
                 self.launchbox_visible = entity.read(cx).has_visible_content(cx);
@@ -418,7 +435,10 @@ impl SettingsForm {
     fn placeholder(&self, spec: &FieldSpec, cx: &App) -> SharedString {
         match spec.kind {
             FieldKind::Text(TextKind::Secret)
-                if spec.path == "steamGridDbApiKey" && backend(cx).steamgrid_key_saved_cached() =>
+                if (spec.path == "steamGridDbApiKey"
+                    && backend(cx).steamgrid_key_saved_cached())
+                    || (spec.path == "githubApiToken"
+                        && backend(cx).github_token_saved_cached()) =>
             {
                 t("settings.field.secret_saved_placeholder")
             }
@@ -523,7 +543,7 @@ impl SettingsForm {
                     },
                 );
             }
-            CustomKind::ToolVersion(_) => {
+            CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => {
                 let items = self.tool_version_items(spec.path);
                 let state = cx.new(|cx| {
                     SelectState::new(items, Some(IndexPath::default()), window, cx).searchable(true)
@@ -582,6 +602,12 @@ impl SettingsForm {
             }
             CustomKind::FontFamily => {
                 let view = cx.new(|cx| FontPicker::new(window, cx));
+                self.panels.insert(spec.path, view.into());
+            }
+            CustomKind::PrefixProfile => {
+                let target = self.target.clone();
+                let view = cx
+                    .new(|cx| crate::prefix_profiles::PrefixProfilePicker::new(target, window, cx));
                 self.panels.insert(spec.path, view.into());
             }
             CustomKind::FontSize | CustomKind::Percent => {
@@ -715,7 +741,7 @@ impl SettingsForm {
         for (path, state) in &self.choices {
             let items = match registry::find(path).map(|f| f.kind) {
                 Some(FieldKind::Choice(options)) => choice_items(options),
-                Some(FieldKind::Custom(CustomKind::ToolVersion(_))) => {
+                Some(FieldKind::Custom(CustomKind::ToolVersion(_) | CustomKind::DxmtVersion)) => {
                     self.tool_version_items(path)
                 }
                 _ => continue,

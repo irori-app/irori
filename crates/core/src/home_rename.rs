@@ -22,6 +22,11 @@ pub fn enable() {
     ENABLED.store(cfg!(target_os = "macos"), Ordering::Relaxed);
 }
 
+/// Whether home-folder remapping is active for [`crate::json_store`] reads.
+pub(crate) fn is_enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
 const USERS: &[u8] = b"/Users/";
 
 /// `bytes` with every `/Users/<name>` path whose home doesn't exist

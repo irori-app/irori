@@ -194,6 +194,10 @@ pub(crate) fn parse_login_input(input: &str) -> Result<Session> {
     Ok(session)
 }
 
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
 /// One game of the account's library, as cached.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -201,8 +205,19 @@ pub(crate) struct LibraryGame {
     pub app_id: String,
     pub name: String,
     pub playtime_minutes: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub playtime_windows_forever: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub playtime_mac_forever: u64,
     /// Unix time.
     pub last_played: u64,
+    /// Unix time the account bought it; 0 when Steam didn't say.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub acquired: u64,
+    /// Unix time it was last played, installed or bought (for an account,
+    /// when a refresh first listed it as owned); 0 when unknown.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub last_activity: u64,
     /// The family member sharing it (SteamID64), for games the account
     /// doesn't own itself.
     pub shared_by: Option<String>,
@@ -210,10 +225,13 @@ pub(crate) struct LibraryGame {
     /// ([`crate::client_library`]); the Web API doesn't say.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Whether the game supports Steam Workshop (`GetOwnedGames.has_workshop`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_workshop: bool,
 }
 
-/// Store-page art of one app, from Steam's store (newer apps keep their art
-/// under addresses only the store knows).
+/// Store-page art and platform support of one app, from Steam's store (newer
+/// apps keep their art under addresses only the store knows).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct RemoteArt {
@@ -221,6 +239,10 @@ pub(crate) struct RemoteArt {
     pub hero: Option<String>,
     pub logo: Option<String>,
     pub header: Option<String>,
+    /// Supported operating systems from `IStoreBrowseService/GetItems`, `None`
+    /// until fetched (keeping older `library.json` caches backward-compatible).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platforms: Option<irori_steam_api::Platforms>,
 }
 
 /// `library.json`.
@@ -482,9 +504,14 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
             app_id: g.appid.to_string(),
             name: g.name,
             playtime_minutes: g.playtime_forever,
+            playtime_windows_forever: g.playtime_windows_forever,
+            playtime_mac_forever: g.playtime_mac_forever,
             last_played: g.rtime_last_played,
+            acquired: 0,
+            last_activity: 0,
             shared_by: None,
             hidden: false,
+            has_workshop: g.has_workshop,
         })
         .collect();
     let known: std::collections::HashSet<String> = games.iter().map(|g| g.app_id.clone()).collect();
@@ -501,13 +528,44 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
                 // timestamps; the account's own playtime comes from Steam's
                 // local files.
                 playtime_minutes: 0,
+                playtime_windows_forever: 0,
+                playtime_mac_forever: 0,
                 last_played: 0,
+                acquired: 0,
+                last_activity: 0,
                 shared_by: a.owner_steamids.into_iter().next(),
                 hidden: false,
+                has_workshop: false,
             }),
     );
     games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
     games
+}
+
+/// Gives `games`, just fetched for `steamid`, the activity times `old`
+/// knew, and `now` to the games the account got since: new to its list, or
+/// shared before and owned now. `GetOwnedGames` has no purchase time.
+pub(crate) fn keep_activity(
+    games: &mut [LibraryGame],
+    old: &LibraryCache,
+    steamid: &str,
+    now: u64,
+) {
+    // Another account's list, or none yet, says nothing about what is new:
+    // the first fetch lists the whole library. An empty one doesn't either,
+    // or a refresh Steam answered with no games (a private profile) would
+    // make every game new at the next.
+    if old.steamid != steamid || old.games.is_empty() {
+        return;
+    }
+    let before: HashMap<&str, &LibraryGame> =
+        old.games.iter().map(|g| (g.app_id.as_str(), g)).collect();
+    for game in games.iter_mut().filter(|g| g.shared_by.is_none()) {
+        game.last_activity = match before.get(game.app_id.as_str()) {
+            Some(was) if was.shared_by.is_none() => was.last_activity,
+            _ => now,
+        };
+    }
 }
 
 #[cfg(test)]
@@ -519,6 +577,32 @@ mod tests {
             "appid": appid, "name": name, "playtime_forever": minutes
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn library_game_deserializes_legacy_json_and_tracks_os_playtime() {
+        let legacy: LibraryGame = serde_json::from_str(
+            r#"{"appId":"620","name":"Portal 2","playtimeMinutes":95,"lastPlayed":100}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.playtime_windows_forever, 0);
+        assert_eq!(legacy.playtime_mac_forever, 0);
+        let serialized = serde_json::to_string(&legacy).unwrap();
+        assert!(!serialized.contains("playtimeWindowsForever"));
+        assert!(!serialized.contains("playtimeMacForever"));
+
+        let owned_win: OwnedGame = serde_json::from_value(serde_json::json!({
+            "appid": 1245620,
+            "name": "ELDEN RING",
+            "playtime_forever": 300,
+            "playtime_windows_forever": 300,
+            "playtime_mac_forever": 0
+        }))
+        .unwrap();
+        let merged = merge(vec![owned_win], vec![], 1);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].playtime_windows_forever, 300);
+        assert_eq!(merged[0].playtime_mac_forever, 0);
     }
 
     fn shared(appid: u32, name: &str, owners: &[&str]) -> SharedApp {
@@ -607,5 +691,50 @@ mod tests {
         files.remove_session().unwrap();
         files.remove_session().unwrap();
         assert!(files.read_session().is_none());
+    }
+
+    #[test]
+    fn a_refresh_notices_the_games_the_account_got() {
+        let game = |id: &str, shared_by: Option<&str>, activity: u64| LibraryGame {
+            app_id: id.into(),
+            shared_by: shared_by.map(Into::into),
+            last_activity: activity,
+            ..Default::default()
+        };
+        let old = LibraryCache {
+            steamid: "1".into(),
+            games: vec![game("10", None, 500), game("20", Some("2"), 0)],
+            ..Default::default()
+        };
+        let fetched = || {
+            vec![
+                game("10", None, 0),
+                game("20", None, 0),
+                game("30", None, 0),
+                game("40", Some("2"), 0),
+            ]
+        };
+        let activity =
+            |games: &[LibraryGame]| -> Vec<u64> { games.iter().map(|g| g.last_activity).collect() };
+
+        let mut games = fetched();
+        keep_activity(&mut games, &old, "1", 900);
+        // Kept, bought after being shared, bought, and only shared.
+        assert_eq!(activity(&games), [500, 900, 900, 0]);
+
+        for old in [
+            LibraryCache {
+                steamid: "3".into(),
+                ..old.clone()
+            },
+            LibraryCache {
+                steamid: "1".into(),
+                ..Default::default()
+            },
+        ] {
+            let mut games = fetched();
+            keep_activity(&mut games, &old, "1", 900);
+            assert_eq!(activity(&games), [0, 0, 0, 0], "{old:?}");
+        }
     }
 }

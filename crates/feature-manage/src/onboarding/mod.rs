@@ -31,15 +31,15 @@ use gpui_kit::{
 };
 use irori_core::settings::same_folder;
 use irori_core::util::format_bytes;
-use irori_core::{Paths, Runner, json_store};
-use irori_ui::hooks::{self, ImportSummary};
+use irori_core::{LauncherPaths, Paths, Runner, json_store};
+use irori_ui::hooks::ImportSummary;
 use irori_ui::i18n::{LANGUAGES, Language, t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::accounts::{AccountSection, StoreCard, classify_card, store_cards};
 use crate::common::{backend_op, card, notify_error, notify_success};
 pub(crate) use folder::DriveChoice;
-use launchers::{Imports, Launcher};
+use launchers::{ImportOutcome, Imports, Launcher};
 
 fn marker_file() -> PathBuf {
     Paths::get().state_dir().join("onboarding-done")
@@ -80,13 +80,6 @@ pub(crate) const STEPS: [OnboardingStep; 4] = [
     OnboardingStep::InstallFolder,
     OnboardingStep::Done,
 ];
-
-pub(super) enum ImportState {
-    Idle,
-    Running,
-    Done(ImportSummary),
-    Failed(SharedString),
-}
 
 /// Whether a store card has an actually signed-in account. Local sentinels
 /// (such as Steam on disk with `account_id: "local"` and no signed-in
@@ -188,11 +181,10 @@ fn language_index(code: &str) -> usize {
 pub struct OnboardingView {
     focus: FocusHandle,
     ix: usize,
-    pub(super) import: ImportState,
-    /// Heroic data exists (its import row shows in Sources).
-    pub(super) heroic: bool,
-    /// Other launchers with data here, each with its 1-click import.
+    /// Detected launchers (Heroic, Lutris, Faugus, Bottles, Playnite), each
+    /// with its 1-click import state.
     pub(super) launchers: Imports,
+    launcher_paths: LauncherPaths,
     pub(super) stores: Vec<StoreCard>,
     pub(super) disconnecting: BTreeSet<Runner>,
     pub(super) disconnecting_all: bool,
@@ -215,11 +207,19 @@ impl Focusable for OnboardingView {
 
 impl OnboardingView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let this = Self::with_heroic(hooks::heroic_detected(), window, cx);
+        let this = Self::with_launchers(Vec::new(), window, cx);
         let default_path = this.install_path.clone();
-        // Probe launchers, common ROM folders, and writable drives off the UI
-        // thread while the Welcome screen shows.
+        // Probe launchers independently of ROM folders and drives so detected
+        // launchers appear immediately without blocking on slow mounts.
         let found_launchers = launchers::detect_in_background(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let found = found_launchers.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                this.launchers.sync_detected(&found);
+                cx.notify();
+            });
+        })
+        .detach();
         let b = backend(cx);
         let probe = irori_ui::run(cx, async move {
             let rom_systems = b.rom_sources().await.1.add.len();
@@ -230,10 +230,8 @@ impl OnboardingView {
             Ok((rom_systems, drives))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let found = found_launchers.await.unwrap_or_default();
             let (rom_systems, drives) = probe.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
-                this.launchers = Imports::new(&found);
                 this.rom_systems = rom_systems;
                 this.drives = drives;
                 cx.notify();
@@ -244,11 +242,27 @@ impl OnboardingView {
     }
 
     /// Construct with an explicit Heroic availability (tests).
+    #[cfg(test)]
     pub(crate) fn with_heroic(heroic: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let found = if heroic {
+            vec![Launcher::Heroic]
+        } else {
+            Vec::new()
+        };
+        Self::with_launchers(found, window, cx)
+    }
+
+    /// Construct with an explicit set of detected launchers (tests).
+    pub(crate) fn with_launchers(
+        found: Vec<Launcher>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
         let steam_ops = crate::steam_library::steam_library_ops(cx);
-        let current = language_index(&m.settings.read(cx).app.ui_language);
+        let app_snapshot = m.settings.read(cx).app.clone();
+        let current = language_index(&app_snapshot.ui_language);
         let choices: Vec<LanguageChoice> = LANGUAGES.iter().map(LanguageChoice).collect();
         let language = cx.new(|cx| {
             SelectState::new(choices, Some(IndexPath::default().row(current)), window, cx)
@@ -274,9 +288,22 @@ impl OnboardingView {
                 this.stores = store_cards(cx);
                 cx.notify();
             }),
-            cx.observe(&m.settings, |this, settings, cx| {
-                this.install_path = settings.read(cx).app.default_install_path.clone();
+            cx.observe_in(&m.settings, window, |this, settings, window, cx| {
+                let app = settings.read(cx).app.clone();
+                this.install_path = app.default_install_path.clone();
                 this.stores = store_cards(cx);
+                if app.launcher_paths != this.launcher_paths {
+                    this.launcher_paths = app.launcher_paths.clone();
+                    let found_launchers = launchers::detect_in_background(cx);
+                    cx.spawn_in(window, async move |this, cx| {
+                        let found = found_launchers.await.unwrap_or_default();
+                        let _ = this.update(cx, |this, cx| {
+                            this.launchers.sync_detected(&found);
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
                 cx.notify();
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
@@ -284,15 +311,14 @@ impl OnboardingView {
         Self {
             focus: cx.focus_handle(),
             ix: 0,
-            import: ImportState::Idle,
-            heroic,
-            launchers: Imports::default(),
+            launchers: Imports::new(&found),
+            launcher_paths: app_snapshot.launcher_paths.clone(),
             stores: store_cards(cx),
             disconnecting: BTreeSet::new(),
             disconnecting_all: false,
             steam_ops,
             rom_systems: 0,
-            install_path: m.settings.read(cx).app.default_install_path.clone(),
+            install_path: app_snapshot.default_install_path.clone(),
             drives: Vec::new(),
             language,
             _subscriptions: subscriptions,
@@ -432,29 +458,6 @@ impl OnboardingView {
         .detach();
     }
 
-    pub(super) fn run_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.import, ImportState::Running) {
-            return;
-        }
-        self.import = ImportState::Running;
-        cx.notify();
-        let task = hooks::import_from_heroic(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.import = match result {
-                    Ok(summary) => {
-                        irori_ui::models::refresh_library(false, cx);
-                        ImportState::Done(summary)
-                    }
-                    Err(e) => ImportState::Failed(format!("{e:#}").into()),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     pub(super) fn run_launcher_import(
         &mut self,
         launcher: Launcher,
@@ -468,12 +471,67 @@ impl OnboardingView {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(summary) = &result {
+                if let Ok(outcome) = &result {
                     irori_ui::models::refresh_library(false, cx);
-                    irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+                    if let ImportOutcome::Launcher(summary) = outcome {
+                        irori_ui::lutris_summary::open_lutris_summary(summary.clone(), window, cx);
+                    }
                 }
                 this.launchers.finish(launcher, result);
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn locate_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t("manage.onboarding.launcher.locate_prompt")),
+        });
+        let b = backend(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            let identified = b
+                .spawn_blocking(move || irori_extras::launchers_detect::identify_folder(&folder))
+                .await
+                .ok()
+                .flatten();
+            let _ = this.update_in(cx, |this, window, cx| match identified {
+                Some((kind, resolved)) => {
+                    let id = kind.id();
+                    let resolved_str = resolved.to_string_lossy().into_owned();
+                    backend_op(cx, move |b| {
+                        b.settings.update_app(|s| {
+                            s.launcher_paths.set_for_id(id, Some(resolved_str.clone()));
+                        });
+                    });
+                    this.launchers.insert_detected(Launcher::from_kind(kind));
+                    notify_success(
+                        t_args(
+                            "manage.onboarding.launcher.located",
+                            &[("launcher", kind.display_name())],
+                        ),
+                        window,
+                        cx,
+                    );
+                    cx.notify();
+                }
+                None => {
+                    notify_error(
+                        t("manage.onboarding.launcher.locate_not_found"),
+                        &anyhow::anyhow!(""),
+                        window,
+                        cx,
+                    );
+                }
             });
         })
         .detach();

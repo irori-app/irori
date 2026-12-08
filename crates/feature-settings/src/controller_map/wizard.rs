@@ -119,6 +119,7 @@ pub(crate) struct CalibrationWizard {
     advance_task: Option<Task<()>>,
     capture: Option<gamepad::ButtonCapture>,
     images: Entity<LruImageCache>,
+    pub(super) stage_svg: Option<(String, std::sync::Arc<gpui_kit::Image>)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -144,6 +145,12 @@ impl CalibrationWizard {
             let nav = nav.0.clone();
             subscriptions.push(cx.observe(&nav, |this, _, cx| this.release_capture(cx)));
         }
+        cx.on_release(|this: &mut Self, cx| {
+            if let Some((_, img)) = this.stage_svg.take() {
+                img.remove_asset(cx);
+            }
+        })
+        .detach();
         Self {
             target,
             profile_id,
@@ -154,6 +161,7 @@ impl CalibrationWizard {
             advance_task: None,
             capture: Some(capture),
             images: LruImageCache::new(12, cx),
+            stage_svg: None,
             _subscriptions: subscriptions,
         }
     }
@@ -353,7 +361,7 @@ impl CalibrationWizard {
             .into_any_element()
     }
 
-    fn render_capturing(&self, target_btn: PadButton, cx: &mut Context<Self>) -> AnyElement {
+    fn render_capturing(&mut self, target_btn: PadButton, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let (fg_main, fg_muted, primary, success, warning_color, border, bg, secondary, radius_lg) = (
             theme.foreground,

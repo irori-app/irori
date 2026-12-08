@@ -301,6 +301,7 @@ fn tab_prefs_persist_independently_and_round_trip() {
         p.cover_shape = Some(CoverShape::Banner);
         p.tile_size = Some(13.5);
         p.sort = Some(LibrarySort::Score);
+        p.score_provider = Some(irori_services::ScoreProvider::Metacritic);
         p.descending = Some(false);
         p.group = Some(Grouping::None);
     });
@@ -320,6 +321,10 @@ fn tab_prefs_persist_independently_and_round_trip() {
         Some(CoverShape::Banner)
     );
     assert_eq!(
+        back.prefs_for(&souls).and_then(|p| p.score_provider),
+        Some(irori_services::ScoreProvider::Metacritic)
+    );
+    assert_eq!(
         back.prefs_for(&TabKey::Installed)
             .and_then(|p| p.list_row_size),
         Some(ListRowSize::Large)
@@ -336,4 +341,16 @@ fn tab_prefs_persist_independently_and_round_trip() {
         views.prefs_for(&souls).and_then(|p| p.cover_shape),
         Some(CoverShape::Banner)
     );
+}
+
+#[test]
+fn a_tab_sort_from_a_newer_irori_reads_as_none() {
+    let prefs: TabViewPrefs =
+        serde_json::from_str(r#"{"sort": "SomethingNewer", "descending": true}"#).unwrap();
+    assert_eq!(prefs.sort, None);
+    assert_eq!(prefs.descending, Some(true));
+    let prefs: TabViewPrefs = serde_json::from_str(r#"{"sort": "RecentActivity"}"#).unwrap();
+    assert_eq!(prefs.sort, Some(LibrarySort::RecentActivity));
+    let prefs: TabViewPrefs = serde_json::from_str(r#"{"sort": null}"#).unwrap();
+    assert_eq!(prefs.sort, None);
 }

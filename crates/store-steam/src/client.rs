@@ -234,6 +234,33 @@ fn run_link(app_id: &str, args: &[String]) -> String {
     format!("steam://run/{app_id}//{encoded}/")
 }
 
+/// Build the launch command for `app_id` with `args` inside a configured macOS
+/// Windows Steam bottle (`steam.exe -applaunch <appid> ...`).
+pub(crate) fn bottle_launch_commands(
+    config: &irori_core::MacSteamBottleConfig,
+    app: &irori_core::AppSettings,
+    runtime: &irori_core::WineInstallation,
+    app_id: &str,
+    args: &[String],
+) -> Result<Vec<CommandSpec>> {
+    Ok(vec![crate::bottle::launch_game_command(
+        config, app, runtime, app_id, args,
+    )?])
+}
+
+/// Build the command to hand `url` (`steam://install/...`, `steam://validate/...`,
+/// etc.) to Windows Steam inside a configured macOS Windows Steam bottle.
+pub(crate) fn bottle_link_commands(
+    config: &irori_core::MacSteamBottleConfig,
+    app: &irori_core::AppSettings,
+    runtime: &irori_core::WineInstallation,
+    url: &str,
+) -> Result<Vec<CommandSpec>> {
+    Ok(vec![crate::bottle::client_link_command(
+        config, app, runtime, url,
+    )?])
+}
+
 /// A request to the Steam client about one game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClientLink {

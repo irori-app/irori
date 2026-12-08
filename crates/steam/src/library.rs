@@ -6,7 +6,7 @@
 //! those fields accept either form.
 
 use anyhow::{Context as _, Result};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::api::Client;
@@ -230,12 +230,19 @@ pub struct Requirements {
 }
 
 /// Operating systems an app runs on.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Platforms {
     pub windows: bool,
     pub mac: bool,
     pub linux: bool,
+}
+
+impl Platforms {
+    /// Whether at least one operating system is marked supported.
+    pub fn any(self) -> bool {
+        self.windows || self.mac || self.linux
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

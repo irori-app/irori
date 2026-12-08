@@ -217,6 +217,13 @@ fn corners_control(ui: &UiPrefs, cx: &App) -> AnyElement {
 fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElement {
     let mut pills = vec![
         toggle_pill(
+            "look-playtime",
+            t("library.look.playtime"),
+            ui.cover_playtime,
+            |cx| persist_ui(cx, |u| u.cover_playtime = !u.cover_playtime),
+            cx,
+        ),
+        toggle_pill(
             "look-star",
             t("library.look.star"),
             ui.cover_favourite,
@@ -522,6 +529,17 @@ pub(super) fn build_layout_tab(
                                     persist_ui(cx, |u| {
                                         u.library_list_columns.compat =
                                             !u.library_list_columns.compat
+                                    })
+                                },
+                                cx,
+                            ))
+                            .child(toggle_pill(
+                                "look-col-score",
+                                t("library.list.score"),
+                                cols.score,
+                                |cx| {
+                                    persist_ui(cx, |u| {
+                                        u.library_list_columns.score = !u.library_list_columns.score
                                     })
                                 },
                                 cx,

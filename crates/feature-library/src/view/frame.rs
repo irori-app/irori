@@ -79,7 +79,7 @@ pub(super) struct Frame {
     pub(super) heading: SharedString,
     pub(super) metrics: GridMetrics,
     /// Which of `grid::LIST_COLUMNS` fit the width.
-    pub(super) list_columns: [bool; 7],
+    pub(super) list_columns: [bool; 8],
     /// Width of the Focus view's column of covers, in rem.
     pub(super) focus_rem: f32,
     pub(super) items: Rc<Vec<Item>>,
@@ -108,7 +108,7 @@ impl Default for Frame {
             installed_count: 0,
             heading: SharedString::default(),
             metrics: grid::grid_metrics(60.0, 11.0),
-            list_columns: [true; 7],
+            list_columns: [true; 8],
             focus_rem: layouts::focus_column_rem(2, layouts::FOCUS_TILE_REM),
             items: Rc::default(),
             sizes: Rc::default(),
@@ -372,11 +372,11 @@ impl LibraryView {
             t("library.heading.all")
         };
         self.frame.metrics = metrics;
-        self.frame.list_columns = grid::list_columns_for(
-            available,
-            self.ui_prefs.library_list_columns,
-            self.list_row_size,
-        );
+        let mut cols = self.ui_prefs.library_list_columns;
+        if filter.sort == irori_services::LibrarySort::Score {
+            cols.score = true;
+        }
+        self.frame.list_columns = grid::list_columns_for(available, cols, self.list_row_size);
         self.frame.focus_rem = focus_rem;
         self.follow_selection();
         if std::mem::take(&mut self.scroll_pending) {
@@ -407,8 +407,9 @@ impl LibraryView {
         );
         if capacity != self.image_capacity {
             self.image_capacity = capacity;
-            self.images
-                .update(cx, |images, cx| images.set_capacity(capacity, cx));
+            self.images.update(cx, |images, cx| {
+                images.set_capacity(capacity, Some(window), cx)
+            });
         }
     }
 
@@ -476,6 +477,7 @@ impl LibraryView {
             shortcut: self.shortcuts.get(&id).map(|(exists, _)| *exists),
             unavailable: game.is_installed && self.availability.missing().contains(&id),
             rom: id.runner == Runner::Emulation,
+            viewer_mode: irori_ui::models::viewer_mode(cx),
         }
     }
 

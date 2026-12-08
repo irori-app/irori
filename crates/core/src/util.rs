@@ -1,6 +1,9 @@
 //! Formatting and parsing helpers shared by stores and UI.
 
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static MEMORY_COLLECTOR: OnceLock<fn()> = OnceLock::new();
 
 /// `1536` → `"1.5 KiB"`.
 pub fn format_bytes(bytes: u64) -> String {
@@ -54,12 +57,33 @@ pub fn format_duration(secs: u64) -> String {
     }
 }
 
-/// Minutes of playtime as `"12 h 5 min"`.
+/// Format an unsigned integer with its digits grouped in threes by `separator`.
+pub fn format_grouped(n: u64, separator: &str) -> String {
+    let digits = n.to_string();
+    if digits.len() <= 3 || separator.is_empty() {
+        return digits;
+    }
+    let mut out = String::with_capacity(digits.len() + (digits.len() - 1) / 3 * separator.len());
+    for (i, b) in digits.bytes().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(separator);
+        }
+        out.push(b as char);
+    }
+    out
+}
+
+/// Format an unsigned integer with ASCII comma thousands separators (`1234` -> `"1,234"`).
+pub fn format_thousands(n: u64) -> String {
+    format_grouped(n, ",")
+}
+
+/// Minutes of playtime as `"12 h 5 min"` or `"1,234 h"`.
 pub fn format_playtime(minutes: u64) -> String {
     match (minutes / 60, minutes % 60) {
         (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m} min"),
+        (h, 0) => format!("{} h", format_thousands(h)),
+        (h, m) => format!("{} h {m} min", format_thousands(h)),
     }
 }
 
@@ -119,13 +143,23 @@ pub fn rfc3339_from_unix(secs: i64) -> Option<String> {
         .ok()
 }
 
-/// Hand freed heap pages back to the OS on Linux/glibc.
+/// Register the global allocator's memory-collection hook (for example,
+/// `mimalloc`'s `mi_collect`). Only the first registration takes effect.
+pub fn register_memory_collector(collector: fn()) {
+    let _ = MEMORY_COLLECTOR.set(collector);
+}
+
+/// Hand freed heap pages back to the OS.
 ///
-/// glibc otherwise retains freed pages across arenas after bursty workloads
-/// such as library refreshes and image decodes. `malloc_trim` walks every
-/// arena, so callers should run it on a blocking worker thread rather than
-/// the UI thread.
+/// Invokes any collector registered via [`register_memory_collector`] (such as
+/// `mimalloc`'s `mi_collect(true)`) and, on Linux/glibc, also calls
+/// `malloc_trim(0)` for C library arenas (e.g. Mesa/Vulkan) and
+/// `--no-default-features` builds. Callers doing background work should run
+/// this on a blocking worker thread rather than the UI thread.
 pub fn release_freed_memory() {
+    if let Some(collect) = MEMORY_COLLECTOR.get() {
+        collect();
+    }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: `malloc_trim(0)` only releases free pages back to the OS and is thread-safe.
     unsafe {
@@ -138,6 +172,41 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
     time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
         .ok()
         .map(|t| t.unix_timestamp())
+}
+
+/// Parse an RFC 3339 timestamp or a bare `YYYY-MM-DD` date (midnight UTC) to
+/// unix seconds without heap allocations.
+pub fn parse_date_time(s: &str) -> Option<i64> {
+    if s.len() > 10
+        && let Some(ts) = parse_rfc3339(s)
+    {
+        return Some(ts);
+    }
+    parse_bare_date_utc(s)
+}
+
+fn parse_bare_date_utc(s: &str) -> Option<i64> {
+    let bytes = s.as_bytes().get(..10)?;
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year = i32::try_from(parse_ascii_digits(&bytes[0..4])?).ok()?;
+    let month = u8::try_from(parse_ascii_digits(&bytes[5..7])?).ok()?;
+    let day = u8::try_from(parse_ascii_digits(&bytes[8..10])?).ok()?;
+    let month = time::Month::try_from(month).ok()?;
+    let date = time::Date::from_calendar_date(year, month, day).ok()?;
+    Some(date.midnight().assume_utc().unix_timestamp())
+}
+
+fn parse_ascii_digits(bytes: &[u8]) -> Option<u32> {
+    let mut value = 0u32;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + u32::from(b - b'0');
+    }
+    Some(value)
 }
 
 #[cfg(test)]
@@ -158,6 +227,26 @@ mod tests {
     fn durations() {
         assert_eq!(format_duration(3725), "1h 2m");
         assert_eq!(format_playtime(125), "2 h 5 min");
+        assert_eq!(format_playtime(999 * 60), "999 h");
+        assert_eq!(format_playtime(1_000 * 60), "1,000 h");
+        assert_eq!(format_playtime(1_234 * 60), "1,234 h");
+        assert_eq!(format_playtime(1_234 * 60 + 5), "1,234 h 5 min");
+        assert_eq!(format_grouped(0, ","), "0");
+        assert_eq!(format_grouped(999, ","), "999");
+        assert_eq!(format_grouped(1_234_567, "."), "1.234.567");
+        assert_eq!(format_grouped(1_000, ""), "1000");
+    }
+
+    #[test]
+    fn parses_rfc3339_and_bare_dates_without_allocating() {
+        let midnight = parse_rfc3339("2026-03-01T00:00:00Z");
+        assert_eq!(parse_date_time("2026-03-01T00:00:00Z"), midnight);
+        assert_eq!(parse_date_time("2026-03-01T00:00:00+00:00"), midnight);
+        assert_eq!(parse_date_time("2026-03-01"), midnight);
+        assert_eq!(parse_date_time("2026-03-01 extra"), midnight);
+        assert_eq!(parse_date_time("2026-02-29"), None);
+        assert_eq!(parse_date_time("soon"), None);
+        assert_eq!(parse_date_time("+202-01-01"), None);
     }
 
     #[test]
@@ -165,5 +254,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(is_dir_writable(dir.path()));
         assert!(!is_dir_writable(&dir.path().join("does-not-exist")));
+    }
+
+    #[test]
+    fn memory_collector_registration_and_release() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static FIRST_CALLS: AtomicUsize = AtomicUsize::new(0);
+        static SECOND_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+        fn first_collector() {
+            FIRST_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn second_collector() {
+            SECOND_CALLS.fetch_add(1, Ordering::SeqCst);
+        }
+
+        // Calling release before registration is safe and must not panic.
+        release_freed_memory();
+        assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 0);
+
+        register_memory_collector(first_collector);
+        release_freed_memory();
+        release_freed_memory();
+        assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 2);
+
+        // Subsequent registrations are ignored (first registration wins).
+        register_memory_collector(second_collector);
+        release_freed_memory();
+        assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 3);
+        assert_eq!(SECOND_CALLS.load(Ordering::SeqCst), 0);
     }
 }

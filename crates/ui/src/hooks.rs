@@ -161,6 +161,9 @@ pub struct Hooks {
     pub open_log_sheet: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
+    /// Navigate directly to `Stores > Steam` (for example from a Windows-only
+    /// Steam game's macOS bottle setup CTA).
+    pub open_steam_store: Option<OpenFn>,
     /// Open the "Add game" dialog pre-filled for a local file or folder
     /// (lives in the library feature, which the manage feature doesn't depend on).
     pub add_to_library: Option<PathFn>,
@@ -317,33 +320,20 @@ pub fn import_from_playnite(cx: &mut App) -> Task<Result<LutrisSummary>> {
 /// Whether Bottles has a bottles folder on this computer (native or
 /// Flatpak). A custom bottles folder is found by the import itself.
 pub fn bottles_detected() -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".local/share"));
-    [
-        data.join("bottles/bottles"),
-        data.join("bottles/data.yml"),
-        home.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
-    ]
-    .iter()
-    .any(|p| p.exists())
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Bottles,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// Whether Faugus Launcher has a game list on this computer.
 pub fn faugus_detected() -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    [
-        config.join("faugus-launcher/games.json"),
-        home.join(".var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/games.json"),
-    ]
-    .iter()
-    .any(|p| p.is_file())
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Faugus,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// A view of `id` shaped as `panel`, or `None` without the hook (tests).
@@ -506,22 +496,35 @@ pub fn open_mod_store(id: GameId, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Navigate directly to `Stores > Steam` when the manage feature hook is
+/// installed, falling back to `Route::Stores`.
+pub fn open_steam_store(window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_steam_store.clone())
+    {
+        open(window, cx);
+    } else {
+        crate::navigate(crate::Route::Stores, cx);
+    }
+}
+
 /// Whether a Lutris library exists on this computer (native or Flatpak).
 pub fn lutris_detected() -> bool {
-    let home = dirs::home_dir().unwrap_or_default();
-    [
-        home.join(".local/share/lutris/pga.db"),
-        home.join(".var/app/net.lutris.Lutris/data/lutris/pga.db"),
-    ]
-    .iter()
-    .any(|p| p.is_file())
-        || std::env::var_os("XDG_DATA_HOME")
-            .is_some_and(|d| std::path::Path::new(&d).join("lutris/pga.db").is_file())
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Lutris,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// Whether a Heroic installation with importable data exists.
 pub fn heroic_detected() -> bool {
-    irori_core::paths::heroic_config_dir().is_some()
+    irori_extras::launchers_detect::probe_launcher(
+        irori_extras::launchers_detect::ExternalLauncherKind::Heroic,
+        &irori_core::LauncherPaths::default(),
+    )
+    .detected
 }
 
 /// Intercept a launch before spawning when a feature registers a guided

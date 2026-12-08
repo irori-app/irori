@@ -264,10 +264,11 @@ impl AchievementStore {
         slot.get_or_insert(loaded).clone()
     }
 
-    /// Record a game's answer; returns what it was before.
-    async fn record(&self, key: String, list: &[Achievement]) -> Option<GameAchievements> {
-        let _one = self.write.lock().await;
-        let mut index = (*self.current().await).clone();
+    fn apply_entry(
+        index: &mut AchievementIndex,
+        key: String,
+        list: &[Achievement],
+    ) -> Option<GameAchievements> {
         let before = index.games.get(&key).cloned();
         let mut now = GameAchievements::from_list(list);
         if let Some(before) = &before {
@@ -278,6 +279,14 @@ impl AchievementStore {
         } else {
             index.games.insert(key, now);
         }
+        before
+    }
+
+    /// Record a game's answer; returns what it was before.
+    async fn record(&self, key: String, list: &[Achievement]) -> Option<GameAchievements> {
+        let _one = self.write.lock().await;
+        let mut index = (*self.current().await).clone();
+        let before = Self::apply_entry(&mut index, key, list);
         let index = Arc::new(index);
         *self.index.write() = Some(index.clone());
         let path = self.path.clone();
@@ -286,6 +295,26 @@ impl AchievementStore {
             tracing::warn!("saving achievement totals: {e:#}");
         }
         before
+    }
+
+    /// Record a batch of scanned games in a single index clone and disk write
+    /// instead of O(N²) clone-and-rewrite cycles.
+    async fn record_batch(&self, batch: HashMap<String, Vec<Achievement>>) {
+        if batch.is_empty() {
+            return;
+        }
+        let _one = self.write.lock().await;
+        let mut index = (*self.current().await).clone();
+        for (key, list) in batch {
+            Self::apply_entry(&mut index, key, &list);
+        }
+        let index = Arc::new(index);
+        *self.index.write() = Some(index.clone());
+        let path = self.path.clone();
+        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
+        if let Ok(Err(e)) = result {
+            tracing::warn!("saving achievement totals: {e:#}");
+        }
     }
 }
 
@@ -297,17 +326,21 @@ pub fn new_unlocks<'a>(before: &GameAchievements, list: &'a [Achievement]) -> Ve
 }
 
 impl Backend {
-    /// A game's achievements from its store, recorded for the totals.
-    pub async fn achievements(&self, id: &GameId, language: &str) -> Result<Arc<Vec<Achievement>>> {
-        let list = match self.file_achievements(id, language).await {
-            Some(answer) => answer?,
+    async fn fetch_achievements(&self, id: &GameId, language: &str) -> Result<Vec<Achievement>> {
+        match self.file_achievements(id, language).await {
+            Some(answer) => answer,
             None => {
                 let store = self
                     .store(id.runner)
                     .with_context(|| format!("{} is not available", id.runner.store_name()))?;
-                store.achievements(&id.app_name, language).await?
+                store.achievements(&id.app_name, language).await
             }
-        };
+        }
+    }
+
+    /// A game's achievements from its store, recorded for the totals.
+    pub async fn achievements(&self, id: &GameId, language: &str) -> Result<Arc<Vec<Achievement>>> {
+        let list = self.fetch_achievements(id, language).await?;
         self.achievement_store.record(id.key(), &list).await;
         Ok(Arc::new(list))
     }
@@ -352,16 +385,22 @@ impl Backend {
     pub async fn scan_achievements(&self, ids: Vec<GameId>) -> usize {
         let language = self.settings.app().ui_language.clone();
         let mut found = 0;
+        let mut batch: HashMap<String, Vec<Achievement>> = HashMap::new();
         for id in ids {
             if !self.is_online() {
                 break;
             }
-            match self.achievements(&id, &language).await {
-                Ok(list) if !list.is_empty() => found += 1,
-                Ok(_) => {}
+            match self.fetch_achievements(&id, &language).await {
+                Ok(list) => {
+                    if !list.is_empty() {
+                        found += 1;
+                    }
+                    batch.insert(id.key(), list);
+                }
                 Err(e) => tracing::debug!("achievements of {id}: {e:#}"),
             }
         }
+        self.achievement_store.record_batch(batch).await;
         found
     }
 
@@ -676,144 +715,4 @@ pub fn unlock_notice(id: &GameId, title: &str, fresh: &[&Achievement]) -> Option
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::Runner;
-
-    fn a(id: &str, at: Option<&str>, rarity: f32, points: u32) -> Achievement {
-        Achievement {
-            id: id.into(),
-            name: id.to_uppercase(),
-            unlocked_at: at.map(String::from),
-            rarity,
-            points,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn sums_games_and_finds_the_rarest() {
-        let g1 = GameAchievements::from_list(&[
-            a("x", Some("2024-01-01T00:00:00Z"), 40.0, 5),
-            a("y", Some("2024-03-01T00:00:00Z"), 2.0, 10),
-            a("z", None, 1.0, 20),
-        ]);
-        assert_eq!(
-            (g1.total, g1.unlocked, g1.points_unlocked, g1.points_total),
-            (3, 2, 15, 35)
-        );
-        assert_eq!(g1.recent[0].id, "y");
-        assert_eq!(g1.rarest.as_ref().unwrap().id, "y");
-        let g2 = GameAchievements::from_list(&[a("p", Some("2024-02-01T00:00:00Z"), 0.5, 0)]);
-        assert!(g2.is_perfect());
-        let index = AchievementIndex {
-            games: BTreeMap::from([("gog:1".into(), g1), ("steam:2".into(), g2)]),
-        };
-        let t = index.totals(|_| true, 2);
-        assert_eq!(
-            (t.games, t.total, t.unlocked, t.perfect, t.points),
-            (2, 4, 3, 1, 15)
-        );
-        assert_eq!(
-            t.recent
-                .iter()
-                .map(|(_, u)| u.id.as_str())
-                .collect::<Vec<_>>(),
-            ["y", "p"]
-        );
-        assert_eq!(t.rarest.unwrap().1.id, "p");
-        let only_gog = index.totals(|k| k.starts_with("gog:"), 10);
-        assert_eq!(only_gog.games, 1);
-        let jan = parse_rfc3339("2024-01-01T00:00:00Z").unwrap();
-        let feb = parse_rfc3339("2024-02-15T00:00:00Z").unwrap();
-        assert_eq!(index.unlocked_between(|_| true, jan, feb), 2);
-    }
-
-    #[test]
-    fn the_history_only_grows() {
-        let first = GameAchievements::from_list(&[
-            a("x", Some("2024-03-01T00:00:00Z"), 1.0, 0),
-            a("y", Some("2024-01-01T00:00:00Z"), 1.0, 0),
-        ]);
-        // Another account (or a store that forgot): x is gone, y is dated
-        // later, z is new.
-        let mut later = GameAchievements::from_list(&[
-            a("y", Some("2024-06-01T00:00:00Z"), 1.0, 0),
-            a("z", Some("2024-05-01T00:00:00Z"), 1.0, 0),
-            a("w", None, 1.0, 0),
-        ]);
-        later.keep_history(&first);
-        let history: Vec<(&str, &str)> = later
-            .history
-            .iter()
-            .map(|u| (u.id.as_str(), u.at.as_str()))
-            .collect();
-        assert_eq!(
-            history,
-            [
-                ("z", "2024-05-01T00:00:00Z"),
-                ("x", "2024-03-01T00:00:00Z"),
-                ("y", "2024-01-01T00:00:00Z"),
-            ],
-            "newest first, each at its earliest time"
-        );
-        assert_eq!(later.unlocked, 2, "the totals follow the answer");
-        assert!(
-            later.unlocked_ids.contains("x"),
-            "x isn't new if it returns"
-        );
-        assert_eq!(later.recent[0].id, "z");
-
-        // Totals written before the history was kept: their latest unlocks.
-        let mut old = first.clone();
-        old.history.clear();
-        let mut now = GameAchievements::from_list(&[]);
-        now.keep_history(&old);
-        assert_eq!(now.history.len(), 2);
-        let index = AchievementIndex {
-            games: BTreeMap::from([("gog:1".into(), now)]),
-        };
-        let since = parse_rfc3339("2024-02-01T00:00:00Z").unwrap();
-        assert_eq!(index.unlocked_between(|_| true, since, i64::MAX), 1);
-        assert_eq!(index.totals(|_| true, 5).games, 0, "nothing to total");
-    }
-
-    #[test]
-    fn live_unlocks_come_oldest_first() {
-        let list = [
-            a("late", Some("2024-03-01T00:00:00Z"), 1.0, 0),
-            a("undated", Some(""), 1.0, 0),
-            a("early", Some("2024-01-01T00:00:00Z"), 1.0, 0),
-        ];
-        let refs: Vec<&Achievement> = list.iter().collect();
-        let ids: Vec<&str> = oldest_first(&refs).iter().map(|a| a.id.as_str()).collect();
-        assert_eq!(ids, ["early", "late", "undated"]);
-    }
-
-    #[test]
-    fn announces_only_new_unlocks() {
-        let before = GameAchievements::from_list(&[a("old", Some("2024-01-01T00:00:00Z"), 1.0, 0)]);
-        let list = vec![
-            a("old", Some("2024-01-01T00:00:00Z"), 1.0, 0),
-            a("new1", Some("2024-05-01T00:00:00Z"), 1.0, 0),
-            a("locked", None, 1.0, 0),
-        ];
-        let fresh = new_unlocks(&before, &list);
-        assert_eq!(fresh.len(), 1);
-        let id = GameId::new(Runner::Gog, "1");
-        let n = unlock_notice(&id, "Hades", &fresh).unwrap();
-        assert_eq!(n.title_key, Some("shell.notice.achievement_unlocked"));
-        assert_eq!(n.message.as_deref(), Some("NEW1"));
-        assert!(unlock_notice(&id, "Hades", &[]).is_none());
-        let many: Vec<Achievement> = (0..5)
-            .map(|i| a(&format!("n{i}"), Some(""), 1.0, 0))
-            .collect();
-        let refs: Vec<&Achievement> = many.iter().collect();
-        let n = unlock_notice(&id, "Hades", &refs).unwrap();
-        assert_eq!(
-            n.message_key,
-            Some("shell.notice.achievements_unlocked_more_message")
-        );
-        assert!(n.args.contains(&("more", "2".into())));
-    }
-}
+mod tests;

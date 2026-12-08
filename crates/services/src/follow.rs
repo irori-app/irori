@@ -10,10 +10,14 @@
 //! When the program Irori started exits, [`Handoff`] finds what it left
 //! running and the session lasts until that is gone as well.
 
+use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
 use std::process::ExitStatus;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use tokio::process::Child;
 
 /// How often the game's processes are looked for when kernel exit events aren't available.
@@ -24,25 +28,151 @@ const KERNEL_WAIT: Duration = Duration::from_secs(60);
 /// launcher's own.
 const START_GRACE: Duration = Duration::from_secs(180);
 
-/// Whether any process runs from `folder`. Blocking.
-fn game_running(folder: &str) -> bool {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing()
-            .with_cmd(UpdateKind::Always)
-            .with_exe(UpdateKind::Always),
-    );
-    sys.processes().values().any(|p| {
-        let cmd: Vec<String> = p
-            .cmd()
-            .iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        irori_core::process::runs_from(folder, p.exe(), &cmd)
-    })
+/// Persistent per-session watcher for processes running from a game's install
+/// folder. On Linux it inspects `/proc/<pid>/{exe,cwd,cmdline}` only for newly
+/// discovered PIDs and caches matching PIDs so `wait_pids_exit` (`pidfd_open`)
+/// can block in the kernel. Elsewhere it reuses a single `sysinfo::System`.
+struct FolderWatcher {
+    folder: String,
+    #[cfg(target_os = "linux")]
+    linux: Mutex<LinuxFolderState>,
+    #[cfg(not(target_os = "linux"))]
+    sys: Mutex<sysinfo::System>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PidMatch {
+    Matched,
+    /// Newly spawned PID that didn't match on first sight; re-checked once on
+    /// the next scan in case it was mid-`fork`/`exec`, then settled.
+    RecheckOnce,
+    Unmatched,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct LinuxFolderState {
+    initialized: bool,
+    /// Cached match outcome per currently live PID so already-inspected
+    /// processes are not re-read on every scan.
+    seen: HashMap<u32, PidMatch>,
+    /// PIDs known to match `folder` from the latest scan, used for `pidfd` waits.
+    matched: Vec<u32>,
+}
+
+impl FolderWatcher {
+    fn new(folder: String) -> Arc<Self> {
+        Arc::new(Self {
+            folder,
+            #[cfg(target_os = "linux")]
+            linux: Mutex::new(LinuxFolderState::default()),
+            #[cfg(not(target_os = "linux"))]
+            sys: Mutex::new(sysinfo::System::new()),
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn is_running(&self) -> bool {
+        let mut state = self.linux.lock();
+        let live = read_proc_pids();
+        state.seen.retain(|pid, _| live.contains(pid));
+        let first_scan = !state.initialized;
+        state.initialized = true;
+        for &pid in &live {
+            let prev = state.seen.get(&pid).copied();
+            if matches!(prev, Some(PidMatch::Matched | PidMatch::Unmatched)) {
+                continue;
+            }
+            let next = if proc_matches_folder(pid, &self.folder) {
+                PidMatch::Matched
+            } else if first_scan || prev == Some(PidMatch::RecheckOnce) {
+                PidMatch::Unmatched
+            } else {
+                PidMatch::RecheckOnce
+            };
+            state.seen.insert(pid, next);
+        }
+        let LinuxFolderState { seen, matched, .. } = &mut *state;
+        matched.clear();
+        matched.extend(
+            seen.iter()
+                .filter_map(|(&pid, &status)| (status == PidMatch::Matched).then_some(pid)),
+        );
+        !matched.is_empty()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn is_running(&self) -> bool {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+        let mut sys = self.sys.lock();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing()
+                .with_cmd(UpdateKind::OnlyIfNotSet)
+                .with_exe(UpdateKind::OnlyIfNotSet),
+        );
+        sys.processes().values().any(|p| {
+            let cmd: Vec<String> = p
+                .cmd()
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            irori_core::process::runs_from(&self.folder, p.exe(), &cmd)
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wait_for_exit(&self, timeout: Duration) -> bool {
+        let pids = self.linux.lock().matched.clone();
+        if pids.is_empty() {
+            return false;
+        }
+        irori_core::process::wait_pids_exit(&pids, timeout)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_proc_pids() -> HashSet<u32> {
+    let mut live = HashSet::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return live;
+    };
+    for entry in entries.flatten() {
+        if let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        {
+            live.insert(pid);
+        }
+    }
+    live
+}
+
+#[cfg(target_os = "linux")]
+fn proc_matches_folder(pid: u32, folder: &str) -> bool {
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+    if irori_core::process::runs_from(folder, exe.as_deref(), &[]) {
+        return true;
+    }
+    let cwd = std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
+    if irori_core::process::runs_from(folder, cwd.as_deref(), &[]) {
+        return true;
+    }
+    let Ok(raw_cmd) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    if raw_cmd.is_empty() {
+        return false;
+    }
+    let cmd: Vec<String> = raw_cmd
+        .split(|&b| b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .collect();
+    irori_core::process::runs_from(folder, None, &cmd)
 }
 
 /// Whether the followed game runs right now. Blocking.
@@ -52,9 +182,20 @@ pub(crate) type Probe = Arc<dyn Fn() -> bool + Send + Sync>;
 /// supported. Blocking.
 pub(crate) type WaitFn = Arc<dyn Fn(Duration) -> bool + Send + Sync>;
 
-/// A probe for the game whose processes run from `folder`.
-pub(crate) fn folder_probe(folder: String) -> Probe {
-    Arc::new(move || game_running(&folder))
+/// A probe and optional kernel wait function for the game whose processes run
+/// from `folder`.
+pub(crate) fn folder_watch(folder: String) -> (Probe, Option<WaitFn>) {
+    let watcher = FolderWatcher::new(folder);
+    let p = watcher.clone();
+    let probe: Probe = Arc::new(move || p.is_running());
+    #[cfg(target_os = "linux")]
+    let wait: Option<WaitFn> = Some(Arc::new(move |timeout| watcher.wait_for_exit(timeout)));
+    #[cfg(not(target_os = "linux"))]
+    let wait: Option<WaitFn> = {
+        let _ = watcher;
+        None
+    };
+    (probe, wait)
 }
 
 /// What a launched program left running after it exited.
@@ -76,7 +217,10 @@ pub(crate) struct Handoff {
     /// Every pid known to belong to the game, alive or not, so the children
     /// of a step that already exited are still found.
     #[cfg(windows)]
-    known: parking_lot::Mutex<std::collections::HashMap<u32, Option<u64>>>,
+    known: Mutex<HashMap<u32, Option<u64>>>,
+    /// Reused across polls so each check avoids rebuilding the process table.
+    #[cfg(windows)]
+    sys: Mutex<sysinfo::System>,
 }
 
 impl Handoff {
@@ -97,7 +241,9 @@ impl Handoff {
             pid,
             since,
             #[cfg(windows)]
-            known: parking_lot::Mutex::new([(pid, None)].into()),
+            known: Mutex::new([(pid, None)].into()),
+            #[cfg(windows)]
+            sys: Mutex::new(sysinfo::System::new()),
         })
     }
 
@@ -120,8 +266,8 @@ impl Handoff {
     /// The processes the program left running. Blocking.
     #[cfg(windows)]
     pub(crate) fn pids(&self) -> Vec<u32> {
-        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-        let mut sys = System::new();
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
+        let mut sys = self.sys.lock();
         sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -143,6 +289,86 @@ impl Handoff {
     pub(crate) fn probe(self: &Arc<Self>) -> Probe {
         let handoff = self.clone();
         Arc::new(move || handoff.running())
+    }
+
+    /// Kernel exit wait for processes remaining in the tracked process group
+    /// (Linux `pidfd_open`), returning `None` on platforms without it.
+    pub(crate) fn wait_fn(self: &Arc<Self>) -> Option<WaitFn> {
+        #[cfg(target_os = "linux")]
+        {
+            let pgid = self.pid;
+            Some(Arc::new(move |timeout| {
+                let pids = group_member_pids(pgid);
+                if pids.is_empty() {
+                    return false;
+                }
+                irori_core::process::wait_pids_exit(&pids, timeout)
+            }))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            None
+        }
+    }
+}
+
+/// PIDs currently belonging to process group `pgid` on Linux, read from
+/// `/proc/<pid>/stat` (field 5 is pgrp).
+#[cfg(target_os = "linux")]
+fn group_member_pids(pgid: u32) -> Vec<u32> {
+    let mut pids = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return pids;
+    };
+    for entry in entries.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            continue;
+        };
+        // Field 2 `(comm)` can contain spaces/parentheses, so anchor at the last ')'.
+        let Some((_, rest)) = stat.rsplit_once(')') else {
+            continue;
+        };
+        // After ')': state (0), ppid (1), pgrp (2).
+        if rest
+            .split_whitespace()
+            .nth(2)
+            .and_then(|s| s.parse::<u32>().ok())
+            == Some(pgid)
+        {
+            pids.push(pid);
+        }
+    }
+    pids
+}
+
+/// Wait on `pid` (if still alive) and any remaining members of `handoff`'s
+/// process group via `pidfd_open` on Linux, returning `None` elsewhere.
+pub(crate) fn pid_or_group_wait(pid: u32, handoff: &Arc<Handoff>) -> Option<WaitFn> {
+    #[cfg(target_os = "linux")]
+    {
+        let pgid = handoff.pid;
+        Some(Arc::new(move |timeout| {
+            let mut pids = group_member_pids(pgid);
+            if !pids.contains(&pid) && std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                pids.push(pid);
+            }
+            if pids.is_empty() {
+                return false;
+            }
+            irori_core::process::wait_pids_exit(&pids, timeout)
+        }))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (pid, handoff);
+        None
     }
 }
 
@@ -167,7 +393,7 @@ pub(crate) struct Proc {
 #[cfg_attr(unix, allow(dead_code))]
 pub(crate) fn descendants(
     table: &[Proc],
-    known: &mut std::collections::HashMap<u32, Option<u64>>,
+    known: &mut HashMap<u32, Option<u64>>,
     since: u64,
 ) -> Vec<u32> {
     loop {
@@ -194,8 +420,9 @@ pub(crate) fn descendants(
     running
 }
 
-/// Wait while `probe` sees the game, checking every few seconds.
-pub(crate) async fn wait_while(probe: Probe) {
+/// Wait while `probe` sees the game, preferring kernel exit notifications
+/// (`KERNEL_WAIT`) when `wait` is available and falling back to `POLL`.
+pub(crate) async fn wait_while_with(probe: Probe, wait: Option<WaitFn>) {
     loop {
         let p = probe.clone();
         let running = tokio::task::spawn_blocking(move || p())
@@ -203,6 +430,15 @@ pub(crate) async fn wait_while(probe: Probe) {
             .unwrap_or(false);
         if !running {
             return;
+        }
+        if let Some(wait) = &wait {
+            let w = wait.clone();
+            let waited = tokio::task::spawn_blocking(move || w(KERNEL_WAIT))
+                .await
+                .unwrap_or(false);
+            if waited {
+                continue;
+            }
         }
         tokio::time::sleep(POLL).await;
     }
@@ -220,16 +456,21 @@ pub(crate) async fn follow(
     let mut seen = false;
     let mut launcher: Option<Option<ExitStatus>> = None;
     loop {
-        if seen
-            && launcher.is_some()
-            && let Some(wait) = &wait
-        {
+        if seen && let Some(wait) = &wait {
             let w = wait.clone();
             let waited = tokio::task::spawn_blocking(move || w(KERNEL_WAIT))
                 .await
                 .unwrap_or(false);
+            if launcher.is_none()
+                && let Ok(Some(status)) = child.try_wait()
+            {
+                launcher = Some(Some(status));
+            }
             if !waited {
-                tokio::time::sleep(POLL).await;
+                tokio::select! {
+                    status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
+                    _ = tokio::time::sleep(POLL) => {}
+                }
             }
         } else {
             tokio::select! {
@@ -246,6 +487,11 @@ pub(crate) async fn follow(
             continue;
         }
         if seen {
+            if launcher.is_none()
+                && let Ok(Some(status)) = child.try_wait()
+            {
+                launcher = Some(Some(status));
+            }
             return launcher.flatten();
         }
         if let Some(status) = launcher

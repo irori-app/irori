@@ -258,7 +258,22 @@ pub async fn prepare_wine_spec(
                 .await
                 .with_context(|| format!("creating {}", wc.prefix.display()))?;
         }
-        Box::pin(verify_prefix(app, settings, wc, ctx)).await?;
+        let created = Box::pin(verify_prefix(app, settings, wc, ctx)).await?;
+        if created
+            && let Err(e) = Box::pin(crate::tools::apply_configured_prefix_profile(
+                app,
+                settings,
+                wc,
+                &cmd.game_id,
+                ctx,
+            ))
+            .await
+        {
+            if crate::is_cancelled(&e) {
+                return Err(e);
+            }
+            tracing::warn!("applying prefix profile: {e:#}");
+        }
     }
     Ok(wine_spec(app, settings, wc, cmd, &HostEnv::current()).wrapped(&cmd.wrappers))
 }
@@ -430,6 +445,14 @@ pub async fn verify_prefix(
     if prefix_complete(wc) {
         return Ok(false);
     }
+    if cfg!(target_os = "macos")
+        && let Err(e) = crate::sikarugir::ensure_for_wine(&wc.wine, ctx).await
+    {
+        if e.downcast_ref::<crate::download::Cancelled>().is_some() {
+            return Err(e);
+        }
+        tracing::warn!("Could not fetch Sikarugir support libraries before wineboot: {e:#}");
+    }
     let marker = wc.prefix.join(BOOTSTRAP_MARKER);
     tokio::fs::create_dir_all(&wc.prefix).await?;
     tokio::fs::write(&marker, b"initializing").await?;
@@ -594,15 +617,35 @@ pub(crate) fn server_for(wine: &WineInstallation, prefix: &Path) -> (Option<Path
     }
 }
 
-fn server_command(server: PathBuf, kind: WineKind, prefix: &Path) -> CommandSpec {
-    if kind == WineKind::Crossover {
-        CommandSpec::new(server).env(
+pub(super) fn server_command(
+    server: PathBuf,
+    wine: &WineInstallation,
+    prefix: &Path,
+) -> CommandSpec {
+    let mut spec = if wine.kind == WineKind::Crossover {
+        let mut s = CommandSpec::new(server).env(
             "CX_BOTTLE",
             prefix.file_name().unwrap_or_default().to_string_lossy(),
-        )
+        );
+        if let Some(bottles) = prefix.parent()
+            && !bottles.as_os_str().is_empty()
+        {
+            s = s.env("CX_BOTTLE_PATH", bottles.to_string_lossy());
+        }
+        s
     } else {
         CommandSpec::new(server).env("WINEPREFIX", prefix.to_string_lossy())
+    };
+    if cfg!(target_os = "macos") {
+        let fw = crate::sikarugir::cached_frameworks();
+        let host = std::env::var("DYLD_FALLBACK_LIBRARY_PATH").ok();
+        if let Some(v) =
+            crate::sikarugir::dyld_fallback_library_path(wine, fw.as_deref(), host.as_deref())
+        {
+            spec = spec.env("DYLD_FALLBACK_LIBRARY_PATH", v);
+        }
     }
+    spec
 }
 
 /// Kill every process of a prefix (`wineserver -k`).
@@ -611,11 +654,22 @@ pub async fn kill(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     let Some(server) = server else {
         bail!("no wineserver found for {}", wine.name);
     };
-    let spec = server_command(server, wine.kind, &real_prefix).arg("-k");
+    let spec = server_command(server, wine, &real_prefix).arg("-k");
     match discovery::run_with_timeout(&spec, Duration::from_secs(20)).await {
         Some(_) => Ok(()),
         None => bail!("wineserver -k did not finish"),
     }
+}
+
+/// Outcome of waiting for a Wine prefix's `wineserver` to drain within a timeout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrefixWaitOutcome {
+    /// `wineserver -w` exited cleanly (or the prefix directory does not exist).
+    Idle,
+    /// `wineserver -w` did not finish before the timeout and was terminated.
+    TimedOut,
+    /// No `wineserver` binary was found for this Wine build.
+    NoServer,
 }
 
 /// Wait until every process of a prefix exited (`wineserver -w`).
@@ -627,10 +681,101 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     if !real_prefix.is_dir() {
         return Ok(());
     }
-    let spec = server_command(server, wine.kind, &real_prefix).arg("-w");
+    let spec = server_command(server, wine, &real_prefix).arg("-w");
     process::run(&spec, RunOptions::default()).await?;
     Ok(())
 }
 
+/// Result of creating and initializing a Wine prefix ahead of launch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedPrefix {
+    /// Top-level prefix directory (the path stored in `winePrefix`).
+    pub prefix: PathBuf,
+    /// Real `drive_c` directory inside the prefix (`<prefix>/drive_c` or
+    /// `<prefix>/pfx/drive_c`).
+    pub drive_c: PathBuf,
+    /// Ready-to-use game directory at `<drive_c>/Games/<sanitized_title>`.
+    pub games_dir: PathBuf,
+    /// Whether Wine/Proton initialized a fresh prefix (`false` if an existing
+    /// complete prefix was reused).
+    pub newly_initialized: bool,
+}
+
+/// Expand `~` and validate that `raw` is an absolute Wine prefix path with
+/// no parent-directory (`..`) traversal segments.
+pub fn validate_prefix_path(raw: &str) -> Result<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("Choose a Wine prefix folder.");
+    }
+    let expanded = irori_core::paths::expand_home(trimmed);
+    validate_resolved_prefix_path(&expanded)?;
+    Ok(expanded)
+}
+
+/// Validate an already-resolved prefix path (absolute, no `..` segments).
+pub fn validate_resolved_prefix_path(path: &Path) -> Result<()> {
+    if !path.is_absolute() {
+        bail!(
+            "Wine prefix path must be an absolute path: {}",
+            path.display()
+        );
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        bail!(
+            "Wine prefix path cannot contain parent traversal (..): {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Validate and sanitize `title` into a single safe folder segment for
+/// `<drive_c>/Games/<sanitized_title>`. Rejects empty titles and path
+/// traversal segments such as `..`.
+pub fn sanitized_game_folder_name(title: &str) -> Result<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        bail!("Enter a title first so Irori can name the Wine prefix.");
+    }
+    if trimmed == "."
+        || trimmed
+            .split(['/', '\\'])
+            .any(|segment| segment.trim() == "..")
+    {
+        bail!("Title cannot contain path traversal segments.");
+    }
+    let clean = irori_core::paths::sanitize(trimmed);
+    let mut comps = Path::new(&clean).components();
+    let single_normal =
+        matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none();
+    if !single_normal {
+        bail!("Title must form a valid folder name.");
+    }
+    Ok(clean)
+}
+
+/// Ensure `<wine_prefix_dir>/drive_c/Games/<sanitized_title>` exists and
+/// return `(drive_c, games_dir)`.
+pub async fn ensure_prefix_games_dir(
+    wine_prefix_dir: &Path,
+    title: &str,
+) -> Result<(PathBuf, PathBuf)> {
+    validate_resolved_prefix_path(wine_prefix_dir)?;
+    let folder = sanitized_game_folder_name(title)?;
+    let drive_c = wine_prefix_dir.join("drive_c");
+    let games_dir = drive_c.join("Games").join(folder);
+    tokio::fs::create_dir_all(&games_dir)
+        .await
+        .with_context(|| format!("creating {}", games_dir.display()))?;
+    Ok((drive_c, games_dir))
+}
+
+mod create;
+
+pub use create::{create_wine_prefix, wait_with_timeout};
 #[cfg(test)]
 mod tests;

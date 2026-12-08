@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-# GPUI's Windows/Linux backends and gilrs-core are vendored only to patch them
-# (see their PATCHES.md); `fuzz` is an isolated cargo-fuzz workspace.
-exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gilrs-core", "fuzz"]
+# GPUI's Windows/Linux backends, gilrs and gilrs-core are vendored only to patch
+# them (see their PATCHES.md); `fuzz` is an isolated cargo-fuzz workspace.
+exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gilrs", "crates/gilrs-core", "fuzz"]
 
 [workspace.package]
 version = "1.5.0"
@@ -72,6 +72,8 @@ irori-msixvc = { path = "crates/msixvc" }
 irori-xbox = { path = "crates/store-xbox" }
 irori-recomp-api = { path = "crates/recomp" }
 irori-recomp = { path = "crates/store-recomp" }
+irori-psn-api = { path = "crates/psn" }
+irori-psn = { path = "crates/store-psn" }
 
 gpui-kit = "0.8.0"
 anyhow = "1"
@@ -106,6 +108,7 @@ keyring-core = "1"
 # async-io, like every other zbus user here: zbus' tokio backend makes a shared
 # D-Bus connection opened on a Tokio thread panic when GPUI's threads use it.
 zbus-secret-service-keyring-store = { version = "1", features = ["rt-async-io-crypto-rust"] }
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
 windows-native-keyring-store = "1"
 rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha2"] }
@@ -139,6 +142,7 @@ criterion = { version = "0.5", default-features = false }
 [patch.crates-io]
 gpui-pre-windows = { path = "crates/gpui-pre-windows" }
 gpui-pre-linux = { path = "crates/gpui-pre-linux" }
+gilrs = { path = "crates/gilrs" }
 gilrs-core = { path = "crates/gilrs-core" }
 
 [profile.release]

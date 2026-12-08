@@ -130,6 +130,21 @@ pub fn crossover_preferred_bottles(prefs: &Path, home: &Path) -> Option<PathBuf>
     path.is_absolute().then_some(path)
 }
 
+/// Bottle display name stored in a Whisky bottle's `Metadata.plist`
+/// (`info.name`), if readable and non-empty.
+pub fn whisky_bottle_name(metadata_plist: &Path) -> Option<String> {
+    let value = plist::Value::from_file(metadata_plist).ok()?;
+    let dict = value.as_dictionary()?;
+    let name = dict
+        .get("info")
+        .and_then(plist::Value::as_dictionary)
+        .and_then(|info| info.get("name"))
+        .or_else(|| dict.get("name"))
+        .and_then(plist::Value::as_string)?
+        .trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// The Steam installation: the configured path (quotes removed, `~`
 /// expanded) when it holds a Steam library, else on Linux the native,
 /// Flatpak or Snap Steam with one, else the platform's default.
@@ -140,7 +155,7 @@ pub fn steam_path(app: &AppSettings) -> PathBuf {
     let configured = app.default_steam_path.replace('\'', "");
     if !configured.trim().is_empty() {
         let p = irori_core::paths::expand_home(configured.trim());
-        if p.join("steamapps").is_dir() {
+        if p.join("steamapps").is_dir() || p.join("config").join("libraryfolders.vdf").is_file() {
             return p;
         }
     }
@@ -231,5 +246,39 @@ mod tests {
         std::fs::write(flatpak.join("steamapps/libraryfolders.vdf"), "").unwrap();
         let found = irori_core::platform::find_linux_steam(home.path(), "steamapps");
         assert_eq!(found, Some(flatpak));
+    }
+
+    #[test]
+    fn reads_whisky_bottle_name_from_metadata_plist() {
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let plist_path = dir.path().join("Metadata.plist");
+
+        let mut info = plist::Dictionary::new();
+        info.insert("name".into(), plist::Value::String("Steam Gaming".into()));
+        let mut root = plist::Dictionary::new();
+        root.insert("info".into(), plist::Value::Dictionary(info));
+        plist::Value::Dictionary(root)
+            .to_file_xml(&plist_path)
+            .unwrap();
+        assert_eq!(
+            whisky_bottle_name(&plist_path).as_deref(),
+            Some("Steam Gaming")
+        );
+
+        let mut flat = plist::Dictionary::new();
+        flat.insert(
+            "name".into(),
+            plist::Value::String("  Windows Steam  ".into()),
+        );
+        plist::Value::Dictionary(flat)
+            .to_file_binary(&plist_path)
+            .unwrap();
+        assert_eq!(
+            whisky_bottle_name(&plist_path).as_deref(),
+            Some("Windows Steam")
+        );
+
+        assert_eq!(whisky_bottle_name(&dir.path().join("missing.plist")), None);
     }
 }

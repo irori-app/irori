@@ -218,6 +218,10 @@ pub enum LibraryBackground {
     Picture,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Irori-only presentation preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -256,10 +260,17 @@ pub struct UiPrefs {
     /// Copies of one game from several stores are one library entry
     /// (`groupCopies`, on unless turned off).
     pub group_copies: bool,
-    /// Optional store prioritised when an unplayed, uninstalled game is owned
-    /// on multiple stores (`primaryStore`, `None` by default).
+    /// Legacy single-store priority (`primaryStore`, `None` by default). Kept
+    /// for backward-compatible migration of existing config files and kept in
+    /// sync with index 0 of [`Self::store_priority`].
     #[serde(default)]
     pub primary_store: Option<crate::Runner>,
+    /// Ordered store preference for choosing the default copy of an
+    /// uninstalled, unplayed game owned on multiple stores (`storePriority`).
+    /// Empty uses [`crate::Runner::ALL`] (migrating legacy [`Self::primary_store`]
+    /// to index 0 when set).
+    #[serde(default)]
+    pub store_priority: Vec<crate::Runner>,
     /// A game without cover art shows the icon of its Windows program on its
     /// stand-in cover (`programIconArt`, on unless turned off).
     pub program_icon_art: bool,
@@ -332,6 +343,10 @@ pub struct UiPrefs {
     /// The star on favourites' covers (`coverFavourite`, on unless turned
     /// off).
     pub cover_favourite: bool,
+    /// Per-game playtime on library grid cards (`coverPlaytime`, on unless
+    /// turned off).
+    #[serde(default = "default_true")]
+    pub cover_playtime: bool,
     /// Covers to a row in the Focus view's column (`libraryFocusColumns`,
     /// 1 to 3); 0 fits as many as the window allows.
     pub library_focus_columns: u32,
@@ -373,6 +388,10 @@ pub struct UiPrefs {
     pub library_list_columns: ListColumns,
     /// Row height in the library's List view (`libraryListRowSize`).
     pub library_list_row_size: ListRowSize,
+    /// Hide all launch, play, install, update, repair, uninstall, and shortcut
+    /// controls so Irori acts as a read-only library browser (`viewerMode`, off
+    /// unless turned on).
+    pub viewer_mode: bool,
     /// Persisted layout, sort, and quick-filter preferences for `Stores -> Recomp`.
     pub recomps: RecompStorePrefs,
 }
@@ -440,6 +459,8 @@ pub struct ListColumns {
     pub status: bool,
     /// ProtonDB compatibility column ("On Linux").
     pub compat: bool,
+    /// Critic review score column.
+    pub score: bool,
 }
 
 impl Default for ListColumns {
@@ -451,6 +472,7 @@ impl Default for ListColumns {
             last_played: true,
             status: true,
             compat: cfg!(target_os = "linux"),
+            score: false,
         }
     }
 }
@@ -488,6 +510,70 @@ impl UiPrefs {
         self.library_focus_cover_caption
             .unwrap_or(self.cover_caption)
     }
+
+    /// Full deduplicated store priority order covering every [`crate::Runner`].
+    ///
+    /// When `store_priority` is empty or omits [`Self::primary_store`],
+    /// `primary_store` is migrated to index 0 ahead of any configured entries
+    /// and the remaining runners from [`crate::Runner::ALL`].
+    pub fn effective_store_priority(&self) -> Vec<crate::Runner> {
+        let mut order = Vec::with_capacity(crate::Runner::ALL.len());
+        if let Some(primary) = self.primary_store
+            && !self.store_priority.contains(&primary)
+        {
+            order.push(primary);
+        }
+        for &runner in &self.store_priority {
+            if !order.contains(&runner) {
+                order.push(runner);
+            }
+        }
+        for runner in crate::Runner::ALL {
+            if !order.contains(&runner) {
+                order.push(runner);
+            }
+        }
+        order
+    }
+
+    /// Whether the user has customised store priority.
+    pub fn has_custom_store_priority(&self) -> bool {
+        !self.store_priority.is_empty() || self.primary_store.is_some()
+    }
+
+    /// Replace the store priority list, normalising duplicates and missing
+    /// runners while keeping legacy [`Self::primary_store`] synchronised with
+    /// index 0. Passing an empty list or Irori's default order resets back to
+    /// default.
+    pub fn set_store_priority(&mut self, order: Vec<crate::Runner>) {
+        let mut normalized = Vec::with_capacity(crate::Runner::ALL.len());
+        for runner in order {
+            if !normalized.contains(&runner) {
+                normalized.push(runner);
+            }
+        }
+        if normalized.is_empty() {
+            self.reset_store_priority();
+            return;
+        }
+        for runner in crate::Runner::ALL {
+            if !normalized.contains(&runner) {
+                normalized.push(runner);
+            }
+        }
+        if normalized.as_slice() == crate::Runner::ALL {
+            self.reset_store_priority();
+            return;
+        }
+        self.primary_store = normalized.first().copied();
+        self.store_priority = normalized;
+    }
+
+    /// Clear custom store priority back to Irori's default order.
+    pub fn reset_store_priority(&mut self) {
+        self.store_priority.clear();
+        self.primary_store = None;
+    }
 }
 
 impl Default for UiPrefs {
@@ -509,6 +595,7 @@ impl Default for UiPrefs {
             cover_categories: false,
             group_copies: true,
             primary_store: None,
+            store_priority: Vec::new(),
             program_icon_art: true,
             trailer_autoplay: false,
             library_quick_controls: true,
@@ -542,6 +629,7 @@ impl Default for UiPrefs {
             cover_fit: CoverFit::Crop,
             cover_shape: CoverShape::Portrait,
             cover_favourite: true,
+            cover_playtime: true,
             library_focus_columns: 0,
             library_focus_cover_size: FocusCoverSize::Medium,
             library_focus_cover_caption: None,
@@ -555,7 +643,35 @@ impl Default for UiPrefs {
             hidden_detail_rows: Vec::new(),
             library_list_columns: ListColumns::default(),
             library_list_row_size: ListRowSize::Medium,
+            viewer_mode: false,
             recomps: RecompStorePrefs::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::UiPrefs;
+    use crate::settings::AppSettings;
+
+    #[test]
+    fn viewer_mode_defaults_off_and_round_trips() {
+        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+        assert!(!ui.viewer_mode, "viewerMode defaults to false");
+
+        let custom = UiPrefs {
+            viewer_mode: true,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&custom).unwrap();
+        assert_eq!(json["viewerMode"], Value::Bool(true));
+
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert!(back.viewer_mode);
+
+        let app: AppSettings = serde_json::from_str(r#"{"iroriUi":{"viewerMode":true}}"#).unwrap();
+        assert!(app.ui.viewer_mode);
     }
 }

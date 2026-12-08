@@ -15,6 +15,8 @@ export const RIVALS = [
   { id: 'heroic', name: 'Heroic' },
   { id: 'playnite', name: 'Playnite' },
   { id: 'lutris', name: 'Lutris' },
+  { id: 'launchbox', name: 'LaunchBox' },
+  { id: 'openboxgl', name: 'OpenBoxGL' },
 ] as const
 
 export type RivalId = (typeof RIVALS)[number]['id']
@@ -30,7 +32,14 @@ export const ROWS: Row[] = [
   {
     feature: 'Linux',
     home: true,
-    cells: { irori: { v: 'yes' }, heroic: { v: 'yes' }, playnite: { v: 'no' }, lutris: { v: 'yes' } },
+    cells: {
+      irori: { v: 'yes' },
+      heroic: { v: 'yes' },
+      playnite: { v: 'no' },
+      lutris: { v: 'yes' },
+      launchbox: { v: 'partial', note: 'Native Linux beta planned Jan 2027, 1.0 Q2 2027 (separate licence)' },
+      openboxgl: { v: 'yes', note: 'AppImage and Flatpak, x86_64 and arm64' },
+    },
   },
   {
     feature: 'macOS',
@@ -40,12 +49,21 @@ export const ROWS: Row[] = [
       heroic: { v: 'yes', note: 'macOS 14 or newer' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'yes', note: 'macOS 11 or newer, universal app' },
     },
   },
   {
     feature: 'Windows',
     home: true,
-    cells: { irori: { v: 'yes' }, heroic: { v: 'yes' }, playnite: { v: 'yes' }, lutris: { v: 'no' } },
+    cells: {
+      irori: { v: 'yes' },
+      heroic: { v: 'yes' },
+      playnite: { v: 'yes' },
+      lutris: { v: 'no' },
+      launchbox: { v: 'yes' },
+      openboxgl: { v: 'yes', note: 'Windows 10 and 11, x64 and arm64' },
+    },
   },
   {
     feature: 'Built with',
@@ -54,6 +72,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'info', note: 'Electron' },
       playnite: { v: 'info', note: 'C# and WPF' },
       lutris: { v: 'info', note: 'Python and GTK' },
+      launchbox: { v: 'info', note: 'C# and .NET on Windows; native Linux app announced for 2027' },
+      openboxgl: { v: 'info', note: 'Rust server with WebKitGTK, WebView2 or WKWebView UI' },
     },
   },
   {
@@ -64,6 +84,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no', note: 'Runs legendary and gogdl' },
       playnite: { v: 'no', note: 'Through the stores’ own clients' },
       lutris: { v: 'partial', note: 'GOG directly; Epic through its launcher in Wine' },
+      launchbox: { v: 'no', note: 'Imports storefronts; relies on store clients (Linux storefront integration planned)' },
+      openboxgl: { v: 'no', note: 'Imports installed games via Heroic, Lutris or Windows store clients' },
     },
   },
   {
@@ -74,11 +96,20 @@ export const ROWS: Row[] = [
       heroic: { v: 'yes', note: 'Epic Games and GOG' },
       playnite: { v: 'no', note: 'Left to the store clients' },
       lutris: { v: 'partial', note: 'GOG only' },
+      launchbox: { v: 'partial', note: 'Left to store clients on Windows; cross-machine save sync on Linux roadmap' },
+      openboxgl: { v: 'partial', note: 'Local Save Vault snapshots, Ludusavi/Hoard hooks and optional folder sync' },
     },
   },
   {
     feature: 'itch.io',
-    cells: { irori: { v: 'yes', note: 'Enabled by default, playtime sync' }, heroic: { v: 'no' }, playnite: { v: 'yes' }, lutris: { v: 'yes' } },
+    cells: {
+      irori: { v: 'yes', note: 'Enabled by default, playtime sync' },
+      heroic: { v: 'no' },
+      playnite: { v: 'yes' },
+      lutris: { v: 'yes' },
+      launchbox: { v: 'no', note: 'Manual executable or folder import only' },
+      openboxgl: { v: 'no', note: 'Manual executable or folder import only' },
+    },
   },
   {
     feature: 'Built-in PC Mod Store',
@@ -88,6 +119,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no', note: 'External mod managers' },
       playnite: { v: 'no', note: 'External mod managers; link-only community extensions' },
       lutris: { v: 'no', note: 'External mod managers in Wine' },
+      launchbox: { v: 'no', note: 'External mod managers' },
+      openboxgl: { v: 'no', note: 'External mod managers' },
     },
   },
   {
@@ -98,6 +131,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'partial', note: 'Run Installer First in prefix; select game executable and winetricks manually' },
       playnite: { v: 'no', note: 'Windows only; store clients and installers run outside Playnite' },
       lutris: { v: 'partial', note: 'Community install scripts or setup .exe with manual executable selection' },
+      launchbox: { v: 'partial', note: 'Windows only today; automated Proton and prefix setup announced for Linux' },
+      openboxgl: { v: 'no', note: 'Launches existing executables, Proton/Wine runners or Heroic/Lutris installs' },
     },
   },
   {
@@ -107,6 +142,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'yes' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'yes' },
+      launchbox: { v: 'partial', note: 'Automated Proton and prefix setup announced for Linux 2027' },
+      openboxgl: { v: 'partial', note: 'Discovers Proton runtimes and custom Wine prefixes on Linux' },
     },
   },
   {
@@ -117,6 +154,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },
+      launchbox: { v: 'yes', note: '150+ platforms, automatic emulator downloads and LaunchBox Games DB' },
+      openboxgl: { v: 'yes', note: '44 YAML emulator definitions, Flathub installs and LaunchBox Games DB' },
     },
   },
   {
@@ -127,6 +166,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'partial', note: 'Toggle on/off; uses external config or GOverlay' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'partial', note: 'Toggle on/off on Linux (MANGOHUD=1); uses external config' },
     },
   },
   {
@@ -137,6 +178,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'no' },
     },
   },
   {
@@ -147,6 +190,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'partial', note: 'Selected community scripts' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'no' },
     },
   },
   {
@@ -157,6 +202,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'yes', note: 'Built-in discounts page' },
       playnite: { v: 'partial', note: 'Through community extensions' },
       lutris: { v: 'no' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'partial', note: 'Opt-in Deal Radar watchlist for Steam prices only' },
     },
   },
   {
@@ -167,6 +214,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no' },
       playnite: { v: 'partial', note: 'Through community extensions' },
       lutris: { v: 'no' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'no' },
     },
   },
   {
@@ -177,6 +226,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
+      launchbox: { v: 'no' },
+      openboxgl: { v: 'no' },
     },
   },
   {
@@ -186,6 +237,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'partial', note: 'Controller navigation' },
       playnite: { v: 'yes', note: 'Fullscreen mode' },
       lutris: { v: 'no' },
+      launchbox: { v: 'yes', note: 'Big Box on Windows (paid Premium); Controller Mode on Linux' },
+      openboxgl: { v: 'yes', note: 'Big Box mode with Stage, Hybrid, CoverFlow and Steam Game Mode' },
     },
   },
   {
@@ -196,6 +249,8 @@ export const ROWS: Row[] = [
       heroic: { v: 'info', note: 'GPL-3.0' },
       playnite: { v: 'info', note: 'MIT' },
       lutris: { v: 'info', note: 'GPL-3.0' },
+      launchbox: { v: 'info', note: 'Proprietary (free Windows tier; paid Premium and separate Linux licence)' },
+      openboxgl: { v: 'info', note: 'AGPL-3.0' },
     },
   },
 ]

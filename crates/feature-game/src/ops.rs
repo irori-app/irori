@@ -52,10 +52,11 @@ pub(crate) fn notify_error(
     title: impl Into<SharedString>,
     error: &anyhow::Error,
 ) {
-    window.push_notification(
-        Notification::error(format!("{error:#}")).title(title.into()),
-        cx,
-    );
+    let title = title.into();
+    if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
+        return;
+    }
+    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
 }
 
 pub(crate) fn notify_success(window: &mut Window, cx: &mut App, message: impl Into<SharedString>) {
@@ -100,6 +101,9 @@ pub fn play_with(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     if crate::recomp_setup::intercept_before_launch(id, &params, window, cx) {
         return Task::ready(false);
     }
@@ -175,6 +179,9 @@ pub(crate) fn prepare_with_bundled(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let title = title_of(id, cx);
     let failure = t_args("game.prepare.failed_toast", &[("title", &title)]);
@@ -229,6 +236,9 @@ pub fn install_bundled_redists(
     window: &mut Window,
     cx: &mut App,
 ) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let title = title_of(id, cx);
     let failure = t_args("game.prepare.failed_toast", &[("title", &title)]);
@@ -283,6 +293,9 @@ pub fn cancel_launch(id: &GameId, cx: &mut App) {
 
 /// Queue the pending update of an installed game.
 pub fn queue_update(id: &GameId, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     let title = title_of(id, cx);
     backend(cx).enqueue_update(id.clone(), title, UpdateRequest::default());
 }
@@ -304,6 +317,9 @@ pub fn resume_downloads(cx: &mut App) {
 
 /// Verify installed files and redownload broken ones.
 pub fn verify(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let title = title_of(id, cx);
     let id = id.clone();
@@ -339,27 +355,14 @@ pub fn open_settings(id: &GameId, section: &'static str, cx: &mut App) {
     navigate(Route::GameSettings(id.clone(), section.into()), cx);
 }
 
-/// Whether `id` has a Steam Play choice: a Steam game on Linux, where
-/// Steam runs Windows games through Proton.
-pub fn offers_steam_play(id: &GameId) -> bool {
-    cfg!(target_os = "linux") && id.runner == Runner::Steam
-}
-
-/// Open the Steam Play choice of a Steam game, its settings' first section.
-pub fn open_steam_play(id: &GameId, cx: &mut App) {
-    open_settings(id, "wine", cx);
-}
-
 /// The settings section the game page's Settings button and
 /// `OpenGameSettingsAction` open, or `None` when Irori applies no settings
-/// to the game. Steam starts its games with its own settings, but the Steam
-/// Play choice (Linux), launch options, scripts, programs started
-/// alongside, save backups and art still apply.
+/// to the game. Steam starts its games with its own settings, while launch
+/// options, scripts, programs started alongside, save backups, ReShade and
+/// art still apply.
 pub fn settings_section(id: &GameId) -> Option<&'static str> {
     if id.runner.manages_installs() {
         Some("general")
-    } else if offers_steam_play(id) {
-        Some("wine")
     } else if id.runner == Runner::Steam {
         Some("launch")
     } else {
@@ -456,6 +459,9 @@ pub fn open_prefix_folder(id: &GameId, window: &mut Window, cx: &mut App) {
 /// Create desktop and application-menu shortcuts (`steam` adds a Steam
 /// shortcut instead).
 pub fn add_shortcuts(id: &GameId, steam: bool, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let Some(game) = b.game(id) else {
         return Task::ready(false);
@@ -489,6 +495,9 @@ pub fn add_shortcuts(id: &GameId, steam: bool, window: &mut Window, cx: &mut App
 
 /// Remove every shortcut Irori created for the game.
 pub fn remove_shortcuts(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let Some(game) = b.game(id) else {
         return Task::ready(false);
@@ -512,6 +521,9 @@ pub fn remove_shortcuts(id: &GameId, window: &mut Window, cx: &mut App) -> Task<
 /// Remove Irori's Steam shortcut of the game; other programs' shortcuts
 /// stay. While Steam runs the removal waits for it to close.
 pub fn remove_from_steam(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let Some(game) = b.game(id) else {
         return Task::ready(false);
@@ -563,6 +575,9 @@ pub(crate) fn pick_path(
 
 /// Pick a Windows program and run it inside the game's prefix.
 pub fn run_exe_in_prefix(id: &GameId, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     let id = id.clone();
     let pick = pick_path(window, cx, false, t("game.ops.pick_run"));
     window
@@ -590,6 +605,9 @@ pub fn run_exe_in_prefix(id: &GameId, window: &mut Window, cx: &mut App) {
 
 /// Open `winecfg` for the game's prefix.
 pub fn winecfg(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let id = id.clone();
     run_reporting(
@@ -607,6 +625,9 @@ pub fn winecfg(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
 
 /// Open the Winetricks GUI for the game's prefix.
 pub fn winetricks(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let id = id.clone();
     run_reporting(
@@ -620,6 +641,9 @@ pub fn winetricks(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> 
 
 /// Open protontricks on the Proton prefix of a Steam game (Linux).
 pub fn protontricks(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool> {
+    if irori_ui::models::viewer_mode(cx) {
+        return Task::ready(false);
+    }
     let b = backend(cx);
     let id = id.clone();
     run_reporting(
@@ -634,6 +658,9 @@ pub fn protontricks(id: &GameId, window: &mut Window, cx: &mut App) -> Task<bool
 /// Ask the client of a store that installs its own games (Steam) to install,
 /// remove, verify or show `id`; the client opens its own window.
 pub fn client_action(id: &GameId, action: ClientAction, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) && action != ClientAction::Show {
+        return;
+    }
     let b = backend(cx);
     let store = id.runner.store_name();
     let id = id.clone();
@@ -647,12 +674,32 @@ pub fn client_action(id: &GameId, action: ClientAction, window: &mut Window, cx:
     .detach();
 }
 
+/// Ask the store's Windows bottle client (such as a configured macOS Windows
+/// Steam bottle) to install `id` inside the bottle regardless of native
+/// platform support.
+pub(crate) fn install_in_bottle(id: &GameId, window: &mut Window, cx: &mut App) {
+    let b = backend(cx);
+    let store = id.runner.store_name();
+    let id = id.clone();
+    run_reporting(
+        window,
+        cx,
+        t_args("game.ops.client_failed", &[("store", store)]),
+        async move { b.install_in_bottle(&id).await },
+        |_, _, _| {},
+    )
+    .detach();
+}
+
 /// Install `id` as its page's Install does: the install sheet, or the
 /// store's own client for games Irori doesn't install.
 pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {
-    if id.runner.manages_installs() {
+    if irori_ui::models::viewer_mode(cx) || id.runner.is_read_only() {
+        return;
+    }
+    if backend(cx).store_manages_installs(id.runner) {
         crate::install::open_install_sheet(id.clone(), window, cx);
-    } else {
+    } else if id.runner.has_client() {
         client_action(id, ClientAction::Install, window, cx);
     }
 }
@@ -660,6 +707,9 @@ pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {
 /// Point an added game at its program's new place (a file, or a folder with
 /// one program in it). Its title, art, settings and playtime stay.
 pub fn locate_program(id: &GameId, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     let id = id.clone();
     let platform = backend(cx)
         .game(&id)
@@ -689,6 +739,9 @@ pub fn locate_program(id: &GameId, window: &mut Window, cx: &mut App) {
 /// Point the install record at another folder without moving files (for
 /// installs whose drive moved or that were copied elsewhere).
 pub fn change_install_location(id: &GameId, window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
     if id.runner == Runner::Sideload {
         return locate_program(id, window, cx);
     }

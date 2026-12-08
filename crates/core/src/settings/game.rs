@@ -71,6 +71,7 @@ pub struct GamescopeSettings {
     pub enable_upscaling: bool,
     pub enable_limiter: bool,
     pub enable_force_grab_cursor: bool,
+    pub enable_hdr: bool,
     /// "fullscreen" | "borderless" | "windowed"
     pub window_type: String,
     pub game_width: String,
@@ -91,6 +92,7 @@ impl Default for GamescopeSettings {
             enable_upscaling: false,
             enable_limiter: false,
             enable_force_grab_cursor: false,
+            enable_hdr: false,
             window_type: "fullscreen".into(),
             game_width: String::new(),
             game_height: String::new(),
@@ -111,6 +113,7 @@ impl GamescopeSettings {
             self.enable_limiter
                 || self.enable_upscaling
                 || self.enable_force_grab_cursor
+                || self.enable_hdr
                 || !self.additional_options.trim().is_empty(),
         )
     }
@@ -252,6 +255,15 @@ pub struct GameSettings {
     /// Irori-only.
     #[serde(rename = "iroriMetalFxDlss")]
     pub metal_fx_dlss: bool,
+    /// macOS: translate Direct3D 10 and 11 directly to Metal using DXMT
+    /// (`3Shain/dxmt`) via `WINEDLLPATH_DXMT` and builtin DLL overrides.
+    /// Irori-only.
+    #[serde(rename = "iroriUseDxmt")]
+    pub use_dxmt: bool,
+    /// macOS: DXMT release tag; empty for the newest builtin release.
+    /// Irori-only.
+    #[serde(rename = "iroriDxmtVersion")]
+    pub dxmt_version: String,
     /// The emulator that plays this game (`duckstation`,
     /// `retroarch:<core>`); empty for the system's default. Irori-only.
     #[serde(rename = "iroriEngine", alias = "emberEngine")]
@@ -337,6 +349,10 @@ pub struct GameSettings {
     /// Linux only; Irori-only.
     #[serde(rename = "iroriLsfg")]
     pub lsfg: LsfgSettings,
+    /// AMD Fluid Motion Frames via the `afmf-linux` (`VK_LAYER_AFMF`) Vulkan
+    /// implicit layer. Linux only; Irori-only.
+    #[serde(rename = "iroriAfmf", default)]
+    pub afmf: super::AfmfSettings,
     /// The Lutris install script that installed this game, so it can be
     /// reinstalled or updated later. Per game only. Irori-only.
     #[serde(
@@ -410,12 +426,29 @@ pub struct GameSettings {
     /// configuration. Irori-only.
     #[serde(rename = "iroriOptiscaler", default)]
     pub optiscaler: super::OptiscalerDefaults,
+    /// Automatic detection of local Windows/mod proxy DLLs beside the game
+    /// executable (`winmm`, `version`, `dinput8`, etc.), merged into
+    /// `WINEDLLOVERRIDES` as `native,builtin` before manual overrides. Irori-only.
+    #[serde(rename = "iroriAutoProxyDlls", default)]
+    pub auto_proxy_dlls: bool,
+    /// Linux vkBasalt Vulkan post-processing layer settings. Irori-only.
+    #[serde(rename = "iroriVkBasalt", default)]
+    pub vkbasalt: super::VkBasaltSettings,
     /// Per-game controller button remap profile override
     /// (`iroriControllerProfile`): empty follows the global Controller setting,
     /// `"off"` disables `SDL_GAMECONTROLLERCONFIG` for this game, `"default"` or
     /// a custom profile id forces that profile. Irori-only.
     #[serde(rename = "iroriControllerProfile", default)]
     pub controller_profile: String,
+    /// Winetricks prefix profile applied once when a new Wine/Proton prefix is
+    /// created (`"none"`, `"gaming"`, or a saved custom profile id from
+    /// `iroriPrefixProfiles`). Irori-only.
+    #[serde(rename = "iroriPrefixProfile", default = "default_prefix_profile")]
+    pub prefix_profile: String,
+}
+
+fn default_prefix_profile() -> String {
+    crate::prefix_profiles::PROFILE_NONE_ID.to_string()
 }
 
 /// The sandbox a game runs in (`iroriSandbox`). Off when nothing is blocked.
@@ -437,6 +470,19 @@ impl SandboxSettings {
     }
 }
 
+/// How the Windows sandbox firewall blocks network access when `noNetwork` is on
+/// (`iroriFirewallMode`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FirewallMode {
+    /// Install persistent SID-scoped WFP rules so subsequent launches require
+    /// no UAC prompts.
+    #[default]
+    Persistent,
+    /// Remove the SID-scoped WFP rules when the sandboxed game exits.
+    Temporary,
+}
+
 /// Lossless Scaling frame generation of one game (`iroriLsfg`), handed to
 /// lsfg-vk through its environment variables so its own configuration file
 /// stays the user's.
@@ -449,12 +495,37 @@ pub struct LsfgSettings {
     /// Resolution the motion is estimated at, in percent (25 to 100); lower
     /// is faster and less accurate.
     pub flow_scale: u8,
-    /// lsfg-vk's lighter model.
+    /// Lighter frame-generation model.
     pub performance_mode: bool,
     /// The Vulkan layer that generates the frames: [`LAYER_LSFG_VK`] or
     /// [`LAYER_MAKO`] (MAKO Renderer, lsfg-vk's descendant). Settings
     /// written before the choice existed lack the key and keep lsfg-vk.
     pub layer: String,
+    /// MAKO adaptive frame-generation mode (`MAKO_ADAPTIVE=1`).
+    pub adaptive_mode: bool,
+    /// Target FPS when MAKO adaptive mode is enabled (`MAKO_TARGET_FPS`).
+    pub target_fps: u16,
+    /// GPU headroom reserve percentage for MAKO (`0` = off, `5..=30`).
+    pub gpu_headroom_percent: u8,
+    /// Target GPU device identifier for MAKO (`""` = Auto primary display GPU).
+    pub target_gpu: String,
+    /// Optional base FPS cap (`0` = disabled -> `MAKO_BASE_FPS_CAP`).
+    pub base_fps_cap: u16,
+    /// Refresh-rate threshold in Hz (`0` = disabled -> `MAKO_FRAME_GENERATION_REFRESH_THRESHOLD`).
+    pub refresh_threshold: u16,
+    /// MAKO ultra-performance optical flow model (`MAKO_ULTRA_PERFORMANCE=1`).
+    pub ultra_performance: bool,
+    /// FP16 shader acceleration (`false` emits `MAKO_NO_FP16=1`).
+    pub fp16_acceleration: bool,
+    /// Provision live in-game FG toggle (`MAKO_FRAME_GENERATION_PROVISIONED=1`).
+    pub live_fg_switch: bool,
+    /// MAKO spatial scaling method (`""` = disabled, `"nis"`, `"fsr"`, `"sgsm"`,
+    /// `"bicubic"`, `"catmull_rom"`, `"bilinear"`).
+    pub scaling_method: String,
+    /// Spatial scaling factor in hundredths (`100..=400`, e.g. `150` = `1.50x`).
+    pub scaling_factor: u16,
+    /// Spatial scaling sharpness in percent (`0..=100`, e.g. `80` = `0.80`).
+    pub scaling_sharpness: u8,
 }
 
 /// [`LsfgSettings::layer`] for lsfg-vk.
@@ -495,6 +566,18 @@ impl Default for LsfgSettings {
             flow_scale: 100,
             performance_mode: false,
             layer: LAYER_LSFG_VK.into(),
+            adaptive_mode: false,
+            target_fps: 120,
+            gpu_headroom_percent: 0,
+            target_gpu: String::new(),
+            base_fps_cap: 0,
+            refresh_threshold: 0,
+            ultra_performance: false,
+            fp16_acceleration: true,
+            live_fg_switch: true,
+            scaling_method: String::new(),
+            scaling_factor: 150,
+            scaling_sharpness: 80,
         }
     }
 }
@@ -642,10 +725,13 @@ impl Default for GameSettings {
             smooth_motion: false,
             nvidia_reflex: false,
             lsfg: LsfgSettings::default(),
+            afmf: super::AfmfSettings::default(),
             enable_quick_saves_menu: false,
             retina_mode: false,
             rosetta: false,
             metal_fx_dlss: false,
+            use_dxmt: false,
+            dxmt_version: String::new(),
             engine: String::new(),
             engine_version: String::new(),
             engine_options: BTreeMap::new(),
@@ -666,7 +752,10 @@ impl Default for GameSettings {
             replay: ReplaySettings::default(),
             game_hud: crate::hud::GameHudSettings::default(),
             optiscaler: super::OptiscalerDefaults::default(),
+            auto_proxy_dlls: false,
+            vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
+            prefix_profile: default_prefix_profile(),
         }
     }
 }

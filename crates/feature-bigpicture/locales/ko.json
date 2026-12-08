@@ -165,6 +165,7 @@
   "bigpicture.search.placeholder": "라이브러리 검색",
   "bigpicture.sort.title": "이름순",
   "bigpicture.sort.most_played": "플레이 시간순",
+  "bigpicture.sort.recent_activity": "최근 활동",
   "bigpicture.status_filter.any": "모든 상태",
   "bigpicture.tab.home": "홈",
   "bigpicture.toggle.on": "켬",

@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 
-use super::journal::{Journal, parts_fingerprint};
+use super::journal::{PartCheckpoint, parts_fingerprint};
 use super::segmented::load_segment_state_sync;
 use super::{Error, SIGN_BATCH, SIGN_TIMEOUT, STALL, UrlSigner};
 use crate::adapt;
@@ -23,7 +23,7 @@ use crate::plan::{Codec, FileEntry};
 pub(super) async fn disk_sizes(
     root: &Path,
     files: &[FileEntry],
-    journal: Option<&Journal>,
+    checkpoints: Option<&HashMap<String, PartCheckpoint>>,
 ) -> Result<(Vec<Option<u64>>, Vec<u64>)> {
     let root = root.to_path_buf();
     let specs: Vec<(String, u64, bool, Option<u64>)> = files
@@ -32,8 +32,8 @@ pub(super) async fn disk_sizes(
             let cp_bytes = if f.is_stream() {
                 None
             } else {
-                journal.and_then(|j| {
-                    let cp = j.checkpoint(&f.path)?;
+                checkpoints.and_then(|map| {
+                    let cp = map.get(&f.path)?;
                     if cp.size == f.size
                         && cp.bytes_done <= f.size
                         && cp.parts_done <= f.parts.len()
@@ -105,7 +105,8 @@ pub(super) fn check_free_space(
             f.size.saturating_sub(have)
         })
         .sum();
-    match fs4::available_space(root) {
+    let probe = root.ancestors().find(|p| p.is_dir()).unwrap_or(root);
+    match fs4::available_space(probe) {
         Ok(free) if free < needed => bail!(
             "Not enough free disk space in {}: {} MiB needed, {} MiB available",
             root.display(),
@@ -114,7 +115,7 @@ pub(super) fn check_free_space(
         ),
         Ok(_) => Ok(()),
         Err(e) => {
-            tracing::warn!("free space of {}: {e}", root.display());
+            tracing::warn!("free space of {}: {e}", probe.display());
             Ok(())
         }
     }

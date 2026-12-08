@@ -1,0 +1,67 @@
+{
+  "id": "86box",
+  "name": "86Box",
+  "license": "GPL-2.0-or-later",
+  "homepage": "https://86box.net",
+  "kind": "standalone",
+  "systems": [
+    "win9x"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "86Box/86Box",
+      "assets": {
+        "linux-x86_64": "^86Box-Linux-x86_64-b\\d+\\.AppImage$",
+        "linux-aarch64": "^86Box-(?:NDR-)?Linux-arm64-b\\d+\\.AppImage$",
+        "macos-aarch64": "^86Box-macOS-x86_64\\+arm64-b\\d+\\.zip$",
+        "macos-x86_64": "^86Box-macOS-x86_64\\+arm64-b\\d+\\.zip$",
+        "windows-x86_64": "^86Box-Windows-64-b\\d+\\.zip$",
+        "windows-aarch64": "^86Box-(?:NDR-)?Windows-ARM64-b\\d+\\.zip$"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "net._86box._86Box"
+    },
+    {
+      "type": "path",
+      "names": [
+        "86Box",
+        "86box"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "86Box.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\86Box\\86Box.exe",
+        "%LocalAppData%\\86Box\\86Box.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "86Box*.AppImage",
+      "86Box",
+      "86box"
+    ],
+    "macos": [
+      "86Box.app"
+    ],
+    "windows": [
+      "86Box.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      "--config",
+      "{rom}"
+    ]
+  },
+  "options": [],
+  "exitHotkey": "Ctrl+End"
+}

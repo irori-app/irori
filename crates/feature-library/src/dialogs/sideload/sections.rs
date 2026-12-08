@@ -372,10 +372,12 @@ impl SideloadDialog {
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
+        let success = theme.success;
         let warning = theme.warning;
         let icon_bg = theme.muted.opacity(0.65);
         let pill_muted_bg = theme.muted.opacity(0.75);
         let active_fg = active_accent(cx);
+        let ready_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
         let warn_fg = legible(warning, &[theme.background], TEXT_CONTRAST, cx);
 
         let (pill_label, pill_bg, pill_fg) = if no_builds {
@@ -383,6 +385,12 @@ impl SideloadDialog {
                 t("library.sideload.compat_no_runtime"),
                 warning.opacity(0.18),
                 warn_fg,
+            )
+        } else if self.created_prefix.is_some() {
+            (
+                t("library.sideload.compat_prefix_ready"),
+                success.opacity(0.16),
+                ready_fg,
             )
         } else if customized {
             (
@@ -393,6 +401,8 @@ impl SideloadDialog {
         } else {
             (t("library.sideload.compat_default"), pill_muted_bg, muted)
         };
+        let prefix_tools =
+            (expanded && self.editing.is_none()).then(|| self.render_prefix_tools(no_builds, cx));
 
         v_flex()
             .id("sideload-compatibility-card")
@@ -495,15 +505,17 @@ impl SideloadDialog {
             )
             .when(expanded, |card| {
                 card.child(
-                    div()
+                    v_flex()
                         .id("sideload-compatibility-body")
                         .debug_selector(|| "sideload-compatibility-body".into())
                         .w_full()
                         .p_3()
+                        .gap_3()
                         .bg(body_bg)
                         .border_t_1()
                         .border_color(hairline)
-                        .child(wine),
+                        .child(wine)
+                        .children(prefix_tools),
                 )
             })
             .into_any_element()
@@ -562,7 +574,7 @@ impl SideloadDialog {
             t("library.sideload.launch_details_summary")
         };
 
-        v_flex()
+        let launch_card = v_flex()
             .w_full()
             .rounded(rems(0.75))
             .bg(card_bg)
@@ -771,6 +783,7 @@ impl SideloadDialog {
                         ),
                 )
             })
-            .into_any_element()
+            .into_any_element();
+        self.with_sandbox_card(launch_card, cx)
     }
 }

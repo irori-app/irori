@@ -28,6 +28,9 @@ pub struct LibraryModel {
     /// The games and counts of every category, worked out when the library,
     /// the user data, HowLongToBeat times or the day change.
     pub categories: Arc<CategoryIndex>,
+    /// True after [`clear_volatile_caches`] dropped `categories` for the tray;
+    /// restored synchronously by [`restore_volatile_caches`] when the window reopens.
+    categories_stale: bool,
     /// A store refresh is in progress.
     pub refreshing: bool,
 }
@@ -244,6 +247,40 @@ pub fn models(cx: &App) -> &Models {
     cx.global::<Models>()
 }
 
+/// Clear volatile UI-global caches that survive after the main window closes
+/// to the system tray (art lookup maps, glass backdrop cache, tinted SVG asset
+/// caches, prepared rich-text caches, and derived library category index).
+pub fn clear_volatile_caches(cx: &mut App) {
+    crate::art::clear_art_store_cache(cx);
+    crate::surface::clear_backdrop_cache(cx);
+    crate::components::clear_wordmark_cache(cx);
+    crate::components::clear_system_logo_cache(cx);
+    crate::rich_text::clear_caches();
+    crate::rich_text::clear_image_caches(cx);
+    if let Some(m) = cx.try_global::<Models>().cloned() {
+        m.library.update(cx, |l, _| {
+            l.categories = Arc::new(CategoryIndex::default());
+            l.categories_stale = true;
+        });
+    }
+}
+
+/// Rebuild any volatile model caches cleared for the tray before views render.
+pub fn restore_volatile_caches(cx: &mut App) {
+    let Some(m) = cx.try_global::<Models>().cloned() else {
+        return;
+    };
+    if !m.library.read(cx).categories_stale {
+        return;
+    }
+    let inputs = backend(cx).category_inputs();
+    m.library.update(cx, |l, cx| {
+        l.categories = crate::categories::index_for(None, &l.snapshot, &l.user, &inputs);
+        l.categories_stale = false;
+        cx.notify();
+    });
+}
+
 type AccountsNow = (
     BTreeMap<Runner, Option<UserInfo>>,
     BTreeMap<Runner, Vec<StoreAccount>>,
@@ -269,6 +306,7 @@ pub(crate) fn install(cx: &mut App) {
         user,
         updates: b.updates(),
         categories,
+        categories_stale: false,
         refreshing: false,
     });
     let statuses = cx.new(|_| StatusModel {
@@ -474,6 +512,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
         m.library.update(cx, |l, cx| {
             l.categories =
                 crate::categories::index_for(Some(&l.categories), &snapshot, &user, &inputs);
+            l.categories_stale = false;
             l.snapshot = snapshot;
             l.user = user;
             l.updates = updates;
@@ -548,6 +587,25 @@ pub fn set_working_offline(offline: bool, cx: &mut App) {
     let setter = b.clone();
     // Detached: the settings event tells every view once it is written.
     drop(b.spawn_blocking(move || setter.set_working_offline(offline)));
+}
+
+/// Whether Viewer mode is active (`iroriUi.viewerMode`), hiding launch,
+/// install, update, repair, uninstall, and shortcut actions across the UI.
+pub fn viewer_mode(cx: &App) -> bool {
+    models(cx).settings.read(cx).app.ui.viewer_mode
+}
+
+/// Turn Viewer mode on or off. Writing the setting is a file write, so it
+/// runs off the UI thread.
+pub fn set_viewer_mode(enabled: bool, cx: &mut App) {
+    let b = backend(cx);
+    let setter = b.clone();
+    // Detached: the settings event tells every view once it is written.
+    drop(b.spawn_blocking(move || {
+        setter
+            .settings
+            .update_app(|app| app.ui.viewer_mode = enabled)
+    }));
 }
 
 /// Mark the library as refreshing while `refresh_all` runs.

@@ -1,0 +1,141 @@
+use std::path::Path;
+
+use irori_core::{GameInfo, GameOverrides, Runner};
+
+use super::*;
+
+fn store() -> GameInfo {
+    GameInfo {
+        runner: Some(Runner::Gog),
+        title: "Hades".into(),
+        art_cover: Some("https://cdn/cover.jpg".into()),
+        art_logo: Some("https://cdn/logo.png".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn choosing_art_keeps_the_other_overrides() {
+    let before = GameOverrides {
+        title: Some("Hades (2018)".into()),
+        art_square: Some("/sq.png".into()),
+        ..Default::default()
+    };
+    let g = store();
+    let next = with_art(
+        &before,
+        Some(&g),
+        ArtSlot::Background,
+        Some(" /bg.png ".into()),
+    );
+    assert_eq!(next.art_background.as_deref(), Some("/bg.png"));
+    assert_eq!(next.title.as_deref(), Some("Hades (2018)"));
+    assert_eq!(next.art_square.as_deref(), Some("/sq.png"));
+    assert_eq!(source(&next, Some(&g), ArtSlot::Background), Source::File);
+    assert_eq!(source(&next, Some(&g), ArtSlot::Cover), Source::Store);
+    assert_eq!(source(&next, None, ArtSlot::Cover), Source::None);
+}
+
+#[test]
+fn the_stores_own_art_is_no_override() {
+    let g = store();
+    let o = with_art(
+        &GameOverrides::default(),
+        Some(&g),
+        ArtSlot::Logo,
+        Some("https://cdn/logo.png".into()),
+    );
+    assert!(o.is_empty());
+    let o = with_art(
+        &GameOverrides::default(),
+        Some(&g),
+        ArtSlot::Cover,
+        Some("https://cdn2.steamgriddb.com/grid/x.png".into()),
+    );
+    assert_eq!(source(&o, Some(&g), ArtSlot::Cover), Source::Web);
+    // Resetting removes it again.
+    assert!(with_art(&o, Some(&g), ArtSlot::Cover, None).is_empty());
+}
+
+#[test]
+fn local_path_matches_sideload_file_url_without_creating_override() {
+    let local_path = if cfg!(windows) {
+        r"C:\art folder\cover.png"
+    } else {
+        "/art folder/cover.png"
+    };
+    let file_url = url::Url::from_file_path(local_path)
+        .expect("absolute path converts to file URL")
+        .to_string();
+    let sideload = GameInfo {
+        runner: Some(Runner::Sideload),
+        title: "Custom Game".into(),
+        art_cover: Some(file_url),
+        ..Default::default()
+    };
+
+    let o = with_art(
+        &GameOverrides::default(),
+        Some(&sideload),
+        ArtSlot::Cover,
+        Some(local_path.to_string()),
+    );
+    assert!(
+        o.is_empty(),
+        "picking the same local file as SideloadStore's file:// URL must not store a redundant override"
+    );
+    assert_eq!(source(&o, Some(&sideload), ArtSlot::Cover), Source::Store);
+}
+
+#[test]
+fn cleared_sideload_cover_does_not_bleed_background_into_cover_slot() {
+    // SideloadStore mirrors background_art into art_square when cover_art is
+    // empty so library tiles still render an image. The Cover slot in Game
+    // Settings must still report None rather than showing the background.
+    let sideload = GameInfo {
+        runner: Some(Runner::Sideload),
+        title: "Custom Game".into(),
+        art_cover: None,
+        art_square: Some("https://cdn/bg.jpg".into()),
+        art_background: Some("https://cdn/bg.jpg".into()),
+        ..Default::default()
+    };
+    assert_eq!(store_art(&sideload, ArtSlot::Cover), None);
+    assert_eq!(
+        store_art(&sideload, ArtSlot::Background),
+        Some("https://cdn/bg.jpg")
+    );
+    assert_eq!(
+        source(&GameOverrides::default(), Some(&sideload), ArtSlot::Cover),
+        Source::None
+    );
+    assert_eq!(
+        source(
+            &GameOverrides::default(),
+            Some(&sideload),
+            ArtSlot::Background
+        ),
+        Source::Store
+    );
+
+    // Non-sideload stores still fall back via cover_art() when only square art exists.
+    let store_square_only = GameInfo {
+        runner: Some(Runner::Gog),
+        title: "Square Only".into(),
+        art_cover: None,
+        art_square: Some("https://cdn/square.jpg".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        store_art(&store_square_only, ArtSlot::Cover),
+        Some("https://cdn/square.jpg")
+    );
+}
+
+#[test]
+fn only_images_are_accepted() {
+    assert!(is_image(Path::new("/a/b/Cover.PNG")));
+    assert!(is_image(Path::new("shot.webp")));
+    assert!(!is_image(Path::new("game.exe")));
+    assert!(!is_image(Path::new("noext")));
+}

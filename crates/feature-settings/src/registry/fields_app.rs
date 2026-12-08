@@ -471,6 +471,28 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     ]),
     // ---- Advanced -> Wine & system ----
     app(
+        "githubApiToken",
+        "settings.field.github_api_token.label",
+        Advanced,
+        "settings.group.github",
+        Text(TextKind::Secret),
+    )
+    .help("settings.field.github_api_token.help")
+    .tooltip("settings.field.github_api_token.tip")
+    .placeholder(Key("settings.field.github_api_token.placeholder"))
+    .keywords(&[
+        "github",
+        "token",
+        "pat",
+        "api",
+        "rate limit",
+        "releases",
+        "proton",
+        "wine",
+        "emulators",
+        "updates",
+    ]),
+    app(
         "iroriCompatToolsPath",
         "settings.field.compat_tools_path.label",
         Advanced,

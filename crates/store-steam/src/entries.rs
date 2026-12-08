@@ -65,24 +65,42 @@ impl Art {
     }
 }
 
-/// Whether Steam's cache lacks the cover of an app, so the store's art is
-/// worth asking for.
-pub(crate) fn needs_remote_art(local: Option<&LocalArt>) -> bool {
-    local.is_none_or(|a| a.cover.is_none())
+/// Whether Steam's store metadata (art and supported platforms) has not been
+/// fetched for this app yet.
+pub(crate) fn needs_remote_assets(remote: Option<&RemoteArt>) -> bool {
+    remote.is_none_or(|r| r.platforms.is_none())
 }
 
-/// The store art worth keeping from Steam's answer.
+/// The store art and supported platforms worth keeping from Steam's answer.
 pub(crate) fn remote_art(assets: &AppAssets) -> RemoteArt {
     RemoteArt {
         cover: assets.cover_2x.clone().or_else(|| assets.cover.clone()),
         hero: assets.hero_2x.clone().or_else(|| assets.hero.clone()),
         logo: assets.logo_2x.clone().or_else(|| assets.logo.clone()),
         header: assets.header.clone(),
+        platforms: Some(assets.platforms),
     }
 }
 
+fn store_platforms(remote: Option<&RemoteArt>) -> Option<irori_steam_api::Platforms> {
+    remote.and_then(|r| r.platforms).filter(|p| p.any())
+}
+
+fn platforms_list(p: irori_steam_api::Platforms) -> Vec<InstallPlatform> {
+    let mut out = Vec::with_capacity(3);
+    if p.windows {
+        out.push(InstallPlatform::Windows);
+    }
+    if p.linux {
+        out.push(InstallPlatform::Linux);
+    }
+    if p.mac {
+        out.push(InstallPlatform::Mac);
+    }
+    out
+}
+
 fn base(id: &str, title: &str, art: Art) -> GameInfo {
-    let native = HostPlatform::current().native();
     GameInfo {
         runner: Some(Runner::Steam),
         app_name: id.to_string(),
@@ -94,11 +112,6 @@ fn base(id: &str, title: &str, art: Art) -> GameInfo {
         art_background: Some(art.hero),
         art_logo: Some(art.logo),
         can_run_offline: true,
-        // Steam runs Windows games through Proton itself, so for Irori every
-        // Steam game is native.
-        is_linux_native: native == InstallPlatform::Linux,
-        is_mac_native: native == InstallPlatform::Mac,
-        platforms: vec![native],
         ..Default::default()
     }
 }
@@ -109,19 +122,58 @@ pub(crate) fn installed(
     local: Option<&LocalArt>,
     remote: Option<&RemoteArt>,
 ) -> GameInfo {
-    let native = HostPlatform::current().native();
+    installed_for(app, local, remote, HostPlatform::current())
+}
+
+fn installed_for(
+    app: &InstalledApp,
+    local: Option<&LocalArt>,
+    remote: Option<&RemoteArt>,
+    host: HostPlatform,
+) -> GameInfo {
+    let native = host.native();
+    let installed_platform =
+        if app.in_bottle || (native == InstallPlatform::Linux && app.windows_build) {
+            InstallPlatform::Windows
+        } else {
+            native
+        };
+    let store = store_platforms(remote);
+    let mut platforms = if app.in_bottle {
+        vec![InstallPlatform::Windows]
+    } else {
+        store.map(platforms_list).unwrap_or_default()
+    };
+    if !platforms.contains(&installed_platform) {
+        platforms.push(installed_platform);
+    }
+    // On Linux, a build Steam runs through Proton is a Windows build even when
+    // the store also ships a native Linux version (e.g. user forced Proton):
+    // ReShade, OptiScaler and platform labels all inspect this build.
+    let is_linux_native = !app.in_bottle
+        && if native == InstallPlatform::Linux {
+            !app.windows_build
+        } else {
+            store.is_some_and(|p| p.linux)
+        };
+    let is_mac_native = !app.in_bottle
+        && if native == InstallPlatform::Mac {
+            true
+        } else {
+            store.is_some_and(|p| p.mac)
+        };
     let base = base(&app.app_id, &app.name, Art::of(&app.app_id, local, remote));
     GameInfo {
-        // Steam still starts it, but the build is Windows': Proton runs it.
-        // What changes inside its folder (ReShade) has to know.
-        is_linux_native: base.is_linux_native && !app.windows_build,
+        is_linux_native,
+        is_mac_native,
+        platforms,
         is_installed: true,
         install: Some(InstalledInfo {
             install_path: app.install_path.to_string_lossy().into_owned(),
             install_size: format_bytes(app.size_on_disk),
             install_size_bytes: app.size_on_disk,
             version: app.build_id.clone(),
-            platform: native,
+            platform: installed_platform,
             ..Default::default()
         }),
         installable: false,
@@ -137,8 +189,13 @@ pub(crate) fn owned(
     local: Option<&LocalArt>,
     remote: Option<&RemoteArt>,
 ) -> GameInfo {
+    let store = store_platforms(remote);
     GameInfo {
+        is_linux_native: store.is_some_and(|p| p.linux),
+        is_mac_native: store.is_some_and(|p| p.mac),
+        platforms: store.map(platforms_list).unwrap_or_default(),
         installable: true,
+        has_workshop: game.has_workshop,
         ..base(
             &game.app_id,
             &game.name,
@@ -154,7 +211,13 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
         && a.title == b.title
         && a.is_installed == b.is_installed
         && a.is_linux_native == b.is_linux_native
+        && a.is_mac_native == b.is_mac_native
+        && a.platforms == b.platforms
         && a.store_hidden == b.store_hidden
+        && a.date_added == b.date_added
+        && a.last_activity == b.last_activity
+        && a.has_workshop == b.has_workshop
+        && a.has_vac == b.has_vac
         && (
             &a.art_cover,
             &a.art_background,
@@ -168,12 +231,21 @@ pub(crate) fn same(a: &GameInfo, b: &GameInfo) -> bool {
             &b.art_square,
             &b.art_wide,
         )
-        && a.install
-            .as_ref()
-            .map(|i| (&i.install_path, &i.version, i.install_size_bytes))
-            == b.install
-                .as_ref()
-                .map(|i| (&i.install_path, &i.version, i.install_size_bytes))
+        && a.install.as_ref().map(|i| {
+            (
+                &i.install_path,
+                &i.version,
+                i.install_size_bytes,
+                i.platform,
+            )
+        }) == b.install.as_ref().map(|i| {
+            (
+                &i.install_path,
+                &i.version,
+                i.install_size_bytes,
+                i.platform,
+            )
+        })
 }
 
 /// Steam's name for the store language matching Irori's `uiLanguage`.
@@ -225,6 +297,21 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         })
         .collect();
     let nonempty = |s: &str| (!s.trim().is_empty()).then(|| s.to_string());
+    let score = metacritic(details);
+    let scores = irori_core::ReviewScores {
+        metacritic: score.as_ref().map(|s| s.score),
+        ..Default::default()
+    };
+    let mut supported_platforms = Vec::new();
+    if details.platforms.windows {
+        supported_platforms.push(InstallPlatform::Windows);
+    }
+    if details.platforms.mac {
+        supported_platforms.push(InstallPlatform::Mac);
+    }
+    if details.platforms.linux {
+        supported_platforms.push(InstallPlatform::Linux);
+    }
     ExtraInfo {
         description: nonempty(details.description()),
         short_description: nonempty(&details.short_description),
@@ -248,12 +335,22 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         age_ratings: age_ratings(details),
         game_modes: game_modes(details.categories.iter().map(|c| c.id)),
         developers: Vec::new(),
+        has_workshop: details
+            .categories
+            .iter()
+            .any(|c| c.id == crate::aurelia::ops::STEAM_WORKSHOP_CATEGORY_ID),
+        has_vac: details
+            .categories
+            .iter()
+            .any(|c| c.id == crate::aurelia::ops::STEAM_VAC_CATEGORY_ID),
         details_from: None,
-        score: metacritic(details),
+        score,
+        scores,
         controller_support: details
             .controller_support
             .as_deref()
             .and_then(irori_core::ControllerSupport::from_steam),
+        supported_platforms,
     }
 }
 
@@ -491,8 +588,168 @@ mod tests {
         );
         assert_eq!(art.hero, "https://store/hero.jpg");
         assert!(art.logo.ends_with("/7/logo.png"));
-        assert!(needs_remote_art(None));
-        assert!(!needs_remote_art(Some(&local)));
+        assert!(needs_remote_assets(None));
+        assert!(needs_remote_assets(Some(&remote)));
+        let with_platforms = RemoteArt {
+            platforms: Some(irori_steam_api::Platforms {
+                windows: true,
+                mac: false,
+                linux: false,
+            }),
+            ..remote
+        };
+        assert!(!needs_remote_assets(Some(&with_platforms)));
+    }
+
+    #[test]
+    fn installed_proton_build_reports_windows_on_linux() {
+        let proton_app = InstalledApp {
+            app_id: "1222140".into(),
+            name: "Detroit: Become Human".into(),
+            install_path: PathBuf::from("/steam/steamapps/common/Detroit"),
+            size_on_disk: 1024,
+            build_id: "1".into(),
+            last_updated: None,
+            manifest: PathBuf::from("/steam/steamapps/appmanifest_1222140.acf"),
+            windows_build: true,
+            in_bottle: false,
+        };
+        let info = installed_for(&proton_app, None, None, HostPlatform::Linux);
+        assert_eq!(info.installed_platform(), Some(InstallPlatform::Windows));
+        assert!(!info.is_linux_native);
+        assert_eq!(info.platforms, vec![InstallPlatform::Windows]);
+
+        // Even when the store also ships a Linux build, forcing Proton keeps
+        // install.platform == Windows and is_linux_native == false.
+        let dual_remote = RemoteArt {
+            platforms: Some(irori_steam_api::Platforms {
+                windows: true,
+                mac: true,
+                linux: true,
+            }),
+            ..Default::default()
+        };
+        let forced = installed_for(&proton_app, None, Some(&dual_remote), HostPlatform::Linux);
+        assert_eq!(forced.installed_platform(), Some(InstallPlatform::Windows));
+        assert!(!forced.is_linux_native);
+        assert!(forced.is_mac_native);
+        assert_eq!(
+            forced.platforms,
+            vec![
+                InstallPlatform::Windows,
+                InstallPlatform::Linux,
+                InstallPlatform::Mac
+            ]
+        );
+
+        let native_linux = InstalledApp {
+            windows_build: false,
+            ..proton_app
+        };
+        let native = installed_for(&native_linux, None, None, HostPlatform::Linux);
+        assert_eq!(native.installed_platform(), Some(InstallPlatform::Linux));
+        assert!(native.is_linux_native);
+        assert_eq!(native.platforms, vec![InstallPlatform::Linux]);
+
+        let mac = installed_for(&native_linux, None, None, HostPlatform::Mac);
+        assert_eq!(mac.installed_platform(), Some(InstallPlatform::Mac));
+        assert!(mac.is_mac_native);
+        assert_eq!(mac.platforms, vec![InstallPlatform::Mac]);
+    }
+
+    #[test]
+    fn owned_games_use_cached_store_platforms() {
+        let game = LibraryGame {
+            app_id: "1222140".into(),
+            name: "Detroit: Become Human".into(),
+            ..Default::default()
+        };
+        // Without cached store metadata, do not falsely claim Linux or macOS native.
+        let uncached = owned(&game, None, None);
+        assert!(uncached.platforms.is_empty());
+        assert!(!uncached.is_linux_native);
+        assert!(!uncached.is_mac_native);
+
+        let win_only = RemoteArt {
+            platforms: Some(irori_steam_api::Platforms {
+                windows: true,
+                mac: false,
+                linux: false,
+            }),
+            ..Default::default()
+        };
+        let info = owned(&game, None, Some(&win_only));
+        assert_eq!(info.platforms, vec![InstallPlatform::Windows]);
+        assert!(!info.is_linux_native);
+        assert!(!info.is_mac_native);
+
+        let multi = RemoteArt {
+            platforms: Some(irori_steam_api::Platforms {
+                windows: true,
+                mac: true,
+                linux: true,
+            }),
+            ..Default::default()
+        };
+        let multi_info = owned(&game, None, Some(&multi));
+        assert_eq!(
+            multi_info.platforms,
+            vec![
+                InstallPlatform::Windows,
+                InstallPlatform::Linux,
+                InstallPlatform::Mac
+            ]
+        );
+        assert!(multi_info.is_linux_native);
+        assert!(multi_info.is_mac_native);
+    }
+
+    #[test]
+    fn same_detects_platform_changes() {
+        let app = InstalledApp {
+            app_id: "620".into(),
+            name: "Portal 2".into(),
+            install_path: PathBuf::from("/steam/steamapps/common/Portal 2"),
+            size_on_disk: 2048,
+            build_id: "7".into(),
+            last_updated: None,
+            manifest: PathBuf::from("/steam/steamapps/appmanifest_620.acf"),
+            windows_build: false,
+            in_bottle: false,
+        };
+        let linux = installed_for(&app, None, None, HostPlatform::Linux);
+        assert!(same(&linux, &linux));
+
+        let proton = installed_for(
+            &InstalledApp {
+                windows_build: true,
+                ..app
+            },
+            None,
+            None,
+            HostPlatform::Linux,
+        );
+        assert!(!same(&linux, &proton));
+
+        let game = LibraryGame {
+            app_id: "70".into(),
+            name: "Half-Life".into(),
+            ..Default::default()
+        };
+        let before = owned(&game, None, None);
+        let after = owned(
+            &game,
+            None,
+            Some(&RemoteArt {
+                platforms: Some(irori_steam_api::Platforms {
+                    windows: true,
+                    mac: false,
+                    linux: false,
+                }),
+                ..Default::default()
+            }),
+        );
+        assert!(!same(&before, &after));
     }
 
     #[test]

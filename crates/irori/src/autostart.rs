@@ -29,26 +29,32 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// The command for the running Irori, with `--minimized` when asked.
-    pub fn current(minimized: bool) -> Result<Self> {
-        let mut args = Vec::new();
-        let program = if let Some(id) = std::env::var_os("FLATPAK_ID") {
-            args.extend(["run".to_string(), id.to_string_lossy().into_owned()]);
-            PathBuf::from("flatpak")
-        } else if let Some(appimage) = std::env::var_os("APPIMAGE") {
-            PathBuf::from(appimage)
-        } else {
-            std::env::current_exe().context("finding Irori's program")?
-        };
+    /// Build a [`Launch`] from a resolved [`irori_core::host::ExternalCommand`].
+    pub fn from_external(
+        cmd: irori_core::host::ExternalCommand,
+        minimized: bool,
+        irori_home: Option<String>,
+    ) -> Self {
+        let mut args = cmd.args;
         if minimized {
             args.push("--minimized".into());
         }
-        let env = std::env::var("IRORI_HOME")
-            .ok()
+        let env = irori_home
             .filter(|h| !h.is_empty())
             .map(|h| vec![("IRORI_HOME".to_string(), h)])
             .unwrap_or_default();
-        Ok(Self { program, args, env })
+        Self {
+            program: PathBuf::from(cmd.program),
+            args,
+            env,
+        }
+    }
+
+    /// The command for the running Irori, with `--minimized` when asked.
+    pub fn current(minimized: bool) -> Result<Self> {
+        let cmd = irori_core::host::external_command().context("finding Irori's program")?;
+        let irori_home = std::env::var("IRORI_HOME").ok();
+        Ok(Self::from_external(cmd, minimized, irori_home))
     }
 }
 
@@ -169,7 +175,7 @@ fn entry_path() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         Some(dirs::home_dir()?.join(format!("Library/LaunchAgents/{LABEL}.plist")))
     } else {
-        Some(dirs::config_dir()?.join("autostart/irori.desktop"))
+        Some(irori_core::host::host_autostart_dir()?.join("irori.desktop"))
     }
 }
 
@@ -439,5 +445,36 @@ mod tests {
         assert!(!path.exists());
         // Removing what isn't there is fine.
         write_entry(&path, None).unwrap();
+    }
+
+    #[test]
+    fn nixos_autostart_rewrites_stale_nix_store_entry_to_irori() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("autostart/irori.desktop");
+        let stale = "[Desktop Entry]\nType=Application\nName=Irori\n\
+                     Comment=Start Irori when you log in\n\
+                     Exec=/nix/store/abc-irori-unwrapped-1.5.0/bin/.irori-wrapped --minimized\n\
+                     Icon=irori\nTerminal=false\nX-GNOME-Autostart-enabled=true\n";
+        write_entry(&path, Some(stale.into())).unwrap();
+
+        let resolved = irori_core::host::resolve_external_command(
+            None,
+            None,
+            None,
+            Some(Path::new(
+                "/nix/store/abc-irori-unwrapped-1.5.0/bin/.irori-wrapped",
+            )),
+            None,
+            Some(Path::new("/home/u")),
+            true,
+        )
+        .unwrap();
+        let launch = Launch::from_external(resolved, true, None);
+        let updated = desktop_entry(&launch);
+        assert!(updated.contains("Exec=irori --minimized\n"), "{updated}");
+        assert!(!updated.contains("/nix/store/"), "{updated}");
+
+        write_entry(&path, Some(updated.clone())).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), updated);
     }
 }

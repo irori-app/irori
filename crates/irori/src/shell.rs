@@ -165,8 +165,6 @@ pub struct AppShell {
     /// Glass last applied to the window, so it is changed only when the
     /// preference, route or fullscreen state calls for another.
     glass: Option<Glass>,
-    /// Notices about Irori's own versions shown this session.
-    app_update: crate::app_update::Announced,
     /// The first route was chosen knowing the library and the accounts.
     start_settled: bool,
     /// Saves the window's place once it has stopped moving.
@@ -178,11 +176,15 @@ pub struct AppShell {
     start_maximized: bool,
     /// Scrolling with the middle button held, when turned on.
     middle_scroll: irori_ui::middle_scroll::MiddleScroll,
+    /// Fallback LRU image cache so no image inside the shell ever falls
+    /// through to GPUI's unbounded `App::loading_assets`.
+    images: Entity<irori_ui::art::LruImageCache>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AppShell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        models::restore_volatile_caches(cx);
         // Written at every start, so the entry names the program running now.
         let autostart = {
             let app = &models(cx).settings.read(cx).app;
@@ -217,8 +219,8 @@ impl AppShell {
             cx.observe_in(&m.sessions, window, |this, sessions, window, cx| {
                 this.on_sessions(&sessions, window, cx);
             }),
-            cx.observe_in(&m.app_update, window, |this, _, window, cx| {
-                this.app_update.show(window, cx);
+            cx.observe_in(&m.app_update, window, |_, _, window, cx| {
+                crate::app_update::show(window, cx);
                 cx.notify();
             }),
             cx.observe_in(&m.settings, window, |this, settings, window, cx| {
@@ -253,6 +255,7 @@ impl AppShell {
                         crate::autostart::Trigger::Changed,
                     );
                 }
+                cx.notify();
             }),
             // Entering or leaving fullscreen; moving or resizing.
             cx.observe_window_bounds(window, |this, window, cx| {
@@ -265,6 +268,19 @@ impl AppShell {
             cx.observe_window_appearance(window, |_, window, cx| {
                 let prefs = models(cx).settings.read(cx).app.ui.clone();
                 irori_ui::theme::apply(&prefs, Some(window), cx);
+            }),
+            // Catch up on external client installs (such as Steam) when returning
+            // to Irori after an Install, Uninstall, or Verify handoff.
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    let backend = irori_ui::backend(cx);
+                    if backend.has_recent_client_action() {
+                        irori_ui::state::run_infallible(cx, async move {
+                            backend.rescan_after_client_action().await;
+                        })
+                        .detach();
+                    }
+                }
             }),
         ];
         let pending_placement: PendingPlacement = Default::default();
@@ -279,7 +295,7 @@ impl AppShell {
             let m = models(cx).clone();
             this.show_notices(&m.notices, window, cx);
             this.on_sessions(&m.sessions, window, cx);
-            this.app_update.show(window, cx);
+            crate::app_update::show(window, cx);
             this.show_last_crash(window, cx);
             if *navigator(cx).read(cx).current() == Route::BigPicture {
                 irori_ui::state::run_infallible(cx, irori_services::power::activate_window())
@@ -315,12 +331,12 @@ impl AppShell {
             playing_ticker: None,
             applied_ui: Some(initial_ui),
             glass: None,
-            app_update: Default::default(),
             start_settled: false,
             placement_save: None,
             pending_placement,
             start_maximized,
             middle_scroll: Default::default(),
+            images: irori_ui::art::LruImageCache::new(32, cx),
             _subscriptions: subs,
         }
     }
@@ -375,6 +391,19 @@ impl AppShell {
             if let Some(route) = irori_ui::system_notify::notice_route(&n) {
                 note = note.on_click(move |_, _, cx| nav::navigate(route.clone(), cx));
             }
+            if n.github_token_action {
+                note = note.action(|_, _, cx| {
+                    Button::new("notice-github-add-token")
+                        .small()
+                        .ghost()
+                        .label(t("shell.notice.add_github_token"))
+                        .on_click(cx.listener(|note, _, window, cx| {
+                            cx.stop_propagation();
+                            nav::navigate(Route::Settings("field:githubApiToken".into()), cx);
+                            note.dismiss(window, cx);
+                        }))
+                });
+            }
             if !cfg!(windows) && has_wine_rollback_shortcut(&n) {
                 note = note.action(|_, _, cx| {
                     Button::new("component-rollback-shortcut")
@@ -409,6 +438,9 @@ impl AppShell {
                                 note.dismiss(window, cx);
                             }))
                     });
+            }
+            if is_logins_locked(&n) {
+                note = apply_logins_locked_action(note);
             }
             if is_power_countdown(&n) {
                 // Stays until the countdown ends or is cancelled, with the
@@ -841,63 +873,6 @@ impl AppShell {
     }
 }
 
-/// Names the notice of a countdown to sleeping or powering off, so it can be
-/// taken away when the countdown ends.
-struct PowerCountdownNote;
-struct LastCrashNote;
-
-type OpenCrashSheet = std::rc::Rc<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>;
-
-/// Build the startup crash-report toast. `Notification::on_click` already
-/// dismisses the toast inside its entity update, so callers must not invoke
-/// `window.remove_notification` there (re-entrant read of `Notification`), and
-/// the action button must stop propagation so the sheet opens once.
-fn last_crash_notification(path: std::path::PathBuf, open_sheet: OpenCrashSheet) -> Notification {
-    let click_path = path.clone();
-    let click_open = open_sheet.clone();
-    let action_path = path;
-    Notification::warning(t("shell.notice.crashed_last_time_message"))
-        .title(t("shell.notice.crashed_last_time"))
-        .id::<LastCrashNote>()
-        .autohide(false)
-        .on_click(move |_, window, cx| {
-            click_open(click_path.clone(), window, cx);
-        })
-        .action(move |_, _, cx| {
-            let action_path = action_path.clone();
-            let action_open = open_sheet.clone();
-            Button::new("crash-review-report")
-                .small()
-                .primary()
-                .label(t("shell.notice.crashed_review_action"))
-                .debug_selector(|| "crash-review-report".into())
-                .on_click(cx.listener(move |note, _, window, cx| {
-                    cx.stop_propagation();
-                    action_open(action_path.clone(), window, cx);
-                    note.dismiss(window, cx);
-                }))
-        })
-}
-
-/// The notice the backend raises when a finished queue starts counting down
-/// (not the ones saying the computer was left on).
-fn is_power_countdown(n: &irori_core::Notice) -> bool {
-    n.title_key == Some(irori_services::DOWNLOADS_FINISHED_NOTICE)
-        && matches!(
-            n.message_key,
-            Some("shell.notice.sleep_soon" | "shell.notice.power_off_soon")
-        )
-}
-
-/// Whether `n` reports an in-place Wine/Proton component update that saved a
-/// rollback build, so the toast can offer a direct shortcut to Wine Manager.
-fn has_wine_rollback_shortcut(n: &irori_core::Notice) -> bool {
-    n.title_key == Some("shell.notice.component_updated")
-        && n.args
-            .iter()
-            .any(|(k, v)| *k == irori_services::COMPONENT_ROLLBACK_ARG && !v.is_empty())
-}
-
 impl Focusable for AppShell {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
@@ -967,6 +942,7 @@ impl Render for AppShell {
             !fullscreen_mode && models(cx).settings.read(cx).app.ui.middle_click_scroll;
 
         v_flex()
+            .image_cache(self.images.clone())
             .id("irori-shell")
             .key_context(SHELL_CONTEXT)
             .track_focus(&self.focus)
@@ -1111,8 +1087,52 @@ pub fn initial_glass(route: &Route, cx: &App) -> Glass {
     }
 }
 
+struct ViewerModeBlockedNote;
+
+/// Notify the user that Viewer mode blocked a launch or install action, with a
+/// one-click button to exit Viewer mode immediately.
+pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
+    let note = Notification::info(t("shell.viewer_mode.blocked_body"))
+        .id::<ViewerModeBlockedNote>()
+        .title(t("shell.viewer_mode.blocked_title"))
+        .action(|_, _, _| {
+            Button::new("viewer-mode-exit-notice")
+                .debug_selector(|| "viewer-mode-exit-notice".into())
+                .small()
+                .outline()
+                .label(t("shell.viewer_mode.exit_action"))
+                .on_click(|_, window, cx| {
+                    cx.stop_propagation();
+                    irori_ui::models::set_viewer_mode(false, cx);
+                    window.remove_notification::<ViewerModeBlockedNote>(cx);
+                })
+        });
+    window.push_notification(note, cx);
+}
+
+/// If Viewer mode is active, notify the user with a one-click exit button and
+/// return `true` so the caller aborts the launch or install.
+pub(crate) fn block_in_viewer_mode(window: &mut Window, cx: &mut App) -> bool {
+    if !irori_ui::models::viewer_mode(cx) {
+        return false;
+    }
+    notify_viewer_mode_blocked(window, cx);
+    true
+}
+
+/// Install a game, refusing with a notice when Viewer mode is active.
+pub fn install_game(id: GameId, window: &mut Window, cx: &mut App) {
+    if block_in_viewer_mode(window, cx) {
+        return;
+    }
+    irori_game::ops::install(&id, window, cx);
+}
+
 /// Launch a game, reporting failures as a notification.
 pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
+    if block_in_viewer_mode(window, cx) {
+        return;
+    }
     let b = irori_ui::backend(cx);
     let busy = models(cx)
         .statuses
@@ -1189,8 +1209,17 @@ fn route_once_loaded(current: &Route, wants_onboarding: bool) -> Option<Route> {
     (*current == Route::Onboarding && !wants_onboarding).then_some(Route::Library)
 }
 
+mod keyring_notice;
+use keyring_notice::{apply_logins_locked_action, is_logins_locked};
+mod notices;
+use notices::{
+    PowerCountdownNote, has_wine_rollback_shortcut, is_power_countdown, last_crash_notification,
+};
+
 #[cfg(test)]
 mod start_tests;
+#[cfg(test)]
+mod viewer_mode_tests;
 
 /// The title bar row laid out in a real window, so a change to the flex tracks
 /// is measured where it ships.

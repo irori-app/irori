@@ -265,7 +265,7 @@ impl Backend {
             distro_ids: host_distro_ids,
             context: FixContext {
                 needs_wine,
-                verifiable: id.runner.manages_installs()
+                verifiable: self.store_manages_installs(id.runner)
                     && !matches!(id.runner, Runner::Sideload | Runner::Emulation),
                 anticheat_runtimes_available: cfg!(target_os = "linux"),
                 anticheat_runtimes_on: settings.eac_runtime && settings.battl_eye_runtime,
@@ -399,22 +399,7 @@ fn read_tail(path: &Path, max: u64) -> Option<String> {
 /// Verbs recorded in a prefix's `winetricks.log`. Proton keeps the Wine
 /// prefix in `pfx`, so both places are read.
 fn installed_verbs(prefix: &Path) -> Vec<String> {
-    let mut verbs: Vec<String> = Vec::new();
-    let logs: [PathBuf; 2] = [
-        prefix.join("pfx").join("winetricks.log"),
-        prefix.join("winetricks.log"),
-    ];
-    for log in logs {
-        let Ok(text) = std::fs::read_to_string(&log) else {
-            continue;
-        };
-        for verb in text.lines().map(str::trim) {
-            if !verb.is_empty() && !verb.starts_with('-') && !verbs.iter().any(|v| v == verb) {
-                verbs.push(verb.to_string());
-            }
-        }
-    }
-    verbs
+    irori_runtime::tools::read_winetricks_log_sync(prefix)
 }
 
 /// Whether `game` is a Rockstar title from Epic: those start through the

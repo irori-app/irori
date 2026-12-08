@@ -37,7 +37,7 @@ const RECENT_GAMES: usize = 5;
 pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
     matches!(
         route,
-        Route::Settings(_) | Route::WineManager | Route::Emulators
+        Route::Settings(_) | Route::GameSettings(..) | Route::WineManager | Route::Emulators
     )
 }
 
@@ -420,7 +420,13 @@ mod tests {
 
     #[test]
     fn routes_with_inner_nav_collapse_outer_sidebar() {
+        use irori_core::{GameId, Runner};
+
         assert!(route_has_inner_nav(&Route::Settings("general".into())));
+        assert!(route_has_inner_nav(&Route::GameSettings(
+            GameId::new(Runner::Steam, "620"),
+            "launch".into(),
+        )));
         assert!(route_has_inner_nav(&Route::WineManager));
         assert!(route_has_inner_nav(&Route::Emulators));
         assert!(!route_has_inner_nav(&Route::Library));

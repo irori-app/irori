@@ -13,7 +13,7 @@
 
 mod launch_options;
 pub(crate) mod login_switch;
-mod mapping;
+pub(crate) mod mapping;
 mod tools;
 
 use std::fmt;
@@ -129,7 +129,7 @@ fn write_mapping(steam_dir: &Path, app_id: &str, tool: Option<&str>) -> Result<b
 
 /// Rewrite one of Steam's settings files with `edit`, keeping the previous
 /// file as `backup`. `false` when the edit changed nothing. Blocking.
-fn edit_file(
+pub(crate) fn edit_file(
     file: &Path,
     backup: &Path,
     edit: impl FnOnce(&str) -> Result<String>,

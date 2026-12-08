@@ -201,16 +201,43 @@ impl AccountsView {
             .as_ref()
             .map(|p| shorten_home_path(p))
             .unwrap_or_else(|| t("manage.accounts.folder.not_detected").to_string());
-        let open_dir_btn = probe.path.clone().map(|dir| {
-            Button::new(ElementId::Name(
-                format!("importer-folder-open-{}", launcher.id()).into(),
-            ))
+        let open_dir_btn = probe
+            .detected
+            .then(|| probe.path.clone())
+            .flatten()
+            .map(|dir| {
+                Button::new(ElementId::Name(
+                    format!("importer-folder-open-{}", launcher.id()).into(),
+                ))
+                .small()
+                .outline()
+                .rounded(PILL)
+                .icon(IconName::FolderOpen)
+                .label(t("manage.accounts.folder.open"))
+                .on_click(move |_, _, cx| cx.reveal_path(&dir))
+            });
+        let change_btn_id = format!("importer-folder-change-{}", launcher.id());
+        let change_dir_btn = Button::new(ElementId::Name(change_btn_id.clone().into()))
+            .debug_selector(move || change_btn_id.clone())
             .small()
             .outline()
             .rounded(PILL)
-            .icon(IconName::FolderOpen)
-            .label(t("manage.accounts.folder.open"))
-            .on_click(move |_, _, cx| cx.reveal_path(&dir))
+            .icon(IconName::FolderSearch)
+            .label(t("manage.accounts.folder.change"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.pick_importer_folder(launcher, window, cx);
+            }));
+        let reset_btn_id = format!("importer-folder-reset-{}", launcher.id());
+        let reset_dir_btn = probe.is_custom.then(|| {
+            Button::new(ElementId::Name(reset_btn_id.clone().into()))
+                .debug_selector(move || reset_btn_id.clone())
+                .small()
+                .ghost()
+                .rounded(PILL)
+                .label(t("manage.accounts.folder.reset"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.reset_importer_folder(launcher, window, cx);
+                }))
         });
 
         let data_folder_card = card(cx)
@@ -229,7 +256,15 @@ impl AccountsView {
                             .text_color(muted)
                             .child(t("manage.accounts.folder.data_title")),
                     )
-                    .children(open_dir_btn),
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .children(open_dir_btn)
+                            .child(change_dir_btn)
+                            .children(reset_dir_btn),
+                    ),
             )
             .child(
                 h_flex()
@@ -253,12 +288,11 @@ impl AccountsView {
                             .min_w_0()
                             .gap_0p5()
                             .child(div().text_sm().font_medium().truncate().child(path_text))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.folder.data_source")),
-                            ),
+                            .child(div().text_xs().text_color(muted).child(if probe.is_custom {
+                                t("manage.importers.folder_custom_source")
+                            } else {
+                                t("manage.accounts.folder.data_source")
+                            })),
                     ),
             );
 

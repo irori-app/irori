@@ -18,6 +18,9 @@ use crate::Backend;
 use crate::inhibit::Inhibitor;
 
 use super::log::{append_log, run_script, write_log_header};
+use super::sandbox_spawn::{
+    LaunchedChild, SpawnedGame, cleanup_firewall, preflight_windows_sandbox, spawn_game,
+};
 use super::{
     LAUNCH_CANCEL_GRACE, LaunchParams, RunningGame, SessionEnd, check_launch, failed_start,
     launch_sandbox, launch_steam_runtime, launch_step, propagate_env_remove,
@@ -57,7 +60,14 @@ impl Backend {
             stream,
             steam,
             skip_save_download,
+            sandbox: sandbox_override,
         } = params;
+        if id.runner.is_read_only() {
+            bail!(
+                "{} is a read-only library source; its games cannot be launched from Irori.",
+                id.runner.store_name()
+            );
+        }
         if self.is_running(id) {
             bail!("already running");
         }
@@ -116,6 +126,9 @@ impl Backend {
             Self::target_platform(&game),
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            sandbox_override,
         );
         settings.steam_runtime = launch_steam_runtime(
             id.runner,
@@ -186,6 +199,14 @@ impl Backend {
         }
 
         ctx.step.as_ref()("Preparing");
+        if cfg!(target_os = "linux")
+            && settings.vkbasalt.is_active()
+            && let Err(e) = self
+                .sync_vkbasalt_config(Some(id), settings.vkbasalt.clone())
+                .await
+        {
+            tracing::warn!("Could not write vkBasalt.conf for {}: {e:#}", id.key());
+        }
         // Another launcher starts its games with its own settings; Irori's
         // Wine, wrappers and variables would only apply to the opener.
         let mut environment = if id.runner.manages_installs() {
@@ -222,6 +243,7 @@ impl Backend {
             && irori_runtime::sandbox::applies_to(id.runner)
             && target.platform != InstallPlatform::Browser)
             .then_some(settings.sandbox);
+        preflight_windows_sandbox(self, sandbox).await?;
 
         // "Turn off logs" sends everything to /dev/null; stores and scripts
         // still get a path to write to.
@@ -378,13 +400,30 @@ impl Backend {
                 .abandon_launch(id, &store, &game.title, &log_file, mods)
                 .await);
         }
-        let spawned = process::spawn(&plan.command, Some(&log_file))
-            .and_then(|child| Ok((child.id().context("game exited immediately")?, child)));
-        let (pid, mut child) = match spawned {
+        let SpawnedGame {
+            pid,
+            mut child,
+            sandbox_job,
+            firewall: windows_sandbox_firewall,
+        } = match spawn_game(
+            self,
+            id,
+            &game,
+            sandbox,
+            plan.watch.is_some(),
+            &plan.command,
+            &log_file,
+            app.disable_logs,
+        )
+        .await
+        {
             Ok(started) => started,
             Err(e) => {
                 if mods {
                     self.restore_mods(id, &game.title).await;
+                }
+                if let Err(ae) = store.after_exit(&id.app_name, 0).await {
+                    tracing::warn!("after a failed launch of {id}: {ae:#}");
                 }
                 return Err(e);
             }
@@ -419,6 +458,7 @@ impl Backend {
                 stopping: false,
                 watch: plan.watch.clone(),
                 sandbox,
+                sandbox_job,
                 handoff: handoff.clone(),
                 wine_prefix: None,
             },
@@ -506,23 +546,28 @@ impl Backend {
                         Some(Arc::new(move |timeout| w2.wait_for_exit(timeout))),
                     )
                 }
-                None => (
-                    (id.runner == irori_core::Runner::Launchers)
-                        .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
-                        .flatten()
-                        .filter(|p| !p.is_empty())
-                        .map(crate::follow::folder_probe),
-                    None,
-                ),
+                None => match (id.runner == irori_core::Runner::Launchers)
+                    .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
+                    .flatten()
+                    .filter(|p| !p.is_empty())
+                {
+                    Some(folder) => {
+                        let (probe, wait) = crate::follow::folder_watch(folder);
+                        (Some(probe), wait)
+                    }
+                    None => (None, None),
+                },
             };
         let b = self.clone();
         let id = id.clone();
         self.spawn(async move {
             let _open = open;
-            let status = match probe {
-                Some(probe) => crate::follow::follow(&mut child, probe, wait).await,
-                None => {
-                    let status = child.wait().await.ok();
+            let status = match (probe, &mut child) {
+                (Some(probe), LaunchedChild::Regular(c)) => {
+                    crate::follow::follow(c, probe, wait).await
+                }
+                _ => {
+                    let status = child.wait().await;
                     // A launcher that handed over: the game it started is
                     // the session.
                     if let Some(handoff) = handoff {
@@ -535,12 +580,14 @@ impl Backend {
                                 &log_file,
                                 "\nThe started program exited and left the game running; following it.\n",
                             );
-                            crate::follow::wait_while(handoff.probe()).await;
+                            crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn())
+                                .await;
                         }
                     }
                     status
                 }
             };
+            cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
                 let ended = tokio::task::spawn_blocking(move || hidden.end()).await;
                 if let Ok(Err(e)) = ended {
@@ -573,7 +620,8 @@ impl Backend {
                     let _ = irori_runtime::wait_prefix(&settings).await;
                 }
                 crate::programs::PrefixWait::Folder(folder) => {
-                    crate::follow::wait_while(crate::follow::folder_probe(folder)).await;
+                    let (probe, wait) = crate::follow::folder_watch(folder);
+                    crate::follow::wait_while_with(probe, wait).await;
                 }
             }
             if let Some(programs) = programs {

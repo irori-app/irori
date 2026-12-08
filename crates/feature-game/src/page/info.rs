@@ -169,7 +169,8 @@ impl GamePage {
         };
         let left_off = self.render_left_off_callout(game, cx);
         let media = self.render_media_card(window, cx);
-        let install_setup = self.render_install_setup_card(game, cx);
+        let install_setup =
+            (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
         let details = self.render_details_panel(game, cx);
         let copies = self.render_copies(cx);
         let possible = self.render_possible_copies(cx);
@@ -240,7 +241,7 @@ impl GamePage {
             .child(tabs_and_below);
         let side = v_flex()
             .gap_4()
-            .child(install_setup)
+            .children(install_setup)
             .child(details)
             .children(copies)
             .children(possible)

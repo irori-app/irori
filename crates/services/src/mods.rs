@@ -283,7 +283,7 @@ impl Backend {
                 conflicts,
                 written_files: lib.written_files(),
                 applied: running && deploy::is_deployed(&lib.manifest_file()),
-                overlay_available: overlay::tool().is_some(),
+                overlay_available: overlay::can_mount(),
                 folder: lib.root().to_path_buf(),
                 icons,
                 list,
@@ -1019,8 +1019,8 @@ impl Backend {
     /// Make Irori the program that opens `nxm://` links (the site's "Mod
     /// manager download" button), for this user.
     pub async fn handle_nxm_links(&self) -> Result<()> {
-        let exe = std::env::current_exe().context("Irori's program was not found")?;
-        register_nxm(&exe).await
+        let cmd = irori_core::host::external_command().context("Irori's program was not found")?;
+        register_nxm(&cmd).await
     }
 
     /// Before the game starts: apply its enabled mods. Returns whether
@@ -1056,7 +1056,12 @@ impl Backend {
         let layers = lib.layers(&list)?;
         let count = list.mods.iter().filter(|m| m.enabled).count();
         let has_exclusions = layers.iter().any(|l| !l.excluded.is_empty());
-        let tool = overlay::tool().filter(|_| list.method == DeployMethod::Auto && !has_exclusions);
+        let tool = if list.method == DeployMethod::Auto && !has_exclusions {
+            self.spawn_blocking(|| overlay::can_mount().then(overlay::tool).flatten())
+                .await?
+        } else {
+            None
+        };
         if let Some(tool) = tool {
             let lower = &layers[..layers.len() - 1];
             let manifest = irori_mods::Deployment {
@@ -1084,9 +1089,17 @@ impl Backend {
                     return Ok(true);
                 }
                 Err(e) => {
+                    let msg = format!("{e:#}");
+                    if overlay::is_environment_mount_error(&msg) {
+                        overlay::mark_unavailable();
+                    }
                     tracing::warn!(
-                        "mounting mods over {}: {e:#}; linking instead",
+                        "mounting mods over {}: {msg}; linking instead",
                         game_dir.display()
+                    );
+                    crate::games::append_log(
+                        log,
+                        &format!("Mods: fuse-overlayfs failed ({msg}); linking instead\n"),
                     );
                     let _ = std::fs::remove_file(lib.manifest_file());
                 }
@@ -1398,70 +1411,60 @@ pub fn can_handle_nxm_links() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-async fn register_nxm(exe: &Path) -> Result<()> {
+async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     use irori_core::process::{CommandSpec, RunOptions, run};
-    let apps = dirs::data_dir()
-        .context("the applications folder was not found")?
-        .join("applications");
+    use irori_extras::shortcuts::desktop::{NXM_HANDLER_FILE, nxm_handler_entry};
+
+    let apps = irori_core::host::host_applications_dir();
     tokio::fs::create_dir_all(&apps).await?;
-    let quoted = irori_core::process::shell_quote(&exe.to_string_lossy());
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Irori (Nexus Mods links)\nExec={quoted} %u\n\
-         NoDisplay=true\nTerminal=false\nMimeType=x-scheme-handler/nxm;\n"
-    );
-    irori_core::json_store::write_bytes(&apps.join("irori-nxm.desktop"), entry.as_bytes())?;
+    let launcher = irori_extras::shortcuts::LauncherCommand::from(cmd.clone());
+    let entry = nxm_handler_entry(&launcher);
+    irori_core::json_store::write_bytes(&apps.join(NXM_HANDLER_FILE), entry.as_bytes())?;
     let spec =
-        CommandSpec::new("xdg-mime").args(["default", "irori-nxm.desktop", "x-scheme-handler/nxm"]);
-    run(&spec, RunOptions::default())
+        CommandSpec::new("xdg-mime").args(["default", NXM_HANDLER_FILE, "x-scheme-handler/nxm"]);
+    run(&irori_core::host::command(spec), RunOptions::default())
         .await?
         .check()
-        .context("the desktop did not accept Irori as the Nexus Mods link handler")?;
-    Ok(())
+        .map(|_| ())
+        .context("the desktop did not accept Irori as the Nexus Mods link handler")
+}
+
+#[cfg(any(windows, test))]
+fn nxm_windows_command(cmd: &irori_core::host::ExternalCommand) -> String {
+    cmd.to_argv()
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once("%1"))
+        .map(irori_core::process::windows_arg)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(windows)]
-async fn register_nxm(exe: &Path) -> Result<()> {
+async fn register_nxm(cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     use irori_core::process::{CommandSpec, RunOptions, run};
     let key = r"HKCU\Software\Classes\nxm";
-    let command = format!("\"{}\" \"%1\"", exe.display());
-    let steps: [Vec<String>; 3] = [
-        vec![
-            "add".into(),
-            key.into(),
-            "/ve".into(),
-            "/d".into(),
-            "URL:Nexus Mods".into(),
-            "/f".into(),
-        ],
-        vec![
-            "add".into(),
-            key.into(),
-            "/v".into(),
-            "URL Protocol".into(),
-            "/d".into(),
-            String::new(),
-            "/f".into(),
-        ],
-        vec![
-            "add".into(),
-            format!(r"{key}\shell\open\command"),
-            "/ve".into(),
-            "/d".into(),
-            command,
-            "/f".into(),
-        ],
+    let open_key = format!(r"{key}\shell\open\command");
+    let command = nxm_windows_command(cmd);
+    let steps: [&[&str]; 3] = [
+        &["add", key, "/ve", "/d", "URL:Nexus Mods", "/f"],
+        &["add", key, "/v", "URL Protocol", "/d", "", "/f"],
+        &["add", &open_key, "/ve", "/d", &command, "/f"],
     ];
     for args in steps {
-        run(&CommandSpec::new("reg").args(args), RunOptions::default())
-            .await?
-            .check()
-            .context("Windows did not accept Irori as the Nexus Mods link handler")?;
+        run(
+            &CommandSpec::new("reg").args(args.iter().copied()),
+            RunOptions::default(),
+        )
+        .await?
+        .check()
+        .context("Windows did not accept Irori as the Nexus Mods link handler")?;
     }
     Ok(())
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-async fn register_nxm(_exe: &Path) -> Result<()> {
+async fn register_nxm(_cmd: &irori_core::host::ExternalCommand) -> Result<()> {
     bail!("on macOS, Nexus Mods links open only in apps that declare them")
 }
 
@@ -1578,72 +1581,4 @@ fn present_files(config: &ModuleConfig, game_dir: &Path, lib: &ModLibrary) -> Ar
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn proxy_dlls_join_the_users_overrides() {
-        let mut env = std::collections::BTreeMap::new();
-        env.insert(
-            "WINEDLLOVERRIDES".to_string(),
-            "winhttp=b;d3d11=n".to_string(),
-        );
-        add_proxy_overrides(&["dinput8".into(), "winhttp".into()], &mut env);
-        assert_eq!(env["WINEDLLOVERRIDES"], "d3d11=n;dinput8=n,b;winhttp=n,b");
-        let mut empty = std::collections::BTreeMap::new();
-        add_proxy_overrides(&[], &mut empty);
-        assert!(empty.is_empty());
-    }
-
-    #[test]
-    fn script_extender_loaders_are_found_in_the_game_or_a_mod() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mods = vec![("skse".to_string(), vec!["SKSE64_Loader.exe".to_string()])];
-        assert_eq!(
-            find_loader(tmp.path(), &mods, "skse64_loader.exe").as_deref(),
-            Some("SKSE64_Loader.exe")
-        );
-        std::fs::write(tmp.path().join("skse64_loader.EXE"), b"MZ").unwrap();
-        assert_eq!(
-            find_loader(tmp.path(), &mods, "skse64_loader.exe").as_deref(),
-            Some("skse64_loader.EXE")
-        );
-        assert_eq!(find_loader(tmp.path(), &[], "f4se_loader.exe"), None);
-    }
-
-    #[test]
-    fn nexus_domains_come_from_choice_mods_or_title() {
-        let mut list = ModList::default();
-        assert_eq!(nexus_domain_of(&list, "Stardew Valley"), "stardewvalley");
-        list.mods.push(ModEntry {
-            source: ModSource::Nexus {
-                domain: "skyrimspecialedition".into(),
-                mod_id: 1,
-                file_id: 2,
-            },
-            ..new_entry(
-                "SkyUI".into(),
-                None,
-                ModSource::Archive {
-                    file_name: String::new(),
-                },
-            )
-        });
-        assert_eq!(
-            nexus_domain_of(&list, "The Elder Scrolls V: Skyrim Special Edition"),
-            "skyrimspecialedition"
-        );
-        list.nexus_domain = Some("skyrim".into());
-        assert_eq!(nexus_domain_of(&list, "x"), "skyrim");
-    }
-
-    #[test]
-    fn archive_names_drop_nexus_suffixes() {
-        assert_eq!(
-            name_from_archive("SkyUI_5_2_SE-12604-5-2SE-1572000000.7z"),
-            "SkyUI 5 2 SE"
-        );
-        assert_eq!(name_from_archive("Better-Bags-1.2.zip"), "Better-Bags-1.2");
-        assert_eq!(name_from_archive(".zip"), "Mod");
-    }
-}
+mod tests;

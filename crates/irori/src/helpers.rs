@@ -1,0 +1,33 @@
+//! Early helper-mode dispatch when `irori` is re-invoked for sign-in dialogs,
+//! elevated Windows helpers, or self-update installation.
+
+pub(crate) fn maybe_run(args: &[String]) {
+    // Started by the login dialog to show a store's sign-in page.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if args.first().map(String::as_str) == Some(irori_sign_in::SIGN_IN_FLAG) {
+        std::process::exit(i32::from(irori_sign_in::main(args.iter().skip(1).cloned())));
+    }
+    // Started as administrator to hide a graphics card from a game
+    // (`irori_services::gpu_hide`): it does that and nothing else.
+    #[cfg(target_os = "windows")]
+    if args.first().map(String::as_str) == Some(irori_services::gpu_hide::HELPER_FLAG) {
+        std::process::exit(irori_services::gpu_hide::helper_main(
+            args.iter().skip(1).cloned(),
+        ));
+    }
+    // Started as administrator for Windows sandbox setup, scoped ACLs,
+    // outbound firewall rules, or teardown (`irori_services::windows_sandbox`).
+    #[cfg(target_os = "windows")]
+    if args.first().map(String::as_str) == Some(irori_services::windows_sandbox::HELPER_FLAG) {
+        std::process::exit(irori_services::windows_sandbox::helper_main(
+            args.iter().skip(1).cloned(),
+        ));
+    }
+    // Started by "Restart to update" to put the downloaded update in once
+    // the Irori that started it has quit (`irori_services::self_update`).
+    if args.first().map(String::as_str) == Some(irori_services::self_update::HELPER_FLAG) {
+        std::process::exit(irori_services::self_update::helper_main(
+            args.iter().skip(1).cloned(),
+        ));
+    }
+}

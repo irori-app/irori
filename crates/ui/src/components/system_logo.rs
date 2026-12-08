@@ -27,16 +27,19 @@ macro_rules! sys_svg {
 
 const LOGOS: &[SystemSvg] = &[
     sys_svg!("3ds", "3ds.svg"),
+    sys_svg!("apple2gs", "apple2gs.svg"),
     sys_svg!("arcade", "arcade.svg"),
     sys_svg!("doom", "doom.svg"),
     sys_svg!("dos", "dos.svg"),
     sys_svg!("dreamcast", "dreamcast.svg"),
+    sys_svg!("dreamm", "dreamm.svg"),
     sys_svg!("gamecube", "gamecube.svg"),
     sys_svg!("gamegear", "gamegear.svg"),
     sys_svg!("gb", "gb.svg"),
     sys_svg!("gba", "gba.svg"),
     sys_svg!("gbc", "gbc.svg"),
     sys_svg!("genesis", "genesis.svg"),
+    sys_svg!("if", "if.svg"),
     sys_svg!("n64", "n64.svg"),
     sys_svg!("nds", "nds.svg"),
     sys_svg!("nes", "nes.svg"),
@@ -56,6 +59,7 @@ const LOGOS: &[SystemSvg] = &[
     sys_svg!("wii", "wii.svg"),
     sys_svg!("wiiu", "wiiu.svg"),
     sys_svg!("win3x", "win3x.svg"),
+    sys_svg!("win9x", "win9x.svg"),
     sys_svg!("xbox", "xbox.svg"),
 ];
 
@@ -75,31 +79,52 @@ type LogoCache = Option<(u32, HashMap<&'static str, Arc<Image>>)>;
 /// Cleared whenever the RGB key changes so memory stays bounded to `LOGOS.len()`.
 static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(None);
 
-fn system_image(entry: &'static SystemSvg, ink: Hsla) -> Arc<Image> {
+fn system_image(entry: &'static SystemSvg, ink: Hsla, cx: &mut App) -> Arc<Image> {
     let (r, g, b) = hsla_to_rgb(ink);
     let key = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
-    let mut guard = LOGO_CACHE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let map = match guard.as_mut() {
-        Some((cached_key, map)) if *cached_key == key => map,
-        _ => {
-            let (_, map) = guard.insert((key, HashMap::with_capacity(LOGOS.len())));
-            map
+    let (image, evicted) = {
+        let mut guard = LOGO_CACHE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let evicted = match guard.as_ref() {
+            Some((cached_key, _)) if *cached_key == key => None,
+            _ => guard.take().map(|(_, map)| map),
+        };
+        let (_, map) = guard.get_or_insert_with(|| (key, HashMap::with_capacity(LOGOS.len())));
+        let image = if let Some(cached) = map.get(entry.id) {
+            cached.clone()
+        } else {
+            let hex = format!("#{r:02x}{g:02x}{b:02x}");
+            let bytes = if entry.svg.contains("currentColor") {
+                entry.svg.replace("currentColor", &hex).into_bytes()
+            } else {
+                entry.svg.as_bytes().to_vec()
+            };
+            let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
+            map.insert(entry.id, image.clone());
+            image
+        };
+        (image, evicted)
+    };
+    if let Some(old_map) = evicted {
+        for (_, old) in old_map {
+            old.remove_asset(cx);
         }
-    };
-    if let Some(cached) = map.get(entry.id) {
-        return cached.clone();
     }
-    let hex = format!("#{r:02x}{g:02x}{b:02x}");
-    let bytes = if entry.svg.contains("currentColor") {
-        entry.svg.replace("currentColor", &hex).into_bytes()
-    } else {
-        entry.svg.as_bytes().to_vec()
-    };
-    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, bytes));
-    map.insert(entry.id, image.clone());
     image
+}
+
+/// Remove every cached system logo from GPUI's global asset table.
+pub fn clear_system_logo_cache(cx: &mut App) {
+    let old = LOGO_CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some((_, map)) = old {
+        for (_, img) in map {
+            img.remove_asset(cx);
+        }
+    }
 }
 
 /// A console or platform logo rendered from `assets/brand/systems`.
@@ -128,7 +153,7 @@ impl SystemLogo {
 
 impl RenderOnce for SystemLogo {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let image = system_image(self.entry, cx.theme().foreground);
+        let image = system_image(self.entry, cx.theme().foreground, cx);
         img(image)
             .w(self.width)
             .h(self.height)

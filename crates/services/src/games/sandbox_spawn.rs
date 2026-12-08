@@ -1,0 +1,248 @@
+//! Spawn wrapper uniting regular child processes and Windows sandboxed jobs,
+//! plus fail-closed external-launcher / shell-dispatcher detection for the
+//! Windows sandbox.
+
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
+use irori_core::process::{self, CommandSpec};
+use irori_core::{GameId, GameInfo, SandboxProblem, SandboxSettings, SandboxUnavailable};
+
+use crate::Backend;
+use crate::windows_sandbox::{SandboxFirewallGuard, SandboxJob};
+
+/// Running game process, either spawned normally or under `irori-sandbox`.
+pub(super) enum LaunchedChild {
+    Regular(Box<tokio::process::Child>),
+    #[cfg(windows)]
+    WindowsSandbox(crate::windows_sandbox::SandboxedChild),
+}
+
+impl LaunchedChild {
+    pub(super) async fn wait(&mut self) -> Option<std::process::ExitStatus> {
+        match self {
+            Self::Regular(c) => c.wait().await.ok(),
+            #[cfg(windows)]
+            Self::WindowsSandbox(c) => c.wait().await,
+        }
+    }
+}
+
+/// Result of spawning a game process with optional Windows sandbox resources.
+pub(super) struct SpawnedGame {
+    pub pid: u32,
+    pub child: LaunchedChild,
+    pub sandbox_job: Option<SandboxJob>,
+    pub firewall: Option<SandboxFirewallGuard>,
+}
+
+fn program_basename_lower(program: &str) -> String {
+    program
+        .trim()
+        .trim_matches('"')
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn is_uri_target(raw: &str) -> bool {
+    let s = raw.trim().trim_matches('"');
+    let lower = s.to_ascii_lowercase();
+    if lower.starts_with("shell:") {
+        return true;
+    }
+    let Some((scheme, _)) = s.split_once("://") else {
+        return false;
+    };
+    scheme.len() >= 2
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
+fn is_shell_link_file(raw: &str) -> bool {
+    let lower = raw.trim().trim_matches('"').to_ascii_lowercase();
+    lower.ends_with(".lnk") || lower.ends_with(".url")
+}
+
+/// Detect whether `command` or `has_watch` represents an external launcher
+/// hand-off, shell link, or URI dispatcher on Windows that cannot be tracked or
+/// safely isolated inside `irori-sandbox`.
+pub(super) fn detect_external_launcher_on(
+    is_windows: bool,
+    has_watch: bool,
+    command: &CommandSpec,
+) -> Option<String> {
+    if !is_windows {
+        return None;
+    }
+    let program = command.program.to_string_lossy();
+    let trimmed_program = program.trim().trim_matches('"');
+    if is_uri_target(trimmed_program) || is_shell_link_file(trimmed_program) {
+        return Some(trimmed_program.to_string());
+    }
+
+    let args: Vec<String> = command
+        .expanded_args()
+        .into_iter()
+        .chain(command.raw_args.iter().cloned())
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    let basename = program_basename_lower(trimmed_program);
+
+    if matches!(basename.as_str(), "rundll32.exe" | "rundll32") {
+        let dispatches_shell = args.iter().any(|a| {
+            let lower = a.to_ascii_lowercase();
+            lower.contains("shellexec_rundll")
+                || lower.contains("fileprotocolhandler")
+                || is_uri_target(a)
+                || is_shell_link_file(a)
+        });
+        if dispatches_shell {
+            let detail = args
+                .iter()
+                .find(|a| {
+                    let lower = a.to_ascii_lowercase();
+                    !lower.contains("shellexec_rundll")
+                        && !lower.contains("fileprotocolhandler")
+                        && !a.trim().is_empty()
+                })
+                .cloned()
+                .unwrap_or_else(|| format!("{trimmed_program} ShellExec_RunDLL"));
+            return Some(detail);
+        }
+    }
+
+    if matches!(basename.as_str(), "cmd.exe" | "cmd") {
+        for (idx, arg) in args.iter().enumerate() {
+            if matches!(arg.trim().to_ascii_lowercase().as_str(), "/c" | "/k")
+                && let Some(next) = args.get(idx + 1)
+                && next.trim().eq_ignore_ascii_case("start")
+            {
+                let target = args
+                    .iter()
+                    .skip(idx + 2)
+                    .find(|a| !a.starts_with('/') && !a.trim().is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| format!("{trimmed_program} /c start"));
+                return Some(target);
+            }
+        }
+    }
+
+    if matches!(basename.as_str(), "explorer.exe" | "explorer")
+        && let Some(target) = args
+            .iter()
+            .find(|a| is_uri_target(a) || is_shell_link_file(a))
+    {
+        return Some(target.clone());
+    }
+
+    if has_watch {
+        return Some(trimmed_program.to_string());
+    }
+
+    None
+}
+
+pub(super) fn detect_external_launcher(has_watch: bool, command: &CommandSpec) -> Option<String> {
+    detect_external_launcher_on(cfg!(windows), has_watch, command)
+}
+
+/// Fail early on Windows before running scripts/mods if the sandbox account or
+/// credentials are missing, so the UI can offer 1-click setup immediately.
+pub(super) async fn preflight_windows_sandbox(
+    backend: &Backend,
+    sandbox: Option<SandboxSettings>,
+) -> Result<()> {
+    #[cfg(windows)]
+    if sandbox.is_some() {
+        use crate::WindowsSandboxStatus;
+        match backend.windows_sandbox_status().await {
+            WindowsSandboxStatus::Ready => {}
+            WindowsSandboxStatus::NotProvisioned => {
+                return Err(SandboxUnavailable {
+                    problem: SandboxProblem::NotProvisioned,
+                }
+                .into());
+            }
+            WindowsSandboxStatus::CredentialsMissing => {
+                return Err(SandboxUnavailable {
+                    problem: SandboxProblem::CredentialsMissing,
+                }
+                .into());
+            }
+            WindowsSandboxStatus::Unsupported => {
+                return Err(SandboxUnavailable {
+                    problem: SandboxProblem::Unsupported,
+                }
+                .into());
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (backend, sandbox);
+    Ok(())
+}
+
+/// Spawn `command` either normally or inside the Windows restricted user sandbox.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn spawn_game(
+    backend: &Backend,
+    id: &GameId,
+    game: &GameInfo,
+    sandbox: Option<SandboxSettings>,
+    has_watch: bool,
+    command: &CommandSpec,
+    log_file: &Path,
+    disable_logs: bool,
+) -> Result<SpawnedGame> {
+    if sandbox.is_some()
+        && let Some(detail) = detect_external_launcher(has_watch, command)
+    {
+        return Err(SandboxUnavailable {
+            problem: SandboxProblem::ExternalLauncher { detail },
+        }
+        .into());
+    }
+
+    #[cfg(windows)]
+    if let Some(sb) = sandbox {
+        let prepared = backend
+            .prepare_windows_sandbox_for_launch(id, game, sb)
+            .await?;
+        super::log::append_log(log_file, &prepared.note);
+        let log_path = (!disable_logs).then_some(log_file);
+        let (pid, sb_child, job) =
+            crate::windows_sandbox::spawn_sandboxed(command, &prepared, log_path)?;
+        return Ok(SpawnedGame {
+            pid,
+            child: LaunchedChild::WindowsSandbox(sb_child),
+            sandbox_job: Some(job),
+            firewall: prepared.firewall,
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (backend, id, game, sandbox, disable_logs);
+
+    let child = process::spawn(command, Some(log_file))?;
+    let pid = child.id().context("game exited immediately")?;
+    Ok(SpawnedGame {
+        pid,
+        child: LaunchedChild::Regular(Box::new(child)),
+        sandbox_job: None,
+        firewall: None,
+    })
+}
+
+/// Explicitly release an active Windows sandbox firewall guard after session exit.
+pub(super) async fn cleanup_firewall(firewall: Option<SandboxFirewallGuard>, log_file: &Path) {
+    if let Some(fw) = firewall {
+        let ended = tokio::task::spawn_blocking(move || fw.end()).await;
+        if let Ok(Err(e)) = ended {
+            tracing::warn!("sandbox firewall cleanup: {e:#}");
+            super::log::append_log(log_file, &format!("\n{e:#}\n"));
+        }
+    }
+}

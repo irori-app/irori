@@ -8,6 +8,10 @@ impl<S: Store> Store for MultiAccountStore<S> {
         self.runner
     }
 
+    fn manages_installs(&self) -> bool {
+        self.main().manages_installs()
+    }
+
     /// Find the accounts on disk and load each one.
     async fn init(&self) -> Result<()> {
         let _ops = self.ops.lock().await;
@@ -250,6 +254,29 @@ impl<S: Store> Store for MultiAccountStore<S> {
             }
         }
         first_error.map_or(Ok(()), Err)
+    }
+
+    async fn rescan_local(&self) -> Result<bool> {
+        let slots = self.slots();
+        let results = futures::future::join_all(slots.iter().map(|s| s.store.rescan_local())).await;
+        let mut changed = false;
+        let mut first_error = None;
+        for result in results {
+            match result {
+                Ok(c) => changed |= c,
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match first_error {
+            Some(e) if !changed => Err(e),
+            Some(e) => {
+                tracing::warn!("rescanning {}: {e:#}", self.runner);
+                Ok(true)
+            }
+            None => Ok(changed),
+        }
     }
 
     fn games(&self) -> Vec<Arc<GameInfo>> {
@@ -532,6 +559,13 @@ impl<S: Store> Store for MultiAccountStore<S> {
             Some(e) if latest.is_empty() => Err(e),
             _ => Ok(latest),
         }
+    }
+
+    fn remote_play_count(&self, app_name: &str) -> Option<u32> {
+        self.signed_in()
+            .into_iter()
+            .filter_map(|s| s.store.remote_play_count(app_name))
+            .max()
     }
 
     async fn extras(&self, app_name: &str) -> Result<Vec<ExtraFile>> {

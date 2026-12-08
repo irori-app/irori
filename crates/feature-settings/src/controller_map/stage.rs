@@ -75,16 +75,24 @@ pub(super) struct HeroStageCtx<'a> {
 
 impl ButtonMapPanel {
     /// Cached static base SVG rasterized at most once per `(Shape, Colours)`.
-    pub(super) fn base_svg_image(&mut self, shape: Shape, colours: &Colours) -> Arc<Image> {
+    pub(super) fn base_svg_image(
+        &mut self,
+        shape: Shape,
+        colours: &Colours,
+        cx: &mut gpui_kit::App,
+    ) -> Arc<Image> {
         let key = (shape, colours.clone());
         if let Some(existing) = self.base_svgs.get(&key) {
             return Arc::clone(existing);
         }
         let svg = drawing::svg_base(shape, colours);
         let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes()));
-        // Keep cache strictly bounded (3 shapes * 2 themes = 6).
+        // Keep cache strictly bounded (3 shapes * 2 themes = 6), removing
+        // evicted `ImageSource::Image` entries from GPUI's global asset table.
         if self.base_svgs.len() >= 12 {
-            self.base_svgs.clear();
+            for (_, old) in self.base_svgs.drain() {
+                old.remove_asset(cx);
+            }
         }
         self.base_svgs.insert(key, Arc::clone(&image));
         image
@@ -154,7 +162,7 @@ impl ButtonMapPanel {
         };
         let box_h = box_w * drawing::HEIGHT / drawing::WIDTH;
 
-        let cur_image = self.base_svg_image(shape, &colours);
+        let cur_image = self.base_svg_image(shape, &colours, cx);
         let spec = OverlaySpec {
             shape,
             shown,

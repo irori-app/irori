@@ -95,6 +95,7 @@ mod platform_tests {
 
 #[cfg(test)]
 mod launch_tests {
+    use super::sandbox_spawn::detect_external_launcher_on;
     use super::{
         ERROR_ELEVATION_REQUIRED, failed_start, format_shell_execute_parameters,
         is_elevation_required, launch_sandbox, launch_steam_runtime, propagate_env_remove,
@@ -127,24 +128,267 @@ mod launch_tests {
             no_home: false,
         };
         let off = SandboxSettings::default();
-        let linux = cfg!(target_os = "linux");
-        let windows_game = launch_sandbox(Runner::Gog, InstallPlatform::Windows, false, on);
-        assert_eq!(windows_game, if linux { on } else { off });
+        let supported = cfg!(any(target_os = "linux", target_os = "windows"));
+        let windows_game = launch_sandbox(
+            Runner::Gog,
+            InstallPlatform::Windows,
+            false,
+            off,
+            None,
+            on,
+            None,
+        );
+        assert_eq!(windows_game, if supported { on } else { off });
         // ROMs, launchers' games, Steam's and web apps keep starting.
         for runner in [Runner::Emulation, Runner::Launchers, Runner::Steam] {
             assert_eq!(
-                launch_sandbox(runner, InstallPlatform::Windows, false, on),
+                launch_sandbox(runner, InstallPlatform::Windows, false, off, None, on, None),
                 off
             );
         }
         assert_eq!(
-            launch_sandbox(Runner::Sideload, InstallPlatform::Browser, false, on),
+            launch_sandbox(
+                Runner::Sideload,
+                InstallPlatform::Browser,
+                false,
+                off,
+                None,
+                on,
+                None
+            ),
             off
         );
         // A game's own choice is kept as it is.
         assert_eq!(
-            launch_sandbox(Runner::Emulation, InstallPlatform::Windows, true, on),
+            launch_sandbox(
+                Runner::Emulation,
+                InstallPlatform::Windows,
+                true,
+                on,
+                None,
+                off,
+                None
+            ),
             on
+        );
+    }
+
+    #[test]
+    fn launch_sandbox_precedence_matrix() {
+        let global = SandboxSettings {
+            no_network: true,
+            no_home: false,
+        };
+        let store = SandboxSettings {
+            no_network: false,
+            no_home: true,
+        };
+        let per_game = SandboxSettings {
+            no_network: true,
+            no_home: true,
+        };
+        let one_off = SandboxSettings {
+            no_network: false,
+            no_home: false,
+        };
+        let one_off_unsandboxed = SandboxSettings::default();
+        let all_on = SandboxSettings {
+            no_network: true,
+            no_home: true,
+        };
+        let off = SandboxSettings::default();
+        let supported = cfg!(any(target_os = "linux", target_os = "windows"));
+
+        for runner in [Runner::Gog, Runner::Sideload, Runner::Itch] {
+            // 1. one_off_sandbox (including explicit unsandboxed default()) beats everything,
+            // even with per-game override and store_sandbox enabled.
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    true,
+                    per_game,
+                    Some(all_on),
+                    global,
+                    Some(one_off_unsandboxed),
+                ),
+                one_off_unsandboxed
+            );
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    true,
+                    per_game,
+                    Some(store),
+                    global,
+                    Some(one_off),
+                ),
+                one_off
+            );
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    false,
+                    off,
+                    Some(all_on),
+                    global,
+                    Some(one_off_unsandboxed),
+                ),
+                off
+            );
+            // 2. Persisted explicit-false per-game override beats store_sandbox = {true, true} and global.
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    true,
+                    off,
+                    Some(all_on),
+                    all_on,
+                    None,
+                ),
+                off
+            );
+            // 2b. Persisted per-game override beats per-store and global defaults.
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    true,
+                    per_game,
+                    Some(store),
+                    global,
+                    None,
+                ),
+                per_game
+            );
+            // 3. Per-store default beats global default when un-overridden.
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    false,
+                    off,
+                    Some(store),
+                    global,
+                    None,
+                ),
+                if supported { store } else { off }
+            );
+            // 4. Global default applies when neither per-game nor per-store is set.
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    InstallPlatform::Windows,
+                    false,
+                    off,
+                    None,
+                    global,
+                    None,
+                ),
+                if supported { global } else { off }
+            );
+        }
+
+        // Ineligible runners and Browser apps ignore stale store and global defaults
+        // unless explicitly overridden on the game.
+        for (runner, platform) in [
+            (Runner::Emulation, InstallPlatform::Windows),
+            (Runner::Steam, InstallPlatform::Windows),
+            (Runner::Launchers, InstallPlatform::Windows),
+            (Runner::Sideload, InstallPlatform::Browser),
+        ] {
+            assert_eq!(
+                launch_sandbox(runner, platform, false, off, Some(store), global, None),
+                off
+            );
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    platform,
+                    false,
+                    off,
+                    Some(store),
+                    global,
+                    Some(one_off)
+                ),
+                off
+            );
+            assert_eq!(
+                launch_sandbox(runner, platform, true, per_game, Some(store), global, None),
+                per_game
+            );
+            assert_eq!(
+                launch_sandbox(
+                    runner,
+                    platform,
+                    true,
+                    per_game,
+                    Some(store),
+                    global,
+                    Some(one_off),
+                ),
+                one_off
+            );
+        }
+    }
+
+    #[test]
+    fn windows_sandbox_detects_external_launchers_and_watched_sessions() {
+        let regular = CommandSpec::new(r"C:\Games\Hades\Hades.exe").arg("--windowed");
+        assert_eq!(detect_external_launcher_on(true, false, &regular), None);
+        assert!(detect_external_launcher_on(true, true, &regular).is_some());
+        assert_eq!(detect_external_launcher_on(false, true, &regular), None);
+
+        let lnk = CommandSpec::new(r"C:\Users\Public\Desktop\Game.LNK");
+        assert_eq!(
+            detect_external_launcher_on(true, false, &lnk).as_deref(),
+            Some(r"C:\Users\Public\Desktop\Game.LNK")
+        );
+
+        let url = CommandSpec::new(r"C:\Games\Game.url");
+        assert_eq!(
+            detect_external_launcher_on(true, false, &url).as_deref(),
+            Some(r"C:\Games\Game.url")
+        );
+
+        let rundll = CommandSpec::new("rundll32.exe")
+            .arg("shell32.dll,ShellExec_RunDLL")
+            .arg("playnite://playnite/start/123");
+        assert_eq!(
+            detect_external_launcher_on(true, true, &rundll).as_deref(),
+            Some("playnite://playnite/start/123")
+        );
+
+        let rundll_file_proto = CommandSpec::new(r"C:\Windows\System32\rundll32.exe")
+            .arg("url.dll,FileProtocolHandler")
+            .arg("https://example.com/play");
+        assert_eq!(
+            detect_external_launcher_on(true, false, &rundll_file_proto).as_deref(),
+            Some("https://example.com/play")
+        );
+
+        let http_uri = CommandSpec::new("https://play.example.com/game");
+        assert_eq!(
+            detect_external_launcher_on(true, false, &http_uri).as_deref(),
+            Some("https://play.example.com/game")
+        );
+
+        let uri = CommandSpec::new("steam://rungameid/1145360");
+        assert_eq!(
+            detect_external_launcher_on(true, false, &uri).as_deref(),
+            Some("steam://rungameid/1145360")
+        );
+
+        let cmd_start = CommandSpec::new("CMD.EXE").args(["/C", "START", "", r"C:\Games\Game.lnk"]);
+        assert!(detect_external_launcher_on(true, false, &cmd_start).is_some());
+
+        let explorer = CommandSpec::new("explorer.exe").arg(r"shell:AppsFolder\Foo!App");
+        assert_eq!(
+            detect_external_launcher_on(true, false, &explorer).as_deref(),
+            Some(r"shell:AppsFolder\Foo!App")
         );
     }
 

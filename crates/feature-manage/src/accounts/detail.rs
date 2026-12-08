@@ -1,12 +1,13 @@
 //! Right-hand Obsidian Studio detail canvas for the Stores Hub:
-//! atmospheric brand hero banner, 1-click primary store star (issue #484),
-//! multi-account management (issue #479), per-store install/data folders,
-//! Steam unified sources, and external launcher auto-sync controls.
+//! atmospheric brand hero banner, multi-account management (issue #479),
+//! per-store install/data folders, Steam unified sources, and external
+//! launcher auto-sync controls.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -44,7 +45,6 @@ impl AccountsView {
         let hairline = irori_ui::surface::hairline_color(cx);
         let accent = store_accent(runner, cx);
         let app = models(cx).settings.read(cx).app.clone();
-        let is_primary = app.ui.primary_store == Some(runner);
 
         #[cfg(target_os = "linux")]
         let xbox_live_expired = runner == Runner::Xbox && self.xbox_live.expired.is_some();
@@ -90,38 +90,6 @@ impl AccountsView {
         let blurb = website_url_and_blurb(runner)
             .map(|(_, b)| b)
             .unwrap_or_else(|| t("manage.accounts.steam_available_hint"));
-
-        // Issue #484: 1-click Primary Store star on connected stores (excluding Sideload/Emulation).
-        let primary_star = (is_connected && supports_primary_store(runner)).then(|| {
-            let star_id = format!("primary-store-{}", runner.id());
-            let tip = if is_primary {
-                t("manage.accounts.primary_store.tooltip_active")
-            } else {
-                t("manage.accounts.primary_store.tooltip")
-            };
-            let label = if is_primary {
-                t("manage.accounts.primary_store.active")
-            } else {
-                t("manage.accounts.primary_store.set")
-            };
-            div()
-                .id(ElementId::Name(format!("{star_id}-tip").into()))
-                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
-                .child(
-                    Button::new(ElementId::Name(star_id.clone().into()))
-                        .debug_selector(move || star_id.clone())
-                        .small()
-                        .rounded(PILL)
-                        .when(is_primary, |b| b.primary())
-                        .when(!is_primary, |b| b.outline())
-                        .icon(IconName::Star)
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_primary_store(runner, cx);
-                        })),
-                )
-                .into_any_element()
-        });
 
         let open_store = render_storefront_buttons(runner, StorefrontStyle::Full, cx);
 
@@ -204,11 +172,13 @@ impl AccountsView {
                     card_data.games.to_string(),
                     cx,
                 ))
-                .child(kpi_pill(
-                    t("manage.accounts.kpi.installed"),
-                    card_data.installed.to_string(),
-                    cx,
-                ))
+                .when(!runner.is_read_only(), |row| {
+                    row.child(kpi_pill(
+                        t("manage.accounts.kpi.installed"),
+                        card_data.installed.to_string(),
+                        cx,
+                    ))
+                })
                 .when(accounts_count > 0, |row| {
                     row.child(kpi_pill(
                         t("manage.accounts.kpi.accounts"),
@@ -340,7 +310,6 @@ impl AccountsView {
                                     .items_center()
                                     .gap_2()
                                     .flex_shrink_0()
-                                    .children(primary_star)
                                     .children(open_store)
                                     .child(primary_cta)
                                     .children(turn_off),
@@ -349,11 +318,17 @@ impl AccountsView {
                     .children(kpi_strip),
             );
 
+        let psn_notice = (runner == Runner::Psn).then(|| {
+            Alert::info("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))
+                .into_any_element()
+        });
+
         if card_data.disabled {
             return v_flex()
                 .w_full()
                 .gap_4()
                 .child(hero)
+                .children(psn_notice)
                 .child(
                     card(cx)
                         .p_4()
@@ -371,6 +346,17 @@ impl AccountsView {
                 .gap_4()
                 .child(hero)
                 .child(self.render_steam_detail_body(card_data, &app, cx))
+                .into_any_element();
+        }
+
+        if runner.is_read_only() {
+            let accounts_card = self.render_accounts_panel(card_data, &app, cx);
+            return v_flex()
+                .w_full()
+                .gap_4()
+                .child(hero)
+                .children(psn_notice)
+                .child(accounts_card)
                 .into_any_element();
         }
 
@@ -729,9 +715,12 @@ impl AccountsView {
     }
 }
 
+pub(super) mod aurelia;
 mod extras;
 mod importer;
 mod steam;
+mod steam_bottle;
+mod steam_bottle_create;
 
 fn kpi_pill(label: SharedString, value: String, cx: &gpui_kit::App) -> gpui_kit::Div {
     let theme = cx.theme();

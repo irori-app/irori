@@ -78,6 +78,9 @@ pub struct GameInfo {
     /// Aggregated review score, 0–100: GOG's GamesDB, else a critics'
     /// score learned from the store page (Steam's Metacritic, IGDB).
     pub rating: Option<u8>,
+    /// Provider-specific critic review scores (Metacritic, OpenCritic, IGDB).
+    #[serde(default, skip_serializing_if = "crate::ReviewScores::is_empty")]
+    pub scores: crate::ReviewScores,
     /// Age ratings the store's library data carries (Amazon, Epic), plus
     /// those services learned from the game's store page.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -99,6 +102,10 @@ pub struct GameInfo {
     pub controller_support: Option<crate::ControllerSupport>,
     /// When the account got the game, as RFC 3339, when the store says.
     pub date_added: Option<String>,
+    /// The store's own time of the latest activity with the game (played,
+    /// installed, bought), as RFC 3339, when the store keeps one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity: Option<String>,
     /// The user hid the game on the store's own website.
     pub store_hidden: bool,
     pub extra: Option<ExtraInfo>,
@@ -112,6 +119,12 @@ pub struct GameInfo {
     /// interface language: Steam's, for Steam games.
     #[serde(default)]
     pub store_tags: Vec<String>,
+    /// Whether the game supports Steam Workshop (from Steam library or store categories).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_workshop: bool,
+    /// Whether the game uses Valve Anti-Cheat (Steam category 8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_vac: bool,
 }
 
 impl GameInfo {
@@ -413,6 +426,12 @@ pub struct ExtraInfo {
     /// (VNDB), for games whose library entry names none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub developers: Vec<String>,
+    /// Whether the game has Steam Workshop support (Steam category 30).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_workshop: bool,
+    /// Whether the game uses Valve Anti-Cheat (Steam category 8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_vac: bool,
     /// How a controller plays it, when a source says ([`crate::controller_support`]).
     #[serde(
         default,
@@ -429,6 +448,12 @@ pub struct ExtraInfo {
     /// (Steam's Metacritic, IGDB's critics' rating).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub score: Option<CriticScore>,
+    /// Provider-specific critic review scores collected from store pages or IGDB.
+    #[serde(default, skip_serializing_if = "crate::ReviewScores::is_empty")]
+    pub scores: crate::ReviewScores,
+    /// Operating systems the store page lists builds for (Steam `platforms`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_platforms: Vec<InstallPlatform>,
 }
 
 /// A critics' score, 0–100, and who gives it.
@@ -794,6 +819,9 @@ pub struct PlaytimeRecord {
     pub last_played: Option<String>,
     /// RFC 3339 timestamp of the first session start.
     pub first_played: Option<String>,
+    /// Number of times the game was launched, when reported by the store (PSN).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u32>,
 }
 
 pub type PlaytimeMap = BTreeMap<String, PlaytimeRecord>;

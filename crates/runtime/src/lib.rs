@@ -6,26 +6,32 @@
 //! modules expose the building blocks (Wine manager, tools, system info) for
 //! the settings UI.
 
+pub mod afmf_env;
 pub mod discovery;
 pub mod download;
+pub mod dxmt;
 pub mod env;
+pub mod frame_gen_install;
 pub mod frame_limit;
 pub mod graphics;
 pub mod hooks;
 pub mod hud;
 pub mod locations;
 pub mod mac_driver;
+pub mod mako_env;
 pub mod manager;
 pub mod mangohud;
 pub mod metalfx;
 pub mod prefix;
 mod prefix_paths;
 pub mod protontricks;
+pub mod proxy_dlls;
 pub mod release_checks;
 pub mod rosetta;
 pub mod runtimes;
 pub mod sandbox;
 pub mod setup;
+pub mod sikarugir;
 pub mod steam_tools;
 pub mod sysinfo;
 pub mod tools;
@@ -55,8 +61,8 @@ pub use discovery::{DiscoveredWine, WineSource, recommended};
 pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
 pub use manager::{Release, ReleaseKind, available_releases};
-pub use prefix::WineContext;
-pub use tools::DxTool;
+pub use prefix::{CreatedPrefix, WineContext, create_wine_prefix};
+pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;
 use prefix::WineCommand;
@@ -571,9 +577,16 @@ pub struct LaunchFacts {
     /// `APPIMAGE_EXTRACT_AND_RUN` for an AppImage program FUSE can't mount
     /// here, unless the game's own variables set it.
     pub appimage: Option<(String, String)>,
+    /// DXMT (`3Shain/dxmt`) on macOS: `WINEDLLPATH_DXMT` and builtin DLL overrides.
+    pub dxmt: dxmt::Applied,
     /// DLSS through MetalFX on macOS: the build's switch and DLL
     /// preferences.
     pub metalfx: metalfx::Applied,
+    /// Generated `vkBasalt` configuration path when active on Linux.
+    pub vkbasalt_config: Option<PathBuf>,
+    /// Auto-detected local proxy DLL stems (merged into `WINEDLLOVERRIDES` as
+    /// `native,builtin` before manual overrides when `iroriAutoProxyDlls` is on).
+    pub auto_proxy_dlls: Vec<String>,
 }
 
 /// The variables a launch starts with, MangoHud's and the sandbox's aside,
@@ -616,7 +629,19 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 prefix::wine_env_for(app, &effective, wc, &target.folder_id(), host),
             );
             env::layer(&mut vars, env::game_debug_env(&effective, host));
+            if !facts.auto_proxy_dlls.is_empty() {
+                let auto_overrides: Vec<irori_core::DllOverride> = facts
+                    .auto_proxy_dlls
+                    .iter()
+                    .map(|dll| irori_core::DllOverride {
+                        dll: dll.clone(),
+                        mode: "n,b".into(),
+                    })
+                    .collect();
+                env::apply_dll_overrides(&mut vars, &auto_overrides);
+            }
             env::apply_dll_overrides(&mut vars, &effective.dll_overrides);
+            facts.dxmt.add_to(&mut vars, host.get("WINEDLLPATH_DXMT"));
             facts.metalfx.add_to(&mut vars);
             if wc.uses_umu
                 && let Some(id) = &facts.umu_game_id
@@ -624,6 +649,19 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 vars.insert("GAMEID".into(), id.clone());
             }
         }
+    }
+    if let Some(conf) = &facts.vkbasalt_config
+        && !facts
+            .settings
+            .environment_options
+            .iter()
+            .any(|v| v.key.trim() == "ENABLE_VKBASALT")
+    {
+        vars.insert("ENABLE_VKBASALT".into(), "1".into());
+        vars.insert(
+            "VKBASALT_CONFIG_FILE".into(),
+            conf.to_string_lossy().into_owned(),
+        );
     }
     // The in-game stats' variables win over the game's own, which may set
     // MangoHud's for stats switched off.
@@ -671,6 +709,8 @@ async fn gather_facts(
     let (adjusted, limit, mango) = frame_limits(settings, target.platform, deck, &hud_plan);
     let settings = &adjusted;
     let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only).await?;
+    let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active())
+        .then(|| irori_core::Paths::get().vkbasalt_config_file(&target.folder_id()));
     let fixes = if cfg!(target_os = "linux") {
         hooks::hooks().known_fixes_env(target.id).await
     } else {
@@ -720,29 +760,37 @@ async fn gather_facts(
                 umu_game_id: None,
                 without_wine,
                 appimage,
+                dxmt: dxmt::Applied::default(),
                 metalfx: metalfx::Applied::default(),
+                vkbasalt_config,
+                auto_proxy_dlls: Vec::new(),
             },
             Vec::new(),
         ));
     }
 
-    let (wc, metalfx, steps) = match how {
+    let (wc, dxmt, metalfx, steps) = match how {
         Gather::Launch(ctx) => {
             let wc = wine_context(app, settings, target.game, ctx, true).await?;
-            let (metalfx, steps) = Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
-            (wc, metalfx, steps)
+            let (dxmt, metalfx, steps) =
+                Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
+            (wc, dxmt, metalfx, steps)
         }
         Gather::Preview => {
             let wc = preview_wine_context(app, settings, target.game).await?;
-            let metalfx = if cfg!(target_os = "macos") {
-                let (wine, enabled) = (wc.wine.clone(), settings.metal_fx_dlss);
-                tokio::task::spawn_blocking(move || metalfx::planned(&wine, enabled))
-                    .await
-                    .unwrap_or_default()
+            let (dxmt, metalfx) = if cfg!(target_os = "macos") {
+                let (w, s) = (wc.wine.clone(), settings.clone());
+                tokio::task::spawn_blocking(move || {
+                    let dx = dxmt::planned_in(&dxmt::dxmt_dir(), &w, &s);
+                    let fx = metalfx::planned_with_dxmt(&w, dx.dll_dir.as_deref(), s.metal_fx_dlss);
+                    (dx, fx)
+                })
+                .await
+                .unwrap_or_default()
             } else {
-                metalfx::Applied::default()
+                Default::default()
             };
-            (wc, metalfx, Vec::new())
+            (wc, dxmt, metalfx, Vec::new())
         }
     };
     let effective = with_wine(settings, &wc.wine);
@@ -752,6 +800,18 @@ async fn gather_facts(
             .map(|found| found.id)
     } else {
         None
+    };
+    let auto_proxy_dlls = if effective.auto_proxy_dlls
+        && let Some(root) = target.game.install_path()
+    {
+        let exe = without_wine::launch_program(&effective, target.game);
+        tokio::task::spawn_blocking(move || {
+            proxy_dlls::detect_local_proxy_dlls(&root, exe.as_deref(), &[])
+        })
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
     };
     Ok((
         LaunchFacts {
@@ -768,7 +828,10 @@ async fn gather_facts(
             umu_game_id,
             without_wine: false,
             appimage: None,
+            dxmt,
             metalfx,
+            vkbasalt_config,
+            auto_proxy_dlls,
         },
         steps,
     ))
@@ -785,13 +848,22 @@ async fn set_up_prefix(
     target: Target<'_>,
     wc: &WineContext,
     ctx: &OpContext,
-) -> Result<(metalfx::Applied, Vec<PrepareStep>)> {
+) -> Result<(dxmt::Applied, metalfx::Applied, Vec<PrepareStep>)> {
     let mut steps = Vec::new();
     let effective = with_wine(settings, &wc.wine);
     ACTIVE
         .lock()
         .insert(fingerprint(settings), (wc.wine.clone(), wc.prefix.clone()));
 
+    if let Err(e) = sikarugir::ensure_for_wine(&wc.wine, ctx).await {
+        if is_cancelled(&e) {
+            return Err(e);
+        }
+        note(
+            ctx,
+            &format!("Could not fetch Sikarugir support libraries: {e:#}"),
+        );
+    }
     let created = prefix::verify_prefix(app, &effective, wc, ctx).await?;
     if created {
         steps.push(PrepareStep {
@@ -799,6 +871,15 @@ async fn set_up_prefix(
             outcome: PrepareStepOutcome::Installed,
             interactive: false,
         });
+        tools::apply_configured_prefix_profile_steps(
+            app,
+            &effective,
+            wc,
+            &target.id.app_name,
+            ctx,
+            &mut steps,
+        )
+        .await?;
     }
     if cfg!(target_os = "macos")
         && let Err(e) =
@@ -809,8 +890,46 @@ async fn set_up_prefix(
         }
         note(ctx, &format!("Could not change Retina mode: {e:#}"));
     }
+    let dxmt = if cfg!(target_os = "macos") {
+        let mut add = |outcome| {
+            steps.push(PrepareStep {
+                label: "DXMT".into(),
+                outcome,
+                interactive: false,
+            });
+        };
+        match Box::pin(dxmt::prepare(&wc.wine, &effective, ctx)).await {
+            Ok(a) => {
+                if let Some(why) = a.unavailable {
+                    note(ctx, why);
+                } else if a.dll_dir.is_some() {
+                    add(PrepareStepOutcome::Installed);
+                }
+                a
+            }
+            Err(e) if is_cancelled(&e) => return Err(e),
+            Err(e) => {
+                let reason = format!("{e:#}");
+                note(ctx, &format!("Could not set up DXMT: {reason}"));
+                add(PrepareStepOutcome::Failed { reason });
+                dxmt::Applied::default()
+            }
+        }
+    } else {
+        dxmt::Applied::default()
+    };
     let metalfx = if cfg!(target_os = "macos") {
-        match metalfx::apply(app, &effective, wc, settings.metal_fx_dlss, ctx).await {
+        let d = dxmt.dll_dir.as_deref();
+        match Box::pin(metalfx::apply(
+            app,
+            &effective,
+            wc,
+            d,
+            settings.metal_fx_dlss,
+            ctx,
+        ))
+        .await
+        {
             Ok(applied) => {
                 if let Some(why) = applied.unavailable {
                     note(ctx, why);
@@ -916,7 +1035,7 @@ async fn set_up_prefix(
             }
         }
     }
-    Ok((metalfx, steps))
+    Ok((dxmt, metalfx, steps))
 }
 
 /// The Wine layer a launch would use, found without downloading a build or
@@ -1061,7 +1180,7 @@ pub async fn prefetch_runtime_tools(
     target: Target<'_>,
     ctx: &OpContext,
 ) -> Result<()> {
-    if !cfg!(target_os = "linux") || !target.platform.needs_wine() {
+    if !target.platform.needs_wine() || (!cfg!(target_os = "linux") && !cfg!(target_os = "macos")) {
         return Ok(());
     }
     if without_wine::decides(settings, target.game)
@@ -1074,6 +1193,12 @@ pub async fn prefetch_runtime_tools(
         return Ok(());
     };
     let effective = with_wine(settings, &wine);
+    if cfg!(target_os = "macos") {
+        if let Err(e) = Box::pin(dxmt::prefetch(&wine, &effective, ctx)).await {
+            tracing::warn!("prefetching DXMT: {e:#}");
+        }
+        return Ok(());
+    }
     if runtimes::is_umu_supported(&effective, false) {
         if let Err(e) = runtimes::ensure_umu(ctx).await {
             tracing::warn!("prefetching umu-run: {e:#}");
@@ -1193,9 +1318,9 @@ pub async fn preview_launch(
         .await?;
         vars.insert(planned.var.0, planned.var.1);
     }
-    let sandboxed = facts.settings.sandbox.is_enabled();
+    let sandboxed = facts.settings.sandbox.is_enabled() && sandbox::applies_to(target.id.runner);
     if sandboxed {
-        facts.parts.sandbox = vec!["bwrap".into(), "…".into()];
+        facts.parts.sandbox = sandbox::preview_wrapper_on(irori_core::HostPlatform::current());
     }
     Ok(LaunchPreview {
         env: vars.into_iter().collect(),
@@ -1231,6 +1356,12 @@ async fn sandbox_wrapper(
         target.id.runner != irori_core::Runner::Emulation,
         "Emulated games can't run in a sandbox yet. Turn the sandbox off in the game's settings."
     );
+    // On Windows, sandboxing uses the restricted `irori-sandbox` local account
+    // and Win32 Job Object in `irori_services::windows_sandbox` at spawn time
+    // rather than wrapping argv with bubblewrap.
+    if cfg!(windows) {
+        return Ok(Vec::new());
+    }
     let mut game_dirs: Vec<PathBuf> = target.game.install_path().into_iter().collect();
     let exe = Path::new(settings.target_exe.trim());
     if exe.is_absolute() {
@@ -1339,15 +1470,124 @@ pub struct PreparedPrefixCommand {
     pub prefix: PathBuf,
 }
 
+const SYSTEM_MOUNT_ROOTS: &[&str] = &[
+    "/bin", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/sbin", "/sys", "/usr",
+];
+
+fn host_path_from_arg(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 3
+        && matches!(bytes.first(), Some(b'Z' | b'z'))
+        && bytes.get(1) == Some(&b':')
+        && matches!(bytes.get(2), Some(b'\\' | b'/'))
+    {
+        let rest = trimmed.get(2..)?.replace('\\', "/");
+        return Some(PathBuf::from(rest));
+    }
+    if trimmed.starts_with('/')
+        && !trimmed.contains('\\')
+        && trimmed.get(1..).is_some_and(|rest| rest.contains('/'))
+    {
+        return Some(PathBuf::from(trimmed));
+    }
+    None
+}
+
+fn mount_dir_for_candidate(p: &Path) -> Option<PathBuf> {
+    let text = p.to_string_lossy();
+    if !text.starts_with('/') {
+        return None;
+    }
+    let trimmed = text.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let p = Path::new(trimmed);
+    let dir = if p.is_dir() {
+        p.to_path_buf()
+    } else if p.is_file() {
+        p.parent()?.to_path_buf()
+    } else if let Some(parent) = p.parent().filter(|parent| parent.is_dir()) {
+        parent.to_path_buf()
+    } else if p.extension().is_some() {
+        p.parent()?.to_path_buf()
+    } else {
+        p.to_path_buf()
+    };
+    let dir_str = dir.to_string_lossy();
+    let dir_clean = dir_str.trim_end_matches('/');
+    if dir_clean.is_empty()
+        || SYSTEM_MOUNT_ROOTS
+            .iter()
+            .any(|root| dir_clean == *root || dir_clean.starts_with(&format!("{root}/")))
+    {
+        return None;
+    }
+    Some(PathBuf::from(dir_clean))
+}
+
+/// Collect host directories referenced by `argv` (both Unix paths and Wine
+/// `Z:\...` arguments such as `/DIR=Z:\mnt\games\Foo` or
+/// `/LOADINF=Z:\mnt\games\setup.inf`) plus `extra` paths, deduplicated and
+/// colon-separated for `STEAM_COMPAT_MOUNTS`, omitting paths already inside
+/// `home`.
+fn compat_mounts_for_args(argv: &[String], extra: &[&Path], home: Option<&Path>) -> Option<String> {
+    let mut mounts: Vec<String> = Vec::new();
+    let mut push_path = |candidate: &Path| {
+        let Some(dir) = mount_dir_for_candidate(candidate) else {
+            return;
+        };
+        if home.is_some_and(|h| !h.as_os_str().is_empty() && dir.starts_with(h)) {
+            return;
+        }
+        let s = dir.to_string_lossy().into_owned();
+        if !mounts.contains(&s) {
+            mounts.push(s);
+        }
+    };
+
+    for path in extra {
+        push_path(path);
+    }
+    for arg in argv {
+        if let Some((_, value)) = arg.split_once('=') {
+            if let Some(path) = host_path_from_arg(value) {
+                push_path(&path);
+            }
+            continue;
+        }
+        if let Some(path) = host_path_from_arg(arg) {
+            push_path(&path);
+        }
+    }
+
+    (!mounts.is_empty()).then(|| mounts.join(":"))
+}
+
 fn build_prefix_command(
     target: Target<'_>,
     argv: Vec<String>,
     wait: bool,
     wc: &WineContext,
 ) -> WineCommand {
+    build_prefix_command_with_home(target, argv, wait, wc, dirs::home_dir().as_deref())
+}
+
+fn build_prefix_command_with_home(
+    target: Target<'_>,
+    argv: Vec<String>,
+    wait: bool,
+    wc: &WineContext,
+    home: Option<&Path>,
+) -> WineCommand {
+    let original_install = target.game.install_path();
     let mut cmd = WineCommand::new(argv);
     cmd.env = env::wrapper_env(target.id);
-    cmd.install_path = target.game.install_path();
+    cmd.install_path = original_install.clone();
     cmd.game_id = target.folder_id();
     if let Some(file) = cmd.argv.iter().find_map(|arg| {
         let p = Path::new(arg);
@@ -1368,6 +1608,18 @@ fn build_prefix_command(
         cmd.env.insert("STEAM_COMPAT_LIBRARY_PATHS".into(), dc);
     } else {
         cmd.detach = true;
+    }
+    if wc.is_proton() || wc.uses_umu {
+        let mut extra: Vec<&Path> = Vec::new();
+        if let Some(dir) = cmd.cwd.as_deref() {
+            extra.push(dir);
+        }
+        if let Some(dir) = original_install.as_deref() {
+            extra.push(dir);
+        }
+        if let Some(mounts) = compat_mounts_for_args(&cmd.argv, &extra, home) {
+            cmd.env.insert("STEAM_COMPAT_MOUNTS".into(), mounts);
+        }
     }
     cmd
 }
@@ -1584,6 +1836,30 @@ pub async fn winetricks(
     tools::run_winetricks(app, &effective, &wc, &target.id.app_name, &verbs, &ctx).await
 }
 
+/// Apply `profile_id` (`"gaming"`, or a custom profile from
+/// `app.prefix_profiles`) to the game's prefix, installing only the verbs
+/// missing from `winetricks.log` and updating `.irori-prefix-profile.json`.
+pub async fn apply_prefix_profile(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    profile_id: &str,
+    ctx: OpContext,
+) -> Result<PrefixProfileReport> {
+    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let effective = with_wine(settings, &wc.wine);
+    prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
+    Box::pin(tools::apply_prefix_profile_to_prefix(
+        app,
+        &effective,
+        &wc,
+        &target.id.app_name,
+        profile_id,
+        &ctx,
+    ))
+    .await
+}
+
 /// Whether a path holds a valid initialised prefix.
 pub fn is_prefix(path: &Path) -> bool {
     path.join("system.reg").is_file() || path.join("pfx/system.reg").is_file()
@@ -1626,10 +1902,23 @@ pub fn enclosing_wine_prefix(path: &Path) -> Option<PathBuf> {
     None
 }
 
+/// Outcome of waiting for a Wine prefix to drain within a timeout.
+pub use prefix::PrefixWaitOutcome;
+
 /// Wait until every process in a specific Wine build and prefix has exited
 /// (`wineserver -w`).
 pub async fn wait_wine_prefix(wine: &WineInstallation, prefix: &Path) -> Result<()> {
     prefix::wait(wine, prefix).await
+}
+
+/// Wait up to `timeout` for every process in a specific Wine build and prefix
+/// to exit (`wineserver -w`), terminating the waiter cleanly on timeout.
+pub async fn wait_wine_prefix_timeout(
+    wine: &WineInstallation,
+    prefix: &Path,
+    timeout: std::time::Duration,
+) -> Result<PrefixWaitOutcome> {
+    prefix::wait_with_timeout(wine, prefix, timeout).await
 }
 
 /// Wait until every process in the game's prefix has exited (`wineserver -w`).
@@ -1773,5 +2062,7 @@ pub fn open_prefix_folder(
     tools::open_prefix_folder(&wc)
 }
 
+#[cfg(test)]
+mod macos_compat_tests;
 #[cfg(test)]
 mod tests;

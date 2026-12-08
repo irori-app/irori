@@ -18,7 +18,10 @@ use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, InstallPlatform, Runner, fs_guard};
 use irori_extras::anticheat::{self, AntiCheatQuery};
-use irori_reshade::{GraphicsMod, InstallRequest, Manifest, RemoveReport, Step, journal};
+use irori_reshade::{
+    GraphicsMod, InstallRequest, Manifest, RemoveReport, ReshadeConfig, ReshadeConfigPatch, Step,
+    journal, reshade_ini,
+};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -36,6 +39,10 @@ pub struct ReshadeStatus {
     pub anticheat: Vec<String>,
     /// The RenoDX mod installed beside ReShade, which goes with it.
     pub renodx: Option<Manifest>,
+    /// Parsed `ReShade.ini` configuration when ReShade is installed.
+    pub config: Option<ReshadeConfig>,
+    /// `.ini` preset files discovered inside ReShade's install folder.
+    pub presets: Vec<String>,
 }
 
 impl ReshadeStatus {
@@ -214,11 +221,31 @@ impl Backend {
         };
         let anticheat = anticheat_of(&game).await;
         let renodx = load(GraphicsMod::Renodx, id).await?;
+        let (config, presets) = if let Some(m) = &manifest {
+            let dir = m.dir.clone();
+            tokio::task::spawn_blocking(move || {
+                let cfg = match reshade_ini::read_config(&dir) {
+                    Ok(c) => Some(c),
+                    Err(e) => {
+                        tracing::warn!("Could not read ReShade.ini in {}: {e:#}", dir.display());
+                        None
+                    }
+                };
+                let presets = reshade_ini::list_presets(&dir).unwrap_or_default();
+                (cfg, presets)
+            })
+            .await
+            .unwrap_or((None, Vec::new()))
+        } else {
+            (None, Vec::new())
+        };
         Ok(ReshadeStatus {
             manifest,
             latest,
             anticheat,
             renodx,
+            config,
+            presets,
         })
     }
 
@@ -370,6 +397,49 @@ impl Backend {
             report.kept.len()
         );
         Ok(report)
+    }
+
+    /// Surgically update `ReShade.ini` for a game with ReShade installed.
+    pub async fn reshade_update_config(
+        &self,
+        id: &GameId,
+        patch: ReshadeConfigPatch,
+    ) -> Result<ReshadeConfig> {
+        let _game = self.reshade_game(id)?;
+        let manifest = load(GraphicsMod::Reshade, id)
+            .await?
+            .context("ReShade is not installed for this game")?;
+        let dir = manifest.dir;
+        tokio::task::spawn_blocking(move || reshade_ini::update_config(&dir, &patch))
+            .await
+            .map_err(anyhow::Error::from)?
+    }
+
+    /// Copy an external `.ini` preset into the game's ReShade folder, set it as
+    /// the active `[GENERAL] PresetPath`, and return the preset name, updated
+    /// config, and refreshed preset list.
+    pub async fn reshade_import_preset(
+        &self,
+        id: &GameId,
+        source: PathBuf,
+    ) -> Result<(String, ReshadeConfig, Vec<String>)> {
+        let _game = self.reshade_game(id)?;
+        let manifest = load(GraphicsMod::Reshade, id)
+            .await?
+            .context("ReShade is not installed for this game")?;
+        let dir = manifest.dir;
+        tokio::task::spawn_blocking(move || {
+            let name = reshade_ini::import_preset(&dir, &source)?;
+            let patch = ReshadeConfigPatch {
+                preset_path: Some(name.clone()),
+                ..Default::default()
+            };
+            let cfg = reshade_ini::update_config(&dir, &patch)?;
+            let presets = reshade_ini::list_presets(&dir).unwrap_or_default();
+            Ok((name, cfg, presets))
+        })
+        .await
+        .map_err(anyhow::Error::from)?
     }
 
     /// Put back the files of the game's graphics mods that its folder lost

@@ -19,6 +19,7 @@
 mod cover;
 pub mod exo;
 pub mod launchbox;
+mod library_file;
 mod names;
 pub mod retro;
 mod scan;
@@ -67,20 +68,20 @@ const NOT_INSTALLABLE: &str =
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-struct LibraryFile {
-    entries: Vec<RomEntry>,
+pub(crate) struct LibraryFile {
+    pub(crate) entries: Vec<RomEntry>,
     /// Games added one by one (Add game, Lutris import), kept across scans.
-    added: Vec<RomEntry>,
+    pub(crate) added: Vec<RomEntry>,
     /// Files and folders the user removed from the library.
-    removed: BTreeSet<PathBuf>,
+    pub(crate) removed: BTreeSet<PathBuf>,
 }
 
 #[derive(Default)]
-struct State {
-    entries: Vec<RomEntry>,
-    added: Vec<RomEntry>,
-    removed: BTreeSet<PathBuf>,
-    games: Vec<Arc<GameInfo>>,
+pub(crate) struct State {
+    pub(crate) entries: Vec<RomEntry>,
+    pub(crate) added: Vec<RomEntry>,
+    pub(crate) removed: BTreeSet<PathBuf>,
+    pub(crate) games: Vec<Arc<GameInfo>>,
 }
 
 /// The ROM library store.
@@ -315,19 +316,18 @@ impl EmulationStore {
     }
 
     fn publish(&self, entries: Vec<RomEntry>, added: Vec<RomEntry>, removed: BTreeSet<PathBuf>) {
-        let mut seen = std::collections::HashSet::new();
-        let games = entries
-            .iter()
-            .chain(&added)
-            .filter(|e| !removed.contains(&e.path) && seen.insert(e.app_name.clone()))
-            .map(|e| Arc::new(game_info(e, self.launchbox.cover(e))))
-            .collect();
-        *self.state.write() = State {
+        let file = LibraryFile {
             entries,
             added,
             removed,
-            games,
         };
+        self.publish_file(file, false);
+    }
+
+    fn publish_file(&self, file: LibraryFile, merge: bool) {
+        library_file::apply(file, &mut self.state.write(), merge, |e| {
+            Arc::new(game_info(e, self.launchbox.cover(e)))
+        });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
 
@@ -533,7 +533,7 @@ impl EmulationStore {
                 }
             };
         for folder in &folders {
-            if exo::is_exo_root(folder) {
+            if exo::contains_exo_roots(folder) {
                 for dir in exo::watch_dirs(folder) {
                     if let Err(e) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
                         tracing::warn!("watching {}: {e}", dir.display());
@@ -673,7 +673,7 @@ impl Store for EmulationStore {
             tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
                 .await
                 .context("loading the ROM library stopped")?;
-        self.publish(file.entries, file.added, file.removed);
+        self.publish_file(file, true);
         self.retro.load().await;
         self.watch();
         // Reading LaunchBox's index is disk only, but needn't hold up the
@@ -853,16 +853,7 @@ impl Store for EmulationStore {
         };
         for list in [&mut entries, &mut added] {
             for e in list.iter_mut().filter(|e| e.app_name == app_name) {
-                if let Some(meta) = e.exo.as_mut() {
-                    meta.installed = true;
-                    if meta.collection == exo::ExoCollectionKind::ExoScummVm {
-                        e.path = meta.game_dir.clone();
-                    } else if let Some(conf) = &meta.conf_path {
-                        e.path = conf.clone();
-                    } else {
-                        e.path = meta.game_dir.clone();
-                    }
-                }
+                exo::launch::sync_installed_state(e, true);
             }
         }
         self.publish(entries, added, removed);
@@ -909,14 +900,7 @@ impl Store for EmulationStore {
             };
             for list in [&mut entries, &mut added] {
                 for e in list.iter_mut().filter(|e| e.app_name == app_name) {
-                    if let Some(meta) = e.exo.as_mut() {
-                        meta.installed = false;
-                        if let Some(zip) = &meta.archive_path
-                            && meta.collection == exo::ExoCollectionKind::ExoScummVm
-                        {
-                            e.path = zip.clone();
-                        }
-                    }
+                    exo::launch::sync_installed_state(e, false);
                 }
             }
             self.publish(entries, added, removed);
@@ -956,6 +940,7 @@ impl Store for EmulationStore {
         };
         let target = match &entry.exo {
             Some(exo) if !exo.installed => return false,
+            Some(exo) if exo.collection == exo::ExoCollectionKind::ExoIf => &entry.path,
             Some(exo) => &exo.game_dir,
             None => &entry.path,
         };
@@ -1046,7 +1031,18 @@ impl Store for EmulationStore {
         .context("checking BIOS files stopped")??;
 
         let me = self.me.upgrade().context("the store is shutting down")?;
-        let (sys, chosen) = (entry.system.clone(), settings.engine.clone());
+        let (sys, chosen) = (
+            entry.system.clone(),
+            if !settings.engine.trim().is_empty() {
+                settings.engine.clone()
+            } else {
+                entry
+                    .exo
+                    .as_ref()
+                    .and_then(|x| x.preferred_engine.clone())
+                    .unwrap_or_default()
+            },
+        );
         let choice = tokio::task::spawn_blocking(move || me.choice_for(&sys, &chosen))
             .await
             .context("choosing the emulator stopped")?
@@ -1107,12 +1103,18 @@ impl Store for EmulationStore {
             match found {
                 Ok(installation) => Ok(installation.clone()),
                 // Offering to install an engine Irori can't download here
-                // would only fail: say why instead.
+                // would only fail: say why instead (preserving 1-click Flathub
+                // installs on Linux when flatpak is available).
                 Err(missing) if missing.pinned.is_none() => {
-                    Err(match EngineUnavailable::no_build(&m2, Host::current()) {
-                        Some(unavailable) => unavailable.into(),
-                        None => missing.into(),
-                    })
+                    let host = Host::current();
+                    if m2.installable_via_flatpak(host, irori_engines::flatpak::is_available()) {
+                        Err(missing.into())
+                    } else {
+                        Err(match EngineUnavailable::no_build(&m2, host) {
+                            Some(unavailable) => unavailable.into(),
+                            None => missing.into(),
+                        })
+                    }
                 }
                 Err(missing) => Err(missing.into()),
             }
@@ -1154,30 +1156,19 @@ impl Store for EmulationStore {
         let first_time_hotkey = tokio::task::spawn_blocking(move || -> Result<_> {
             let values = m.option_values(&values_set);
             let mut effective_game = game;
-            let mut exo_cwd: Option<PathBuf> = None;
-            let mut exo_flatpak_root: Option<PathBuf> = None;
-            let mut exo_scummvm_platform: Option<&'static str> = None;
-
-            if let Some(exo) = exo_meta.as_ref() {
-                exo_flatpak_root = Some(exo.exo_root.clone());
-                match m.kind {
-                    EngineKind::Dosbox => {
-                        let conf = exo::conf::prepare_dosbox_conf(
-                            exo,
-                            &exo_launch_dir,
-                            &app_key,
-                            &values,
-                        )?;
-                        effective_game.path = conf;
-                        exo_cwd = Some(exo::conf::exo_host_base(exo));
-                    }
-                    EngineKind::Scummvm => {
-                        effective_game.path = exo.game_dir.clone();
-                        exo_scummvm_platform = exo::scummvm::detect_platform_code(&exo.config_dir);
-                    }
-                    _ => {}
-                }
-            }
+            let prepared_exo = exo_meta
+                .as_ref()
+                .map(|exo| {
+                    exo::launch::prepare(
+                        exo,
+                        &m,
+                        &exo_launch_dir,
+                        &app_key,
+                        &values,
+                        &mut effective_game,
+                    )
+                })
+                .transpose()?;
 
             let mut command = irori_engines::launch::command(&LaunchInput {
                 manifest: &m,
@@ -1188,14 +1179,8 @@ impl Store for EmulationStore {
                 bios: &index,
                 own_settings,
             })?;
-            if let Some(platform) = exo_scummvm_platform {
-                exo::scummvm::inject_platform_arg(&mut command, platform);
-            }
-            if let Some(cwd) = exo_cwd {
-                command.cwd = Some(cwd);
-            }
-            if is_flatpak && let Some(root) = exo_flatpak_root {
-                inject_flatpak_filesystem(&mut command, &root);
+            if let Some(prepared) = prepared_exo.as_ref() {
+                prepared.apply(&mut command, is_flatpak);
             }
             let first = irori_engines::state::update(|s| s.hotkey_shown.insert(m.id.clone()))
                 .unwrap_or(false);
@@ -1240,28 +1225,6 @@ impl Store for EmulationStore {
 
 fn is_flatpak_hud_var(key: &str) -> bool {
     key.starts_with("MANGOHUD") || key == "DISABLE_MANGOHUD"
-}
-
-/// Grant a Flatpak emulator access to an extra host directory (such as an eXo
-/// collection root referenced by a generated launch `.conf` under cache).
-fn inject_flatpak_filesystem(command: &mut irori_core::process::CommandSpec, dir: &Path) {
-    let is_flatpak = command
-        .program
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n == "flatpak");
-    let is_run = command
-        .args
-        .first()
-        .and_then(|a| a.to_str())
-        .is_some_and(|a| a == "run");
-    if !is_flatpak || !is_run || dir.as_os_str().is_empty() {
-        return;
-    }
-    let flag = std::ffi::OsString::from(format!("--filesystem={}", dir.display()));
-    if !command.args.contains(&flag) {
-        command.args.insert(1, flag);
-    }
 }
 
 fn is_mangohud_wrapper(wrapper: &[String]) -> bool {

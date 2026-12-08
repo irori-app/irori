@@ -194,7 +194,7 @@ impl ItchStore {
         mode: Mode,
         ctx: &OpContext,
     ) -> Result<Outcome> {
-        match self.pipeline(app, &install_dir, platform, mode, ctx).await {
+        match Box::pin(self.pipeline(app, &install_dir, platform, mode, ctx)).await {
             Ok(o) => Ok(o),
             Err(e) => {
                 let e = session_error(e);
@@ -206,6 +206,141 @@ impl ItchStore {
                 }
             }
         }
+    }
+
+    /// Install from a local offline archive or installer on disk, skipping
+    /// itch.io upload discovery and downloading.
+    pub(crate) async fn run_offline_install(
+        &self,
+        app: &str,
+        title: &str,
+        installer: &Path,
+        install_dir: PathBuf,
+        platform: InstallPlatform,
+        ctx: &OpContext,
+    ) -> Result<Outcome> {
+        match self
+            .offline_install(app, title, installer, &install_dir, platform, ctx)
+            .await
+        {
+            Ok(o) => Ok(o),
+            Err(e) => {
+                log_line(ctx, &format!("offline install failed: {e:#}"));
+                if ctx.cancel.is_cancelled() {
+                    Ok(Outcome::Abort)
+                } else {
+                    Ok(Outcome::Error(format!("{e:#}")))
+                }
+            }
+        }
+    }
+
+    async fn offline_install(
+        &self,
+        app: &str,
+        title: &str,
+        installer: &Path,
+        install_dir: &Path,
+        platform: InstallPlatform,
+        ctx: &OpContext,
+    ) -> Result<Outcome> {
+        os_of(platform)?;
+        let meta = tokio::fs::metadata(installer)
+            .await
+            .with_context(|| format!("Installer not found: {}", installer.display()))?;
+        if !meta.is_file() {
+            bail!("{} is not a file", installer.display());
+        }
+        if let Ok(mut rd) = tokio::fs::read_dir(install_dir).await
+            && rd.next_entry().await.ok().flatten().is_some()
+        {
+            bail!(
+                "{} already exists and is not empty. Choose another folder, or import the game from there.",
+                install_dir.display()
+            );
+        }
+        let file_name = installer
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty())
+            .with_context(|| format!("{} has no file name", installer.display()))?;
+        let base = install_dir
+            .parent()
+            .context("invalid install folder")?
+            .to_path_buf();
+        let staging = base
+            .join(".itch-offline")
+            .join(irori_core::paths::sanitize(app));
+        let created_staging = if platform == InstallPlatform::Windows {
+            tokio::fs::create_dir_all(&staging)
+                .await
+                .with_context(|| format!("creating {}", staging.display()))?;
+            true
+        } else {
+            false
+        };
+
+        (ctx.step)("Unpacking");
+        let unpacked = self
+            .unpack(
+                app,
+                installer,
+                &file_name,
+                install_dir,
+                platform,
+                &staging,
+                ctx,
+            )
+            .await;
+        if created_staging && !installer.starts_with(&staging) {
+            let _ = tokio::fs::remove_dir_all(&staging).await;
+            if let Some(parent) = staging.parent() {
+                let _ = tokio::fs::remove_dir(parent).await;
+            }
+        }
+        if let Err(e) = unpacked {
+            self.discard(install_dir).await;
+            if ctx.cancel.is_cancelled() {
+                return Ok(Outcome::Abort);
+            }
+            return Err(e.context(format!("Could not unpack {title}")));
+        }
+
+        let previous = self.record(app);
+        let (dir, plat) = (install_dir.to_path_buf(), platform);
+        let (exe, size) =
+            Self::blocking(move || (detect::find_executable(&dir, plat), folder_size(&dir)))
+                .await?;
+        let executable = exe
+            .map(|p| p.to_string_lossy().into_owned())
+            .or_else(|| previous.as_ref().map(|p| p.executable.clone()))
+            .unwrap_or_default();
+        if executable.is_empty() {
+            log_line(
+                ctx,
+                "no program to start was found; set one in the game settings",
+            );
+        }
+        let record = InstalledRecord {
+            title: title.to_string(),
+            install_path: install_dir.to_string_lossy().into_owned(),
+            platform,
+            upload_id: 0,
+            revision: String::new(),
+            version: String::new(),
+            executable,
+            size,
+            pinned_version: previous.is_some_and(|p| p.pinned_version),
+        };
+        self.update_installed(|m| {
+            m.insert(app.to_string(), record);
+        })
+        .await?;
+        log_line(
+            ctx,
+            &format!("installed {title} offline in {}", install_dir.display()),
+        );
+        Ok(Outcome::Done)
     }
 
     async fn pipeline(
@@ -241,10 +376,6 @@ impl ItchStore {
                 install_dir.display()
             );
         }
-        let staging = self.staging_dir(app, &base);
-        tokio::fs::create_dir_all(&staging)
-            .await
-            .with_context(|| format!("creating {}", staging.display()))?;
         let api = self.api()?;
         let size = match upload.size {
             0 => probe_size(&api.download_location(upload.id, key.id).await?).await?,
@@ -261,6 +392,10 @@ impl ItchStore {
                 util::format_bytes(free)
             );
         }
+        let staging = self.staging_dir(app, &base);
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .with_context(|| format!("creating {}", staging.display()))?;
 
         (ctx.step)("Downloading");
         let name = irori_core::paths::sanitize(
@@ -303,8 +438,8 @@ impl ItchStore {
             }
         }
         let settings = (self.settings)();
-        let finished = irori_depot::download(
-            irori_core::http::download_client(),
+        let finished = match irori_depot::download(
+            &irori_core::http::download_client(),
             irori_depot::Job {
                 root: &staging,
                 files: std::slice::from_ref(&entry),
@@ -323,7 +458,14 @@ impl ItchStore {
             progress_sink(ctx),
             &ctx.cancel,
         )
-        .await?;
+        .await
+        {
+            Ok(finished) => finished,
+            Err(e) => {
+                prune_empty_staging(&staging).await;
+                return Err(e);
+            }
+        };
         if finished == irori_depot::Finished::Cancelled {
             log_line(ctx, "download paused; the partial file is kept");
             return Ok(Outcome::Abort);
@@ -393,6 +535,9 @@ impl ItchStore {
         })
         .await?;
         let _ = tokio::fs::remove_dir_all(&staging).await;
+        if let Some(parent) = staging.parent() {
+            let _ = tokio::fs::remove_dir(parent).await;
+        }
         log_line(
             ctx,
             &format!("installed {title} in {}", install_dir.display()),
@@ -542,6 +687,15 @@ impl ItchStore {
             }
         })
         .await;
+    }
+}
+
+/// Remove `staging` and its `.itch-download` parent when empty.
+async fn prune_empty_staging(staging: &Path) {
+    if tokio::fs::remove_dir(staging).await.is_ok()
+        && let Some(parent) = staging.parent()
+    {
+        let _ = tokio::fs::remove_dir(parent).await;
     }
 }
 

@@ -555,6 +555,7 @@ pub(super) const NEEDS_WAYLAND: &[Condition] = &[when(
 pub(super) const NEEDS_FSR: &[Condition] = &[when("enableFSR", true, "settings.requires.fsr")];
 pub(super) const NEEDS_DXVK: &[Condition] =
     &[when("autoInstallDxvk", true, "settings.requires.dxvk")];
+pub(super) const NEEDS_DXMT: &[Condition] = &[when("iroriUseDxmt", true, "settings.requires.dxmt")];
 pub(super) const NEEDS_FPS_LIMIT: &[Condition] = &[when(
     "enableDXVKFpsLimit",
     true,

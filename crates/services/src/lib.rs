@@ -12,6 +12,7 @@ pub mod achievements;
 pub use irori_app_update::app_update;
 pub mod art_cache;
 pub mod audio;
+mod background;
 pub mod backup;
 pub mod backup_paths;
 mod backup_restore;
@@ -37,8 +38,10 @@ mod follow;
 pub mod game_window;
 mod games;
 mod ggdeals;
+mod github;
 pub mod gpu_hide;
 pub mod gpu_preference;
+pub mod hex_patch;
 pub mod hidden_lock;
 mod hooks;
 pub mod how_it_starts;
@@ -46,6 +49,7 @@ mod igdb;
 mod inhibit;
 mod installer_run;
 pub mod journal;
+mod keyring_unlock;
 mod library;
 pub mod ludusavi;
 pub mod mangohud;
@@ -59,6 +63,7 @@ mod nexus_download_watch;
 pub mod optiscaler;
 mod other_launchers;
 pub mod play_status;
+mod playtime_sync;
 pub mod power;
 pub mod prefixes;
 mod program_icons;
@@ -73,6 +78,7 @@ pub mod screen;
 pub mod screenshots;
 pub mod scripts;
 pub mod search;
+pub mod workshop;
 pub use irori_app_update::self_update;
 pub mod sessions;
 pub mod settings;
@@ -95,9 +101,11 @@ pub mod troubleshoot;
 pub mod updates;
 pub mod user_actions;
 pub mod userdata;
+pub mod vkbasalt;
 mod vndb;
 pub mod web_downloads;
 mod windows_files;
+pub mod windows_sandbox;
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -148,7 +156,9 @@ pub use irori_steam_api::{
     NewsKind, ReleaseFeedKind, SteamNewsItem, StoreHit as SteamHit, StoreReleaseItem,
 };
 pub use journal::{Journal, JournalEntry, LeftOff};
-pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, StoreFilter};
+pub use keyring_unlock::LOGINS_LOCKED_NOTICE;
+pub use library::{LibraryFilter, LibrarySnapshot, LibrarySort, ScoreProvider, StoreFilter};
+pub use library::{parse_date_time, recent_activity};
 pub use ludusavi::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesDone, SavesKeeper};
 pub use mod_store::{
     GameModSummaryItem, GameModsSummary, ModConfigDocument, ModConfigEntry, ModConfigFileSummary,
@@ -163,7 +173,7 @@ pub use news_feeds::ReleasesSnapshot;
 pub use optiscaler::{OptiscalerInstallParams, OptiscalerStatus};
 pub use play_status::{EffectiveStatus, PlayStatus, PlayStatusRecord, StatusChange, StatusHistory};
 pub use power::{Permission, PowerAction, PowerSystem};
-pub use renodx::{RenodxChoice, RenodxStatus};
+pub use renodx::{RenodxChoice, RenodxDetectedEngine, RenodxMatchKind, RenodxStatus};
 pub use replay::{QuickLaunchShortcut, Recorder, RecorderInfo, ReplayInfo, ShortcutState};
 pub use reshade::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
 pub use screenshots::{Screenshot, ScreenshotIndex};
@@ -179,7 +189,7 @@ pub use steam_launch_compose::compose_steam_launch_line;
 pub use steam_link::{STEAM_NONE, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
-pub use store_facts::DetailsReport;
+pub use store_facts::{DetailsReport, ScoreFetchProgress, ScoreFetchReport};
 pub use sunshine::{
     StreamClient, StreamHost, SunshineInstall, SunshineLogin, SunshineReport, SunshineStatus,
 };
@@ -195,6 +205,7 @@ pub use web_downloads::{
     WebDownloadSnapshot, WebDownloadState,
 };
 pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
+pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
 
 /// Whether a store's library refresh reads only this computer while Irori
 /// works offline: these stores read local files and leave their network
@@ -218,6 +229,14 @@ fn decided_online(mode: irori_core::net::NetworkMode) -> Option<bool> {
 
 /// How often connectivity is re-checked.
 const CONNECTIVITY_INTERVAL: Duration = Duration::from_secs(60);
+
+/// How long after an external client action (such as "Install in Steam")
+/// returning to the main window triggers a lightweight local manifest rescan.
+const CLIENT_ACTION_RESCAN_WINDOW_SECS: u64 = 30 * 60;
+
+/// Minimum spacing between window-activation local rescans so rapid Alt-Tab
+/// switching while a download runs does not repeat disk scans continuously.
+const CLIENT_ACTION_RESCAN_COOLDOWN_SECS: u64 = 2;
 
 /// Whether the third-party launchers' games are due a rescan
 /// (`iroriLaunchersRescan` minutes since the last, while they are listed).
@@ -296,8 +315,13 @@ pub struct Inner {
     expired_logins: RwLock<BTreeMap<Runner, String>>,
     /// The update check ran at least once this session.
     updates_checked: AtomicBool,
-    /// Every store has read its state from disk.
+    /// Every store has read its state from disk and the initial library snapshot
+    /// has been built.
     stores_ready: AtomicBool,
+    /// Event-driven wakeup paired with `stores_ready` so callers never poll.
+    stores_ready_tx: tokio::sync::watch::Sender<bool>,
+    /// Stores whose initial `init()` failed, recorded in runner order.
+    store_init_errors: Mutex<Vec<(Runner, String)>>,
     /// New versions of Irori itself.
     app_update: app_update::AppUpdater,
     /// Every game's achievements, summed up.
@@ -314,10 +338,29 @@ pub struct Inner {
     igdb: igdb::IgdbState,
     /// The VNDB client, shared so requests stay spaced.
     vndb: vndb::VndbState,
-    /// Optional personal GG.deals API key.
+    /// Optional personal API keys (`irori_secrets`: GG.deals, GitHub, SteamGridDB).
     ggdeals: ggdeals::GgDealsState,
-    /// Optional personal SteamGridDB API key (`irori_secrets`).
+    /// Number of active `refresh_all` calls; suppresses redundant event-loop
+    /// `rebuild_library` calls until `refresh_all` performs a single rebuild.
+    refresh_in_progress: std::sync::atomic::AtomicUsize,
+    /// Set by the event loop when a `LibraryChanged`/`GameChanged` event is
+    /// deferred to an in-flight `refresh_all` so no event is dropped across
+    /// subscribe/drain/drop boundaries.
+    refresh_dirty: AtomicBool,
+    /// Library revision produced by the most recent `refresh_all` rebuild, so
+    /// trailing `LibraryChanged` events from that refresh are not rebuilt twice
+    /// without letting non-rebuild `LibraryUpdated` pokes suppress real changes.
+    last_refresh_rev: std::sync::atomic::AtomicU64,
+    github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
+    /// Unix timestamp (seconds) of the most recent external-client install,
+    /// uninstall, or verify action (`0` when none is pending). Enables a
+    /// lock-free fast path on window activation.
+    last_client_action_at: std::sync::atomic::AtomicU64,
+    /// Unix timestamp (seconds) of the last window-activation local rescan.
+    last_client_rescan_at: std::sync::atomic::AtomicU64,
+    /// Stores with a recent external client action and its unix timestamp.
+    recent_client_actions: Mutex<BTreeMap<Runner, u64>>,
 }
 
 impl Deref for Backend {
@@ -440,6 +483,8 @@ impl Backend {
             expired_logins: RwLock::new(BTreeMap::new()),
             updates_checked: AtomicBool::new(false),
             stores_ready: AtomicBool::new(false),
+            stores_ready_tx: tokio::sync::watch::Sender::new(false),
+            store_init_errors: Mutex::new(Vec::new()),
             app_update: app_update::AppUpdater::load(interactive),
             achievement_store: achievements::AchievementStore::default(),
             backups: backup_schedule::BackupScheduler::load(),
@@ -449,12 +494,27 @@ impl Backend {
             igdb: Default::default(),
             vndb: Default::default(),
             ggdeals: Default::default(),
+            refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
+            refresh_dirty: AtomicBool::new(false),
+            last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
+            github: Default::default(),
             steamgrid: Default::default(),
+            last_client_action_at: std::sync::atomic::AtomicU64::new(0),
+            last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
+            recent_client_actions: Mutex::new(BTreeMap::new()),
             bus,
         }));
         irori_runtime::set_hooks(Arc::new(hooks::KnownFixHooks {
             backend: backend.clone(),
         }));
+        if !isolated && cfg!(windows) {
+            let b = backend.clone();
+            backend
+                .settings
+                .set_firewall_reconcile(Arc::new(move |action| {
+                    b.reconcile_sandbox_firewall_async(action);
+                }));
+        }
         backend.spawn_background_tasks(interactive);
         Ok(backend)
     }
@@ -489,7 +549,29 @@ impl Backend {
     /// what the user really has. An [`Event::LibraryUpdated`] follows it, so
     /// the UI can wait for that one.
     pub fn stores_ready(&self) -> bool {
-        self.stores_ready.load(Ordering::Relaxed)
+        self.stores_ready.load(Ordering::Acquire)
+    }
+
+    /// Wait until every store has finished its initial load from disk and the
+    /// initial library snapshot is built, or until `timeout` elapses.
+    /// Returns `true` when ready and `false` on timeout.
+    pub async fn wait_until_stores_ready(&self, timeout: Duration) -> bool {
+        if self.stores_ready.load(Ordering::Acquire) {
+            return true;
+        }
+        let mut rx = self.stores_ready_tx.subscribe();
+        if *rx.borrow() {
+            return true;
+        }
+        tokio::time::timeout(timeout, rx.wait_for(|&ready| ready))
+            .await
+            .is_ok_and(|res| res.is_ok())
+    }
+
+    /// Stores whose initial load from disk returned an error, with each error
+    /// message.
+    pub fn store_init_errors(&self) -> Vec<(Runner, String)> {
+        self.store_init_errors.lock().clone()
     }
 
     pub fn store(&self, runner: Runner) -> Option<DynStore> {
@@ -651,308 +733,6 @@ impl Backend {
         self.online.load(Ordering::Relaxed)
     }
 
-    fn spawn_background_tasks(&self, interactive: bool) {
-        // Only the app: a command-line run may sit beside a running game.
-        // Games still running from before are followed again first, so
-        // their mods stay in while they play.
-        if interactive {
-            let b = self.clone();
-            self.spawn(async move {
-                b.adopt_sessions().await;
-                b.recover_mods().await;
-            });
-        }
-
-        // A new version of Irori backs up what the old one wrote first.
-        if interactive {
-            let b = self.clone();
-            self.spawn(async move { b.back_up_before_update().await });
-        }
-
-        // Initialise stores from disk, then build the library.
-        let b = self.clone();
-        self.spawn(async move {
-            // Read beside the stores: sorting and smart categories count
-            // plays from the first library on.
-            let plays = b.spawn_blocking(crate::sessions::load_stats);
-            let inits = b.stores.values().map(|s| {
-                let s = s.clone();
-                async move {
-                    if let Err(e) = s.init().await {
-                        tracing::error!("initialising {}: {e:#}", s.runner().store_name());
-                    }
-                }
-            });
-            futures::future::join_all(inits).await;
-            let _ = plays.await;
-            // Before anything that may wait on the network: the first screen
-            // depends on this.
-            b.rebuild_library();
-            b.stores_ready.store(true, Ordering::Relaxed);
-            b.bus.emit(Event::LibraryUpdated(b.library().revision));
-            // Items restored from the persisted queue are waiting again.
-            for item in b.downloads().active {
-                b.statuses.set(&item.id, irori_core::StatusKind::Queued);
-            }
-            if !b.isolated {
-                b.check_connectivity().await;
-                b.rebuild_library();
-            }
-            b.downloads_wake.notify_one();
-            if !interactive || b.isolated {
-                return;
-            }
-            // Migrate or warm any saved SteamGridDB key off the UI thread.
-            let sgdb = b.clone();
-            b.spawn(async move { sgdb.preload_steamgrid_key().await });
-            b.web_downloads_wake.notify_one();
-            // The clip shortcut works from the first game on.
-            if cfg!(target_os = "linux") && b.settings.app().game.replay.enabled {
-                let shortcut = b.clone();
-                b.spawn(async move { shortcut.listen_for_clip_shortcut().await });
-            }
-            if irori_secrets::unreadable_logins() {
-                b.bus.startup_notice(
-                    Notice::new(NoticeLevel::Warning, "Your saved logins couldn’t be opened")
-                        .message(
-                            "Unlock your system keyring and restart Irori, or log in to your \
-                             stores again.",
-                        )
-                        .keys(
-                            "shell.notice.logins_locked",
-                            Some("shell.notice.logins_locked_message"),
-                            &[],
-                        ),
-                );
-            }
-            b.sync_steam_tools().await;
-            b.sync_when_due().await;
-            b.back_up_when_due().await;
-            b.check_app_update_when_due().await;
-            b.refresh_compat_data().await;
-            // Defer unsolicited startup store refreshes until first-run
-            // onboarding finishes (unless a store account is already signed in).
-            let onboarding_done = irori_core::Paths::get()
-                .state_dir()
-                .join("onboarding-done")
-                .exists();
-            let any_account_signed_in = b
-                .stores
-                .values()
-                .any(|s| s.runner().has_account() && s.is_logged_in());
-            if b.settings.app().check_for_updates_on_startup
-                && (onboarding_done || any_account_signed_in)
-            {
-                b.refresh_all(false).await;
-            }
-            b.check_components_when_due().await;
-            b.run_automatic_updates().await;
-        });
-
-        // Rebuild the aggregated library when stores or user data change, an
-        // opt-in store or local Steam integration is toggled, or grouping
-        // copies / program icons change.
-        let b = self.clone();
-        self.spawn(async move {
-            let mut rx = b.subscribe();
-            let mut steam_local = b.settings.app().steam_local;
-            // Opt-in stores show their account and games only while on.
-            let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
-            let mut on = switches(&b.settings.app());
-            let mut copies = b.settings.app().ui.group_copies;
-            let mut primary_store = b.settings.app().ui.primary_store;
-            let mut icons = b.settings.app().ui.program_icon_art;
-            let mut tag_limit = b.settings.app().steam_tag_limit;
-            let mut proton_to_steam = b.settings.app().download_proton_to_steam;
-            let mut network_mode = b.settings.app().network_mode;
-            let mut max_download_speed = b.settings.app().max_download_speed;
-            let mut web_bittorrent = b.settings.app().web_downloads.bittorrent;
-            let mut web_max_concurrent = b.settings.app().web_downloads.max_concurrent;
-            loop {
-                match rx.recv().await {
-                    Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
-                        // Coalesce bursts (a refresh touches many games).
-                        tokio::time::sleep(Duration::from_millis(30)).await;
-                        while rx.try_recv().is_ok() {}
-                        b.rebuild_library();
-                    }
-                    Ok(Event::GameSettingsChanged(id)) => b.follow_steam_link_setting(&id),
-                    Ok(Event::WineVersionsChanged) => {
-                        let b = b.clone();
-                        b.clone().spawn(async move {
-                            b.forget_present_wine_updates().await;
-                            // A build's registration with Steam comes and
-                            // goes with it.
-                            b.sync_steam_tools().await;
-                        });
-                    }
-                    Ok(Event::SettingsChanged) => {
-                        let app = b.settings.app();
-                        if app.download_proton_to_steam != proton_to_steam {
-                            proton_to_steam = app.download_proton_to_steam;
-                            let b = b.clone();
-                            b.clone().spawn(async move { b.sync_steam_tools().await });
-                        }
-                        if app.network_mode != network_mode {
-                            network_mode = app.network_mode;
-                            let b = b.clone();
-                            b.clone()
-                                .spawn(async move { b.follow_network_mode().await });
-                        }
-                        if app.max_download_speed != max_download_speed {
-                            max_download_speed = app.max_download_speed;
-                            b.reconcile_bandwidth_limits();
-                        }
-                        if app.web_downloads.bittorrent != web_bittorrent {
-                            let was_bt = web_bittorrent;
-                            web_bittorrent = app.web_downloads.bittorrent;
-                            if was_bt && !web_bittorrent {
-                                b.on_bittorrent_disabled();
-                            } else if web_bittorrent {
-                                b.web_downloads_wake.notify_one();
-                            }
-                        }
-                        if app.web_downloads.max_concurrent != web_max_concurrent {
-                            web_max_concurrent = app.web_downloads.max_concurrent;
-                            b.web_downloads_wake.notify_one();
-                        }
-                        let now = switches(&app);
-                        for (runner, (was, is)) in [Runner::Zoom, Runner::Itch, Runner::Xbox]
-                            .into_iter()
-                            .zip(on.iter().zip(now))
-                        {
-                            if *was != is {
-                                b.bus.emit(Event::AccountChanged(runner));
-                            }
-                        }
-                        if app.steam_local != steam_local {
-                            steam_local = app.steam_local;
-                            if let Some(steam) = b.store(Runner::Steam) {
-                                let b = b.clone();
-                                b.clone().spawn(async move {
-                                    if let Err(e) = steam.set_active(steam_local).await {
-                                        tracing::warn!("updating Steam local state: {e:#}");
-                                    }
-                                    b.rebuild_library();
-                                });
-                            }
-                        }
-                        if now != on
-                            || app.ui.group_copies != copies
-                            || app.ui.primary_store != primary_store
-                            || app.ui.program_icon_art != icons
-                            || app.steam_tag_limit != tag_limit
-                        {
-                            on = now;
-                            copies = app.ui.group_copies;
-                            primary_store = app.ui.primary_store;
-                            icons = app.ui.program_icon_art;
-                            tag_limit = app.steam_tag_limit;
-                            b.rebuild_library();
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(broadcast::error::RecvError::Lagged(_)) => b.rebuild_library(),
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
-
-        // A graphics card a killed session left disabled comes back
-        // (`gpu_hide`).
-        if interactive && !self.isolated && gpu_hide::system_devices().is_some() {
-            let b = self.clone();
-            self.spawn(async move { b.recover_hidden_gpus().await });
-        }
-
-        // Windows' graphics preference follows a changed or cleared setting
-        // at once, not only at the game's next launch (`gpu_preference`).
-        if interactive && !self.isolated && gpu_preference::system_registry().is_some() {
-            let b = self.clone();
-            self.spawn(async move {
-                let mut rx = b.subscribe();
-                b.reconcile_gpu_preferences().await;
-                loop {
-                    match rx.recv().await {
-                        Ok(Event::SettingsChanged | Event::GameSettingsChanged(_))
-                        | Err(broadcast::error::RecvError::Lagged(_)) => {
-                            // Coalesce a burst (a preset applied to many games).
-                            tokio::time::sleep(Duration::from_millis(500)).await;
-                            while rx.try_recv().is_ok() {}
-                            b.reconcile_gpu_preferences().await;
-                        }
-                        Ok(_) => {}
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            });
-        }
-
-        // File downloads (offline installers, goodies).
-        let b = self.clone();
-        self.spawn(async move { b.file_worker().await });
-
-        // Download queue worker.
-        let b = self.clone();
-        self.spawn(async move { b.download_worker().await });
-
-        // Web & BitTorrent download worker pool + 500ms coalesced progress emitter.
-        let b = self.clone();
-        self.spawn(async move { b.web_download_worker().await });
-        let b = self.clone();
-        self.spawn(async move { b.web_progress_emitter().await });
-
-        // Periodic update checks and connectivity.
-        if interactive && !self.isolated {
-            let b = self.clone();
-            self.spawn(async move {
-                b.load_steam_shortcut_queue().await;
-                b.note_other_launchers().await;
-                b.periodic_tasks().await
-            });
-            self.watch_for_sunshine();
-        }
-    }
-
-    async fn periodic_tasks(&self) {
-        let mut since_refresh = Duration::ZERO;
-        let mut since_launchers = Duration::ZERO;
-        loop {
-            // Connectivity is cheap to probe; library refreshes follow the
-            // user's interval.
-            tokio::time::sleep(CONNECTIVITY_INTERVAL).await;
-            since_refresh += CONNECTIVITY_INTERVAL;
-            since_launchers += CONNECTIVITY_INTERVAL;
-            let was_online = self.is_online_now();
-            let online = self.check_connectivity().await;
-            self.pause_downloads_while_offline(was_online, online);
-            self.sync_when_due().await;
-            self.cloud_copies_when_due().await;
-            self.sync_sunshine_when_due().await;
-            self.steam_shortcuts_when_due().await;
-            self.back_up_when_due().await;
-            self.check_app_update_when_due().await;
-            self.check_components_when_due().await;
-            self.trim_art_cache_when_due().await;
-            let interval =
-                Duration::from_secs(self.settings.app().check_updates_interval.max(5) as u64 * 60);
-            let reconnected = online && !was_online;
-            if online && (since_refresh >= interval || reconnected) {
-                since_refresh = Duration::ZERO;
-                since_launchers = Duration::ZERO;
-                self.refresh_all(false).await;
-                self.run_automatic_updates().await;
-            } else if launchers_rescan_due(&self.settings.app(), since_launchers) {
-                // The launchers' games are read from local files, so this
-                // runs offline too.
-                since_launchers = Duration::ZERO;
-                if let Err(e) = self.refresh_store(Runner::Launchers, false).await {
-                    tracing::info!("rescanning third-party launchers: {e:#}");
-                }
-            }
-        }
-    }
-
     /// What Irori knows about its own new versions.
     pub fn app_update(&self) -> AppUpdateStatus {
         self.app_update
@@ -1095,7 +875,7 @@ impl Backend {
     /// Update the anticheat and known-fixes databases when their published
     /// checksums change.
     pub async fn refresh_compat_data(&self) {
-        if self.working_offline() {
+        if cfg!(windows) || self.working_offline() {
             return;
         }
         match irori_extras::releases::fetch().await {
@@ -1198,38 +978,35 @@ impl Backend {
         ok
     }
 
-    /// Refresh every logged-in store's catalogue.
-    /// Take stores' own playtime totals and last-played times (time played
-    /// in their launchers) into Irori's.
-    async fn sync_store_playtime(&self) {
-        for store in self.stores.values().filter(|s| s.is_logged_in()) {
-            match store.remote_playtime().await {
-                Ok(totals) if !totals.is_empty() => {
-                    let grown =
-                        self.userdata
-                            .merge_store_playtime(store.runner(), &store.games(), &totals);
-                    if grown > 0 {
-                        tracing::info!(
-                            "{} playtime: {grown} games had more time recorded there",
-                            store.runner().store_name()
-                        );
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("{} playtime: {e:#}", store.runner().store_name()),
+    /// If a `refresh_all` is currently running, defer a library rebuild to it
+    /// via `refresh_dirty` (`SeqCst`) so no `LibraryChanged`/`GameChanged` event
+    /// is lost across subscribe, drain, or guard-drop boundaries. Returns `true`
+    /// when the caller should skip calling `rebuild_library()`.
+    fn defer_rebuild_to_refresh(&self) -> bool {
+        if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+            self.refresh_dirty.store(true, Ordering::SeqCst);
+            if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+                return true;
             }
-            match store.remote_last_played().await {
-                Ok(times) if !times.is_empty() => {
-                    self.userdata
-                        .merge_store_last_played(store.runner(), &store.games(), &times);
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!("{} last played: {e:#}", store.runner().store_name()),
+            if !self.refresh_dirty.swap(false, Ordering::SeqCst) {
+                return true;
             }
         }
+        false
     }
 
+    /// Refresh every logged-in store's catalogue.
     pub async fn refresh_all(&self, full: bool) {
+        struct RefreshGuard<'a>(&'a std::sync::atomic::AtomicUsize);
+        impl Drop for RefreshGuard<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.refresh_in_progress.fetch_add(1, Ordering::SeqCst);
+        let _guard = RefreshGuard(&self.refresh_in_progress);
+        let mut rx = self.subscribe();
+
         let offline = self.working_offline();
         let jobs = self
             .stores
@@ -1248,10 +1025,32 @@ impl Backend {
                 }
             });
         futures::future::join_all(jobs).await;
-        if !offline {
-            self.sync_store_playtime().await;
+        let playtime_changed = if !offline {
+            self.sync_store_playtime().await
+        } else {
+            false
+        };
+        let mut saw_change = full || playtime_changed;
+        loop {
+            match rx.try_recv() {
+                Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => saw_change = true,
+                Ok(_) => {}
+                Err(broadcast::error::TryRecvError::Lagged(_)) => saw_change = true,
+                Err(
+                    broadcast::error::TryRecvError::Empty | broadcast::error::TryRecvError::Closed,
+                ) => break,
+            }
         }
-        self.rebuild_library();
+        saw_change |= self.refresh_dirty.swap(false, Ordering::SeqCst);
+        if saw_change {
+            self.rebuild_library();
+        }
+        drop(_guard);
+        if self.refresh_in_progress.load(Ordering::SeqCst) == 0
+            && self.refresh_dirty.swap(false, Ordering::SeqCst)
+        {
+            self.rebuild_library();
+        }
         if !offline {
             self.refresh_updates().await;
         }
@@ -1350,8 +1149,71 @@ impl Backend {
         let result = store.refresh(full).await;
         self.note_login(runner, result.as_ref().err());
         result?;
+        if !self.working_offline() && store.is_logged_in() {
+            self.sync_single_store_playtime(&store).await;
+        }
         self.rebuild_library();
         Ok(())
+    }
+
+    /// Record that `runner` handed an install, uninstall, or verify request to
+    /// its external client at unix timestamp `now`.
+    pub(crate) fn note_client_action(&self, runner: Runner, now: u64) {
+        self.recent_client_actions.lock().insert(runner, now);
+        self.last_client_action_at.store(now, Ordering::Release);
+        self.last_client_rescan_at.store(0, Ordering::Release);
+    }
+
+    /// Whether an external client install, uninstall, or verify action ran
+    /// within the fallback rescan window. Lock-free so window activation incurs
+    /// zero work on normal Alt-Tabs.
+    pub fn has_recent_client_action(&self) -> bool {
+        let last = self.last_client_action_at.load(Ordering::Acquire);
+        if last == 0 {
+            return false;
+        }
+        irori_core::util::unix_now().saturating_sub(last) <= CLIENT_ACTION_RESCAN_WINDOW_SECS
+    }
+
+    fn due_client_action_runners(&self, now: u64) -> Vec<Runner> {
+        let mut map = self.recent_client_actions.lock();
+        map.retain(|_, ts| now.saturating_sub(*ts) <= CLIENT_ACTION_RESCAN_WINDOW_SECS);
+        if map.is_empty() {
+            self.last_client_action_at.store(0, Ordering::Release);
+            return Vec::new();
+        }
+        let prev = self.last_client_rescan_at.load(Ordering::Acquire);
+        if prev != 0 && now.saturating_sub(prev) < CLIENT_ACTION_RESCAN_COOLDOWN_SECS {
+            return Vec::new();
+        }
+        self.last_client_rescan_at.store(now, Ordering::Release);
+        map.keys().copied().collect()
+    }
+
+    /// Re-read local installation manifests for stores that recently handed an
+    /// install, uninstall, or verify request to their external client (such as
+    /// Steam). Runs disk-only with zero network requests.
+    pub async fn rescan_after_client_action(&self) {
+        let runners = self.due_client_action_runners(irori_core::util::unix_now());
+        if runners.is_empty() {
+            return;
+        }
+        let mut any_changed = false;
+        for runner in runners {
+            let Some(store) = self.store(runner) else {
+                continue;
+            };
+            match store.rescan_local().await {
+                Ok(changed) => any_changed |= changed,
+                Err(e) => tracing::warn!(
+                    "rescanning {} after client action: {e:#}",
+                    runner.store_name()
+                ),
+            }
+        }
+        if any_changed {
+            self.rebuild_library();
+        }
     }
 
     /// Refresh one account of a store (`slot` from [`irori_core::Store::accounts`]).
@@ -1503,6 +1365,8 @@ impl Backend {
     }
 }
 
+#[cfg(test)]
+pub(crate) use background::drain_library_burst;
 pub(crate) use downloads::split_bandwidth_budget;
 
 #[cfg(test)]

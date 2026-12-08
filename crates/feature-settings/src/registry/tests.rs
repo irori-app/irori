@@ -29,7 +29,7 @@ fn every_value_field_exists_in_the_schema() {
         assert!(!f.path.starts_with("panel.") && !f.path.starts_with("action."));
         // Secret fields backed by `irori-secrets` are intentionally omitted
         // from serialized `settings.json`.
-        if f.path == "steamGridDbApiKey" {
+        if matches!(f.path, "steamGridDbApiKey" | "githubApiToken") {
             assert!(
                 get_path(&app, f.path).is_none(),
                 "{} must stay out of serialized settings.json",
@@ -551,6 +551,7 @@ fn appearance_deduplication_and_relocations() {
     assert_eq!(crate::layout::subtab_of(middle), Some("window"));
 
     for path in [
+        "iroriUi.viewerMode",
         "iroriUi.groupCopies",
         "iroriUi.showAgeRatings",
         "iroriUi.ageRatingBoard",
@@ -678,4 +679,30 @@ fn broken_anticheat_is_linux_only_and_saves_heading_matches_page() {
     let field = find("allowInstallationBrokenAnticheat").expect("allowInstallationBrokenAnticheat");
     assert_eq!(field.supported_on_host(), cfg!(target_os = "linux"));
     assert_eq!(FieldSection::Saves.label_key(), "settings.page.backup");
+}
+
+#[test]
+fn disable_umu_is_inverted_and_gamescope_hdr_is_registered() {
+    let umu = find("disableUMU").expect("disableUMU");
+    assert!(
+        umu.inverted,
+        "disableUMU should be presented as a positive toggle"
+    );
+    let hdr = find("gamescope.enableHdr").expect("gamescope.enableHdr");
+    assert_eq!(hdr.section, FieldSection::Performance);
+    assert_eq!(hdr.supported_on_host(), cfg!(target_os = "linux"));
+}
+
+#[test]
+fn sandbox_fields_match_linux_and_windows_support() {
+    let no_net = find("iroriSandbox.noNetwork").expect("iroriSandbox.noNetwork");
+    let no_home = find("iroriSandbox.noHome").expect("iroriSandbox.noHome");
+    let win_panel = find("panel.windows-sandbox").expect("panel.windows-sandbox");
+    let linux_or_win = cfg!(any(target_os = "linux", windows));
+    assert_eq!(no_net.supported_on_host(), linux_or_win);
+    assert_eq!(no_home.supported_on_host(), linux_or_win);
+    assert_eq!(win_panel.supported_on_host(), cfg!(windows));
+    assert_eq!(no_net.group, "settings.group.sandbox");
+    assert_eq!(no_home.group, "settings.group.sandbox");
+    assert_eq!(win_panel.group, "settings.group.sandbox");
 }

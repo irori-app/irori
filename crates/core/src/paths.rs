@@ -29,6 +29,12 @@ impl Paths {
         PATHS.get_or_init(Paths::resolve)
     }
 
+    /// Process-wide paths if already initialised (avoids resolving real OS
+    /// paths in isolated unit tests that have not called [`Paths::init`]).
+    pub fn try_get() -> Option<&'static Paths> {
+        PATHS.get()
+    }
+
     /// Install explicit paths (tests). Returns false when already initialised.
     pub fn init(paths: Paths) -> bool {
         PATHS.set(paths).is_ok()
@@ -214,6 +220,24 @@ impl Paths {
         ))
     }
 
+    /// Directory holding Irori-generated vkBasalt configuration files and shared shaders.
+    pub fn vkbasalt_dir(&self) -> PathBuf {
+        self.data.join("vkbasalt")
+    }
+
+    /// Path to a generated `vkBasalt` configuration file (`<name>.conf`).
+    pub fn vkbasalt_config_file(&self, name: &str) -> PathBuf {
+        self.vkbasalt_dir().join(format!(
+            "{}.conf",
+            crate::hud::sanitize_game_id_for_filename(name)
+        ))
+    }
+
+    /// Shared ReShade shader library directory used by `vkBasalt` on Linux.
+    pub fn vkbasalt_shaders_dir(&self) -> PathBuf {
+        self.vkbasalt_dir().join("reshade-shaders")
+    }
+
     pub fn game_log_file(&self, id: &GameId) -> PathBuf {
         self.logs_dir().join("games").join(format!(
             "{}-{}.log",
@@ -304,14 +328,90 @@ pub fn expand_home(path: &str) -> PathBuf {
 /// When both exist, the one Heroic wrote to last, so a native folder left
 /// behind after a switch to the Flatpak doesn't hide the Flatpak's games.
 pub fn heroic_config_dir() -> Option<PathBuf> {
+    heroic_config_dir_with(None)
+}
+
+/// Like [`heroic_config_dir`], preferring an explicit user-configured folder
+/// when set and valid. On Linux, always checks `~/.config/heroic` in addition
+/// to `$XDG_CONFIG_HOME/heroic` so a Flatpak sandboxed `XDG_CONFIG_HOME` does
+/// not hide a native Heroic installation.
+pub fn heroic_config_dir_with(custom: Option<&Path>) -> Option<PathBuf> {
+    if let Some(custom) = custom {
+        return resolve_heroic_custom(custom);
+    }
     let home = dirs::home_dir()?;
-    let candidates: Vec<PathBuf> = [
-        dirs::config_dir().map(|c| c.join("heroic")),
-        Some(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic")),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    heroic_config_dir_from(&home, dirs::config_dir().as_deref())
+}
+
+/// Resolve a user-selected Heroic folder or `config.json` file. Accepts the
+/// Heroic config folder itself, a parent containing `heroic/config.json`, or a
+/// Flatpak root containing `config/heroic/config.json`. Validates Heroic
+/// markers so unrelated `config.json` files (such as Playnite's) are rejected.
+pub fn resolve_heroic_custom(path: &Path) -> Option<PathBuf> {
+    let candidates: Vec<PathBuf> = if path.is_file() {
+        let is_config = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("config.json"));
+        if is_config {
+            path.parent().map(Path::to_path_buf).into_iter().collect()
+        } else {
+            Vec::new()
+        }
+    } else {
+        vec![
+            path.to_path_buf(),
+            path.join("heroic"),
+            path.join("config/heroic"),
+        ]
+    };
+    candidates.into_iter().find(|dir| is_heroic_config_dir(dir))
+}
+
+fn is_heroic_config_dir(dir: &Path) -> bool {
+    let config = dir.join("config.json");
+    if !config.is_file() {
+        return false;
+    }
+    const HEROIC_MARKERS: &[&str] = &[
+        "store/config.json",
+        "legendaryConfig",
+        "gog_store",
+        "nile_config",
+        "nile_store",
+        "zoom_store",
+        "sideload_apps",
+        "GamesConfig",
+        "store_cache",
+    ];
+    if HEROIC_MARKERS.iter().any(|m| dir.join(m).exists()) {
+        return true;
+    }
+    std::fs::read(&config)
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
+        .is_some_and(|v| v.get("defaultSettings").is_some())
+}
+
+fn heroic_config_dir_from(home: &Path, config_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    let mut push_unique = |path: PathBuf| {
+        if !candidates.contains(&path) {
+            candidates.push(path);
+        }
+    };
+    if let Some(config) = config_dir {
+        push_unique(config.join("heroic"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        push_unique(home.join(".config/heroic"));
+        push_unique(home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic"));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = home;
+    }
     pick_heroic_dir(&candidates)
 }
 
@@ -448,5 +548,48 @@ mod tests {
         assert_eq!(expand_home("~"), home);
         assert_eq!(expand_home("~/Games"), home.join("Games"));
         assert_eq!(expand_home("/opt/games"), PathBuf::from("/opt/games"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn heroic_discovery_checks_host_dot_config_when_xdg_points_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let sandbox_xdg = home.join(".var/app/app.irori.Irori/config");
+        let native_heroic = home.join(".config/heroic");
+        std::fs::create_dir_all(&native_heroic).unwrap();
+        std::fs::write(native_heroic.join("config.json"), b"{}").unwrap();
+
+        assert_eq!(
+            heroic_config_dir_from(home, Some(&sandbox_xdg)),
+            Some(native_heroic)
+        );
+    }
+
+    #[test]
+    fn heroic_custom_path_validates_heroic_markers_and_rejects_unrelated_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let playnite = tmp.path().join("playnite");
+        std::fs::create_dir_all(&playnite).unwrap();
+        std::fs::write(
+            playnite.join("config.json"),
+            br#"{"DatabasePath":"library"}"#,
+        )
+        .unwrap();
+        assert_eq!(resolve_heroic_custom(&playnite), None);
+
+        let custom = tmp.path().join("custom-heroic");
+        std::fs::create_dir_all(&custom).unwrap();
+        std::fs::write(
+            custom.join("config.json"),
+            br#"{"defaultSettings":{"language":"en"}}"#,
+        )
+        .unwrap();
+        assert_eq!(resolve_heroic_custom(&custom), Some(custom.clone()));
+        assert_eq!(
+            resolve_heroic_custom(&custom.join("config.json")),
+            Some(custom.clone())
+        );
+        assert_eq!(heroic_config_dir_with(Some(&custom)), Some(custom));
     }
 }

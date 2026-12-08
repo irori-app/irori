@@ -7,95 +7,14 @@ use crate::Runner;
 
 use super::{
     AchievementToastPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT, DEFAULT_STEAM_TAG_LIMIT,
-    GameSettings, OverlayPrefs, ProtonCpuLevel, SunshinePrefs, SyncPrefs, UiPrefs,
-    WebDownloadPrefs,
+    FirewallMode, GameSettings, LauncherPaths, MacSteamBottleConfig, OverlayPrefs, ProtonCpuLevel,
+    SandboxSettings, SunshinePrefs, SyncPrefs, UiPrefs, WebDownloadPrefs,
 };
 
-/// Layout of the Stores → Deals view (`iroriDealsLayout`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DealsLayout {
-    #[default]
-    Grid,
-    List,
-}
-
-/// What the library shows above the grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LibraryTopSection {
-    Disabled,
-    #[default]
-    RecentlyPlayed,
-    RecentlyPlayedInstalled,
-    Favourites,
-}
-
-/// How Irori appears in the system tray, mapped onto the persisted Heroic and
-/// Irori booleans (`noTrayIcon`, `darkTrayIcon`, `iroriGenericTrayIcon`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TrayIconMode {
-    /// No system tray icon (`noTrayIcon = true`).
-    Off,
-    /// Irori's full-color logo.
-    #[default]
-    Show,
-    /// Desktop icon theme's generic games icon (`applications-games`, Linux only).
-    Generic,
-    /// Irori's flat monochrome silhouette (`irori-symbolic.svg`).
-    Silhouette,
-}
-
-impl TrayIconMode {
-    /// Resolve the effective mode from the persisted boolean flags for `host`.
-    pub fn from_flags(
-        no_tray_icon: bool,
-        dark_tray_icon: bool,
-        generic_tray_icon: bool,
-        host: crate::HostPlatform,
-    ) -> Self {
-        if no_tray_icon {
-            Self::Off
-        } else if generic_tray_icon && host == crate::HostPlatform::Linux {
-            Self::Generic
-        } else if dark_tray_icon {
-            Self::Silhouette
-        } else {
-            Self::Show
-        }
-    }
-
-    /// Canonical `(no_tray_icon, dark_tray_icon, generic_tray_icon)` triple.
-    pub const fn to_flags(self) -> (bool, bool, bool) {
-        match self {
-            Self::Off => (true, false, false),
-            Self::Show => (false, false, false),
-            Self::Generic => (false, false, true),
-            Self::Silhouette => (false, true, false),
-        }
-    }
-}
-
-/// Snapshots of each game's saves kept by default (`iroriSaveSnapshots`).
-pub const DEFAULT_SAVE_SNAPSHOTS: u32 = 5;
-
-/// Other launchers Irori keeps in sync with (`iroriLauncherImports`): read
-/// again at start and every quarter of an hour, and only the games not seen
-/// before are imported. Their own files are only read.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LauncherImports {
-    pub heroic: bool,
-    pub lutris: bool,
-    pub bottles: bool,
-    pub faugus: bool,
-}
-
-impl LauncherImports {
-    pub fn any(&self) -> bool {
-        self.heroic || self.lutris || self.bottles || self.faugus
-    }
-}
+mod types;
+pub use types::{
+    DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryTopSection, TrayIconMode,
+};
 
 /// Application-wide settings. Heroic stores these next to the default game
 /// settings in one object; `game` is flattened to keep that shape.
@@ -206,6 +125,10 @@ pub struct AppSettings {
     /// (off until turned on). Irori-only.
     #[serde(rename = "iroriXbox")]
     pub xbox: bool,
+    /// PlayStation Network read-only library tracking (off until turned on).
+    /// Irori-only.
+    #[serde(rename = "iroriPsn", default)]
+    pub psn: bool,
     /// The Microsoft Store market (two-letter region) the Xbox store's
     /// library, catalog and licences use; empty follows the interface
     /// language's region, else `US`. Irori-only.
@@ -217,6 +140,21 @@ pub struct AppSettings {
     /// Steam in onboarding, Stores, or Accounts. Irori-only.
     #[serde(rename = "iroriSteamLocal")]
     pub steam_local: bool,
+    /// Optional external Aurelia backend for Steam installs, updates, cloud
+    /// saves, and Steam Workshop (off by default). Irori-only.
+    #[serde(rename = "iroriSteamUseAurelia")]
+    pub steam_use_aurelia: bool,
+    /// Launch non-VAC/non-anti-cheat Steam games through Aurelia when
+    /// `iroriSteamUseAurelia` is on (off by default). Irori-only.
+    #[serde(rename = "iroriSteamAureliaLaunch")]
+    pub steam_aurelia_launch: bool,
+    /// Custom path to an `aurelia` binary (`None` searches managed tools and `PATH`).
+    #[serde(
+        rename = "iroriAureliaPath",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub aurelia_path: Option<PathBuf>,
     /// UI language code ("en", "de", …).
     #[serde(rename = "uiLanguage")]
     pub ui_language: String,
@@ -395,6 +333,10 @@ pub struct AppSettings {
     /// The user's own launch presets. Irori-only.
     #[serde(rename = "iroriLaunchPresets")]
     pub launch_presets: Vec<crate::launch_extras::LaunchPreset>,
+    /// User-saved custom Winetricks prefix profiles (`iroriPrefixProfiles`).
+    /// Irori-only.
+    #[serde(rename = "iroriPrefixProfiles", default)]
+    pub prefix_profiles: Vec<crate::prefix_profiles::CustomPrefixProfile>,
     /// The Ludusavi program to run for save backups; empty finds it on
     /// `PATH`, in the usual install folders or on Flathub. Irori-only.
     #[serde(rename = "iroriLudusaviPath")]
@@ -419,6 +361,9 @@ pub struct AppSettings {
     /// Other launchers whose new games Irori keeps importing. Irori-only.
     #[serde(rename = "iroriLauncherImports")]
     pub launcher_imports: LauncherImports,
+    /// User-selected custom folders for external launchers. Irori-only.
+    #[serde(rename = "iroriLauncherPaths", default)]
+    pub launcher_paths: LauncherPaths,
     /// Shortcuts of a Windows program take the program's own icon, before
     /// the store's art. Irori-only.
     #[serde(rename = "iroriShortcutIconFromExe")]
@@ -446,6 +391,21 @@ pub struct AppSettings {
     /// (`iroriWebDownloads`). Irori-only.
     #[serde(rename = "iroriWebDownloads")]
     pub web_downloads: WebDownloadPrefs,
+    /// macOS: configured Windows Steam bottle (CrossOver, Whisky, managed Wine
+    /// prefix, or custom prefix) for scanning and launching Windows-only Steam
+    /// games (`iroriMacSteamBottle`). Irori-only.
+    #[serde(
+        rename = "iroriMacSteamBottle",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mac_steam_bottle: Option<MacSteamBottleConfig>,
+    /// Windows sandbox WFP firewall mode (`iroriFirewallMode`). Irori-only.
+    #[serde(default, rename = "iroriFirewallMode")]
+    pub firewall_mode: FirewallMode,
+    /// Per-store default sandbox settings (`iroriStoreSandbox`, keyed by `runner.id()`).
+    #[serde(default, rename = "iroriStoreSandbox")]
+    pub store_sandbox: BTreeMap<String, SandboxSettings>,
 }
 
 impl Default for AppSettings {
@@ -494,6 +454,7 @@ impl Default for AppSettings {
             news: true,
             news_hide_promos: false,
             launch_presets: Vec::new(),
+            prefix_profiles: Vec::new(),
             ludusavi_path: String::new(),
             ludusavi_backup_path: String::new(),
             art_cache_limit: DEFAULT_ART_CACHE_LIMIT,
@@ -505,11 +466,15 @@ impl Default for AppSettings {
             overlay: OverlayPrefs::default(),
             hud: crate::hud::GlobalHudSettings::default(),
             web_downloads: WebDownloadPrefs::default(),
+            mac_steam_bottle: None,
+            firewall_mode: FirewallMode::default(),
+            store_sandbox: BTreeMap::new(),
             game: GameSettings::default(),
             add_desktop_shortcuts: false,
             add_start_menu_shortcuts: false,
             add_steam_shortcuts: false,
             launcher_imports: LauncherImports::default(),
+            launcher_paths: LauncherPaths::default(),
             shortcut_icon_from_exe: false,
             auto_update_games: false,
             check_for_updates_on_startup: true,
@@ -560,8 +525,12 @@ impl Default for AppSettings {
             zoom_platform: true,
             itch_io: true,
             xbox: false,
+            psn: false,
             xbox_market: String::new(),
             steam_local: true,
+            steam_use_aurelia: false,
+            steam_aurelia_launch: false,
+            aurelia_path: None,
             ui_language: "en".into(),
             ui: UiPrefs::default(),
         }
@@ -693,6 +662,15 @@ impl AppSettings {
             out.push(folder);
         }
         out
+    }
+
+    /// Effective sandbox defaults for `runner`: per-store override when set,
+    /// otherwise the global game default (`self.game.sandbox`).
+    pub fn store_sandbox_for(&self, runner: Runner) -> SandboxSettings {
+        self.store_sandbox
+            .get(runner.id())
+            .copied()
+            .unwrap_or(self.game.sandbox)
     }
 }
 

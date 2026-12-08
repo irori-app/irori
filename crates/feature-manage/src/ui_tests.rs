@@ -1396,11 +1396,12 @@ fn accounts_page_caps_available_grid_columns_on_ultrawide(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAppContext) {
+fn connected_stores_rail_orders_by_priority_and_resets(cx: &mut TestAppContext) {
     setup_with(cx, || {
         vec![
             TestStore::signed_in(Runner::Legendary, "EpicPlayer"),
             TestStore::signed_in(Runner::Gog, "GogPlayer"),
+            TestStore::signed_in(Runner::Nile, "AmazonPlayer"),
         ]
     });
     let _settings_guard = SHARED_SETTINGS_LOCK
@@ -1409,7 +1410,7 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
     cx.update(|cx| {
         irori_ui::backend(cx)
             .settings
-            .update_app(|s| s.ui.primary_store = None);
+            .update_app(|s| s.ui.reset_store_priority());
     });
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -1419,65 +1420,101 @@ fn primary_store_star_toggles_setting_and_updates_rail_indicator(cx: &mut TestAp
         ))),
         ..Default::default()
     });
-    let (handle, _view) = cx.update(|cx| {
+    let (handle, view) = cx.update(|cx| {
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| AccountsView::new(window, cx))
         })
         .expect("window opens")
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.run_until_parked();
-    vcx.update(|window, cx| {
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
+    let settle = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.update(|window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        }
+    };
+    settle(&mut vcx);
 
-    // Select GOG in the rail and verify its install folder card and primary-store star.
+    // Primary store star controls are removed from both detail canvas and rail.
     click(&mut vcx, "account-gog");
     assert!(vcx.debug_bounds("store-install-folder-gog").is_some());
-    assert!(vcx.debug_bounds("primary-store-gog").is_some());
+    assert!(vcx.debug_bounds("primary-store-gog").is_none());
     assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
 
-    // 1-click star marks GOG as primary store.
-    click(&mut vcx, "primary-store-gog");
+    // Default order matches Runner::ALL, with the reorder hint shown and Reset hidden.
+    assert!(vcx.debug_bounds("stores-priority-hint").is_some());
+    assert!(vcx.debug_bounds("stores-priority-reset").is_none());
+    let epic = vcx.debug_bounds("account-legendary").expect("epic row");
+    let gog = vcx.debug_bounds("account-gog").expect("gog row");
+    let nile = vcx.debug_bounds("account-nile").expect("amazon row");
+    assert!(epic.top() < gog.top());
+    assert!(gog.top() < nile.top());
+
+    // Dropping Amazon Games onto Epic Games promotes Amazon to the top and saves store_priority.
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.drop_connected_store(Runner::Nile, Runner::Legendary, cx);
+        });
+    });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while vcx.update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
-        != Some(Runner::Gog)
+    while vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .ui
+            .store_priority
+            .first()
+            .copied()
+    }) != Some(Runner::Nile)
     {
         assert!(
             std::time::Instant::now() < deadline,
-            "clicking the primary store star saves ui.primary_store"
+            "dropping a connected store saves ui.store_priority"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
     }
-    vcx.update(|window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("rail-primary-star-gog").is_some());
+    settle(&mut vcx);
 
-    // Clicking the active star again clears primary_store back to None.
-    click(&mut vcx, "primary-store-gog");
+    let nile_after = vcx.debug_bounds("account-nile").expect("amazon row");
+    let epic_after = vcx.debug_bounds("account-legendary").expect("epic row");
+    let gog_after = vcx.debug_bounds("account-gog").expect("gog row");
+    assert!(
+        nile_after.top() < epic_after.top() && epic_after.top() < gog_after.top(),
+        "connected stores rail renders in saved store_priority order"
+    );
+    assert!(vcx.debug_bounds("rail-primary-star-nile").is_none());
+    assert!(vcx.debug_bounds("stores-priority-reset").is_some());
+
+    // Clicking Reset restores default Runner::ALL order and clears custom priority.
+    click(&mut vcx, "stores-priority-reset");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while vcx
-        .update(|_, cx| irori_ui::backend(cx).settings.app().ui.primary_store)
-        .is_some()
-    {
+    while !vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .app()
+            .ui
+            .store_priority
+            .is_empty()
+    }) {
         assert!(
             std::time::Instant::now() < deadline,
-            "clicking the active primary store star clears ui.primary_store"
+            "clicking Reset clears ui.store_priority"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
         vcx.run_until_parked();
     }
-    vcx.update(|window, cx| {
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    vcx.run_until_parked();
-    assert!(vcx.debug_bounds("rail-primary-star-gog").is_none());
+    settle(&mut vcx);
+
+    let epic_reset = vcx.debug_bounds("account-legendary").expect("epic row");
+    let gog_reset = vcx.debug_bounds("account-gog").expect("gog row");
+    let nile_reset = vcx.debug_bounds("account-nile").expect("amazon row");
+    assert!(epic_reset.top() < gog_reset.top());
+    assert!(gog_reset.top() < nile_reset.top());
+    assert!(vcx.debug_bounds("stores-priority-reset").is_none());
 }
 
 #[gpui_kit::test]
@@ -1735,6 +1772,121 @@ fn rockstar_card_after_adopting_a_prefix(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("launcher-rockstar-set-up").is_some());
     assert!(vcx.debug_bounds("launcher-rockstar-close").is_none());
     assert!(program.is_file(), "the prefix stays on disk");
+}
+
+#[cfg(not(windows))]
+#[gpui_kit::test]
+fn launcher_detail_shows_editable_prefix_with_browse_and_reset(cx: &mut TestAppContext) {
+    use irori_core::{AppSettings, EventBus};
+    use irori_launchers::{LauncherKind, LaunchersStore};
+
+    setup(cx);
+    let dir = tempfile::tempdir().expect("temp dir").keep();
+    let install_root = dir.join("Library");
+    let expected_default = install_root.join("Prefixes").join("Battle.net");
+    let app = Arc::new(AppSettings {
+        third_party_launchers: true,
+        default_install_path: install_root.display().to_string(),
+        default_wine_prefix_dir: String::new(),
+        ..Default::default()
+    });
+    let store = LaunchersStore::with_dirs(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.join("config"),
+        dir.join("cache"),
+    );
+    cx.update(|cx| crate::install_launchers_store(store, cx));
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                let mut section = crate::launchers::LaunchersSection::new(window, cx);
+                section.set_focused(Some(LauncherKind::BattleNet), cx);
+                section
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.simulate_resize(size(px(1400.), px(900.)));
+    vcx.run_until_parked();
+
+    // Pre-filled with default prefix (via wine_prefixes_root), 1-click Setup visible, Reset hidden.
+    assert!(vcx.debug_bounds("launcher-battlenet-set-up").is_some());
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-input")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-browse")
+            .is_some()
+    );
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-reset")
+            .is_none(),
+        "Reset stays hidden while the prefix matches the default"
+    );
+    let initial_value = vcx.update(|_, cx| {
+        view.read(cx)
+            .prefix_input(LauncherKind::BattleNet)
+            .expect("prefix input")
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert_eq!(initial_value, expected_default.display().to_string());
+
+    // Edit prefix to a custom location -> Reset appears and stays inside card on narrow too.
+    let custom_prefix = dir.join("custom-prefixes/BattleNet");
+    vcx.update(|window, cx| {
+        let input = view
+            .read(cx)
+            .prefix_input(LauncherKind::BattleNet)
+            .expect("prefix input")
+            .clone();
+        input.update(cx, |state, cx| {
+            state.set_value(custom_prefix.display().to_string(), window, cx);
+        });
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-reset")
+            .is_some(),
+        "Reset appears once the user edits the prefix away from default"
+    );
+
+    // Narrow viewport check (960x600): controls stay within card bounds.
+    vcx.simulate_resize(size(px(960.), px(600.)));
+    vcx.run_until_parked();
+    let card_bounds = vcx
+        .debug_bounds("launcher-prefix-card")
+        .expect("prefix card");
+    let browse_bounds = vcx
+        .debug_bounds("launcher-battlenet-prefix-browse")
+        .expect("browse button");
+    let reset_bounds = vcx
+        .debug_bounds("launcher-battlenet-prefix-reset")
+        .expect("reset button");
+    assert!(browse_bounds.right() <= card_bounds.right());
+    assert!(reset_bounds.right() <= card_bounds.right());
+
+    // 1-click Reset restores the default prefix and hides Reset again.
+    click(&mut vcx, "launcher-battlenet-prefix-reset");
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("launcher-battlenet-prefix-reset")
+            .is_none(),
+        "Reset disappears after restoring the default prefix"
+    );
+    let restored_value = vcx.update(|_, cx| {
+        view.read(cx)
+            .prefix_input(LauncherKind::BattleNet)
+            .expect("prefix input")
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert_eq!(restored_value, expected_default.display().to_string());
 }
 
 #[gpui_kit::test]
@@ -2197,6 +2349,253 @@ fn wine_manager_switches_panes_on_narrow_viewport(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("wine-installed-pane").is_some());
 }
 
+fn sample_proton_releases(
+    kind: irori_runtime::manager::ReleaseKind,
+) -> Vec<irori_runtime::manager::Release> {
+    let type_str = kind.type_str();
+    let mut list = vec![irori_runtime::manager::Release {
+        version: format!("{type_str}-latest"),
+        kind: type_str.to_string(),
+        date: "2026-12-01".into(),
+        download: "https://example.invalid/latest.tar.gz".into(),
+        downsize: 571 * 1024 * 1024,
+        disksize: 0,
+        checksum: String::new(),
+        release_notes_link: String::new(),
+        install_dir: None,
+        is_installed: None,
+        has_update: None,
+        previous_dir: None,
+        download_v3: None,
+        checksum_v3: None,
+        prerelease: false,
+    }];
+    for minor in (1..=10).rev() {
+        list.push(irori_runtime::manager::Release {
+            version: format!("{type_str}11-{minor}"),
+            kind: type_str.to_string(),
+            date: format!("2026-11-{minor:02}"),
+            download: format!("https://example.invalid/11-{minor}.tar.gz"),
+            downsize: 540 * 1024 * 1024,
+            disksize: 0,
+            checksum: String::new(),
+            release_notes_link: String::new(),
+            install_dir: None,
+            is_installed: None,
+            has_update: None,
+            previous_dir: None,
+            download_v3: None,
+            checksum_v3: None,
+            prerelease: false,
+        });
+    }
+    list
+}
+
+fn scroll_wheel(vcx: &mut VisualTestContext, at: gpui_kit::Point<gpui_kit::Pixels>, dy: f32) {
+    vcx.simulate_event(gpui_kit::ScrollWheelEvent {
+        position: at,
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+        ..Default::default()
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn wine_manager_scrolls_proton_catalog_in_compact_windowed_viewports(cx: &mut TestAppContext) {
+    let Some(&kind) = irori_runtime::manager::ReleaseKind::available().first() else {
+        return;
+    };
+    setup(cx);
+    let options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(820.), px(540.)),
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                crate::WineManagerView::new_with_releases_for_test(
+                    kind,
+                    sample_proton_releases(kind),
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+
+    click(&mut vcx, "wine-pane-download");
+    vcx.update_window(handle, |_, w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+
+    let viewport = vcx
+        .debug_bounds("wine-content-scroll")
+        .expect("narrow windowed view wraps wine-content in a page scroll region");
+    assert!(
+        viewport.size.height >= px(300.),
+        "page scroll viewport keeps usable height on a 540px window: {viewport:?}"
+    );
+    let catalog_body = vcx
+        .debug_bounds("wine-catalog-scroll")
+        .expect("catalog body renders inside page scroll");
+    assert!(
+        catalog_body.size.height > px(200.),
+        "catalog body is not squeezed to 0px in a compact window: {catalog_body:?}"
+    );
+
+    let key = format!("{}:{}11-6", kind.type_str(), kind.type_str());
+    let selector: &'static str = Box::leak(format!("wine-capsule-{key}").into_boxed_str());
+    let before = vcx
+        .debug_bounds(selector)
+        .expect("numbered release capsule is laid out");
+    scroll_wheel(&mut vcx, viewport.center(), -260.);
+    scroll_wheel(&mut vcx, viewport.center(), -260.);
+    let after = vcx
+        .debug_bounds(selector)
+        .expect("numbered release capsule remains laid out after wheel scroll");
+    assert!(
+        after.top() < before.top(),
+        "mouse wheel scrolls the catalog upward in narrow mode: before={before:?}, after={after:?}"
+    );
+    assert!(
+        after.top() < viewport.bottom() && after.bottom() > viewport.top(),
+        "scrolled release capsule is visible inside the scroll viewport: after={after:?}, viewport={viewport:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn wine_manager_scrolls_proton_catalog_in_wide_short_and_tall_viewports(cx: &mut TestAppContext) {
+    let Some(&kind) = irori_runtime::manager::ReleaseKind::available().first() else {
+        return;
+    };
+    setup(cx);
+
+    // Wide but short window (below SPLIT_MIN_HEIGHT_REM): falls back to outer page scroll
+    // while keeping both panes side by side.
+    let short_options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(480.)),
+        ))),
+        ..Default::default()
+    });
+    let (short_handle, _short_view) = cx.update(|cx| {
+        gpui_kit::open_window(short_options, cx, |window, cx| {
+            cx.new(|cx| {
+                crate::WineManagerView::new_with_releases_for_test(
+                    kind,
+                    sample_proton_releases(kind),
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("short wide window opens")
+    });
+    let mut short_vcx = VisualTestContext::from_window(short_handle, cx);
+    short_vcx.run_until_parked();
+    short_vcx
+        .update_window(short_handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    short_vcx.run_until_parked();
+
+    assert!(short_vcx.debug_bounds("wine-installed-pane").is_some());
+    assert!(short_vcx.debug_bounds("wine-catalog-pane").is_some());
+    let short_scroll = short_vcx
+        .debug_bounds("wine-content-scroll")
+        .expect("short wide viewport enables page scroll");
+    let key = format!("{}:{}11-6", kind.type_str(), kind.type_str());
+    let selector: &'static str = Box::leak(format!("wine-capsule-{key}").into_boxed_str());
+    let before = short_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders in short wide window");
+    scroll_wheel(&mut short_vcx, short_scroll.center(), -260.);
+    let after = short_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders after wheel scroll");
+    assert!(
+        after.top() < before.top(),
+        "mouse wheel scrolls releases in wide short window: before={before:?}, after={after:?}"
+    );
+
+    // Wide and tall window: keeps independent inner pane scrolling.
+    let tall_options = cx.update(|_| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+            Default::default(),
+            size(px(1400.), px(760.)),
+        ))),
+        ..Default::default()
+    });
+    let (tall_handle, _tall_view) = cx.update(|cx| {
+        gpui_kit::open_window(tall_options, cx, |window, cx| {
+            cx.new(|cx| {
+                crate::WineManagerView::new_with_releases_for_test(
+                    kind,
+                    sample_proton_releases(kind),
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("tall wide window opens")
+    });
+    let mut tall_vcx = VisualTestContext::from_window(tall_handle, cx);
+    tall_vcx.run_until_parked();
+    tall_vcx
+        .update_window(tall_handle, |_, w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        })
+        .unwrap();
+    tall_vcx.run_until_parked();
+
+    assert!(
+        tall_vcx.debug_bounds("wine-content-scroll").is_none(),
+        "tall wide viewport keeps split independent scrolling"
+    );
+    let catalog_scroll = tall_vcx
+        .debug_bounds("wine-catalog-scroll")
+        .expect("catalog pane has its own scroll viewport");
+    assert!(
+        catalog_scroll.size.height >= px(360.),
+        "catalog scroll viewport keeps generous height with intro inside scroll: {catalog_scroll:?}"
+    );
+    let tall_before = tall_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders in tall wide window");
+    scroll_wheel(&mut tall_vcx, catalog_scroll.center(), -220.);
+    let tall_after = tall_vcx
+        .debug_bounds(selector)
+        .expect("release capsule renders after catalog wheel scroll");
+    assert!(
+        tall_after.top() < tall_before.top(),
+        "mouse wheel scrolls inside catalog pane on tall wide viewport: before={tall_before:?}, after={tall_after:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn emulators_page_fills_width_and_opens_platform_launcher_dialog(cx: &mut TestAppContext) {
     setup(cx);
@@ -2363,6 +2762,64 @@ fn emulators_page_opens_bios_folders_dialog_and_offers_one_click_card_install(
     assert!(
         vcx.debug_bounds("bios-dialog").is_some(),
         "clicking BIOS folders opens the per-console BIOS folders modal"
+    );
+}
+
+#[gpui_kit::test]
+fn bios_folders_dialog_scrolls_to_the_last_console(cx: &mut TestAppContext) {
+    setup(cx);
+    let mut vcx = open_emulators_window(cx, 1400., 900.);
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("emulators-bios-btn").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    click(&mut vcx, "emulators-bios-btn");
+    for _ in 0..200 {
+        vcx.run_until_parked();
+        if vcx.debug_bounds("bios-systems-other").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    let viewport = vcx
+        .debug_bounds("bios-systems-viewport")
+        .expect("console list viewport must render");
+    let other_before = vcx
+        .debug_bounds("bios-systems-other")
+        .expect("consoles without an installed emulator must render");
+    assert!(
+        other_before.bottom() > viewport.bottom(),
+        "console list should overflow its viewport before scrolling: list={other_before:?}, viewport={viewport:?}"
+    );
+
+    // Background BIOS scans can still grow the rows after the first scroll, so
+    // keep scrolling (as a user would) until the list stops short or fits.
+    let mut viewport = viewport;
+    let mut other_after = other_before;
+    for _ in 0..200 {
+        scroll_wheel(&mut vcx, viewport.center(), -240.);
+        viewport = vcx
+            .debug_bounds("bios-systems-viewport")
+            .expect("console list viewport must stay rendered");
+        other_after = vcx
+            .debug_bounds("bios-systems-other")
+            .expect("console list must stay rendered after scrolling");
+        if other_after.bottom() <= viewport.bottom() + px(1.) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        other_after.top() < other_before.top(),
+        "console list must scroll: before={other_before:?}, after={other_after:?}"
+    );
+    assert!(
+        other_after.bottom() <= viewport.bottom() + px(1.),
+        "the last console must scroll fully into view: list={other_after:?}, viewport={viewport:?}"
     );
 }
 
@@ -3319,5 +3776,100 @@ fn deals_hide_stores_filters_hidden_store_cards(cx: &mut TestAppContext) {
         irori_ui::backend(cx)
             .settings
             .update_app(|s| s.deals_hidden_stores.clear());
+    });
+}
+
+#[gpui_kit::test]
+fn onboarding_sources_shows_only_detected_launchers_and_locate_button(cx: &mut TestAppContext) {
+    use crate::onboarding::launchers::Launcher;
+
+    setup_with(cx, || {
+        vec![
+            TestStore::signed_out(Runner::Legendary),
+            TestStore::signed_out(Runner::Gog),
+        ]
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| {
+                OnboardingView::with_launchers(
+                    vec![Launcher::Heroic, Launcher::Faugus, Launcher::Lutris],
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    click(&mut vcx, "onboarding-next");
+    assert!(vcx.debug_bounds("onboarding-launcher-heroic").is_some());
+    assert!(vcx.debug_bounds("onboarding-launcher-faugus").is_some());
+    assert!(vcx.debug_bounds("onboarding-launcher-lutris").is_some());
+    assert!(
+        vcx.debug_bounds("onboarding-launcher-bottles").is_none(),
+        "undetected launchers stay hidden so onboarding does not look bloated"
+    );
+    assert!(
+        vcx.debug_bounds("onboarding-locate-launcher").is_some(),
+        "discreet locate button is available for custom/portable installs"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[gpui_kit::test]
+fn accounts_importer_detail_exposes_custom_folder_change_and_reset(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let custom_faugus = dir.path().join("disk2/faugus-launcher");
+    std::fs::create_dir_all(&custom_faugus).expect("mkdir");
+    std::fs::write(custom_faugus.join("games.json"), b"[]").expect("write");
+
+    setup_with(cx, || vec![TestStore::signed_out(Runner::Legendary)]);
+    let _settings_guard = write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.launcher_paths.faugus = custom_faugus.to_string_lossy().into_owned();
+        });
+    });
+
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Wait for background importer probe to settle on the Tokio blocking pool.
+    for _ in 0..20 {
+        if vcx.debug_bounds("importer-rail-faugus").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+
+    click(&mut vcx, "importer-rail-faugus");
+    assert!(
+        vcx.debug_bounds("importer-detail-faugus").is_some(),
+        "custom Faugus folder is detected and selectable in the detected importers rail"
+    );
+    assert!(vcx.debug_bounds("importer-folder-change-faugus").is_some());
+    assert!(vcx.debug_bounds("importer-folder-reset-faugus").is_some());
+
+    cx.update(|cx| {
+        irori_ui::backend(cx).settings.update_app(|s| {
+            s.launcher_paths = Default::default();
+        });
     });
 }

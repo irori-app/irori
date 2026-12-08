@@ -795,3 +795,71 @@ fn fps_color_thresholds_and_layout_reset_render_and_isolate_per_game(cx: &mut Te
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn per_game_inherit_global_renders_expanded_and_auto_switches_to_custom_on_edit(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let game_id = GameId::new(Runner::Gog, "hud-inherit-expand-test");
+    let (handle, panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: game_id.clone(),
+            is_native_linux: false,
+            is_steam: false,
+        },
+        Some(HudBackend::MangoHud),
+    );
+    cx.update_window(handle, |_, window, cx| {
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::IroriProfile;
+            a.hud.mangohud.fps_limit = Some(90);
+            a.hud.mangohud.gpu_temp = true;
+        });
+        panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            assert_eq!(p.game.mode, GameHudMode::InheritGlobal);
+            assert!(
+                p.is_editing_profile(),
+                "Per-game InheritGlobal renders the full Split Studio instead of collapsing"
+            );
+            assert_eq!(p.active_mangohud().fps_limit, Some(90));
+
+            // Programmatic sync_controls must never promote InheritGlobal to Custom.
+            p.sync_controls(window, cx);
+            assert_eq!(p.game.mode, GameHudMode::InheritGlobal);
+
+            // Even if an earlier Custom profile existed, InheritGlobal reads live global values.
+            let mut stale = p.global.mangohud.clone();
+            stale.fps_limit = Some(30);
+            p.game.custom_mangohud = Some(stale);
+            assert_eq!(p.active_mangohud().fps_limit, Some(90));
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+
+        // First intentional edit promotes InheritGlobal -> Custom cloning fresh global defaults.
+        panel.update(cx, |p, cx| {
+            p.edit_mangohud(window, cx, |m| {
+                m.fps_limit = Some(120);
+            });
+            assert_eq!(p.game.mode, GameHudMode::Custom);
+            assert_eq!(p.active_mangohud().fps_limit, Some(120));
+            assert!(p.active_mangohud().gpu_temp);
+        });
+        assert_eq!(
+            irori_ui::backend(cx).settings.game(&game_id).game_hud.mode,
+            GameHudMode::Custom
+        );
+
+        // Explicit Disabled collapses the studio.
+        panel.update(cx, |p, cx| {
+            p.set_game_mode(GameHudMode::Disabled, window, cx);
+            assert!(!p.is_editing_profile());
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}

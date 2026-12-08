@@ -1,0 +1,155 @@
+{
+  lib,
+  stdenv,
+  aria2,
+  bubblewrap,
+  cabextract,
+  curl,
+  desktop-file-utils,
+  ffmpeg,
+  fontconfig,
+  freetype,
+  fuse-overlayfs,
+  glib-networking,
+  grim,
+  gtk3,
+  innoextract,
+  libGL,
+  libarchive,
+  libxcb,
+  libxkbcommon,
+  ludusavi,
+  makeBinaryWrapper,
+  p7zip,
+  pciutils,
+  pkg-config,
+  pulseaudio,
+  rustPlatform,
+  sqlite,
+  udev,
+  umu-launcher,
+  unzip,
+  versionCheckHook,
+  vulkan-loader,
+  vulkan-tools,
+  wayland,
+  webkitgtk_4_1,
+  wrapGAppsHook3,
+  xdg-utils,
+  yt-dlp,
+  zenity,
+  zstd,
+  withWebLogin ? true, # If false, Xbox login does not work
+}:
+
+let
+  root = ../.;
+  cargoToml = lib.importTOML (root + "/Cargo.toml");
+in
+rustPlatform.buildRustPackage {
+  pname = "irori-unwrapped";
+  inherit (cargoToml.workspace.package) version;
+
+  __structuredAttrs = true;
+
+  src = lib.fileset.toSource {
+    inherit root;
+    fileset = lib.fileset.unions [
+      (root + "/Cargo.toml")
+      (root + "/Cargo.lock")
+      (root + "/assets")
+      (root + "/crates")
+      (root + "/packaging")
+      (root + "/.github/workflows/release.yml")
+    ];
+  };
+
+  nativeBuildInputs = [
+    makeBinaryWrapper
+    pkg-config
+  ]
+  ++ lib.optionals withWebLogin [ wrapGAppsHook3 ];
+
+  buildInputs = [
+    fontconfig
+    freetype
+    libxcb
+    libxkbcommon
+    sqlite
+    udev
+    zstd
+  ]
+  ++ lib.optionals withWebLogin [
+    glib-networking
+    gtk3
+    webkitgtk_4_1
+  ];
+
+  cargoLock.lockFile = root + "/Cargo.lock";
+
+  postInstall = ''
+    install -Dm644 packaging/irori.desktop -t $out/share/applications
+    install -Dm644 packaging/irori.svg -t $out/share/icons/hicolor/scalable/apps
+    install -Dm644 packaging/irori-symbolic.svg -t $out/share/icons/hicolor/symbolic/apps
+    install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml -t $out/share/metainfo
+  '';
+
+  # Upstream CI runs the test suite; `nix develop` has what it needs
+  doCheck = false;
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ versionCheckHook ];
+
+  postFixup = ''
+    patchelf --add-rpath ${
+      lib.makeLibraryPath [
+        libGL
+        vulkan-loader
+        wayland
+      ]
+    } $out/bin/irori
+    wrapProgram $out/bin/irori \
+      --prefix PATH : ${
+        lib.makeBinPath (
+          [
+            aria2 # BitTorrent downloads
+            bubblewrap # per-game sandbox
+            cabextract # winetricks
+            curl # winetricks
+            desktop-file-utils # shortcuts
+            ffmpeg # videos
+            fuse-overlayfs # mod overlays
+            grim # screenshots
+            innoextract # GOG Windows offline installers
+            libarchive # .rar mods
+            ludusavi # save backups
+            p7zip # winetricks
+            pciutils # system info
+            pulseaudio # volume controls (pactl)
+          ]
+          ++ lib.optionals stdenv.hostPlatform.isx86_64 [
+            umu-launcher # Proton games
+          ]
+          ++ [
+            unzip # GOG Linux offline installers, winetricks
+            vulkan-tools # system info
+            xdg-utils # opening links, irori:// and nxm:// handlers
+            yt-dlp # trailers
+            zenity # winetricks
+          ]
+        )
+      }
+    ${lib.optionalString withWebLogin "wrapGApp $out/bin/irori-sign-in"}
+  '';
+
+  cargoBuildFlags = [ "--package=irori" ] ++ lib.optionals withWebLogin [ "--package=irori-sign-in" ];
+
+  dontWrapGApps = true;
+
+  meta = {
+    description = "Native game launcher for Epic, GOG, Amazon, itch.io, Steam and emulators";
+    homepage = "https://irori.app";
+    license = lib.licenses.gpl3Plus;
+    platforms = lib.platforms.linux;
+    mainProgram = "irori";
+  };
+}

@@ -27,11 +27,11 @@ use crate::widgets::{
 use super::SettingsForm;
 
 #[derive(Clone, Copy)]
-struct GroupLayout {
-    compact_rows: bool,
-    narrow_rail: bool,
-    side_by_side: bool,
-    first_tight: bool,
+pub(super) struct GroupLayout {
+    pub(super) compact_rows: bool,
+    pub(super) narrow_rail: bool,
+    pub(super) side_by_side: bool,
+    pub(super) first_tight: bool,
 }
 
 impl SettingsForm {
@@ -161,30 +161,39 @@ impl SettingsForm {
             .then(|| (SharedString::new_static(pair_id), t(pair.tooltip_key)));
         let highlighted = self.highlighted_field == Some(first.path)
             || self.highlighted_field == Some(second.path);
-        let theme = cx.theme();
-        paired_field_row(
-            PairedRow {
-                label: t(pair.label_key),
-                help: help.into(),
-                tooltip,
-                first_sublabel: t(pair.first_sublabel_key),
-                first_ctrl: ctrl_a,
-                separator: pair.separator,
-                second_sublabel: t(pair.second_sublabel_key),
-                second_ctrl: ctrl_b,
-                error,
-            },
+        let resolution_presets = self.render_gamescope_resolution_presets(
+            first.path,
+            second.path,
+            disabled_a || disabled_b,
             cx,
-        )
-        .id(ElementId::Name(format!("pair-{pair_id}").into()))
-        .debug_selector(move || format!("pair-{pair_id}"))
-        .when(highlighted, |d| {
-            d.rounded(theme.radius)
-                .bg(theme.primary.opacity(0.14))
-                .border_1()
-                .border_color(theme.primary.opacity(0.45))
-        })
-        .into_any_element()
+        );
+        let theme = cx.theme();
+        v_flex()
+            .id(ElementId::Name(format!("pair-{pair_id}").into()))
+            .debug_selector(move || format!("pair-{pair_id}"))
+            .w_full()
+            .when(highlighted, |d| {
+                d.rounded(theme.radius)
+                    .bg(theme.primary.opacity(0.14))
+                    .border_1()
+                    .border_color(theme.primary.opacity(0.45))
+            })
+            .child(paired_field_row(
+                PairedRow {
+                    label: t(pair.label_key),
+                    help: help.into(),
+                    tooltip,
+                    first_sublabel: t(pair.first_sublabel_key),
+                    first_ctrl: ctrl_a,
+                    separator: pair.separator,
+                    second_sublabel: t(pair.second_sublabel_key),
+                    second_ctrl: ctrl_b,
+                    error,
+                },
+                cx,
+            ))
+            .children(resolution_presets)
+            .into_any_element()
     }
 
     fn render_control(
@@ -313,6 +322,9 @@ impl SettingsForm {
                         })
                         .into_any_element();
                 }
+                if path == "githubApiToken" {
+                    return self.render_github_token_control(state, row, label, disabled, cx);
+                }
                 let open_dir = (kind == TextKind::Directory).then(|| {
                     let raw = self
                         .value(path)
@@ -393,6 +405,7 @@ impl SettingsForm {
                         id: ElementId::Name(seg_id.clone().into()),
                         debug_id: seg_id,
                         label: opt.label.text(),
+                        tooltip: None,
                         selected: opt.value.matches(&current),
                         on_click: Box::new(cx.listener(move |this, _, window, cx| {
                             this.write(path, json.clone(), window, cx)
@@ -446,6 +459,7 @@ impl SettingsForm {
                         | CustomKind::ThemeName
                         | CustomKind::AccentColor
                         | CustomKind::DownloadSpeed
+                        | CustomKind::PrefixProfile
                 ) {
                     row.stacked = true;
                 }
@@ -603,11 +617,15 @@ impl SettingsForm {
             });
         let hint = (editor.kind == CustomKind::Wrappers)
             .then(|| muted(t("settings.pairs.wrapper_hint"), cx).text_xs());
+        let detected_dlls = (editor.kind == CustomKind::DllOverrides)
+            .then(|| self.render_detected_proxy_dlls(cx))
+            .flatten();
         v_flex()
             .gap_2()
             .w_full()
             .child(list)
             .child(add)
+            .children(detected_dlls)
             .children(hint)
             .when_some(editor.error.clone(), |v, e| {
                 v.child(div().text_xs().text_color(danger).child(e))
@@ -658,7 +676,7 @@ impl SettingsForm {
             )
     }
 
-    fn render_group_panel(
+    pub(super) fn render_group_panel(
         &self,
         fields: &[&'static FieldSpec],
         layout: GroupLayout,
@@ -666,15 +684,53 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
         let first_spec = *fields.first()?;
-        let border = cx.theme().border;
         let desc = crate::layout::group_description_key(first_spec.group).map(t);
         let header = group_header(first_spec.group_text(), desc, layout.first_tight, cx);
+        let card = self.render_group_card(fields, layout, window, cx)?;
+        Some(v_flex().w_full().min_w_0().child(header).child(card))
+    }
 
+    pub(super) fn render_group_panel_headless(
+        &self,
+        fields: &[&'static FieldSpec],
+        layout: GroupLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        let card = self.render_group_card(fields, layout, window, cx)?;
+        Some(v_flex().w_full().min_w_0().child(card))
+    }
+
+    fn render_group_card(
+        &self,
+        fields: &[&'static FieldSpec],
+        layout: GroupLayout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        if fields.is_empty() {
+            return None;
+        }
+        let border = cx.theme().border;
         let mut rendered_rows: Vec<AnyElement> = Vec::with_capacity(fields.len());
         let mut i = 0;
         while i < fields.len() {
             let spec = fields[i];
-            let row_content = if layout.compact_rows
+            let row_content = if matches!(
+                spec.kind,
+                FieldKind::Panel(PanelKind::LibraryLookShortcut | PanelKind::Replay)
+            ) {
+                let path = spec.path;
+                i += 1;
+                div()
+                    .id(ElementId::Name(format!("row-{path}").into()))
+                    .debug_selector(move || format!("row-{path}"))
+                    .w_full()
+                    .px_4()
+                    .py_3()
+                    .children(self.panels.get(path).cloned())
+                    .into_any_element()
+            } else if layout.compact_rows
                 && i + 1 < fields.len()
                 && fields[i + 1].section == spec.section
                 && fields[i + 1].group == spec.group
@@ -721,7 +777,7 @@ impl SettingsForm {
                 })
         };
 
-        Some(v_flex().w_full().min_w_0().child(header).child(card))
+        Some(card)
     }
 
     fn render_controller_responsive(
@@ -732,7 +788,8 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
-        let content_rem = (f32::from(window.viewport_size().width) / f32::from(window.rem_size())
+        let content_rem = (f32::from(irori_ui::style::visible_size(window).width)
+            / f32::from(window.rem_size())
             - 18.0)
             .max(0.0);
         if content_rem < 54.0 {
@@ -830,6 +887,12 @@ impl SettingsForm {
                 self.render_controller_responsive(fields, compact_rows, first_tight, window, cx)
         {
             return layout;
+        }
+        if !multi_section
+            && let Some(bento) =
+                self.render_game_bento(fields, compact_rows, first_tight, window, cx)
+        {
+            return bento;
         }
         let border = cx.theme().border;
         let mut body = v_flex().w_full();
