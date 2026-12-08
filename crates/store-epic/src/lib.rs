@@ -811,20 +811,32 @@ impl EpicStore {
         if installed.install_path.is_empty() || !dir.is_dir() {
             return Ok(());
         }
+        let settings = (self.settings)();
         let Some(manifest) = self.installed_manifest(installed).await else {
             if installed.is_dlc {
                 // A DLC shares its game's folder: never delete it wholesale.
                 tracing::warn!("no manifest for {}; leaving its files", installed.app_name);
                 return Ok(());
             }
-            irori_core::fs_guard::ensure_deletable(&dir, &(self.settings)())?;
+            irori_core::fs_guard::ensure_deletable(&dir, &settings)?;
             return tokio::fs::remove_dir_all(&dir)
                 .await
                 .with_context(|| format!("Could not delete {}", dir.display()));
         };
         let tags = installed.install_tags.clone();
         let keep_root = installed.is_dlc;
-        Self::blocking(move || deploy::delete_listed(&dir, &manifest, &tags, keep_root)).await?
+        Self::blocking(move || {
+            if !keep_root {
+                let egstore = irori_epic_api::egl::egstore_dir(&dir);
+                if egstore.exists() {
+                    irori_core::fs_guard::ensure_deletable(&egstore, &settings)?;
+                    std::fs::remove_dir_all(&egstore)
+                        .with_context(|| format!("Could not delete {}", egstore.display()))?;
+                }
+            }
+            deploy::delete_listed(&dir, &manifest, &tags, keep_root)
+        })
+        .await?
     }
 }
 
@@ -1166,7 +1178,13 @@ impl Store for EpicStore {
         if !installed.egl_guid.is_empty()
             && let Some(prefix) = self.egl_prefix()
         {
-            egl_sync::forget_export(&prefix, &installed, args.delete_files);
+            let entry = installed.clone();
+            let delete_files = args.delete_files;
+            let settings = (self.settings)();
+            Self::blocking(move || {
+                egl_sync::forget_export(&prefix, &entry, delete_files, &settings)
+            })
+            .await?;
         }
         if args.delete_files {
             self.delete_install_files(&installed)

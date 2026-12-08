@@ -620,3 +620,82 @@ async fn installs_native_linux_archive_offline_without_deleting_source() {
         "original offline archive must remain untouched on disk"
     );
 }
+
+#[tokio::test]
+async fn insufficient_free_space_leaves_no_staging_or_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let games = dir.path().join("Games");
+    std::fs::create_dir_all(&games).unwrap();
+    let server = TestServer::start(move |req: &Req| {
+        let p = req.path.split('?').next().unwrap_or("");
+        match p {
+            "/li/loggedin" => Resp::json(json!({"name": "player"})),
+            "/li/games" => Resp::json(json!({
+                "current_page": 0,
+                "total_pages": 1,
+                "games": [{"id": 1, "slug": "huge-game", "name": "Huge Game", "operating_systems": ["windows"]}]
+            })),
+            "/li/game/1/files" => Resp::json(json!({
+                "windows": [{
+                    "id": "f1",
+                    "name": "setup.exe",
+                    "size": "9999999 TB",
+                    "total_size": u64::MAX / 4
+                }]
+            })),
+            _ => Resp::status(404),
+        }
+    });
+    let install_path = games.to_string_lossy().into_owned();
+    let settings: SettingsFn = Arc::new(move || {
+        Arc::new(AppSettings {
+            default_install_path: install_path.clone(),
+            zoom_platform: true,
+            ..Default::default()
+        })
+    });
+    let layout = Layout {
+        config_dir: dir.path().join("config"),
+        cache_dir: dir.path().join("cache"),
+    };
+    let pending_file = layout.pending_file();
+    let store = ZoomStore::with_options(
+        EventBus::new(),
+        settings,
+        ZoomOptions {
+            api_base: server.base(),
+            layout,
+            page_delay: Duration::from_millis(1),
+        },
+    );
+    store.init().await.unwrap();
+    store.login("li_token=good-token-123456").await.unwrap();
+    store.refresh(false).await.unwrap();
+
+    let outcome = store
+        .install(
+            "1",
+            &InstallRequest {
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    match outcome {
+        Outcome::Error(msg) => assert!(
+            msg.contains("Not enough free disk space"),
+            "unexpected error: {msg}"
+        ),
+        other => panic!("expected insufficient-space error, got {other:?}"),
+    }
+    assert!(
+        !games.join(".zoom-download").exists(),
+        "refused install must not leave .zoom-download behind"
+    );
+    assert!(
+        !pending_file.exists(),
+        "refused install must not write pending.json"
+    );
+}

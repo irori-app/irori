@@ -965,3 +965,41 @@ async fn cancelling_assemble_rolls_back_uncommitted_bytes() {
     let last = *reports.lock().last().unwrap();
     assert_eq!(last.bytes_done, a.len() as u64);
 }
+
+#[tokio::test]
+async fn insufficient_free_space_does_not_create_root_or_journal() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new-game");
+    let journal = dir.path().join("journals/game.resume");
+    let huge = FileEntry::whole(
+        "huge.pak".into(),
+        u64::MAX / 2,
+        None,
+        vec!["http://127.0.0.1:9/huge.pak".into()],
+    );
+    let err = download(
+        &client(),
+        Job {
+            root: &root,
+            files: &[huge],
+            remove: &[],
+        },
+        &Options {
+            journal: Some(journal.clone()),
+            ..Default::default()
+        },
+        Arc::new(|_| {}),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("Not enough free disk space"),
+        "unexpected error: {err:#}"
+    );
+    assert!(!root.exists(), "refused install must not create empty root");
+    assert!(
+        !journal.exists(),
+        "refused install must not create resume journal"
+    );
+}

@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Codecuri: {codecs}",
   "settings.replay.copy_lines": "Copiază",
   "settings.replay.shortcut_unavailable": "Tastatură: desktopul tău nu are scurtături globale, așa că tastele apăsate într-un joc nu ajung la Irori. Folosește controlerul, zona de notificare sau paleta de comenzi.",
+  "settings.replay.shortcut_screenshot_note": "Capturile de ecran (Alt+F12) funcționează și fără a activa bufferul de reluare.",
   "settings.replay.memory": "Păstrarea a {seconds} secunde ocupă aproximativ {size} MB de memorie cât rulează un joc.",
   "settings.replay.monitors": "Monitoare: {monitors}",
   "settings.replay.clips_in": "Clipurile ajung în {folder}, câte un dosar pentru fiecare joc.",

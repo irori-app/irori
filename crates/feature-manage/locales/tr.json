@@ -321,6 +321,7 @@
   "manage.login.cancel": "İptal",
   "manage.login.submit": "Oturum aç",
   "manage.login.window.waiting": "Açılan pencerede giriş yap. {store} onaylar onaylamaz Irori işlemi tamamlar.",
+  "manage.login.window.itch_hint": "Giriş yaptıktan sonra oturum açmayı tamamlamak için \"Generate new API key\" seçeneğine veya mevcut bir anahtarın yanındaki \"View\" düğmesine tıklayın.",
   "manage.login.window.closed": "Giriş penceresi kapatıldı.",
   "manage.login.window.reopen": "Giriş penceresini aç",
   "manage.login.use_browser": "Bunun yerine tarayıcıyı kullan",

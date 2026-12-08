@@ -321,6 +321,7 @@
   "manage.login.cancel": "Avbryt",
   "manage.login.submit": "Logga in",
   "manage.login.window.waiting": "Logga in i fönstret som öppnades. Irori slutför så snart {store} bekräftar det.",
+  "manage.login.window.itch_hint": "Efter inloggning klickar du på \"Generate new API key\" eller \"View\" vid en befintlig nyckel för att slutföra inloggningen.",
   "manage.login.window.closed": "Inloggningsfönstret stängdes.",
   "manage.login.window.reopen": "Öppna inloggningsfönstret",
   "manage.login.use_browser": "Använd webbläsaren i stället",

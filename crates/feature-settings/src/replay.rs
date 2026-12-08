@@ -558,6 +558,7 @@ impl ReplayPanel {
                 .child(div().flex_1().min_w_0().child(text))
         };
         v_flex()
+            .debug_selector(|| "replay-shortcut-setup".into())
             .gap_2()
             .pt_3()
             .border_t_1()
@@ -577,6 +578,7 @@ impl ReplayPanel {
                 muted(t("settings.replay.way_menus"), cx).into_any_element(),
             ))
             .child(line(IconName::Keyboard, keyboard))
+            .child(muted(t("settings.replay.shortcut_screenshot_note"), cx))
             .into_any_element()
     }
 }
@@ -600,20 +602,25 @@ impl Render for ReplayPanel {
                 ],
             )
         });
+        if matches!(self.shortcut, ShortcutState::Off) && !self.asking {
+            let current = b.clip_shortcut();
+            if !matches!(current, ShortcutState::Off) {
+                self.shortcut = current;
+            }
+        }
         let recorder_ready = matches!(self.recorder, Some(Some(_)));
-        let show_details =
-            settings.enabled || recorder_ready || !matches!(self.shortcut, ShortcutState::Off);
+        let show_replay_details = settings.enabled || recorder_ready;
         let monitor_picker = self.render_monitor_picker(&settings.monitor, cx);
         v_flex()
             .w_full()
             .gap_3()
             .child(self.render_recorder(cx))
             .children(monitor_picker)
-            .when(show_details, |d| {
+            .child(self.render_ways(cx))
+            .when(show_replay_details, |d| {
                 let folder = irori_services::replay::clips_root(&settings);
                 let folder_for_btn = folder.clone();
-                d.child(self.render_ways(cx))
-                    .children(recording.map(|text| muted(text, cx)))
+                d.children(recording.map(|text| muted(text, cx)))
                     .child(muted(
                         t_args(
                             "settings.replay.memory",

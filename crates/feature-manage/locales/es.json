@@ -321,6 +321,7 @@
   "manage.login.cancel": "Cancelar",
   "manage.login.submit": "Iniciar sesión",
   "manage.login.window.waiting": "Inicia sesión en la ventana que se abrió. Irori terminará en cuanto {store} lo confirme.",
+  "manage.login.window.itch_hint": "Después de iniciar sesión, haz clic en \"Generate new API key\" o en \"View\" junto a una clave existente para terminar.",
   "manage.login.window.closed": "Se cerró la ventana de inicio de sesión.",
   "manage.login.window.reopen": "Abrir la ventana de inicio de sesión",
   "manage.login.use_browser": "Usar el navegador en su lugar",

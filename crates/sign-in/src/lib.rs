@@ -9,7 +9,7 @@
 //! `{"text": "..."}`, and the window closes. Closing the window without a match
 //! exits with status 2.
 //!
-//! Usage: irori-sign-in --url <url> --capture <regex> [--title <window title>]
+//! Usage: irori-sign-in --url <url> --capture <regex> [--title <window title>] [--hint <text>]
 //!
 //! With [`store::STORE_FLAG`] first it shows a store's website instead; see
 //! [`store`]. With [`microsoft::MICROSOFT_ACCOUNT_FLAG`] first it shows the
@@ -31,8 +31,22 @@ pub mod microsoft;
 pub mod steam;
 pub mod store;
 
-/// Reads the visible text of the page.
-const PAGE_TEXT: &str = "document.body ? document.body.innerText : ''";
+/// Prefix on IPC messages carrying page/form text from the injected watcher.
+const IPC_PREFIX: &str = "page_text:";
+
+/// Reads the visible text of the page together with input/textarea values and
+/// `data-clipboard-text` attributes, so modals that reveal an API key inside a
+/// form field without navigating (such as itch.io's "View" button) are caught.
+const PAGE_TEXT: &str = r#"(() => {
+  const parts = [];
+  if (document.body && document.body.innerText) parts.push(document.body.innerText);
+  for (const el of document.querySelectorAll("input, textarea, [data-clipboard-text]")) {
+    const clip = el.getAttribute("data-clipboard-text");
+    if (clip) parts.push(clip);
+    if (typeof el.value === "string" && el.value) parts.push(el.value);
+  }
+  return parts.join("\n");
+})()"#;
 
 /// How often the page's text is read again, for pages that build their content
 /// after loading.
@@ -59,10 +73,11 @@ struct Args {
     url: String,
     capture: String,
     title: String,
+    hint: Option<String>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
-    let (mut url, mut capture, mut title) = (None, None, None);
+    let (mut url, mut capture, mut title, mut hint) = (None, None, None, None);
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let value = |it: &mut dyn Iterator<Item = String>| {
@@ -72,6 +87,13 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
             "--url" => url = Some(value(&mut it)?),
             "--capture" => capture = Some(value(&mut it)?),
             "--title" => title = Some(value(&mut it)?),
+            "--hint" => {
+                let text = value(&mut it)?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    hint = Some(trimmed.to_string());
+                }
+            }
             other => bail!("unknown argument {other}"),
         }
     }
@@ -79,7 +101,78 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
         url: url.context("--url is required")?,
         capture: capture.context("--capture is required")?,
         title: title.unwrap_or_else(|| "Sign in".into()),
+        hint,
     })
+}
+
+/// Build the JavaScript injected after page load: installs an optional
+/// dismissible top hint banner inside a closed Shadow DOM (so it never leaks
+/// into `document.body.innerText` or clashes with page CSS) and watches DOM
+/// mutations, clicks, and input changes to forward page/form text over IPC.
+fn build_page_helper_script(hint: Option<&str>) -> String {
+    let hint_json = match hint.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(text) => serde_json::to_string(text)
+            .unwrap_or_else(|_| "\"\"".to_string())
+            .replace("</", "<\\/"),
+        None => "null".to_string(),
+    };
+    format!(
+        r#"(() => {{
+  const hintText = {hint_json};
+  if (hintText && document.body && !document.getElementById("__irori_sign_in_hint")) {{
+    const host = document.createElement("div");
+    host.id = "__irori_sign_in_hint";
+    host.style.cssText = "position:sticky;top:0;left:0;right:0;z-index:2147483647;display:block;width:100%;";
+    const shadow = host.attachShadow({{ mode: "closed" }});
+    const bar = document.createElement("div");
+    bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:#1c1c21;color:#f4f4f6;border-bottom:1px solid #35353f;font:13px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
+    const msg = document.createElement("span");
+    msg.textContent = hintText;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Dismiss");
+    close.style.cssText = "background:transparent;border:none;color:#b4b4c0;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;flex:0 0 auto;";
+    close.addEventListener("click", () => host.remove());
+    bar.appendChild(msg);
+    bar.appendChild(close);
+    shadow.appendChild(bar);
+    document.body.prepend(host);
+  }}
+  if (window.__iroriSignInWatcher) return;
+  window.__iroriSignInWatcher = true;
+  let last = "";
+  let timer = null;
+  const collect = () => {{
+    const parts = [];
+    if (document.body && document.body.innerText) parts.push(document.body.innerText);
+    for (const el of document.querySelectorAll("input, textarea, [data-clipboard-text]")) {{
+      const clip = el.getAttribute("data-clipboard-text");
+      if (clip) parts.push(clip);
+      if (typeof el.value === "string" && el.value) parts.push(el.value);
+    }}
+    return parts.join("\n");
+  }};
+  const notify = () => {{
+    const text = collect();
+    if (text && text !== last) {{
+      last = text;
+      try {{ window.ipc.postMessage("{IPC_PREFIX}" + text); }} catch (_) {{}}
+    }}
+  }};
+  const schedule = (delay) => {{
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {{ timer = null; notify(); }}, delay);
+  }};
+  notify();
+  if (document.body) {{
+    const obs = new MutationObserver(() => schedule(60));
+    obs.observe(document.body, {{ childList: true, subtree: true, attributes: true, characterData: true }});
+  }}
+  document.addEventListener("click", () => {{ schedule(60); setTimeout(notify, 350); }}, true);
+  document.addEventListener("input", () => schedule(60), true);
+}})();"#
+    )
 }
 
 /// Whether `text` holds what the store's login returns: the pattern's first
@@ -138,11 +231,20 @@ fn run(args: Args) -> Result<()> {
 
     let navigated = event_loop.create_proxy();
     let loaded = event_loop.create_proxy();
+    let ipc_proxy = event_loop.create_proxy();
     let nav_re = re.clone();
+    let ipc_re = re.clone();
     let builder = WebViewBuilder::new()
         .with_url(&args.url)
         // A fresh session each time: nothing from an earlier sign-in is kept.
         .with_incognito(true)
+        .with_ipc_handler(move |req| {
+            if let Some(text) = req.body().strip_prefix(IPC_PREFIX)
+                && matches(&ipc_re, text)
+            {
+                let _ = ipc_proxy.send_event(PageEvent::Matched(text.to_string()));
+            }
+        })
         .with_navigation_handler(move |address| {
             if matches(&nav_re, &address) {
                 let _ = navigated.send_event(PageEvent::Matched(address));
@@ -170,13 +272,18 @@ fn run(args: Args) -> Result<()> {
     let webview = builder.build(&window)?;
 
     let proxy = event_loop.create_proxy();
+    let helper_js = build_page_helper_script(args.hint.as_deref());
+    let mut next_check = Instant::now() + RECHECK;
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::WaitUntil(Instant::now() + RECHECK);
         match event {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                next_check = Instant::now() + RECHECK;
                 read_page_text(&webview, re.clone(), proxy.clone());
             }
             Event::UserEvent(PageEvent::Loaded) => {
+                if let Err(e) = webview.evaluate_script(&helper_js) {
+                    eprintln!("irori-sign-in: injecting helper failed: {e}");
+                }
                 read_page_text(&webview, re.clone(), proxy.clone());
             }
             Event::UserEvent(PageEvent::Matched(text)) if matches(&re, &text) => {
@@ -192,6 +299,11 @@ fn run(args: Args) -> Result<()> {
             } => std::process::exit(i32::from(CANCELLED)),
             _ => {}
         }
+        let now = Instant::now();
+        if next_check <= now {
+            next_check = now + RECHECK;
+        }
+        *control_flow = ControlFlow::WaitUntil(next_check);
     })
 }
 
@@ -324,10 +436,19 @@ mod tests {
             "c=(\\w+)",
             "--title",
             "T",
+            "--hint",
+            "Click View on a key",
         ])
         .unwrap();
         assert_eq!(parsed.url, "https://x");
         assert_eq!(parsed.title, "T");
+        assert_eq!(parsed.hint.as_deref(), Some("Click View on a key"));
+        assert_eq!(
+            args(&["--url", "https://x", "--capture", "c", "--hint", "   "])
+                .unwrap()
+                .hint,
+            None
+        );
         assert_eq!(
             args(&["--url", "https://x", "--capture", "c"])
                 .unwrap()
@@ -336,7 +457,23 @@ mod tests {
         );
         assert!(args(&["--url", "https://x"]).is_err());
         assert!(args(&["--url"]).is_err());
+        assert!(args(&["--url", "https://x", "--capture", "c", "--hint"]).is_err());
         assert!(args(&["--bogus"]).is_err());
+    }
+
+    #[test]
+    fn helper_script_safely_escapes_hint_and_watches_form_fields() {
+        let with_hint = build_page_helper_script(Some("Click \"View\" </script>"));
+        assert!(with_hint.contains(r#""Click \"View\" <\/script>""#));
+        assert!(!with_hint.contains("</script>"));
+        assert!(with_hint.contains("attachShadow"));
+        assert!(with_hint.contains("input, textarea, [data-clipboard-text]"));
+        assert!(with_hint.contains("MutationObserver"));
+        assert!(with_hint.contains("window.ipc.postMessage"));
+
+        let without_hint = build_page_helper_script(None);
+        assert!(without_hint.contains("const hintText = null;"));
+        assert!(PAGE_TEXT.contains("input, textarea, [data-clipboard-text]"));
     }
 
     #[test]
@@ -345,5 +482,10 @@ mod tests {
         assert!(matches(&re, r#"{"authorizationCode": "0123abcd"}"#));
         assert!(!matches(&re, r#"{"authorizationCode": ""}"#));
         assert!(!matches(&re, "nothing here"));
+
+        // Simulates PAGE_TEXT output when itch.io's View modal puts the key in an <input>.
+        let itch_re = Regex::new(r"\b([A-Za-z0-9]{40})\b").unwrap();
+        let combined = "API keys\nGenerate new API key\nAb3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7cDe0f";
+        assert!(matches(&itch_re, combined));
     }
 }

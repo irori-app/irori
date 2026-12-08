@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "編解碼器：{codecs}",
   "settings.replay.copy_lines": "複製",
   "settings.replay.shortcut_unavailable": "鍵盤：你的桌面沒有全域快速鍵，因此在遊戲中按下的鍵無法傳到 Irori。請使用手把、系統匣或命令面板。",
+  "settings.replay.shortcut_screenshot_note": "無需開啟重播緩衝，也可以直接使用截圖快捷鍵（Alt+F12）。",
   "settings.replay.memory": "保留 {seconds} 秒在遊戲執行時約佔用 {size} MB 記憶體。",
   "settings.replay.monitors": "顯示器：{monitors}",
   "settings.replay.clips_in": "片段儲存在 {folder} 中，每個遊戲一個資料夾。",

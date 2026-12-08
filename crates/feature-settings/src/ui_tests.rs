@@ -683,6 +683,20 @@ fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext)
         })
         .unwrap();
     }
+    // Even while the replay buffer is off and shortcuts are Off, the setup
+    // section is still rendered so Alt+F12 screenshots can be configured.
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| p.set_shortcut(ShortcutState::Off, cx));
+        window.refresh();
+        let _ = window.draw(cx);
+        assert!(!irori_ui::backend(cx).settings.app().game.replay.enabled);
+    })
+    .unwrap();
+    assert!(
+        vcx.debug_bounds("replay-shortcut-setup").is_some(),
+        "shortcuts section must stay visible when replay buffer is disabled"
+    );
     // Copy puts the exact lines for Sway's configuration on the clipboard.
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| p.copy_binding(sway.lines.clone(), window, cx))

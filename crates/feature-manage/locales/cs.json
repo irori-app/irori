@@ -321,6 +321,7 @@
   "manage.login.cancel": "Zrušit",
   "manage.login.submit": "Přihlásit",
   "manage.login.window.waiting": "Přihlaste se v okně, které se otevřelo. Irori přihlášení dokončí, jakmile ho {store} potvrdí.",
+  "manage.login.window.itch_hint": "Po přihlášení dokončete proces kliknutím na \"Generate new API key\" nebo na \"View\" u stávajícího klíče.",
   "manage.login.window.closed": "Přihlašovací okno bylo zavřeno.",
   "manage.login.window.reopen": "Otevřít přihlašovací okno",
   "manage.login.use_browser": "Použít raději prohlížeč",

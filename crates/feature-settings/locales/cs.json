@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Kodeky: {codecs}",
   "settings.replay.copy_lines": "Kopírovat",
   "settings.replay.shortcut_unavailable": "Klávesnice: tvůj desktop nemá globální zkratky, takže klávesy stisknuté ve hře se k Irori nedostanou. Použij ovladač, oznamovací oblast nebo paletu příkazů.",
+  "settings.replay.shortcut_screenshot_note": "Snímky obrazovky (Alt+F12) fungují i bez zapnuté vyrovnávací paměti záznamu.",
   "settings.replay.memory": "Uchování {seconds} sekund zabere během hry asi {size} MB paměti.",
   "settings.replay.monitors": "Monitory: {monitors}",
   "settings.replay.clips_in": "Klipy se ukládají do {folder}, do složky pro každou hru.",

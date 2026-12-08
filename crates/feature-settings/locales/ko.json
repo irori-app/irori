@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "코덱: {codecs}",
   "settings.replay.copy_lines": "복사",
   "settings.replay.shortcut_unavailable": "키보드: 이 데스크톱에는 전역 단축키가 없어 게임에서 누른 키가 Irori에 전달되지 않습니다. 컨트롤러, 트레이 또는 명령 팔레트를 사용하세요.",
+  "settings.replay.shortcut_screenshot_note": "스크린샷(Alt+F12)은 리플레이 버퍼를 켜지 않아도 사용할 수 있습니다.",
   "settings.replay.memory": "{seconds}초를 보관하면 게임 중 약 {size}MB의 메모리를 사용합니다.",
   "settings.replay.monitors": "모니터: {monitors}",
   "settings.replay.clips_in": "클립은 {folder} 안에 게임별 폴더로 저장됩니다.",

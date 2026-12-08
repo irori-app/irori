@@ -65,6 +65,11 @@ pub enum ShortcutState {
     Unavailable,
 }
 
+struct ActiveListener {
+    task: tokio::task::JoinHandle<()>,
+    interactive: bool,
+}
+
 /// The shortcut's state and the task that listens for it.
 #[derive(Default)]
 pub(crate) struct Shortcut {
@@ -72,16 +77,22 @@ pub(crate) struct Shortcut {
     quick: Mutex<QuickLaunchShortcut>,
     /// What a press of the quick launcher's shortcut runs.
     on_quick_launch: Mutex<Option<std::sync::Arc<dyn Fn() + Send + Sync>>>,
-    listening: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    listening: Mutex<Option<ActiveListener>>,
 }
 
 /// Ids of the shortcuts within Irori's portal session.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 const CLIP_ID: &str = "save-clip";
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 const SCREENSHOT_ID: &str = "screenshot";
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 const QUICK_LAUNCH_ID: &str = "quick-launch";
+
+/// Whether a portal shortcut list already contains any of Irori's shortcuts.
+#[cfg(any(target_os = "linux", test))]
+fn has_known_shortcut_ids<'a>(mut ids: impl Iterator<Item = &'a str>) -> bool {
+    ids.any(|id| matches!(id, CLIP_ID | SCREENSHOT_ID | QUICK_LAUNCH_ID))
+}
 
 /// What answered, and what to listen to.
 enum Listener {
@@ -137,9 +148,38 @@ impl Backend {
     /// The quick launcher's shortcut was pressed.
     #[cfg(target_os = "linux")]
     fn quick_launch_pressed(&self) {
+        if !self.settings.app().ui.quick_launch_shortcut {
+            return;
+        }
         let open = self.replay.shortcut.on_quick_launch.lock().clone();
         if let Some(open) = open {
             open();
+        }
+    }
+
+    /// Silently attach to already-authorized portal shortcuts (or grab keys on
+    /// pure X11) at startup without opening a permission prompt, so `Alt+F12`
+    /// screenshots work even while the replay buffer is off.
+    pub async fn listen_for_existing_shortcuts(&self) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let rx = {
+            let mut slot = self.replay.shortcut.listening.lock();
+            if slot.as_ref().is_some_and(|a| !a.task.is_finished()) {
+                return;
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let b = self.clone();
+            let task = self.spawn(async move { b.silent_shortcut_session(tx).await });
+            *slot = Some(ActiveListener {
+                task,
+                interactive: false,
+            });
+            rx
+        };
+        if let Ok(Some(state)) = rx.await {
+            *self.replay.shortcut.state.lock() = state;
         }
     }
 
@@ -147,20 +187,28 @@ impl Backend {
     /// time one is pressed. Returns the resulting state; the first time, the
     /// desktop may first ask the user which keys to use.
     pub async fn listen_for_clip_shortcut(&self) -> ShortcutState {
-        let running = self
-            .replay
-            .shortcut
-            .listening
-            .lock()
-            .as_ref()
-            .is_some_and(|t| !t.is_finished());
-        if running {
-            return self.clip_shortcut();
-        }
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let b = self.clone();
-        let task = self.spawn(async move { b.shortcut_session(tx).await });
-        *self.replay.shortcut.listening.lock() = Some(task);
+        let rx = {
+            let mut slot = self.replay.shortcut.listening.lock();
+            if let Some(active) = slot.as_ref()
+                && !active.task.is_finished()
+            {
+                if active.interactive
+                    || !matches!(*self.replay.shortcut.state.lock(), ShortcutState::Off)
+                {
+                    return self.clip_shortcut();
+                }
+                // Replace an unfinished silent probe that has not bound anything yet.
+                active.task.abort();
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let b = self.clone();
+            let task = self.spawn(async move { b.shortcut_session(tx).await });
+            *slot = Some(ActiveListener {
+                task,
+                interactive: true,
+            });
+            rx
+        };
         let state = rx.await.unwrap_or(ShortcutState::Unavailable);
         *self.replay.shortcut.state.lock() = state.clone();
         state
@@ -174,6 +222,60 @@ impl Backend {
             self.take_screenshot(self.running_games().into_iter().next());
         } else if self.replay().is_some() {
             self.save_clip();
+        }
+    }
+
+    async fn silent_shortcut_session(
+        &self,
+        ready: tokio::sync::oneshot::Sender<Option<ShortcutState>>,
+    ) {
+        let session = bindings::Session::detect(|name| std::env::var(name).ok());
+        let sources = bindings::silent_sources(cfg!(target_os = "linux"), &session);
+        let found = first_working(&sources, |source| self.open_silent_source(source)).await;
+        match found {
+            #[cfg(target_os = "linux")]
+            Some(Listener::X11(mut keys, quick_grabbed)) => {
+                if quick_grabbed {
+                    *self.replay.shortcut.quick.lock() =
+                        QuickLaunchShortcut::Keys(Some(bindings::QUICK_LAUNCH_KEYS.into()));
+                }
+                let _ = ready.send(Some(ShortcutState::Grabbed {
+                    clip: bindings::CLIP_KEYS.into(),
+                    screenshot: bindings::SCREENSHOT_KEYS.into(),
+                }));
+                while let Some(action) = keys.recv().await {
+                    match action {
+                        super::x11::Action::Clip => self.shortcut_pressed(false),
+                        super::x11::Action::Screenshot => self.shortcut_pressed(true),
+                        super::x11::Action::QuickLaunch => self.quick_launch_pressed(),
+                    }
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Some(Listener::Portal(portal, state, launcher)) => {
+                *self.replay.shortcut.quick.lock() = launcher;
+                let _ = ready.send(Some(state));
+                self.portal_loop(portal).await;
+            }
+            _ => {
+                let _ = ready.send(None);
+            }
+        }
+    }
+
+    async fn open_silent_source(&self, source: Source) -> anyhow::Result<Listener> {
+        match source {
+            #[cfg(target_os = "linux")]
+            Source::Portal => {
+                let (portal, state, quick) = existing_portal().await?;
+                Ok(Listener::Portal(portal, state, quick))
+            }
+            #[cfg(target_os = "linux")]
+            Source::X11Grab => {
+                let (keys, quick) = self.spawn_blocking(super::x11::grab).await??;
+                Ok(Listener::X11(keys, quick))
+            }
+            _ => anyhow::bail!("not silent"),
         }
     }
 
@@ -316,6 +418,24 @@ fn portal_quick(shortcuts: &[ashpd::desktop::global_shortcuts::Shortcut]) -> Qui
     )
 }
 
+/// Attach to an existing portal session without prompting if the user already
+/// bound shortcuts for Irori earlier.
+#[cfg(target_os = "linux")]
+async fn existing_portal() -> anyhow::Result<(PortalSession, ShortcutState, QuickLaunchShortcut)> {
+    let (portal, session) = connect().await?;
+    let response = portal
+        .list_shortcuts(&session, Default::default())
+        .await?
+        .response()?;
+    let shortcuts = response.shortcuts();
+    if !has_known_shortcut_ids(shortcuts.iter().map(|s| s.id())) {
+        anyhow::bail!("no shortcuts bound yet");
+    }
+    let state = portal_state(shortcuts);
+    let quick = portal_quick(shortcuts);
+    Ok((PortalSession { portal, session }, state, quick))
+}
+
 /// Ask the portal for every shortcut.
 #[cfg(target_os = "linux")]
 async fn bind_portal() -> anyhow::Result<(PortalSession, ShortcutState, QuickLaunchShortcut)> {
@@ -410,5 +530,30 @@ mod tests {
         );
         // macOS and Windows: nothing.
         assert_eq!(run(&[], &[Commands]).await, (None, vec![]));
+    }
+
+    #[test]
+    fn silent_startup_sources_never_fall_back_to_commands() {
+        use Source::*;
+        let x11 = bindings::Session {
+            x11: true,
+            compositor: None,
+        };
+        let wayland = bindings::Session {
+            x11: false,
+            compositor: Some(bindings::Compositor::Hyprland),
+        };
+        assert_eq!(bindings::silent_sources(true, &x11), vec![Portal, X11Grab]);
+        assert_eq!(bindings::silent_sources(true, &wayland), vec![Portal]);
+        assert_eq!(bindings::silent_sources(false, &x11), Vec::<Source>::new());
+    }
+
+    #[test]
+    fn recognizes_existing_portal_shortcut_ids() {
+        assert!(!has_known_shortcut_ids(std::iter::empty()));
+        assert!(!has_known_shortcut_ids(["unrelated"].into_iter()));
+        assert!(has_known_shortcut_ids([SCREENSHOT_ID].into_iter()));
+        assert!(has_known_shortcut_ids(["other", CLIP_ID].into_iter()));
+        assert!(has_known_shortcut_ids([QUICK_LAUNCH_ID].into_iter()));
     }
 }

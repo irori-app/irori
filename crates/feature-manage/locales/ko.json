@@ -321,6 +321,7 @@
   "manage.login.cancel": "취소",
   "manage.login.submit": "로그인",
   "manage.login.window.waiting": "열린 창에서 로그인하세요. {store}에서 확인하면 Irori가 바로 마무리합니다.",
+  "manage.login.window.itch_hint": "로그인한 뒤 \"Generate new API key\" 또는 기존 키 옆의 \"View\"를 클릭해 로그인을 완료하세요.",
   "manage.login.window.closed": "로그인 창이 닫혔습니다.",
   "manage.login.window.reopen": "로그인 창 열기",
   "manage.login.use_browser": "대신 브라우저 사용",

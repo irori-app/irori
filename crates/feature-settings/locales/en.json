@@ -2009,6 +2009,7 @@
   "settings.replay.codecs": "Codecs: {codecs}",
   "settings.replay.copy_lines": "Copy",
   "settings.replay.shortcut_unavailable": "Keyboard: your desktop has no global shortcuts, so keys pressed in a game can’t reach Irori. Use the controller, the tray or the command palette.",
+  "settings.replay.shortcut_screenshot_note": "Screenshots (Alt+F12) also work without turning on the replay buffer.",
   "settings.replay.memory": "Holding {seconds} seconds takes about {size} MB of memory while a game runs.",
   "settings.replay.monitors": "Monitors: {monitors}",
   "settings.replay.clips_in": "Clips go to {folder}, in a folder per game.",

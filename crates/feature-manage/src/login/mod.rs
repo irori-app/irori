@@ -321,12 +321,23 @@ impl LoginDialog {
         }
     }
 
+    /// Guidance shown inside the sign-in window and login dialog for stores
+    /// that require an extra click after authenticating (such as itch.io's API
+    /// keys page).
+    pub(super) fn window_hint(&self) -> Option<SharedString> {
+        match self.runner {
+            Runner::Itch => Some(t("manage.login.window.itch_hint")),
+            _ => None,
+        }
+    }
+
     /// Open the sign-in window; its result signs in and closing it offers the
     /// choice again. A failure falls back to the browser, except for a
     /// Microsoft account, which can only sign in in the window.
     fn open_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cancel = CancellationToken::new();
         let title = t_args("manage.login.title", &[("store", login_name(self.runner))]).to_string();
+        let hint = self.window_hint().map(|s| s.to_string());
         let task = match &self.flow {
             FlowState::Ready {
                 url,
@@ -344,7 +355,7 @@ impl LoginDialog {
                 };
                 irori_ui::run(
                     cx,
-                    window::sign_in(helper, url, pattern, title, cancel.clone()),
+                    window::sign_in(helper, url, pattern, title, hint, cancel.clone()),
                 )
             }
             FlowState::Microsoft { url } => {

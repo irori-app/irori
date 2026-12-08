@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Codecs : {codecs}",
   "settings.replay.copy_lines": "Copier",
   "settings.replay.shortcut_unavailable": "Clavier : votre bureau n’a pas de raccourcis globaux, les touches pressées dans un jeu ne parviennent donc pas à Irori. Utilisez la manette, la zone de notification ou la palette de commandes.",
+  "settings.replay.shortcut_screenshot_note": "Les captures d’écran (Alt+F12) fonctionnent aussi sans activer le tampon de rediffusion.",
   "settings.replay.memory": "Garder {seconds} secondes prend environ {size} Mo de mémoire pendant une partie.",
   "settings.replay.monitors": "Écrans : {monitors}",
   "settings.replay.clips_in": "Les clips vont dans {folder}, dans un dossier par jeu.",

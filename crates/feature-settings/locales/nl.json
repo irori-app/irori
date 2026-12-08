@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Codecs: {codecs}",
   "settings.replay.copy_lines": "Kopiëren",
   "settings.replay.shortcut_unavailable": "Toetsenbord: je desktop heeft geen globale sneltoetsen, dus toetsen die je in een game indrukt bereiken Irori niet. Gebruik de controller, het systeemvak of het opdrachtenpalet.",
+  "settings.replay.shortcut_screenshot_note": "Schermafbeeldingen (Alt+F12) werken ook zonder de replaybuffer in te schakelen.",
   "settings.replay.memory": "{seconds} seconden bijhouden kost tijdens het spelen ongeveer {size} MB geheugen.",
   "settings.replay.monitors": "Monitors: {monitors}",
   "settings.replay.clips_in": "Clips komen in {folder}, in een map per game.",

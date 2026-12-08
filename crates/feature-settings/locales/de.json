@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Codecs: {codecs}",
   "settings.replay.copy_lines": "Kopieren",
   "settings.replay.shortcut_unavailable": "Tastatur: Dein Desktop hat keine globalen Tastenkürzel, daher erreichen in einem Spiel gedrückte Tasten Irori nicht. Nutze den Controller, das Tray oder die Befehlspalette.",
+  "settings.replay.shortcut_screenshot_note": "Screenshots (Alt+F12) funktionieren auch ohne eingeschalteten Replay-Puffer.",
   "settings.replay.memory": "{seconds} Sekunden bereitzuhalten braucht während eines Spiels etwa {size} MB Arbeitsspeicher.",
   "settings.replay.monitors": "Monitore: {monitors}",
   "settings.replay.clips_in": "Clips landen in {folder}, in einem Ordner pro Spiel.",

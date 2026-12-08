@@ -321,6 +321,7 @@
   "manage.login.cancel": "Anulează",
   "manage.login.submit": "Conectează-te",
   "manage.login.window.waiting": "Autentifică-te în fereastra care s-a deschis. Irori finalizează imediat ce {store} confirmă.",
+  "manage.login.window.itch_hint": "După autentificare, apasă pe \"Generate new API key\" sau pe \"View\" lângă o cheie existentă pentru a finaliza.",
   "manage.login.window.closed": "Fereastra de autentificare a fost închisă.",
   "manage.login.window.reopen": "Deschide fereastra de autentificare",
   "manage.login.use_browser": "Folosește browserul",

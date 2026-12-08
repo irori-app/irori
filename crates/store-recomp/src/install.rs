@@ -198,13 +198,6 @@ impl RecompStore {
             );
         }
 
-        let staging = base
-            .join(".recomp-download")
-            .join(irori_core::paths::sanitize(app));
-        tokio::fs::create_dir_all(&staging)
-            .await
-            .with_context(|| format!("creating {}", staging.display()))?;
-
         let needed = asset.size.saturating_mul(2);
         if needed > 0
             && let Some(free) = free_space(&base)
@@ -217,6 +210,13 @@ impl RecompStore {
                 util::format_bytes(free)
             );
         }
+
+        let staging = base
+            .join(".recomp-download")
+            .join(irori_core::paths::sanitize(app));
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .with_context(|| format!("creating {}", staging.display()))?;
 
         (ctx.step)("Downloading");
         let file_name = irori_core::paths::sanitize(
@@ -256,7 +256,7 @@ impl RecompStore {
             Vec::new(),
         );
         let settings = (self.settings)();
-        let finished = irori_depot::download(
+        let finished = match irori_depot::download(
             &irori_core::http::download_client(),
             irori_depot::Job {
                 root: &staging,
@@ -274,7 +274,18 @@ impl RecompStore {
             progress_sink(ctx),
             &ctx.cancel,
         )
-        .await?;
+        .await
+        {
+            Ok(finished) => finished,
+            Err(e) => {
+                if tokio::fs::remove_dir(&staging).await.is_ok()
+                    && let Some(parent) = staging.parent()
+                {
+                    let _ = tokio::fs::remove_dir(parent).await;
+                }
+                return Err(e);
+            }
+        };
         if finished == irori_depot::Finished::Cancelled {
             log_line(ctx, "download paused; partial file kept");
             return Ok(Outcome::Abort);
@@ -358,6 +369,9 @@ impl RecompStore {
         )
         .await?;
         let _ = tokio::fs::remove_dir_all(&staging).await;
+        if let Some(parent) = staging.parent() {
+            let _ = tokio::fs::remove_dir(parent).await;
+        }
         log_line(
             ctx,
             &format!("installed {title} in {}", install_dir.display()),

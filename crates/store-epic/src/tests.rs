@@ -733,3 +733,73 @@ async fn updatable_games_avoids_duplicate_full_refresh_and_rewrites() {
         "changed build version should refresh cached records"
     );
 }
+
+#[test]
+fn forget_export_removes_egl_item_and_egstore_without_user_reg() {
+    let tmp = tempfile::tempdir().unwrap();
+    let prefix = tmp.path().join("egl-prefix");
+    let manifests = egl_sync::linked_manifests_dir(&prefix);
+    std::fs::create_dir_all(&manifests).unwrap();
+    // Deliberately omit `user.reg` so `real_prefix` returns None and
+    // `forget_export` must fall back to `prefix` just like `egl_export`.
+    let guid = "ABCDEF1234567890ABCDEF1234567890";
+    let item = manifests.join(format!("{guid}.item"));
+    std::fs::write(&item, b"{}").unwrap();
+
+    let game_dir = tmp.path().join("Games/TestGame");
+    let egstore = irori_epic_api::egl::egstore_dir(&game_dir);
+    std::fs::create_dir_all(&egstore).unwrap();
+    std::fs::write(egstore.join(format!("{guid}.manifest")), b"m").unwrap();
+
+    let installed = state::InstalledGame {
+        app_name: "TestApp".into(),
+        install_path: game_dir.to_string_lossy().into_owned(),
+        egl_guid: guid.into(),
+        ..Default::default()
+    };
+    let settings = AppSettings::default();
+    egl_sync::forget_export(&prefix, &installed, true, &settings);
+
+    assert!(!item.exists(), "EGL .item record should be deleted");
+    assert!(!egstore.exists(), ".egstore directory should be deleted");
+}
+
+#[tokio::test]
+async fn uninstall_removes_egstore_and_empty_game_dir_when_egl_unlinked() {
+    let f = fixture().await;
+    f.store.init().await.unwrap();
+    f.store
+        .login(&format!(r#"{{"authorizationCode":"{CODE}"}}"#))
+        .await
+        .unwrap();
+    f.store.refresh(false).await.unwrap();
+    let outcome = f
+        .store
+        .install(APP, &InstallRequest::default(), OpContext::detached())
+        .await
+        .unwrap();
+    assert_eq!(outcome, Outcome::Done);
+
+    let installed = f.store.installed_entry(APP).unwrap();
+    assert!(installed.egl_guid.is_empty());
+    let dir = PathBuf::from(&installed.install_path);
+    let egstore = irori_epic_api::egl::egstore_dir(&dir);
+    std::fs::create_dir_all(&egstore).unwrap();
+    std::fs::write(egstore.join("orphan.manifest"), b"data").unwrap();
+
+    f.store
+        .uninstall(
+            APP,
+            RemoveArgs {
+                delete_files: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!egstore.exists(), ".egstore must be deleted on uninstall");
+    assert!(
+        !dir.exists(),
+        "empty install folder should be removed after deleting .egstore"
+    );
+}

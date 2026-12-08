@@ -59,6 +59,37 @@ pub fn read(path: &Path) -> Option<BuildRecord> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
+/// Returned when GOG offers no build or installer for the requested platform.
+#[derive(Debug)]
+pub(crate) struct NoPlatformBuild {
+    title: String,
+    platform: &'static str,
+}
+
+impl NoPlatformBuild {
+    pub(crate) fn new(title: String, platform: &'static str) -> Self {
+        Self { title, platform }
+    }
+}
+
+impl std::fmt::Display for NoPlatformBuild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "No {} build of {}", self.platform, self.title)
+    }
+}
+
+impl std::error::Error for NoPlatformBuild {}
+
+/// Preserve direct [`NoPlatformBuild`] errors without double-wrapping them in
+/// a generic install-info context.
+pub(crate) fn wrap_info_error(err: anyhow::Error, title: &str) -> anyhow::Error {
+    if err.is::<NoPlatformBuild>() {
+        err
+    } else {
+        err.context(format!("Could not get install information for {title}"))
+    }
+}
+
 /// Every build record in `dir`.
 pub fn read_all(dir: &Path) -> Vec<BuildRecord> {
     std::fs::read_dir(dir)

@@ -376,10 +376,6 @@ impl ItchStore {
                 install_dir.display()
             );
         }
-        let staging = self.staging_dir(app, &base);
-        tokio::fs::create_dir_all(&staging)
-            .await
-            .with_context(|| format!("creating {}", staging.display()))?;
         let api = self.api()?;
         let size = match upload.size {
             0 => probe_size(&api.download_location(upload.id, key.id).await?).await?,
@@ -396,6 +392,10 @@ impl ItchStore {
                 util::format_bytes(free)
             );
         }
+        let staging = self.staging_dir(app, &base);
+        tokio::fs::create_dir_all(&staging)
+            .await
+            .with_context(|| format!("creating {}", staging.display()))?;
 
         (ctx.step)("Downloading");
         let name = irori_core::paths::sanitize(
@@ -438,7 +438,7 @@ impl ItchStore {
             }
         }
         let settings = (self.settings)();
-        let finished = irori_depot::download(
+        let finished = match irori_depot::download(
             &irori_core::http::download_client(),
             irori_depot::Job {
                 root: &staging,
@@ -458,7 +458,14 @@ impl ItchStore {
             progress_sink(ctx),
             &ctx.cancel,
         )
-        .await?;
+        .await
+        {
+            Ok(finished) => finished,
+            Err(e) => {
+                prune_empty_staging(&staging).await;
+                return Err(e);
+            }
+        };
         if finished == irori_depot::Finished::Cancelled {
             log_line(ctx, "download paused; the partial file is kept");
             return Ok(Outcome::Abort);
@@ -528,6 +535,9 @@ impl ItchStore {
         })
         .await?;
         let _ = tokio::fs::remove_dir_all(&staging).await;
+        if let Some(parent) = staging.parent() {
+            let _ = tokio::fs::remove_dir(parent).await;
+        }
         log_line(
             ctx,
             &format!("installed {title} in {}", install_dir.display()),
@@ -677,6 +687,15 @@ impl ItchStore {
             }
         })
         .await;
+    }
+}
+
+/// Remove `staging` and its `.itch-download` parent when empty.
+async fn prune_empty_staging(staging: &Path) {
+    if tokio::fs::remove_dir(staging).await.is_ok()
+        && let Some(parent) = staging.parent()
+    {
+        let _ = tokio::fs::remove_dir(parent).await;
     }
 }
 

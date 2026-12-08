@@ -139,6 +139,17 @@ pub fn sources(linux: bool, session: &Session) -> Vec<Source> {
     }
 }
 
+/// Sources that can be attached silently at startup without opening a
+/// desktop permission dialog: existing portal bindings on Linux, plus an X11
+/// grab on pure X11 sessions.
+pub fn silent_sources(linux: bool, session: &Session) -> Vec<Source> {
+    match (linux, session.x11) {
+        (false, _) => Vec::new(),
+        (true, true) => vec![Source::Portal, Source::X11Grab],
+        (true, false) => vec![Source::Portal],
+    }
+}
+
 /// How the user's binding starts Irori: its argument list before the flag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program(pub Vec<String>);

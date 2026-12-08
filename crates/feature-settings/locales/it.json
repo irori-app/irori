@@ -1887,6 +1887,7 @@
   "settings.replay.codecs": "Codec: {codecs}",
   "settings.replay.copy_lines": "Copia",
   "settings.replay.shortcut_unavailable": "Tastiera: il tuo desktop non ha scorciatoie globali, quindi i tasti premuti in un gioco non arrivano a Irori. Usa il controller, l’area di notifica o la tavolozza dei comandi.",
+  "settings.replay.shortcut_screenshot_note": "Gli screenshot (Alt+F12) funzionano anche senza attivare il buffer di replay.",
   "settings.replay.memory": "Tenere {seconds} secondi occupa circa {size} MB di memoria mentre un gioco è in esecuzione.",
   "settings.replay.monitors": "Monitor: {monitors}",
   "settings.replay.clips_in": "Le clip vanno in {folder}, in una cartella per gioco.",

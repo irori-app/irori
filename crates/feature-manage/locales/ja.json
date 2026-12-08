@@ -321,6 +321,7 @@
   "manage.login.cancel": "キャンセル",
   "manage.login.submit": "ログイン",
   "manage.login.window.waiting": "開いたウィンドウでサインインしてください。{store} が確認するとすぐに Irori が完了します。",
+  "manage.login.window.itch_hint": "サインイン後、「Generate new API key」または既存のキーの「View」をクリックしてサインインを完了してください。",
   "manage.login.window.closed": "サインイン ウィンドウが閉じられました。",
   "manage.login.window.reopen": "サインイン ウィンドウを開く",
   "manage.login.use_browser": "代わりにブラウザーを使う",
