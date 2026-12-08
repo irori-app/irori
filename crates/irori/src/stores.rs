@@ -57,21 +57,29 @@ pub fn build(bus: EventBus, settings: SettingsFn) -> Vec<DynStore> {
             let _ = GOG.set(gog.clone());
             gog
         },
-        with_accounts(
-            irori_amazon::AmazonStore::new(bus.clone(), settings.clone()),
-            &bus,
-            &settings,
-            irori_amazon::AmazonStore::for_account,
-        ),
+        {
+            let amazon = with_accounts(
+                irori_amazon::AmazonStore::new(bus.clone(), settings.clone()),
+                &bus,
+                &settings,
+                irori_amazon::AmazonStore::for_account,
+            );
+            let _ = AMAZON.set(amazon.clone());
+            amazon
+        },
     ];
     // Always present so it can be turned on from its account card; it
     // shows nothing while `zoom_platform` is off.
-    stores.push(with_accounts(
-        irori_zoom::ZoomStore::new(bus.clone(), settings.clone()),
-        &bus,
-        &settings,
-        irori_zoom::ZoomStore::for_account,
-    ));
+    {
+        let zoom = with_accounts(
+            irori_zoom::ZoomStore::new(bus.clone(), settings.clone()),
+            &bus,
+            &settings,
+            irori_zoom::ZoomStore::for_account,
+        );
+        let _ = ZOOM.set(zoom.clone());
+        stores.push(zoom);
+    }
     // Always present so it can be turned on from its account card; it
     // shows nothing while `itch_io` is off.
     stores.push(with_accounts(
@@ -118,6 +126,14 @@ pub static EPIC: once_cell::sync::OnceCell<Arc<MultiAccountStore<irori_epic::Epi
 
 /// The concrete GOG store (private-branch passwords, REDmod).
 pub static GOG: once_cell::sync::OnceCell<Arc<MultiAccountStore<irori_gog::GogStore>>> =
+    once_cell::sync::OnceCell::new();
+
+/// The concrete Amazon Games store (Heroic auto-sync uses its main account).
+pub static AMAZON: once_cell::sync::OnceCell<Arc<MultiAccountStore<irori_amazon::AmazonStore>>> =
+    once_cell::sync::OnceCell::new();
+
+/// The concrete ZOOM Platform store (Heroic auto-sync uses its main account).
+pub static ZOOM: once_cell::sync::OnceCell<Arc<MultiAccountStore<irori_zoom::ZoomStore>>> =
     once_cell::sync::OnceCell::new();
 
 /// The concrete Xbox store (Linux): offline PC, Store browsing, social.

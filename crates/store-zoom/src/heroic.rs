@@ -7,6 +7,7 @@
 //! possibly with duplicates) and `store_cache/zoom_library.json`
 //! (`games: GameInfo[]`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -61,28 +62,7 @@ pub(crate) fn import_into(heroic: &Path, layout: &Layout) -> Result<()> {
             .context("saving the imported ZOOM login")?;
     }
 
-    let installed: Value = json_store::read(&store.join("installed.json"))
-        .ok()
-        .flatten()
-        .unwrap_or(Value::Null);
-    let entries: Vec<HeroicInstalled> = installed
-        .get("installed")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
-    if !entries.is_empty() {
-        let mut ours = records::load_installed(layout);
-        for e in entries {
-            if e.app_name.is_empty() || e.install_path.is_empty() {
-                continue;
-            }
-            // Later entries win: Heroic appends a new entry on every reinstall.
-            if ours.get(&e.app_name).is_some_and(|r| r.installed_at > 0) {
-                continue;
-            }
-            ours.insert(e.app_name.clone(), convert(e));
-        }
-        records::save_installed(layout, &ours)?;
-    }
+    merge_installs(heroic, layout, None)?;
 
     let cache_file = heroic.join("store_cache/zoom_library.json");
     if !layout.library_cache().exists() && cache_file.is_file() {
@@ -106,6 +86,175 @@ pub(crate) fn import_into(heroic: &Path, layout: &Layout) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Read Heroic's ZOOM `installed.json`, keeping the latest valid entry per app
+/// (Heroic appends a new entry on every reinstall).
+fn read_heroic_installed(heroic: &Path) -> BTreeMap<String, HeroicInstalled> {
+    let installed: Value = json_store::read(&heroic.join("zoom_store").join("installed.json"))
+        .ok()
+        .flatten()
+        .unwrap_or(Value::Null);
+    let entries: Vec<HeroicInstalled> = installed
+        .get("installed")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    let mut latest = BTreeMap::new();
+    for e in entries {
+        if e.app_name.is_empty() || e.install_path.is_empty() {
+            continue;
+        }
+        latest.insert(e.app_name.clone(), e);
+    }
+    latest
+}
+
+/// Add Heroic's ZOOM installs that Irori does not know yet, returning how many
+/// were added.
+///
+/// With `seen` (background sync), every install whose folder exists is noted
+/// in it, and only installs neither noted before nor already in Irori are
+/// added: a game the user took out of Irori is not brought back, and an
+/// install whose folder is gone is skipped until it is there.
+fn merge_installs(
+    heroic: &Path,
+    layout: &Layout,
+    mut seen: Option<&mut BTreeSet<String>>,
+) -> Result<usize> {
+    let latest = read_heroic_installed(heroic);
+    if latest.is_empty() {
+        return Ok(0);
+    }
+    let before_seen = seen.as_deref().cloned().unwrap_or_default();
+    let mut ours = records::load_installed(layout);
+    let mut added = 0;
+    for (app, e) in latest {
+        if let Some(seen) = seen.as_deref_mut() {
+            if !Path::new(&e.install_path).is_dir() {
+                continue;
+            }
+            seen.insert(app.clone());
+            if before_seen.contains(&app) || ours.contains_key(&app) {
+                continue;
+            }
+        } else if ours.get(&app).is_some_and(|r| r.installed_at > 0) {
+            continue;
+        }
+        ours.insert(app, convert(e));
+        added += 1;
+    }
+    if added > 0 || seen.is_none() {
+        records::save_installed(layout, &ours)?;
+    }
+    Ok(added)
+}
+
+/// Add the ZOOM installs Heroic lists that are new since the last sync (see
+/// [`merge_installs`]); the login and library are left alone.
+pub(crate) fn import_unseen_installs(
+    heroic: &Path,
+    layout: &Layout,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    if !heroic.join("zoom_store").is_dir() {
+        return Ok(0);
+    }
+    merge_installs(heroic, layout, Some(seen))
+}
+
+/// Background sync: add the ZOOM games installed with Heroic since the last
+/// read, noting them in `seen`. Returns how many were added.
+pub fn import_unseen_installs_from_heroic(
+    heroic_config_dir: &Path,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    import_unseen_installs(heroic_config_dir, &Layout::default(), seen)
+        .context("reading the ZOOM Platform installs from Heroic")
+}
+
+/// Read and convert unseen Heroic ZOOM installs whose folder exists, without
+/// writing Irori's `installed.json` yet so the live store can merge under its
+/// own lock.
+fn collect_unseen_installs(heroic: &Path, seen: &mut BTreeSet<String>) -> Vec<InstalledRecord> {
+    if !heroic.join("zoom_store").is_dir() {
+        return Vec::new();
+    }
+    let latest = read_heroic_installed(heroic);
+    if latest.is_empty() {
+        return Vec::new();
+    }
+    let before_seen = seen.clone();
+    let mut out = Vec::new();
+    for (app, e) in latest {
+        if !Path::new(&e.install_path).is_dir() {
+            continue;
+        }
+        seen.insert(app.clone());
+        if before_seen.contains(&app) {
+            continue;
+        }
+        out.push(convert(e));
+    }
+    out
+}
+
+impl crate::ZoomStore {
+    /// Background sync: add unseen Heroic ZOOM installs while holding the
+    /// store's state write lock (serialised with installs/uninstalls), and
+    /// refresh the library only if a newly imported game is missing from the
+    /// cached catalogue. No-op when ZOOM Platform is turned off in settings.
+    pub async fn sync_heroic_installs(
+        &self,
+        heroic_config_dir: &Path,
+        seen: &mut BTreeSet<String>,
+    ) -> Result<usize> {
+        use irori_core::{Event, Runner, Store as _};
+
+        if !self.enabled() {
+            return Ok(0);
+        }
+        let heroic = heroic_config_dir.to_path_buf();
+        let mut local_seen = std::mem::take(seen);
+        let (local_seen, candidates) = tokio::task::spawn_blocking(move || {
+            let candidates = collect_unseen_installs(&heroic, &mut local_seen);
+            (local_seen, candidates)
+        })
+        .await?;
+        *seen = local_seen;
+        if candidates.is_empty() {
+            return Ok(0);
+        }
+        let (added, needs_refresh) = {
+            let mut st = self.state.write();
+            let mut added = 0;
+            for rec in candidates {
+                if !st.installed.contains_key(&rec.app_name) {
+                    st.installed.insert(rec.app_name.clone(), rec);
+                    added += 1;
+                }
+            }
+            if added > 0 {
+                self.save_installed(&st)?;
+                Self::rebuild_all(&mut st);
+            }
+            let needs_refresh = added > 0
+                && st
+                    .installed
+                    .keys()
+                    .any(|id| !st.library.iter().any(|g| g.id == *id));
+            (added, needs_refresh)
+        };
+        if added > 0 {
+            self.bus.emit(Event::LibraryChanged(Runner::Zoom));
+            if needs_refresh
+                && self.is_logged_in()
+                && let Err(e) = self.refresh(false).await
+            {
+                tracing::warn!("refreshing ZOOM Platform after Heroic sync: {e:#}");
+            }
+        }
+        Ok(added)
+    }
 }
 
 fn relative_to(root: &Path, p: &str) -> String {
@@ -289,5 +438,140 @@ mod tests {
         };
         import_into(&d.path().join("nope"), &layout).unwrap();
         assert!(records::load_auth(&layout).is_none());
+    }
+
+    #[test]
+    fn syncs_only_new_installs_whose_folder_exists() {
+        let d = tempfile::tempdir().unwrap();
+        let heroic = d.path().join("heroic");
+        let store = heroic.join("zoom_store");
+        std::fs::create_dir_all(&store).unwrap();
+        let games = d.path().join("games");
+        for dir in ["A", "B"] {
+            std::fs::create_dir_all(games.join(dir)).unwrap();
+        }
+        let write_installed = |apps: &[(&str, &str)]| {
+            let list: Vec<Value> = apps
+                .iter()
+                .map(|(app, dir)| {
+                    serde_json::json!({
+                        "platform": "linux",
+                        "executable": games.join(dir).join("start.sh").to_string_lossy(),
+                        "install_path": games.join(dir).to_string_lossy(),
+                        "install_size": "10 MiB",
+                        "is_dlc": false,
+                        "version": "1.0",
+                        "appName": app
+                    })
+                })
+                .collect();
+            let file = serde_json::json!({ "installed": list });
+            std::fs::write(store.join("installed.json"), file.to_string()).unwrap();
+        };
+        write_installed(&[("1", "A"), ("9", "Gone")]);
+        let layout = Layout {
+            config_dir: d.path().join("irori/config"),
+            cache_dir: d.path().join("irori/cache"),
+        };
+        let mut seen = BTreeSet::new();
+
+        assert_eq!(
+            import_unseen_installs(&heroic, &layout, &mut seen).unwrap(),
+            1
+        );
+        assert!(records::load_installed(&layout).contains_key("1"));
+        assert_eq!(seen, BTreeSet::from(["1".to_string()]));
+
+        // Removed from Irori: not brought back. New Heroic install: added.
+        records::save_installed(&layout, &BTreeMap::new()).unwrap();
+        write_installed(&[("1", "A"), ("2", "B")]);
+        assert_eq!(
+            import_unseen_installs(&heroic, &layout, &mut seen).unwrap(),
+            1
+        );
+        let inst = records::load_installed(&layout);
+        assert!(!inst.contains_key("1"));
+        assert!(inst.contains_key("2"));
+        assert_eq!(
+            import_unseen_installs(&heroic, &layout, &mut seen).unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn zoom_store_sync_respects_enabled_and_updates_memory() {
+        use irori_core::{AppSettings, Event, EventBus, Runner, Store as _};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let d = tempfile::tempdir().unwrap();
+        let heroic = d.path().join("heroic");
+        std::fs::create_dir_all(heroic.join("zoom_store")).unwrap();
+        let game_dir = d.path().join("games/G1");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::write(
+            heroic.join("zoom_store/installed.json"),
+            serde_json::json!({
+                "installed": [{
+                    "platform": "linux",
+                    "executable": game_dir.join("run.sh").to_string_lossy(),
+                    "install_path": game_dir.to_string_lossy(),
+                    "install_size": "5 MiB",
+                    "version": "1.0",
+                    "appName": "7"
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let enabled = Arc::new(AtomicBool::new(false));
+        let flag = enabled.clone();
+        let settings: irori_core::SettingsFn = Arc::new(move || {
+            Arc::new(AppSettings {
+                zoom_platform: flag.load(Ordering::Relaxed),
+                ..Default::default()
+            })
+        });
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let store = crate::ZoomStore::with_options(
+            bus,
+            settings,
+            crate::ZoomOptions {
+                layout: Layout {
+                    config_dir: d.path().join("irori/config"),
+                    cache_dir: d.path().join("irori/cache"),
+                },
+                ..Default::default()
+            },
+        );
+        let mut seen = BTreeSet::new();
+
+        // Opt-in store off: does nothing and leaves `seen` untouched.
+        assert_eq!(
+            store
+                .sync_heroic_installs(&heroic, &mut seen)
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(seen.is_empty());
+
+        // Turn on ZOOM Platform: sync adds the install and updates in-memory view.
+        enabled.store(true, Ordering::Relaxed);
+        assert_eq!(
+            store
+                .sync_heroic_installs(&heroic, &mut seen)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(store.game("7").is_some_and(|g| g.is_installed));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Event::LibraryChanged(Runner::Zoom))
+        ));
+        assert!(rx.try_recv().is_err(), "emits LibraryChanged once");
     }
 }

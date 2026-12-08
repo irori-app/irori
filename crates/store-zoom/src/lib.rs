@@ -46,7 +46,7 @@ use crate::api::{DEFAULT_API_URL, LOGIN_URL, Unauthorized, ZoomApi, ZoomGame};
 use crate::install::Mode;
 use crate::records::{Auth, InstalledRecord, Layout, LibraryCache, PendingInstall};
 
-pub use heroic::import_from_heroic;
+pub use heroic::{import_from_heroic, import_unseen_installs_from_heroic};
 
 /// Max age of cached file listings used by update checks.
 const FILES_CACHE_SECS: u64 = 6 * 3600;
