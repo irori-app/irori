@@ -142,6 +142,32 @@ async fn downloads_skips_and_removes() {
     assert_eq!(server.requests().len(), before + 1);
 }
 
+/// Amazon lists empty files as whole objects with one 0-byte part: they are
+/// written in place, never fetched, and do not trip over a missing part file.
+#[tokio::test]
+async fn writes_empty_whole_files_without_fetching() {
+    let a = data(10, 3);
+    let server = file_server(vec![("a.bin", a.clone())]);
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("game");
+    let files = vec![
+        whole(&server, "a.bin", &a),
+        whole(&server, "mods/MOD BLACKLIST.txt", b""),
+    ];
+    assert_eq!(files[1].parts.len(), 1);
+
+    let res = run(&root, &files, &[], &opts()).await.unwrap();
+    assert_eq!(res, Finished::Done);
+    assert_eq!(std::fs::read(root.join("a.bin")).unwrap(), a);
+    let empty = root.join("mods/MOD BLACKLIST.txt");
+    assert_eq!(std::fs::metadata(&empty).unwrap().len(), 0);
+    assert!(!crate::path::part_path(&empty).exists());
+    assert!(
+        server.requests().iter().all(|r| r.path == "/f/a.bin"),
+        "empty files are not fetched"
+    );
+}
+
 #[tokio::test]
 async fn resumes_partial_files_with_ranges() {
     let a = data(100_000, 3);

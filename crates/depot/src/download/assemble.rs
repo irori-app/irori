@@ -91,7 +91,7 @@ impl Ctx {
         let mirrors = order.len().max(1) as u32;
         let (mut attempt, mut failures, mut corrupt) = (0, 0, 0);
         loop {
-            let result = if f.parts.is_empty() {
+            let result = if f.parts.is_empty() || self.known_empty(f) {
                 self.write_empty(f, &dest).await
             } else if f.is_stream() {
                 self.stream_file(f, &dest, &order, attempt).await
@@ -177,6 +177,13 @@ impl Ctx {
         }
     }
 
+    /// A 0-byte file whose content is known without fetching anything (Amazon
+    /// lists empty files as whole objects with one 0-byte part). With
+    /// `allow_unknown_size`, a 0-byte stream means "size unknown", not empty.
+    fn known_empty(&self, f: &FileEntry) -> bool {
+        f.size == 0 && !(self.allow_unknown_size && f.is_stream())
+    }
+
     async fn write_empty(&self, f: &FileEntry, dest: &Path) -> Result<(), Error> {
         if f.size != 0 {
             return Err(Error::Other(anyhow::anyhow!(
@@ -185,6 +192,11 @@ impl Ctx {
             )));
         }
         tokio::fs::File::create(dest).await?;
+        // Parts of an empty file hold no bytes, but other files may share
+        // their chunks: drop this file's claim on them.
+        for p in &f.parts {
+            self.cache.release(&p.chunk.key);
+        }
         Ok(())
     }
 
