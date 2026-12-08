@@ -86,7 +86,31 @@ Only `v*` tag builds access signing secrets (`MACOS_CERTIFICATE_P12`, `MACOS_CER
 
 ### Windows signing (SignPath)
 
-Create SignPath project `irori` with signing policy `release-signing` and artifact configurations `executables` (`irori.exe`, `irori-sign-in.exe`) and `installer` (`*-setup.exe`), then set secret `SIGNPATH_API_TOKEN` and variable `SIGNPATH_ORGANIZATION_ID`.
+[SignPath Foundation](https://signpath.org) signs open-source projects for free,
+and has accepted Irori. The code signing policy it requires is the website's
+`/code-signing/` page. To set it up:
+
+1. Create a SignPath account and accept the invitation to the OSS organization
+   first, and only then confirm the CI user's email address: the confirmation
+   can't go through before the invitation is accepted.
+2. Create a project with the slug `irori`, with this repository's GitHub
+   Actions as its trusted build system, and a signing policy `release-signing`.
+3. Add two artifact configurations, pasting the XML kept in this repository
+   (GitHub hands every artifact over as a zip, so both have a `<zip-file>` root):
+   - `executables`: `.signpath/artifact-configurations/executables.xml`, signs
+     `irori.exe` and `irori-sign-in.exe`;
+   - `installer`: `.signpath/artifact-configurations/installer.xml`, signs the
+     `Irori-*-windows*-setup.exe` of either architecture.
+
+   Both sign only files whose version details name the product `Irori`. When
+   one changes here, paste it into SignPath too; `packaging/test_signpath.py`
+   checks that they match what `release.yml` uploads.
+4. Set secret `SIGNPATH_API_TOKEN` and variable `SIGNPATH_ORGANIZATION_ID`.
+5. Until SignPath imports the production certificate, requests are signed with
+   its self-signed test certificate. The release stays a draft, so check the
+   Windows packages of the first signed release before publishing it (or delete
+   the draft), then ask SignPath to review the setup and order the production
+   certificate. Nothing in this repository changes when it arrives.
 
 ### `apt`, `dnf`, `zypper`, and `pacman` repositories (`packages.irori.app`)
 
