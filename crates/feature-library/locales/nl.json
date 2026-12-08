@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Ontbrekende {provider}-scores laden ({count} games)",
   "library.scores.load_banner_other_estimated": "Ontbrekende {provider}-scores laden ({count} games, ~{minutes} min)",
   "library.scores.load_button": "Scores laden",
-  "library.scores.loading_progress": "{provider}-scores laden ({fetched} / {total})"
+  "library.scores.loading_progress": "{provider}-scores laden ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefix gereed",
+  "library.sideload.prefix.hint": "Draagbare game zonder installatieprogramma? Maak eerst de Wine-prefix en gamemap aan.",
+  "library.sideload.prefix.create": "Prefix aanmaken",
+  "library.sideload.prefix.creating": "Wine-prefix aanmaken…",
+  "library.sideload.prefix.ready_title": "Wine-prefix gereed",
+  "library.sideload.prefix.ready_body": "Pak de gamebestanden uit of kopieer ze naar {folder} en klik daarna op Uitvoerbaar bestand zoeken.",
+  "library.sideload.prefix.open_folder": "Map openen",
+  "library.sideload.prefix.find_executable": "Uitvoerbaar bestand zoeken",
+  "library.sideload.prefix.finding_executable": "Map scannen…",
+  "library.sideload.prefix.found_executable": "{program} geselecteerd.",
+  "library.sideload.prefix.error_title_first": "Voer eerst een titel in zodat Irori de Wine-prefix en gamemap een naam kan geven.",
+  "library.sideload.prefix.error_create": "Kon de Wine-prefix niet aanmaken: {error}"
 }

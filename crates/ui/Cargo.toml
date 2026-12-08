@@ -67,8 +67,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The desktop portal's accent colour, with the features GPUI already builds ashpd with.
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+# The desktop portal's accent colour and file chooser, with the features GPUI already builds ashpd with.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser", "settings"] }
+url.workspace = true
 
 [target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
 raw-window-handle = "0.6"

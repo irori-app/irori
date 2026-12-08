@@ -16,6 +16,35 @@ use crate::Backend;
 use super::windows_elevate::run_windows_installer;
 
 impl Backend {
+    /// Create and initialize a Wine prefix ahead of launch (for example, from
+    /// Add game for a portable Windows game without an installer), along with
+    /// `<drive_c>/Games/<sanitized_title>` ready for game files.
+    pub async fn create_wine_prefix(
+        &self,
+        title: &str,
+        wine: Option<irori_core::WineInstallation>,
+        prefix: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<irori_runtime::CreatedPrefix> {
+        let app = self.settings.app();
+        let mut settings = app.game.clone();
+        if let Some(wine) = wine {
+            settings.wine_version = wine;
+        }
+        settings.wine_prefix = match prefix.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => irori_runtime::prefix::validate_prefix_path(raw)?
+                .to_string_lossy()
+                .into_owned(),
+            None => String::new(),
+        };
+        let mut ctx = irori_core::OpContext::detached();
+        ctx.cancel = cancel;
+        Box::pin(irori_runtime::create_wine_prefix(
+            &app, &settings, title, &ctx,
+        ))
+        .await
+    }
+
     /// Run a Windows program (or `winecfg`, `regedit`…) in the game's prefix.
     /// When the game is idle, tracks it in `self.running` with
     /// [`StatusKind::Playing`] and streams output to the game log so the game

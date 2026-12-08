@@ -61,7 +61,7 @@ pub use discovery::{DiscoveredWine, WineSource, recommended};
 pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
 pub use manager::{Release, ReleaseKind, available_releases};
-pub use prefix::WineContext;
+pub use prefix::{CreatedPrefix, WineContext, create_wine_prefix};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
 use env::HostEnv;

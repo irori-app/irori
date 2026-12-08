@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Hämta saknade {provider}-betyg ({count} spel)",
   "library.scores.load_banner_other_estimated": "Hämta saknade {provider}-betyg ({count} spel, ~{minutes} min)",
   "library.scores.load_button": "Hämta betyg",
-  "library.scores.loading_progress": "Hämtar {provider}-betyg ({fetched} / {total})"
+  "library.scores.loading_progress": "Hämtar {provider}-betyg ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefix klart",
+  "library.sideload.prefix.hint": "Portabelt spel utan installationsprogram? Skapa dess Wine-prefix och spelmapp först.",
+  "library.sideload.prefix.create": "Skapa prefix",
+  "library.sideload.prefix.creating": "Skapar Wine-prefix…",
+  "library.sideload.prefix.ready_title": "Wine-prefix är klart",
+  "library.sideload.prefix.ready_body": "Packa upp eller kopiera spelfilerna till {folder} och klicka sedan på Hitta körbar fil.",
+  "library.sideload.prefix.open_folder": "Öppna mapp",
+  "library.sideload.prefix.find_executable": "Hitta körbar fil",
+  "library.sideload.prefix.finding_executable": "Skannar mapp…",
+  "library.sideload.prefix.found_executable": "Valde {program}.",
+  "library.sideload.prefix.error_title_first": "Ange en titel först så att Irori kan namnge Wine-prefixet och spelmappen.",
+  "library.sideload.prefix.error_create": "Kunde inte skapa Wine-prefixet: {error}"
 }

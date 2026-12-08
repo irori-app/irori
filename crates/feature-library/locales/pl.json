@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Wczytaj brakujące oceny {provider} ({count} gier)",
   "library.scores.load_banner_other_estimated": "Wczytaj brakujące oceny {provider} ({count} gier, ~{minutes} min)",
   "library.scores.load_button": "Wczytaj oceny",
-  "library.scores.loading_progress": "Wczytywanie ocen {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Wczytywanie ocen {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Prefiks gotowy",
+  "library.sideload.prefix.hint": "Przenośna gra bez instalatora? Najpierw utwórz jej prefiks Wine i folder gry.",
+  "library.sideload.prefix.create": "Utwórz prefiks",
+  "library.sideload.prefix.creating": "Tworzenie prefiksu Wine…",
+  "library.sideload.prefix.ready_title": "Prefiks Wine jest gotowy",
+  "library.sideload.prefix.ready_body": "Rozpakuj lub skopiuj pliki gry do {folder}, a następnie kliknij Znajdź plik wykonywalny.",
+  "library.sideload.prefix.open_folder": "Otwórz folder",
+  "library.sideload.prefix.find_executable": "Znajdź plik wykonywalny",
+  "library.sideload.prefix.finding_executable": "Skanowanie folderu…",
+  "library.sideload.prefix.found_executable": "Wybrano: {program}.",
+  "library.sideload.prefix.error_title_first": "Najpierw wpisz tytuł, aby Irori mógł nazwać prefiks Wine i folder gry.",
+  "library.sideload.prefix.error_create": "Nie udało się utworzyć prefiksu Wine: {error}"
 }

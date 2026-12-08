@@ -2872,6 +2872,112 @@ fn sideload_dialog_renders_split_preview_and_collapsible_sections(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn sideload_dialog_create_prefix_renders_followup_actions_and_freezes_prefix_on_rename(
+    cx: &mut TestAppContext,
+) {
+    if irori_core::HostPlatform::current() == irori_core::HostPlatform::Windows {
+        return;
+    }
+    let _backend = start(cx);
+    let (window, dialog) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(960.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| SideloadDialog::with_app(None, None, window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Portable Quest", window, cx);
+            d.toggle_compat_for_test(true, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+
+    // Before creation, Compatibility -> Prefix exposes the Create prefix button.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("sideload-create-prefix").is_some(),
+            "Compatibility -> Prefix section must render the Create prefix button"
+        );
+        assert!(vcx.debug_bounds("sideload-prefix-ready").is_none());
+    }
+
+    // Applying a created prefix switches to the 1-click Open folder and Find executable actions.
+    let root = std::env::temp_dir().join(format!("irori-prefix-ui-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let prefix = root.join("Prefixes/Portable Quest");
+    let drive_c = prefix.join("drive_c");
+    let games_dir = drive_c.join("Games/Portable Quest");
+    std::fs::create_dir_all(&games_dir).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(root);
+    let created = irori_runtime::CreatedPrefix {
+        prefix: prefix.clone(),
+        drive_c,
+        games_dir,
+        newly_initialized: true,
+    };
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| d.apply_created_prefix(created, window, cx));
+    })
+    .unwrap();
+    draw(cx);
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("sideload-prefix-ready").is_some());
+        assert!(vcx.debug_bounds("sideload-prefix-open-folder").is_some());
+        assert!(vcx.debug_bounds("sideload-prefix-find-exe").is_some());
+    }
+
+    // Renaming the title before saving must keep the frozen created prefix unchanged.
+    cx.update_window(window, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.set_title_for_test("Portable Quest Remastered", window, cx);
+        });
+    })
+    .unwrap();
+    draw(cx);
+
+    cx.update(|cx| {
+        let d = dialog.read(cx);
+        let setup = d
+            .wine_setup_for_test(cx)
+            .expect("Windows sideload app should have wine setup");
+        assert_eq!(setup.prefix, prefix.to_string_lossy());
+        assert_eq!(
+            d.created_prefix_for_test().map(|c| c.prefix.as_path()),
+            Some(prefix.as_path())
+        );
+    });
+}
+
+#[gpui_kit::test]
 fn sideload_dialog_steam_art_miss_flashes_find_online_and_opens_web_first(cx: &mut TestAppContext) {
     use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtSource};
     use gpui_kit::component::WindowExt as _;

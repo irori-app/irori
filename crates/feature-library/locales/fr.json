@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Charger les notes {provider} manquantes ({count} jeux)",
   "library.scores.load_banner_other_estimated": "Charger les notes {provider} manquantes ({count} jeux, ~{minutes} min)",
   "library.scores.load_button": "Charger les notes",
-  "library.scores.loading_progress": "Chargement des notes {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Chargement des notes {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Préfixe prêt",
+  "library.sideload.prefix.hint": "Jeu portable sans programme d'installation ? Créez d'abord son préfixe Wine et son dossier de jeu.",
+  "library.sideload.prefix.create": "Créer le préfixe",
+  "library.sideload.prefix.creating": "Création du préfixe Wine…",
+  "library.sideload.prefix.ready_title": "Préfixe Wine prêt",
+  "library.sideload.prefix.ready_body": "Extrayez ou copiez les fichiers du jeu dans {folder}, puis cliquez sur Trouver l'exécutable.",
+  "library.sideload.prefix.open_folder": "Ouvrir le dossier",
+  "library.sideload.prefix.find_executable": "Trouver l'exécutable",
+  "library.sideload.prefix.finding_executable": "Analyse du dossier…",
+  "library.sideload.prefix.found_executable": "{program} sélectionné.",
+  "library.sideload.prefix.error_title_first": "Saisissez d'abord un titre afin qu'Irori puisse nommer le préfixe Wine et le dossier du jeu.",
+  "library.sideload.prefix.error_create": "Impossible de créer le préfixe Wine : {error}"
 }

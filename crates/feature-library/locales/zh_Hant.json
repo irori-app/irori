@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "載入缺少的 {provider} 評分 ({count} 款遊戲)",
   "library.scores.load_banner_other_estimated": "載入缺少的 {provider} 評分 ({count} 款遊戲，約 {minutes} 分鐘)",
   "library.scores.load_button": "載入評分",
-  "library.scores.loading_progress": "正在載入 {provider} 評分 ({fetched} / {total})"
+  "library.scores.loading_progress": "正在載入 {provider} 評分 ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "前綴已就緒",
+  "library.sideload.prefix.hint": "沒有安裝程式的可攜式遊戲？請先建立它的 Wine 前綴與遊戲資料夾。",
+  "library.sideload.prefix.create": "建立前綴",
+  "library.sideload.prefix.creating": "正在建立 Wine 前綴…",
+  "library.sideload.prefix.ready_title": "Wine 前綴已就緒",
+  "library.sideload.prefix.ready_body": "將遊戲檔案解壓縮或複製到 {folder}，然後按一下「尋找執行檔」。",
+  "library.sideload.prefix.open_folder": "開啟資料夾",
+  "library.sideload.prefix.find_executable": "尋找執行檔",
+  "library.sideload.prefix.finding_executable": "正在掃描資料夾…",
+  "library.sideload.prefix.found_executable": "已選取 {program}。",
+  "library.sideload.prefix.error_title_first": "請先輸入標題，讓 Irori 能夠命名 Wine 前綴與遊戲資料夾。",
+  "library.sideload.prefix.error_create": "無法建立 Wine 前綴：{error}"
 }

@@ -1395,5 +1395,17 @@
   "library.scores.load_banner_other": "Завантажити відсутні оцінки {provider} ({count} ігор)",
   "library.scores.load_banner_other_estimated": "Завантажити відсутні оцінки {provider} ({count} ігор, ~{minutes} хв)",
   "library.scores.load_button": "Завантажити оцінки",
-  "library.scores.loading_progress": "Завантаження оцінок {provider} ({fetched} / {total})"
+  "library.scores.loading_progress": "Завантаження оцінок {provider} ({fetched} / {total})",
+  "library.sideload.compat_prefix_ready": "Префікс готовий",
+  "library.sideload.prefix.hint": "Портативна гра без інсталятора? Спочатку створіть її префікс Wine і теку гри.",
+  "library.sideload.prefix.create": "Створити префікс",
+  "library.sideload.prefix.creating": "Створення префікса Wine…",
+  "library.sideload.prefix.ready_title": "Префікс Wine готовий",
+  "library.sideload.prefix.ready_body": "Розпакуйте або скопіюйте файли гри до {folder}, а потім натисніть «Знайти виконуваний файл».",
+  "library.sideload.prefix.open_folder": "Відкрити теку",
+  "library.sideload.prefix.find_executable": "Знайти виконуваний файл",
+  "library.sideload.prefix.finding_executable": "Сканування теки…",
+  "library.sideload.prefix.found_executable": "Вибрано: {program}.",
+  "library.sideload.prefix.error_title_first": "Спочатку введіть назву, щоб Irori міг назвати префікс Wine і теку гри.",
+  "library.sideload.prefix.error_create": "Не вдалося створити префікс Wine: {error}"
 }
