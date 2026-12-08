@@ -589,6 +589,25 @@ pub fn set_working_offline(offline: bool, cx: &mut App) {
     drop(b.spawn_blocking(move || setter.set_working_offline(offline)));
 }
 
+/// Whether Viewer mode is active (`iroriUi.viewerMode`), hiding launch,
+/// install, update, repair, uninstall, and shortcut actions across the UI.
+pub fn viewer_mode(cx: &App) -> bool {
+    models(cx).settings.read(cx).app.ui.viewer_mode
+}
+
+/// Turn Viewer mode on or off. Writing the setting is a file write, so it
+/// runs off the UI thread.
+pub fn set_viewer_mode(enabled: bool, cx: &mut App) {
+    let b = backend(cx);
+    let setter = b.clone();
+    // Detached: the settings event tells every view once it is written.
+    drop(b.spawn_blocking(move || {
+        setter
+            .settings
+            .update_app(|app| app.ui.viewer_mode = enabled)
+    }));
+}
+
 /// Mark the library as refreshing while `refresh_all` runs.
 pub fn refresh_library(full: bool, cx: &mut App) {
     let m = models(cx).library.clone();

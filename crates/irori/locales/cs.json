@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Přidat token GitHub…",
   "shell.notice.retry_unlock": "Zkusit odemknout znovu",
   "shell.notice.logins_unlocked": "Uložená přihlášení odemčena",
-  "shell.notice.logins_unlocked_message": "Vaše účty obchodů byly znovu načteny."
+  "shell.notice.logins_unlocked_message": "Vaše účty obchodů byly znovu načteny.",
+  "shell.viewer_mode": "Režim prohlížení",
+  "shell.viewer_mode.tooltip": "Režim prohlížení je zapnutý. Akce spouštění a instalace jsou skryté. Kliknutím režim prohlížení ukončíte.",
+  "shell.viewer_mode.blocked_title": "Režim prohlížení je zapnutý",
+  "shell.viewer_mode.blocked_body": "Spouštění a instalace her jsou v režimu prohlížení zakázány.",
+  "shell.viewer_mode.exit_action": "Ukončit režim prohlížení",
+  "shell.palette.viewer_mode_on": "Zapnout režim prohlížení",
+  "shell.palette.viewer_mode_off": "Ukončit režim prohlížení",
+  "shell.palette.viewer_mode_keywords": "režim prohlížení jen pro čtení procházet skrýt hrát spustit instalovat katalog viewer mode"
 }

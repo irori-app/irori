@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Générer un jeton sur GitHub",
   "settings.github.test_token": "Tester le jeton",
   "settings.github.clear": "Effacer",
-  "settings.github.test_ok": "{remaining} / {limit} restantes"
+  "settings.github.test_ok": "{remaining} / {limit} restantes",
+  "settings.field.ui_viewer_mode.label": "Mode consultation",
+  "settings.field.ui_viewer_mode.help": "Masque les actions Jouer, Installer, Mettre à jour, Réparer, Désinstaller et les raccourcis dans tout Irori afin de parcourir et organiser votre bibliothèque sans lancer de jeux.",
+  "settings.field.ui_viewer_mode.tip": "Activez ce mode pour utiliser Irori comme catalogue et navigateur de bibliothèque sur n'importe quel appareil. Cliquez sur le badge Mode consultation dans la barre de titre ou utilisez la palette de commandes pour le quitter à tout moment."
 }

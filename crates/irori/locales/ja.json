@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "GitHub トークンを追加…",
   "shell.notice.retry_unlock": "ロック解除を再試行",
   "shell.notice.logins_unlocked": "保存されたログインのロックを解除しました",
-  "shell.notice.logins_unlocked_message": "ストアアカウントを再読み込みしました。"
+  "shell.notice.logins_unlocked_message": "ストアアカウントを再読み込みしました。",
+  "shell.viewer_mode": "閲覧モード",
+  "shell.viewer_mode.tooltip": "閲覧モードがオンです。起動およびインストール操作は非表示になっています。クリックして終了します。",
+  "shell.viewer_mode.blocked_title": "閲覧モードがオンです",
+  "shell.viewer_mode.blocked_body": "閲覧モードが有効な間は、ゲームの起動とインストールは無効になります。",
+  "shell.viewer_mode.exit_action": "閲覧モードを終了",
+  "shell.palette.viewer_mode_on": "閲覧モードをオンにする",
+  "shell.palette.viewer_mode_off": "閲覧モードを終了",
+  "shell.palette.viewer_mode_keywords": "閲覧モード 読み取り専用 ブラウズ 非表示 プレイ 起動 インストール カタログ viewer mode"
 }

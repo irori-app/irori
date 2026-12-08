@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "新增 GitHub 權杖…",
   "shell.notice.retry_unlock": "重試解鎖",
   "shell.notice.logins_unlocked": "已解鎖儲存的登入資訊",
-  "shell.notice.logins_unlocked_message": "已重新載入您的商店帳號。"
+  "shell.notice.logins_unlocked_message": "已重新載入您的商店帳號。",
+  "shell.viewer_mode": "檢視模式",
+  "shell.viewer_mode.tooltip": "檢視模式已開啟。啟動與安裝動作已隱藏。按一下即可退出檢視模式。",
+  "shell.viewer_mode.blocked_title": "檢視模式已開啟",
+  "shell.viewer_mode.blocked_body": "檢視模式啟用期間已停用遊戲啟動與安裝。",
+  "shell.viewer_mode.exit_action": "退出檢視模式",
+  "shell.palette.viewer_mode_on": "開啟檢視模式",
+  "shell.palette.viewer_mode_off": "退出檢視模式",
+  "shell.palette.viewer_mode_keywords": "檢視模式 唯讀 瀏覽 隱藏 遊玩 啟動 安裝 展示 viewer mode"
 }

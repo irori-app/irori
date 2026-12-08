@@ -5615,3 +5615,81 @@ fn sideload_dialog_syncs_artwork_bidirectionally_with_userdata_overrides(cx: &mu
         Some("/local/override-logo.png")
     );
 }
+
+#[gpui_kit::test]
+fn viewer_mode_hides_card_play_and_space_opens_game_page(cx: &mut TestAppContext) {
+    let _backend = start(cx);
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1280.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    draw(cx);
+
+    // Focus the grid and move to Celeste (`gog:2`, installed).
+    cx.update_window(window, |_, window, cx| {
+        let grid = view.read(cx).grid_focus_handle();
+        grid.focus(window, cx);
+    })
+    .unwrap();
+    draw(cx);
+    cx.simulate_keystrokes(window, "down right");
+    draw(cx);
+    let celeste = GameId::new(Runner::Gog, "2");
+    assert_eq!(
+        cx.read(|cx| view.read(cx).focused_game().cloned()),
+        Some(celeste.clone())
+    );
+
+    // Outside Viewer mode, the focused installed card shows its Play primary CTA.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("tile-primary:gog:2").is_some(),
+            "Play button should render on focused installed card outside Viewer mode"
+        );
+    }
+
+    // Turn on Viewer mode: the Play button disappears immediately.
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).ui.viewer_mode = true;
+            cx.notify();
+        });
+    });
+    draw(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("tile-primary:gog:2").is_none(),
+            "Play button must be hidden on card in Viewer mode"
+        );
+    }
+
+    // Pressing Space on the focused game in Viewer mode opens the Game Page instead of launching.
+    cx.simulate_keystrokes(window, "space");
+    draw(cx);
+    assert_eq!(
+        cx.read(|cx| irori_ui::nav::navigator(cx).read(cx).current().clone()),
+        irori_ui::Route::Game(celeste)
+    );
+}

@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Adaugă token GitHub…",
   "shell.notice.retry_unlock": "Reîncearcă deblocarea",
   "shell.notice.logins_unlocked": "Autentificările salvate au fost deblocate",
-  "shell.notice.logins_unlocked_message": "Conturile tale de magazine au fost reîncărcate."
+  "shell.notice.logins_unlocked_message": "Conturile tale de magazine au fost reîncărcate.",
+  "shell.viewer_mode": "Mod vizualizare",
+  "shell.viewer_mode.tooltip": "Modul vizualizare este activ. Acțiunile de lansare și instalare sunt ascunse. Apasă pentru a ieși.",
+  "shell.viewer_mode.blocked_title": "Modul vizualizare este activ",
+  "shell.viewer_mode.blocked_body": "Lansarea și instalarea jocurilor sunt dezactivate cât timp modul vizualizare este activ.",
+  "shell.viewer_mode.exit_action": "Ieși din modul vizualizare",
+  "shell.palette.viewer_mode_on": "Activează modul vizualizare",
+  "shell.palette.viewer_mode_off": "Ieși din modul vizualizare",
+  "shell.palette.viewer_mode_keywords": "mod vizualizare doar citire răsfoiește ascunde joacă lansează instalează catalog viewer mode"
 }

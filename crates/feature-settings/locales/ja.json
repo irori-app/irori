@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "GitHub でトークンを生成",
   "settings.github.test_token": "トークンをテスト",
   "settings.github.clear": "クリア",
-  "settings.github.test_ok": "残り {remaining} / {limit}"
+  "settings.github.test_ok": "残り {remaining} / {limit}",
+  "settings.field.ui_viewer_mode.label": "閲覧モード",
+  "settings.field.ui_viewer_mode.help": "Irori 全体でプレイ・インストール・更新・修復・アンインストール・ショートカット操作を非表示にし、ゲームを起動せずにライブラリを閲覧・整理できるようにします。",
+  "settings.field.ui_viewer_mode.tip": "任意のマシンで Irori をカタログおよびライブラリブラウザーとして使う場合にオンにします。タイトルバーの閲覧モードバッジをクリックするかコマンドパレットからいつでも終了できます。"
 }

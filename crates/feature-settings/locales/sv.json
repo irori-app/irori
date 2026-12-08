@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Skapa token på GitHub",
   "settings.github.test_token": "Testa token",
   "settings.github.clear": "Rensa",
-  "settings.github.test_ok": "{remaining} / {limit} kvar"
+  "settings.github.test_ok": "{remaining} / {limit} kvar",
+  "settings.field.ui_viewer_mode.label": "Visningsläge",
+  "settings.field.ui_viewer_mode.help": "Döljer Spela, Installera, Uppdatera, Reparera, Avinstallera och genvägsåtgärder i hela Irori så att du kan bläddra och organisera ditt bibliotek utan att starta spel.",
+  "settings.field.ui_viewer_mode.tip": "Slå på för att använda Irori som katalog och biblioteksbläddrare på valfri dator. Klicka på Visningsläge-brickan i namnlisten eller använd kommandopaletten för att avsluta när som helst."
 }

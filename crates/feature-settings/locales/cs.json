@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Vygenerovat token na GitHubu",
   "settings.github.test_token": "Otestovat token",
   "settings.github.clear": "Vymazat",
-  "settings.github.test_ok": "Zbývá {remaining} / {limit}"
+  "settings.github.test_ok": "Zbývá {remaining} / {limit}",
+  "settings.field.ui_viewer_mode.label": "Režim prohlížení",
+  "settings.field.ui_viewer_mode.help": "Skryje akce Hrát, Instalovat, Aktualizovat, Opravit, Odinstalovat a zástupce v celém Irori, abyste mohli procházet a organizovat knihovnu bez spouštění her.",
+  "settings.field.ui_viewer_mode.tip": "Zapněte, chcete-li používat Irori jako katalog a prohlížeč knihovny na libovolném zařízení. Režim prohlížení můžete kdykoli ukončit kliknutím na štítek v záhlaví nebo přes paletu příkazů."
 }

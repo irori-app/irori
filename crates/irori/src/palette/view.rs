@@ -293,6 +293,7 @@ fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
             };
             let kind = models(cx).statuses.read(cx).kind(id);
             let title = game.title.as_str();
+            let viewer_mode = irori_ui::models::viewer_mode(cx);
             let mut rows = Vec::new();
             match kind {
                 Some(StatusKind::Playing) => rows.push(Row::command(
@@ -303,7 +304,7 @@ fn random_rows(level: &Level, cx: &mut App) -> Vec<Row> {
                     PaletteTarget::BackToGame(id.clone()),
                 )),
                 Some(kind) if kind.is_busy() => {}
-                _ if game.is_installed => rows.push(Row::command(
+                _ if game.is_installed && !viewer_mode => rows.push(Row::command(
                     Entry::new()
                         .label(t_args("shell.palette.play", &[("title", title)]))
                         .icon(IconName::Play)
@@ -377,23 +378,28 @@ fn game_facts(game: &GameInfo, cx: &mut App) -> super::game::GameFacts {
     let actions = irori_ui::user_actions::list(&id, cx);
     let syncable = irori_game::offers_sync(game, cx);
     let kind = models(cx).statuses.read(cx).kind(&id);
-    let copies = irori_ui::copies::labelled(&id, cx)
-        .into_iter()
-        .filter(|(copy, _)| copy.id() != id)
-        .filter_map(|(copy, label)| {
-            let busy = models(cx)
-                .statuses
-                .read(cx)
-                .kind(&copy.id())
-                .is_some_and(irori_core::StatusKind::is_busy);
-            let action = irori_ui::copies::copy_action(&copy, busy)?;
-            Some(super::game::CopyRow {
-                id: copy.id(),
-                label: irori_ui::copies::action_label(action, &label),
-                action,
+    let viewer_mode = irori_ui::models::viewer_mode(cx);
+    let copies = if viewer_mode {
+        Vec::new()
+    } else {
+        irori_ui::copies::labelled(&id, cx)
+            .into_iter()
+            .filter(|(copy, _)| copy.id() != id)
+            .filter_map(|(copy, label)| {
+                let busy = models(cx)
+                    .statuses
+                    .read(cx)
+                    .kind(&copy.id())
+                    .is_some_and(irori_core::StatusKind::is_busy);
+                let action = irori_ui::copies::copy_action(&copy, busy)?;
+                Some(super::game::CopyRow {
+                    id: copy.id(),
+                    label: irori_ui::copies::action_label(action, &label),
+                    action,
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
     let library = models(cx).library.read(cx);
     super::game::GameFacts {
         kind,
@@ -541,12 +547,16 @@ impl PaletteView {
     }
 
     /// Build a game row for `g`.
-    fn make_game_row(&self, g: Arc<GameInfo>, kind: Option<StatusKind>) -> Row {
+    fn make_game_row(&self, g: Arc<GameInfo>, kind: Option<StatusKind>, viewer_mode: bool) -> Row {
         let id = g.id();
         let detail = format!("{} · {}", g.runner().short_name(), state_label(&g, kind));
-        let target = match self.host {
-            Host::Dialog => PaletteTarget::Open(id),
-            Host::Window => play_or_resume_target(&g, kind),
+        let target = if viewer_mode {
+            PaletteTarget::Open(id)
+        } else {
+            match self.host {
+                Host::Dialog => PaletteTarget::Open(id),
+                Host::Window => play_or_resume_target(&g, kind),
+            }
         };
         Row {
             entry: Entry::new()
@@ -566,13 +576,14 @@ impl PaletteView {
     /// The top recently played games as rows.
     fn recent_game_rows(&mut self, cx: &App) -> Vec<Row> {
         let recent = crate::sidebar::recent_games(cx);
+        let viewer_mode = irori_ui::models::viewer_mode(cx);
         self.revision = models(cx).library.read(cx).snapshot.revision;
         let statuses = models(cx).statuses.read(cx);
         recent
             .into_iter()
             .map(|g| {
                 let kind = statuses.kind(&g.id());
-                self.make_game_row(g, kind)
+                self.make_game_row(g, kind, viewer_mode)
             })
             .collect()
     }
@@ -751,9 +762,11 @@ impl PaletteView {
                 self.level = Level::Root;
                 return self.rebuild(cx);
             };
+            let viewer_mode = irori_ui::models::viewer_mode(cx);
             let facts = game_facts(&game, cx);
             let rows: Vec<Row> = super::game::level_rows(&game, &facts)
                 .into_iter()
+                .filter(|(_, target)| !viewer_mode || super::viewer::allowed_in_viewer_mode(target))
                 .filter(|(entry, _)| entry.matches_text(&raw_query))
                 .map(|(entry, target)| Row {
                     about: Some(game.clone()),
@@ -799,8 +812,9 @@ impl PaletteView {
         let mut game_rows: Vec<(i64, Row)> = Vec::new();
         let mut command_rows: Vec<(i64, Row)> = Vec::new();
 
+        let viewer_mode = irori_ui::models::viewer_mode(cx);
         // Explicit `play <game>` / `jogar <game>` puts direct Play rows first.
-        if parsed.scope == ScopeFilter::PlayIntent {
+        if parsed.scope == ScopeFilter::PlayIntent && !viewer_mode {
             let statuses = models(cx).statuses.read(cx);
             for (score, g) in scored_games.iter().filter(|(_, g)| g.is_installed).take(4) {
                 let kind = statuses.kind(&g.id());
@@ -856,7 +870,7 @@ impl PaletteView {
             let statuses = models(cx).statuses.read(cx);
             for (score, g) in &scored_games {
                 let kind = statuses.kind(&g.id());
-                game_rows.push((*score, self.make_game_row(g.clone(), kind)));
+                game_rows.push((*score, self.make_game_row(g.clone(), kind, viewer_mode)));
             }
         }
 

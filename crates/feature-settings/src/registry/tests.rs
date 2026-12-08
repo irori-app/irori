@@ -551,6 +551,7 @@ fn appearance_deduplication_and_relocations() {
     assert_eq!(crate::layout::subtab_of(middle), Some("window"));
 
     for path in [
+        "iroriUi.viewerMode",
         "iroriUi.groupCopies",
         "iroriUi.showAgeRatings",
         "iroriUi.ageRatingBoard",

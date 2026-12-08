@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Gerar token no GitHub",
   "settings.github.test_token": "Testar token",
   "settings.github.clear": "Limpar",
-  "settings.github.test_ok": "{remaining} / {limit} restantes"
+  "settings.github.test_ok": "{remaining} / {limit} restantes",
+  "settings.field.ui_viewer_mode.label": "Modo visualizador",
+  "settings.field.ui_viewer_mode.help": "Oculta as ações Jogar, Instalar, Atualizar, Reparar, Desinstalar e atalhos em todo o Irori para que você possa navegar e organizar sua biblioteca sem iniciar jogos.",
+  "settings.field.ui_viewer_mode.tip": "Ative para usar o Irori como catálogo e navegador de biblioteca em qualquer máquina. Clique na pílula Modo visualizador na barra de título ou use a paleta de comandos para sair a qualquer momento."
 }

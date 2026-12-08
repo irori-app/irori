@@ -534,14 +534,13 @@ impl LibraryView {
         if self.selection.is_active() {
             self.selection.toggle(&id);
             cx.notify();
-            return;
-        }
-        let Some(game) = self.game(&id, cx) else {
-            return;
-        };
-        let state = self.state_for(&game, false, cx);
-        if let Some(cmd) = commands::primary(&state) {
-            self.run_command(&id, cmd, window, cx);
+        } else if irori_ui::models::viewer_mode(cx) {
+            navigate(Route::Game(id), cx);
+        } else if let Some(game) = self.game(&id, cx) {
+            let state = self.state_for(&game, false, cx);
+            if let Some(cmd) = commands::primary(&state) {
+                self.run_command(&id, cmd, window, cx);
+            }
         }
     }
 

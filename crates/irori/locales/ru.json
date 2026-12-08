@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Добавить токен GitHub…",
   "shell.notice.retry_unlock": "Повторить разблокировку",
   "shell.notice.logins_unlocked": "Сохранённые входы разблокированы",
-  "shell.notice.logins_unlocked_message": "Ваши аккаунты магазинов были перезагружены."
+  "shell.notice.logins_unlocked_message": "Ваши аккаунты магазинов были перезагружены.",
+  "shell.viewer_mode": "Режим просмотра",
+  "shell.viewer_mode.tooltip": "Режим просмотра включён. Действия запуска и установки скрыты. Нажмите, чтобы выйти.",
+  "shell.viewer_mode.blocked_title": "Режим просмотра включён",
+  "shell.viewer_mode.blocked_body": "Запуск и установка игр отключены, пока активен режим просмотра.",
+  "shell.viewer_mode.exit_action": "Выйти из режима просмотра",
+  "shell.palette.viewer_mode_on": "Включить режим просмотра",
+  "shell.palette.viewer_mode_off": "Выйти из режима просмотра",
+  "shell.palette.viewer_mode_keywords": "режим просмотра только чтение обзор скрыть играть запуск установка каталог viewer mode"
 }

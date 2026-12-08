@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "GitHub에서 토큰 생성",
   "settings.github.test_token": "토큰 테스트",
   "settings.github.clear": "지우기",
-  "settings.github.test_ok": "{remaining} / {limit} 남음"
+  "settings.github.test_ok": "{remaining} / {limit} 남음",
+  "settings.field.ui_viewer_mode.label": "뷰어 모드",
+  "settings.field.ui_viewer_mode.help": "Irori 전반에서 플레이, 설치, 업데이트, 복구, 제거 및 바로가기 작업을 숨겨 게임을 실행하지 않고 라이브러리를 탐색하고 정리할 수 있습니다.",
+  "settings.field.ui_viewer_mode.tip": "어떤 기기에서든 Irori를 카탈로그 및 라이브러리 브라우저로 사용하려면 켜세요. 제목 표시줄의 뷰어 모드 배지를 클릭하거나 명령 팔레트를 사용해 언제든지 종료할 수 있습니다."
 }

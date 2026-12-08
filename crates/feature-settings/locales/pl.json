@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Wygeneruj token na GitHubie",
   "settings.github.test_token": "Przetestuj token",
   "settings.github.clear": "Wyczyść",
-  "settings.github.test_ok": "Pozostało {remaining} / {limit}"
+  "settings.github.test_ok": "Pozostało {remaining} / {limit}",
+  "settings.field.ui_viewer_mode.label": "Tryb podglądu",
+  "settings.field.ui_viewer_mode.help": "Ukrywa akcje Graj, Instaluj, Aktualizuj, Napraw, Odinstaluj oraz skróty w całym Irori, dzięki czemu możesz przeglądać i porządkować bibliotekę bez uruchamiania gier.",
+  "settings.field.ui_viewer_mode.tip": "Włącz, aby używać Irori jako katalogu i przeglądarki biblioteki na dowolnym komputerze. Kliknij plakietkę Tryb podglądu na pasku tytułu lub użyj palety poleceń, aby wyjść w dowolnym momencie."
 }

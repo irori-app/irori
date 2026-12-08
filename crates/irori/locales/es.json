@@ -350,5 +350,13 @@
   "shell.notice.add_github_token": "Añadir token de GitHub…",
   "shell.notice.retry_unlock": "Reintentar desbloqueo",
   "shell.notice.logins_unlocked": "Inicios de sesión guardados desbloqueados",
-  "shell.notice.logins_unlocked_message": "Tus cuentas de tiendas se han vuelto a cargar."
+  "shell.notice.logins_unlocked_message": "Tus cuentas de tiendas se han vuelto a cargar.",
+  "shell.viewer_mode": "Modo visor",
+  "shell.viewer_mode.tooltip": "El modo visor está activado. Las acciones de inicio e instalación están ocultas. Haz clic para salir.",
+  "shell.viewer_mode.blocked_title": "El modo visor está activado",
+  "shell.viewer_mode.blocked_body": "El inicio y la instalación de juegos están desactivados mientras el modo visor está activo.",
+  "shell.viewer_mode.exit_action": "Salir del modo visor",
+  "shell.palette.viewer_mode_on": "Activar modo visor",
+  "shell.palette.viewer_mode_off": "Salir del modo visor",
+  "shell.palette.viewer_mode_keywords": "modo visor solo lectura explorar ocultar jugar iniciar instalar catálogo viewer mode"
 }

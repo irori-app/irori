@@ -1181,3 +1181,92 @@ fn copy_switcher_remembers_the_selected_default_copy(cx: &mut TestAppContext) {
         "Steam should now lead the grouped entry"
     );
 }
+
+#[gpui_kit::test]
+fn viewer_mode_hides_hero_primary_and_keeps_rating(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let b = backend();
+    let id = GameId::new(Runner::Legendary, "installed-quest");
+    let shared = b.clone();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(shared, cx);
+        crate::init(cx);
+        crate::install_hooks(
+            crate::GameHooks::new().with_compatibility(Arc::new(|_, _| {
+                gpui_kit::Task::ready(Ok(crate::CompatibilityInfo::default()))
+            })),
+            cx,
+        );
+    });
+    let open_id = id.clone();
+    let (handle, page) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+            cx.new(|cx| GamePage::new(open_id, window, cx))
+        })
+        .expect("open window")
+    });
+    let redraw = |cx: &mut TestAppContext| {
+        settle();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .expect("draw");
+    };
+    redraw(cx);
+
+    // Outside Viewer mode, the hero renders its primary Play/Install button.
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("game-primary-action").is_some(),
+            "hero primary action should render outside Viewer mode"
+        );
+    }
+
+    // Enable Viewer mode: primary action disappears live across page state and hero.
+    cx.update(|cx| {
+        let settings = irori_ui::models(cx).settings.clone();
+        settings.update(cx, |s, cx| {
+            Arc::make_mut(&mut s.app).ui.viewer_mode = true;
+            cx.notify();
+        });
+    });
+    redraw(cx);
+    assert_eq!(
+        cx.read(|cx| page.read(cx).primary_action(cx)),
+        None,
+        "primary_action must be None in Viewer mode"
+    );
+    {
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.run_until_parked();
+        assert!(
+            vcx.debug_bounds("game-primary-action").is_none(),
+            "hero primary action must be hidden in Viewer mode"
+        );
+    }
+
+    // Triggering run_primary in Viewer mode is a no-op (no launch or install sheet).
+    cx.update_window(handle, |_, window, cx| {
+        page.update(cx, |p, cx| p.run_primary(window, cx));
+        assert!(!window.has_active_dialog(cx));
+    })
+    .expect("run_primary");
+    assert_eq!(
+        cx.read(|cx| irori_ui::models(cx).statuses.read(cx).kind(&id)),
+        None
+    );
+
+    // Rating still works while Viewer mode is active.
+    cx.update(|cx| crate::ops::set_rating(&id, Some(4), cx));
+    settle();
+    assert_eq!(
+        b.userdata.snapshot().ratings.get(&id.key()).copied(),
+        Some(4)
+    );
+    cx.update(|cx| crate::ops::set_rating(&id, None, cx));
+}

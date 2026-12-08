@@ -3432,5 +3432,8 @@
   "settings.github.generate_token": "Создать токен на GitHub",
   "settings.github.test_token": "Проверить токен",
   "settings.github.clear": "Очистить",
-  "settings.github.test_ok": "Осталось {remaining} / {limit}"
+  "settings.github.test_ok": "Осталось {remaining} / {limit}",
+  "settings.field.ui_viewer_mode.label": "Режим просмотра",
+  "settings.field.ui_viewer_mode.help": "Скрывает действия «Играть», «Установить», «Обновить», «Починить», «Удалить» и ярлыки по всему Irori, позволяя просматривать и упорядочивать библиотеку без запуска игр.",
+  "settings.field.ui_viewer_mode.tip": "Включите, чтобы использовать Irori как каталог и просмотрщик библиотеки на любом устройстве. Нажмите на значок «Режим просмотра» в строке заголовка или откройте палитру команд, чтобы выйти в любой момент."
 }
