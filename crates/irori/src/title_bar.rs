@@ -484,56 +484,67 @@ pub(crate) fn content(
                         .items_center()
                         .gap_1p5()
                         .justify_end()
-                        .children(playing)
-                        .when(viewer_mode, |this| this.child(viewer_mode_pill(cx)))
-                        .when(working_offline, |this| {
-                            // The user's choice, so it is a button that undoes it.
-                            this.child(
-                                div()
-                                    .min_w_0()
-                                    .flex_shrink(1.)
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation();
-                                    })
-                                    .child(
-                                        Button::new("working-offline")
-                                            .debug_selector(|| "working-offline".into())
-                                            .ghost()
-                                            .small()
+                        .when(!onboarding, |status| {
+                            status
+                                .children(playing)
+                                .when(viewer_mode, |this| this.child(viewer_mode_pill(cx)))
+                                .when(working_offline, |this| {
+                                    // The user's choice, so it is a button that undoes it.
+                                    this.child(
+                                        div()
                                             .min_w_0()
-                                            .icon(IconName::WifiOff)
-                                            .label(t("shell.working_offline"))
-                                            .tooltip(t("shell.working_offline.tooltip"))
-                                            .on_click(|_, _, cx| {
+                                            .flex_shrink(1.)
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                                 cx.stop_propagation();
-                                                irori_ui::models::set_working_offline(false, cx);
+                                            })
+                                            .child(
+                                                Button::new("working-offline")
+                                                    .debug_selector(|| "working-offline".into())
+                                                    .ghost()
+                                                    .small()
+                                                    .min_w_0()
+                                                    .icon(IconName::WifiOff)
+                                                    .label(t("shell.working_offline"))
+                                                    .tooltip(t("shell.working_offline.tooltip"))
+                                                    .on_click(|_, _, cx| {
+                                                        cx.stop_propagation();
+                                                        irori_ui::models::set_working_offline(
+                                                            false, cx,
+                                                        );
+                                                    }),
+                                            ),
+                                    )
+                                })
+                                .when(!online && !working_offline, |this| {
+                                    this.child(
+                                        h_flex()
+                                            .id("offline")
+                                            .min_w_0()
+                                            .gap_1()
+                                            .px_2()
+                                            .text_xs()
+                                            .text_color(cx.theme().warning)
+                                            .child(Icon::new(IconName::WifiOff).xsmall())
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .child(t("shell.offline")),
+                                            )
+                                            .tooltip(|window, cx| {
+                                                Tooltip::new(t("shell.offline.tooltip"))
+                                                    .build(window, cx)
                                             }),
-                                    ),
-                            )
-                        })
-                        .when(!online && !working_offline, |this| {
-                            this.child(
-                                h_flex()
-                                    .id("offline")
-                                    .min_w_0()
-                                    .gap_1()
-                                    .px_2()
-                                    .text_xs()
-                                    .text_color(cx.theme().warning)
-                                    .child(Icon::new(IconName::WifiOff).xsmall())
-                                    .child(div().min_w_0().truncate().child(t("shell.offline")))
-                                    .tooltip(|window, cx| {
-                                        Tooltip::new(t("shell.offline.tooltip")).build(window, cx)
-                                    }),
-                            )
-                        })
-                        .child(
-                            div()
-                                .debug_selector(|| "title-downloads".into())
-                                .min_w_0()
-                                .flex_shrink(1.)
-                                .child(downloads),
-                        ),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .debug_selector(|| "title-downloads".into())
+                                        .min_w_0()
+                                        .flex_shrink(1.)
+                                        .child(downloads),
+                                )
+                        }),
                 ),
         )
         .into_any_element()

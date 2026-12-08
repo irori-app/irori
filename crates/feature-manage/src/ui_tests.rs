@@ -280,6 +280,103 @@ fn onboarding_step2_shows_all_stores_rom_shortcut_and_steam_local_as_logged_out(
 }
 
 #[gpui_kit::test]
+fn onboarding_keeps_footer_visible_and_scrolls_body_in_compact_windows(cx: &mut TestAppContext) {
+    use gpui_kit::{ScrollDelta, ScrollWheelEvent, point};
+
+    setup(cx);
+    for (label, width, height) in [("compact-wide", 1024., 500.), ("window-min", 800., 540.)] {
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(width), px(height)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _view) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| OnboardingView::with_heroic(false, window, cx))
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.set_rem_size(px(18.));
+                window.refresh();
+                let _ = window.draw(cx);
+            });
+            vcx.run_until_parked();
+        };
+        draw(&mut vcx);
+
+        let next = vcx
+            .debug_bounds("onboarding-next")
+            .unwrap_or_else(|| panic!("{label}: onboarding-next rendered"));
+        let skip = vcx
+            .debug_bounds("onboarding-skip")
+            .unwrap_or_else(|| panic!("{label}: onboarding-skip rendered"));
+        let body = vcx
+            .debug_bounds("onboarding-body")
+            .unwrap_or_else(|| panic!("{label}: onboarding-body rendered"));
+        let title_bar_h = 2.55 * 18.;
+        let content_h = height - title_bar_h;
+        assert!(
+            f32::from(next.bottom()) <= content_h + 0.5,
+            "{label}: onboarding-next clipped below content area ({next:?}, content_h {content_h})"
+        );
+        assert!(
+            f32::from(skip.bottom()) <= content_h + 0.5,
+            "{label}: onboarding-skip clipped below content area ({skip:?}, content_h {content_h})"
+        );
+        assert!(
+            body.bottom() <= next.top(),
+            "{label}: onboarding-body must stay above footer ({body:?} vs {next:?})"
+        );
+
+        // Step 1's 3rd highlight row overflows compact windows and must scroll
+        // into view instead of being silently clipped.
+        let row3_before = vcx
+            .debug_bounds("onboarding-welcome-row-3")
+            .unwrap_or_else(|| panic!("{label}: row 3 rendered"));
+        assert!(
+            row3_before.bottom() > body.bottom(),
+            "{label}: expected row 3 to overflow compact body before scrolling ({row3_before:?} vs {body:?})"
+        );
+        for _ in 0..8 {
+            vcx.simulate_event(ScrollWheelEvent {
+                position: body.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-160.))),
+                ..Default::default()
+            });
+            draw(&mut vcx);
+        }
+        let row3_after = vcx
+            .debug_bounds("onboarding-welcome-row-3")
+            .unwrap_or_else(|| panic!("{label}: row 3 rendered after scroll"));
+        assert!(
+            row3_after.origin.y < row3_before.origin.y - px(20.),
+            "{label}: onboarding-body must scroll vertically ({row3_before:?} -> {row3_after:?})"
+        );
+        assert!(
+            f32::from(row3_after.bottom()) <= f32::from(body.bottom()) + 2.,
+            "{label}: scrolling must bring row 3 fully into the body viewport ({row3_after:?} vs {body:?})"
+        );
+
+        // Advance to Step 2 (Sources) and confirm footer still stays inside the window.
+        click(&mut vcx, "onboarding-next");
+        draw(&mut vcx);
+        let next_step2 = vcx
+            .debug_bounds("onboarding-next")
+            .unwrap_or_else(|| panic!("{label}: step 2 onboarding-next rendered"));
+        assert!(
+            f32::from(next_step2.bottom()) <= content_h + 0.5,
+            "{label}: step 2 footer clipped below content area ({next_step2:?}, content_h {content_h})"
+        );
+    }
+}
+
+#[gpui_kit::test]
 fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut TestAppContext) {
     setup(cx);
     let options = cx.update(|cx| WindowOptions {

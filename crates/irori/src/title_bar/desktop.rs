@@ -78,6 +78,7 @@ pub struct DesktopTitleBar {
     layout: WindowButtonLayout,
     content: AnyElement,
     background: Option<Hsla>,
+    show_divider: bool,
 }
 
 impl DesktopTitleBar {
@@ -86,12 +87,20 @@ impl DesktopTitleBar {
             layout,
             content,
             background: None,
+            show_divider: true,
         }
     }
 
     /// Flat chrome background colour (opaque or translucent glass).
     pub fn flat(mut self, color: Hsla) -> Self {
         self.background = Some(color);
+        self
+    }
+
+    /// Whether to draw the 1 px vertical separator before right-side window
+    /// buttons (omitted when the bar has no app controls, e.g. onboarding).
+    pub fn divider(mut self, show: bool) -> Self {
+        self.show_divider = show;
         self
     }
 }
@@ -256,7 +265,9 @@ impl RenderOnce for DesktopTitleBar {
                     .items_center()
                     .window_control_area(WindowControlArea::Drag)
                     .child(self.content)
-                    .when(right_len > 0, |d| d.child(super::vertical_divider(cx))),
+                    .when(right_len > 0 && self.show_divider, |d| {
+                        d.child(super::vertical_divider(cx))
+                    }),
             )
             .when(right_len > 0, |d| {
                 d.child(
@@ -278,14 +289,15 @@ mod tests {
 
     struct BarHarness {
         layout: WindowButtonLayout,
+        show_divider: bool,
     }
 
     impl Render for BarHarness {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().child(DesktopTitleBar::new(
-                self.layout,
-                div().size_full().into_any_element(),
-            ))
+            div().size_full().child(
+                DesktopTitleBar::new(self.layout, div().size_full().into_any_element())
+                    .divider(self.show_divider),
+            )
         }
     }
 
@@ -316,7 +328,10 @@ mod tests {
             ("right-controls", right_layout, true),
             ("left-controls", left_layout, false),
         ] {
-            let window = cx.open_window(size(px(900.), px(64.)), |_, _| BarHarness { layout });
+            let window = cx.open_window(size(px(900.), px(64.)), |_, _| BarHarness {
+                layout,
+                show_divider: true,
+            });
             let mut vcx = VisualTestContext::from_window(window.into(), cx);
             vcx.update(|window, cx| {
                 window.set_rem_size(px(18.));
@@ -360,7 +375,29 @@ mod tests {
                     (f32::from(close.right()) - f32::from(bar.right())).abs() < 0.5,
                     "{label}: close button {close:?} must reach the right edge of {bar:?} (Fitts's law)"
                 );
+                assert!(
+                    vcx.debug_bounds("title-bar-controls-divider").is_some(),
+                    "{label}: divider renders before right-side window buttons by default"
+                );
             }
         }
+
+        // Onboarding suppresses the divider so no orphan line sits next to window buttons.
+        let hidden_div_win = cx.open_window(size(px(900.), px(64.)), |_, _| BarHarness {
+            layout: right_layout,
+            show_divider: false,
+        });
+        let mut hidden_vcx = VisualTestContext::from_window(hidden_div_win.into(), cx);
+        hidden_vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        hidden_vcx.run_until_parked();
+        assert!(
+            hidden_vcx
+                .debug_bounds("title-bar-controls-divider")
+                .is_none(),
+            "divider must be omitted when .divider(false) is set"
+        );
     }
 }

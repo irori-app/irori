@@ -5,7 +5,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _, div, rems,
+    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div, rems,
 };
 use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::i18n::{t, t_args};
@@ -131,6 +132,7 @@ impl OnboardingView {
                 cx,
             ));
         let row_3 = h_flex()
+            .debug_selector(|| "onboarding-welcome-row-3".into())
             .flex_wrap()
             .gap_3()
             .child(highlight_tile(
