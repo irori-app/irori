@@ -10,7 +10,7 @@
 //! Entries start the game with `irori --launch <runner>/<app> --wait`, so
 //! Steam follows the game's session, not a launcher that hands over and
 //! exits. Only Irori's own entries are changed, and in them only Irori's
-//! fields ([`sync`]); every write is backed up first and read back.
+//! fields ([`mod@sync`]); every write is backed up first and read back.
 
 pub mod art;
 pub mod queue;
@@ -255,7 +255,7 @@ pub async fn add_many(games: &[SteamGame<'_>], app: &AppSettings) -> Result<Stea
     Ok(report)
 }
 
-/// What [`sync`] or [`remove_games`] did. Counts are per game: a game added
+/// What [`sync()`] or [`remove_games`] did. Counts are per game: a game added
 /// for two Steam users counts once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncReport {

@@ -1,3 +1,9 @@
+//! Per-game launch, Wine/Proton, Gamescope, and runtime settings schema.
+//!
+//! Keys serialize in camelCase preserving Heroic's exact legacy spellings (such
+//! as `enviromentOptions`). Every new field must carry `#[serde(default)]` so
+//! existing config files and sparse overrides deserialize without data loss.
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

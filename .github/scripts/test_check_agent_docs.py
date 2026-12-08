@@ -731,6 +731,50 @@ class CheckAgentDocsTests(unittest.TestCase):
             self.assertIn("active crate `crates/alpha` enforces `unsafe_code = \"forbid\"`", joined)
             self.assertIn("`crates/ffi` in `## Memory Safety Guarantees` does not enforce `unsafe_code = \"forbid\"`", joined)
 
+    def test_enforces_crate_entrypoint_module_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _build_minimal_valid_repo(root)
+
+            # Long license header plus multi-line crate attribute above `//!` still passes.
+            license_header = "".join(f"// License line {i}\n" for i in range(1, 26))
+            _write(
+                root / "crates/alpha/src/lib.rs",
+                license_header
+                + "#![allow(\n    clippy::too_many_arguments,\n)]\n#![forbid(unsafe_code)]\n\n//! Alpha crate invariants.\n",
+            )
+            self.assertEqual(check_repo(root), [])
+
+            # `//!` placed after a code item does not count as a crate overview.
+            _write(root / "crates/alpha/src/lib.rs", "pub mod settings;\n//! Too late.\n")
+            problems = check_repo(root)
+            self.assertTrue(
+                any("crates/alpha/src/lib.rs: missing crate-level `//!` overview" in p for p in problems),
+                problems,
+            )
+
+            # Missing `//!` on lib.rs fails.
+            _write(root / "crates/alpha/src/lib.rs", "pub mod settings;\n")
+            problems = check_repo(root)
+            self.assertTrue(
+                any("crates/alpha/src/lib.rs: missing crate-level `//!` overview" in p for p in problems),
+                problems,
+            )
+
+            # Binary-only entrypoint (main.rs) also requires `//!`.
+            (root / "crates/alpha/src/lib.rs").unlink()
+            _write(root / "crates/alpha/src/main.rs", "fn main() {}\n")
+            problems = check_repo(root)
+            self.assertTrue(
+                any("crates/alpha/src/main.rs: missing crate-level `//!` overview" in p for p in problems),
+                problems,
+            )
+
+            _write(root / "crates/alpha/src/main.rs", "//! Alpha binary entrypoint.\nfn main() {}\n")
+            # Restore lib.rs referenced by SECURITY.md and AGENTS.md in the synthetic fixture.
+            _write(root / "crates/alpha/src/lib.rs", "//! Alpha crate.\n")
+            self.assertEqual(check_repo(root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

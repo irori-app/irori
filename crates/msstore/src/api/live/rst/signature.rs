@@ -1,3 +1,9 @@
+//! XML-DSig signing key derivation for RST2 requests (HMAC-SHA256 or RSA).
+//!
+//! HMAC requests derive a 32-byte key from `clep_secret` (and optionally
+//! double-derive with `tpm_secret`) using `SP800108_CTR_HMAC_SHA256` bound to
+//! the per-request nonce referenced as `#SignKey`.
+
 use base64_23::prelude::*;
 
 use crate::api::live::utils;

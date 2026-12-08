@@ -1,3 +1,9 @@
+//! Desktop and Big Picture UI preferences (`UiPrefs`, layout, density, theme).
+//!
+//! Persisted as part of `AppSettings` with `#[serde(default)]`; forward-compat
+//! enums such as [`HoldButton`] fall back leniently on unrecognized values so
+//! opening a config written by a newer Irori never fails deserialization.
+
 use serde::{Deserialize, Serialize};
 
 #[cfg(doc)]

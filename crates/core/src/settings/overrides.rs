@@ -1,3 +1,10 @@
+//! Sparse per-game setting overrides layered over global [`GameSettings`].
+//!
+//! Loading rewrites legacy pre-release `ember*` keys to `irori*`. Applying
+//! overrides deep-merges `iroriEngineOptions` per emulator and merges keyed
+//! lists (environment variables, wrappers, companion programs) through
+//! [`crate::merged_lists`] rather than replacing default entries wholesale.
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

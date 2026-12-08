@@ -21,7 +21,7 @@
 //! An optional Xbox (Microsoft) account (`xbox_account`) adds the
 //! account's minutes played, last played times, achievements and store art
 //! to those games, and lists the PC games it played that aren't installed.
-//! It is the store's [`Store::login`]; the store itself needs none.
+//! It is the store's [`irori_core::Store::login`]; the store itself needs none.
 //!
 //! Everything is behind `iroriThirdPartyLaunchers`: while it is off the store
 //! lists nothing.

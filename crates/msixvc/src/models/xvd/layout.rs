@@ -1,3 +1,10 @@
+//! Computed section geometry ([`XvdLayout`]) and hash-tree levels of an XVD
+//! container.
+//!
+//! Sections are strictly consecutive and non-overlapping; `PhantomData<()>`
+//! fields prevent constructing [`XvdSection`] or [`XvdLayout`] outside this
+//! module so geometry invariants hold by construction.
+
 use super::XvdHeader;
 use crate::layout::{Bytes, PAGE_SIZE, Pages};
 

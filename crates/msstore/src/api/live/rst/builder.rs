@@ -1,3 +1,9 @@
+//! WS-Trust RST2 SOAP envelope builder for Microsoft Live token exchanges.
+//!
+//! Each builder initializes a fresh 32-byte random nonce and binds device and
+//! user security tokens into the `wsse:Security` header using exclusive XML
+//! canonicalization and SHA-256 digests before signing.
+
 use super::RSTRequest;
 use super::error::RSTBuilderError;
 use super::signature::RSTSignature;

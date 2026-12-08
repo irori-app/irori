@@ -1,3 +1,10 @@
+//! Two-tier credential facade (`TokenManager`): persistent keyring-backed
+//! device/user STS storage and ephemeral in-memory XSTS caches.
+//!
+//! User metadata and STS tokens are persisted atomically as a single session
+//! record so concurrent readers can never pair one account's identity with
+//! another account's token.
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;

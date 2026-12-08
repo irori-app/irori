@@ -1,3 +1,9 @@
+//! CLEP v2 and v4 hardware challenge builders and Feistel obfuscation cipher.
+//!
+//! The 8 round functions run forward during the key schedule (`round_1..round_8`)
+//! and in reverse order during block encryption (`round_8..round_1`); changing
+//! any constant or round order breaks Microsoft license challenge verification.
+
 use zerocopy::{FromZeros, transmute, transmute_mut};
 
 use crate::models::clep::*;

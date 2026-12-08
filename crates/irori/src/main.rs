@@ -1,5 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-//! Irori: a fast, native game launcher for Linux.
+//! Irori desktop binary and shell entrypoint for Linux, macOS, and Windows.
+//!
+//! Startup order matters: `isolate_mangohud_env` must run on Linux before any
+//! secondary thread spawns, and `helpers::maybe_run` dispatches `--apply-update`
+//! and `--sandbox-helper` before initializing the allocator, keyring, single-instance
+//! IPC listener, or GPUI window.
 
 mod actions;
 mod allocator;

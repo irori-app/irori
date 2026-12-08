@@ -1,3 +1,10 @@
+//! Storage backend trait (`TokenBackend`) and redacted credential error codes.
+//!
+//! Callers must hold [`TokenBackend::mutation_lock`] only across local
+//! read-modify-write verification, never across network I/O. Error codes from
+//! [`TokenStoreError::diagnostic_code`] are a fixed allowlist that never emits
+//! provider messages or stored JSON.
+
 use std::time::Instant;
 
 pub trait TokenMutationGuard {}

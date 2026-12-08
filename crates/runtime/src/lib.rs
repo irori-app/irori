@@ -476,7 +476,7 @@ pub async fn apply_hud_to_command_with_paths(
     Ok(())
 }
 
-/// Write any managed HUD configuration under the active [`Paths`] and apply
+/// Write any managed HUD configuration under the active [`irori_core::Paths`] and apply
 /// the resulting environment variables to `spec`.
 pub async fn apply_hud_to_command(
     spec: &mut CommandSpec,

@@ -29,7 +29,7 @@
 //!    also while a game has the window. With the overlay on, Guide + RB takes
 //!    a screenshot and Guide + Up/Down change the system's volume.
 //! 5. A routed input hides the mouse pointer until the mouse moves
-//!    (`iroriController.hidePointer`, [`pointer`]).
+//!    (`iroriController.hidePointer`, [`mod@pointer`]).
 //!
 //! Holding Start (or Select, `iroriUi.bigPictureHoldButton`) for
 //! `iroriUi.bigPictureHoldMs` (a second unless changed) opens Big Picture

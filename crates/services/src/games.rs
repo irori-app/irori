@@ -53,7 +53,7 @@ pub struct LaunchParams {
     /// shortcut, for its overlay (`iroriSteamOverlay`).
     pub steam: Option<crate::steam_overlay::SteamLaunch>,
     /// Play without the cloud-save download first: the user chose to play
-    /// on this device's saves after it failed ([`SaveDownloadFailed`]).
+    /// on this device's saves after it failed ([`irori_core::SaveDownloadFailed`]).
     pub skip_save_download: bool,
     /// One-off sandbox override for this session (used by "Run in sandbox").
     pub sandbox: Option<irori_core::SandboxSettings>,
@@ -375,8 +375,8 @@ impl Backend {
     }
 
     /// Whether `runner` currently installs, updates, repairs, and removes games
-    /// itself. Queries the registered [`Store::manages_installs`] dynamically,
-    /// falling back to [`Runner::manages_installs`].
+    /// itself. Queries the registered [`irori_core::Store::manages_installs`] dynamically,
+    /// falling back to [`irori_core::Runner::manages_installs`].
     pub fn store_manages_installs(&self, runner: irori_core::Runner) -> bool {
         self.stores
             .get(&runner)

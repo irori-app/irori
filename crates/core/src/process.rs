@@ -479,7 +479,7 @@ pub(crate) fn split_unix_args(input: &str) -> Vec<String> {
 
 /// Parse an argument tail using Microsoft's CRT quoting rules. Backslashes
 /// remain path separators unless immediately followed by a double quote.
-/// This parses arguments, not argv[0], which has different Windows rules.
+/// This parses arguments, not `argv[0]`, which has different Windows rules.
 pub fn split_windows_args(input: &str) -> Vec<String> {
     let mut chars = input.chars().peekable();
     let mut result = Vec::new();

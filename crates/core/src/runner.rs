@@ -1,3 +1,10 @@
+//! Store backend identifiers (`Runner`), composite game keys (`GameId`), and
+//! target install platforms (`InstallPlatform`).
+//!
+//! [`Runner`] serializes with Heroic's lowercase IDs (`legendary`, `nile`,
+//! `gog`, ...) so imported configs and saved per-game files remain stable. Never
+//! rename existing serialized IDs; map aliases only inside [`Runner::from_id`].
+
 use std::fmt;
 use std::sync::Arc;
 

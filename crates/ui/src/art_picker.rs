@@ -51,7 +51,7 @@ pub fn open(slot: ArtSlot, title: &str, on_picked: OnPicked, window: &mut Window
     open(slot, title, None, on_picked, window, cx);
 }
 
-/// [`open`] for one game, so the picker can offer the art made for it (a
+/// [`open()`] for one game, so the picker can offer the art made for it (a
 /// ROM's LaunchBox boxes).
 pub fn open_for_game(
     slot: ArtSlot,

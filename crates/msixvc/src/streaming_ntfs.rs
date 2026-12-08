@@ -1,3 +1,9 @@
+//! NTFS data-run layout inspection for MSIXVC streaming installs.
+//!
+//! MSIXVC NTFS volumes omit the `0x55AA` boot-sector signature at offset 510,
+//! which the `ntfs` crate refuses to open; `BootSignature` synthesizes those
+//! two bytes during reads without mutating the underlying stream.
+
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 

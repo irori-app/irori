@@ -1,3 +1,5 @@
+//! Schema-v2 multi-account slots (`store`/`player`) with per-slot UUID epochs.
+//! Rejects unknown fields, oversized payloads (> 16 MiB), and > 64 saved slots.
 use super::*;
 use std::collections::BTreeMap;
 

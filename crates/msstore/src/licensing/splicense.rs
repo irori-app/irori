@@ -21,6 +21,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+//! Binary Microsoft Software Protection (`SPLicense`) parser and key extractor.
+//!
+//! Decodes tagged binary blocks (`BlockId`) into device keys, CLEP HMAC sign
+//! state, and packed content keys (`CIK`) used to decrypt MSIXVC packages.
+//! `#[repr(C, packed)]` layouts mirror the wire format and must not be reordered.
+
 use std::collections::HashMap;
 use std::io;
 use std::io::Read;

@@ -1,3 +1,10 @@
+//! Page integrity verification against MSIXVC's truncated SHA-256 hash tree.
+//!
+//! Each hash entry stores the leading 24 bytes ([`HASH_ENTRY_LENGTH`]) of
+//! `SHA-256(page)` for a 4 KiB [`PAGE_SIZE`] page, packing 170 entries per hash
+//! page ([`HASH_ENTRIES_IN_PAGE`]). Callers must ensure `page_index` is within
+//! bounds of the loaded hash table before verifying.
+
 use crate::layout::PAGE_SIZE;
 use crate::models::xvd::layout::{HASH_ENTRIES_IN_PAGE, HASH_ENTRY_LENGTH};
 
