@@ -79,7 +79,7 @@ impl SteamStore {
     /// Explicitly download `SteamSetup.exe` and install Windows Steam into a
     /// managed `<prefixes>/Steam` prefix using the best available macOS runtime.
     pub async fn create_managed_mac_bottle(&self, ctx: &OpContext) -> Result<MacSteamBottleConfig> {
-        self.create_managed_mac_bottle_with(None, None, ctx).await
+        Box::pin(self.create_managed_mac_bottle_with(None, None, ctx)).await
     }
 
     /// Explicitly download `SteamSetup.exe` and install Windows Steam into an
@@ -91,7 +91,13 @@ impl SteamStore {
         ctx: &OpContext,
     ) -> Result<MacSteamBottleConfig> {
         let app = (self.settings)();
-        super::create_managed_bottle_named(&app, custom_wine, prefix_name.as_deref(), ctx).await
+        Box::pin(super::create_managed_bottle_named(
+            &app,
+            custom_wine,
+            prefix_name.as_deref(),
+            ctx,
+        ))
+        .await
     }
 
     async fn prepare_bottle_for_action(

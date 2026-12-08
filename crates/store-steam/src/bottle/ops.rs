@@ -424,7 +424,7 @@ pub async fn create_managed_bottle(
     custom_wine: Option<WineInstallation>,
     ctx: &OpContext,
 ) -> Result<MacSteamBottleConfig> {
-    create_managed_bottle_named(app, custom_wine, None, ctx).await
+    Box::pin(create_managed_bottle_named(app, custom_wine, None, ctx)).await
 }
 
 /// Explicitly create an Irori-managed Wine prefix under `<prefixes>/<name>`
