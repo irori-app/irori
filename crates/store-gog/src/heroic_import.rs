@@ -6,7 +6,7 @@
 //! Existing Irori data wins over Heroic's where both exist. Token contents are
 //! never logged.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
@@ -135,7 +135,6 @@ fn merge_string_map(src: &Path, ours: Option<Value>) -> Option<Value> {
 
 pub(crate) fn import_into(heroic: &Path, dst: &GogPaths) -> Result<()> {
     let store = heroic.join("gog_store");
-    let gogdl = heroic.join("gogdlConfig").join("heroic_gogdl");
     std::fs::create_dir_all(&dst.config)
         .with_context(|| format!("creating {}", dst.config.display()))?;
 
@@ -177,32 +176,7 @@ pub(crate) fn import_into(heroic: &Path, dst: &GogPaths) -> Result<()> {
         json_store::write(&dst.user_file(), &data)?;
     }
 
-    // Installed games.
-    let theirs: InstalledFile = json_store::read(&store.join("installed.json"))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let mut ours: InstalledFile = json_store::read_or_default(&dst.installed_file());
-    let mut imported_apps: Vec<String> = Vec::new();
-    for rec in theirs.into_records() {
-        if !ours.installed.iter().any(|r| r.app_name == rec.app_name) {
-            imported_apps.push(rec.app_name.clone());
-            ours.installed.push(rec);
-        }
-    }
-    ours.installed
-        .sort_by(|a: &InstalledRecord, b| a.app_name.cmp(&b.app_name));
-    json_store::write(&dst.installed_file(), &ours)?;
-
-    // Build records and support files of the imported games.
-    crate::migrate::convert_gogdl_dir(&gogdl, dst, Some(&imported_apps))?;
-    let imported: Vec<InstalledRecord> = ours
-        .installed
-        .iter()
-        .filter(|r| imported_apps.contains(&r.app_name))
-        .cloned()
-        .collect();
-    crate::migrate::convert_linux_installs(dst, &imported)?;
+    let installs = merge_installs(heroic, dst, None)?;
 
     let branches = dst.private_branches_file();
     if let Some(merged) = merge_string_map(
@@ -262,11 +236,87 @@ pub(crate) fn import_into(heroic: &Path, dst: &GogPaths) -> Result<()> {
         list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
         json_store::write(&dst.library_cache(), &list)?;
     }
-    tracing::info!(
-        "imported GOG data from Heroic ({} installed games)",
-        imported_apps.len()
-    );
+    tracing::info!("imported GOG data from Heroic ({installs} installed games)");
     Ok(())
+}
+
+/// Add Heroic's GOG installs that Irori does not know yet, with their build
+/// records and support files, and return how many were added.
+///
+/// With `seen` (background sync), every install whose folder exists is noted
+/// in it, and only installs neither noted before nor already in Irori are
+/// added: a game the user took out of Irori is not brought back, and an
+/// install whose folder is gone is skipped until it is there.
+fn merge_installs(
+    heroic: &Path,
+    dst: &GogPaths,
+    mut seen: Option<&mut BTreeSet<String>>,
+) -> Result<usize> {
+    let theirs: InstalledFile = json_store::read(&heroic.join("gog_store").join("installed.json"))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let before_seen = seen.as_deref().cloned().unwrap_or_default();
+    let mut ours: InstalledFile = json_store::read_or_default(&dst.installed_file());
+    let mut imported_apps: Vec<String> = Vec::new();
+    for rec in theirs.into_records() {
+        if let Some(seen) = seen.as_deref_mut() {
+            if rec.install_path.is_empty() || !Path::new(&rec.install_path).is_dir() {
+                continue;
+            }
+            seen.insert(rec.app_name.clone());
+            if before_seen.contains(&rec.app_name) {
+                continue;
+            }
+        }
+        if !ours.installed.iter().any(|r| r.app_name == rec.app_name) {
+            imported_apps.push(rec.app_name.clone());
+            ours.installed.push(rec);
+        }
+    }
+    // The one-time import always rewrites the (sorted) file, as it did before.
+    if imported_apps.is_empty() && seen.is_some() {
+        return Ok(0);
+    }
+    ours.installed
+        .sort_by(|a: &InstalledRecord, b| a.app_name.cmp(&b.app_name));
+    json_store::write(&dst.installed_file(), &ours)?;
+
+    // Build records and support files of the imported games.
+    let gogdl = heroic.join("gogdlConfig").join("heroic_gogdl");
+    crate::migrate::convert_gogdl_dir(&gogdl, dst, Some(&imported_apps))?;
+    let imported: Vec<InstalledRecord> = ours
+        .installed
+        .iter()
+        .filter(|r| imported_apps.contains(&r.app_name))
+        .cloned()
+        .collect();
+    crate::migrate::convert_linux_installs(dst, &imported)?;
+    Ok(imported_apps.len())
+}
+
+/// Add the GOG installs Heroic lists that are new since the last sync (see
+/// [`merge_installs`]); the session, library and other data are left alone.
+pub(crate) fn import_unseen_installs(
+    heroic: &Path,
+    dst: &GogPaths,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    if !heroic.join("gog_store").is_dir() {
+        return Ok(0);
+    }
+    merge_installs(heroic, dst, Some(seen))
+}
+
+/// Background sync: add the GOG games installed with Heroic since the last
+/// read, noting them in `seen`. Returns how many were added; re-initialise
+/// the store afterwards so it sees them.
+pub fn import_unseen_installs_from_heroic(
+    heroic_config_dir: &Path,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    import_unseen_installs(heroic_config_dir, &GogPaths::from_irori(), seen)
+        .context("reading the GOG installs from Heroic")
 }
 
 #[cfg(test)]
@@ -361,5 +411,68 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(q["7"].len(), 1);
+    }
+
+    #[test]
+    fn syncs_only_new_installs_whose_folder_exists() {
+        let h = tempfile::tempdir().unwrap();
+        let e = tempfile::tempdir().unwrap();
+        let store = h.path().join("gog_store");
+        std::fs::create_dir_all(&store).unwrap();
+        let games = h.path().join("games");
+        for dir in ["A", "B"] {
+            std::fs::create_dir_all(games.join(dir)).unwrap();
+        }
+        let write_installed = |apps: &[(&str, &str)]| {
+            let list: Vec<Value> = apps
+                .iter()
+                .map(|(app, dir)| {
+                    serde_json::json!({
+                        "platform": "windows", "executable": "", "install_size": "1 GiB",
+                        "install_path": games.join(dir).to_string_lossy(), "is_dlc": false,
+                        "version": "1", "appName": app, "installedDLCs": []
+                    })
+                })
+                .collect();
+            let file = serde_json::json!({ "installed": list });
+            std::fs::write(store.join("installed.json"), file.to_string()).unwrap();
+        };
+        write_installed(&[("1", "A"), ("9", "Gone")]);
+        let gogdl = h.path().join("gogdlConfig/heroic_gogdl");
+        std::fs::create_dir_all(gogdl.join("manifests")).unwrap();
+        std::fs::write(gogdl.join("manifests/1"), r#"{"version": 2}"#).unwrap();
+        let dst = GogPaths::under(e.path());
+        let mut seen = BTreeSet::new();
+        let apps = || -> Vec<String> {
+            let inst: InstalledFile = json_store::read_or_default(&dst.installed_file());
+            inst.installed.into_iter().map(|r| r.app_name).collect()
+        };
+
+        // A new install is added with its build record; one without a folder is not.
+        assert_eq!(
+            import_unseen_installs(h.path(), &dst, &mut seen).unwrap(),
+            1
+        );
+        assert_eq!(apps(), ["1"]);
+        assert!(dst.build_file("1").is_file());
+        assert_eq!(seen, BTreeSet::from(["1".to_string()]));
+
+        // Taken out of Irori: not brought back. Installed later in Heroic: added.
+        json_store::write(&dst.installed_file(), &InstalledFile::default()).unwrap();
+        write_installed(&[("1", "A"), ("2", "B")]);
+        assert_eq!(
+            import_unseen_installs(h.path(), &dst, &mut seen).unwrap(),
+            1
+        );
+        assert_eq!(apps(), ["2"]);
+        assert_eq!(
+            import_unseen_installs(h.path(), &dst, &mut seen).unwrap(),
+            0
+        );
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(
+            import_unseen_installs(none.path(), &dst, &mut seen).unwrap(),
+            0
+        );
     }
 }

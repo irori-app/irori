@@ -7,6 +7,7 @@
 //! `installed.json` (`[{id, version, path, size}]`) and the installed builds'
 //! manifests in `manifests/<id>.raw`.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use aes::cipher::{BlockDecrypt as _, BlockDecryptMut as _, KeyInit as _, KeyIvInit as _};
@@ -145,33 +146,77 @@ pub fn import_nile_dir(nile_dir: &Path, layout: &Layout) -> Result<Imported> {
         }
     }
 
+    imported.installs = merge_installs(nile_dir, layout, None)?;
+    Ok(imported)
+}
+
+/// Add nile's installs that Irori does not know yet, with their manifests,
+/// and return how many were added.
+///
+/// With `seen` (background sync), every install whose folder exists is noted
+/// in it, and only installs neither noted before nor already in Irori are
+/// added: a game the user took out of Irori is not brought back, and an
+/// install whose folder is gone is skipped until it is there.
+fn merge_installs(
+    nile_dir: &Path,
+    layout: &Layout,
+    mut seen: Option<&mut BTreeSet<String>>,
+) -> Result<usize> {
     let nile_installed: Vec<NileInstalled> =
         irori_core::json_store::read(&nile_dir.join("installed.json"))?.unwrap_or_default();
-    if !nile_installed.is_empty() {
-        let mut installed = layout.read_installed();
-        for game in nile_installed {
-            if game.id.is_empty() || game.path.is_empty() || installed.contains_key(&game.id) {
+    if nile_installed.is_empty() {
+        return Ok(0);
+    }
+    let before_seen = seen.as_deref().cloned().unwrap_or_default();
+    let mut installed = layout.read_installed();
+    let mut added = 0;
+    for game in nile_installed {
+        if game.id.is_empty() || game.path.is_empty() {
+            continue;
+        }
+        if let Some(seen) = seen.as_deref_mut() {
+            if !Path::new(&game.path).is_dir() {
                 continue;
             }
-            let manifest = nile_dir.join("manifests").join(format!("{}.raw", game.id));
-            if let Ok(bytes) = std::fs::read(&manifest) {
-                layout.write_manifest(&game.id, &bytes)?;
+            seen.insert(game.id.clone());
+            if before_seen.contains(&game.id) {
+                continue;
             }
-            installed.insert(
-                game.id,
-                InstalledGame {
-                    version: game.version,
-                    path: game.path.into(),
-                    size: game.size.unwrap_or(0),
-                },
-            );
-            imported.installs += 1;
         }
-        if imported.installs > 0 {
-            layout.write_installed(&installed)?;
+        if installed.contains_key(&game.id) {
+            continue;
         }
+        let manifest = nile_dir.join("manifests").join(format!("{}.raw", game.id));
+        if let Ok(bytes) = std::fs::read(&manifest) {
+            layout.write_manifest(&game.id, &bytes)?;
+        }
+        installed.insert(
+            game.id,
+            InstalledGame {
+                version: game.version,
+                path: game.path.into(),
+                size: game.size.unwrap_or(0),
+            },
+        );
+        added += 1;
     }
-    Ok(imported)
+    if added > 0 {
+        layout.write_installed(&installed)?;
+    }
+    Ok(added)
+}
+
+/// Add the installs nile lists that are new since the last sync (see
+/// [`merge_installs`]); the login and library are left alone.
+pub fn import_unseen_installs(
+    nile_dir: &Path,
+    layout: &Layout,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    if !nile_dir.is_dir() {
+        return Ok(0);
+    }
+    merge_installs(nile_dir, layout, Some(seen))
 }
 
 #[cfg(test)]
@@ -288,5 +333,65 @@ mod tests {
         assert!(decrypt(&enc, "other").is_err());
         assert_eq!(decrypt(&enc, "someone").unwrap(), b"{}");
         assert!(decrypt(&[0; 8], "x").is_err());
+    }
+
+    #[test]
+    fn syncs_only_new_installs_whose_folder_exists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let nile = tmp.path().join("nile");
+        std::fs::create_dir_all(nile.join("manifests")).unwrap();
+        let games = tmp.path().join("games");
+        for dir in ["A", "B"] {
+            std::fs::create_dir_all(games.join(dir)).unwrap();
+        }
+        let write_installed = |ids: &[(&str, &str)]| {
+            let list: Vec<Value> = ids
+                .iter()
+                .map(|(id, dir)| {
+                    serde_json::json!({
+                        "id": id, "version": "1",
+                        "path": games.join(dir).to_string_lossy(), "size": 5
+                    })
+                })
+                .collect();
+            std::fs::write(nile.join("installed.json"), Value::from(list).to_string()).unwrap();
+        };
+        write_installed(&[("a", "A"), ("gone", "Gone")]);
+        std::fs::write(nile.join("manifests/a.raw"), b"manifest a").unwrap();
+        let layout = Layout::new(tmp.path().join("irori"));
+        let mut seen = BTreeSet::new();
+
+        // A new install is added with its manifest; one without a folder is not.
+        assert_eq!(
+            import_unseen_installs(&nile, &layout, &mut seen).unwrap(),
+            1
+        );
+        assert_eq!(layout.read_installed()["a"].path, games.join("A"));
+        assert_eq!(layout.read_manifest("a").unwrap(), b"manifest a");
+        assert_eq!(seen, BTreeSet::from(["a".to_string()]));
+
+        // Taken out of Irori: not brought back. Installed later in Heroic: added.
+        layout
+            .write_installed(&crate::state::Installed::new())
+            .unwrap();
+        write_installed(&[("a", "A"), ("b", "B")]);
+        assert_eq!(
+            import_unseen_installs(&nile, &layout, &mut seen).unwrap(),
+            1
+        );
+        let installed = layout.read_installed();
+        assert!(!installed.contains_key("a"));
+        assert_eq!(installed["b"].size, 5);
+        assert_eq!(
+            import_unseen_installs(&nile, &layout, &mut seen).unwrap(),
+            0
+        );
+
+        // No Heroic data: nothing to do.
+        let missing = tmp.path().join("missing");
+        assert_eq!(
+            import_unseen_installs(&missing, &layout, &mut seen).unwrap(),
+            0
+        );
     }
 }

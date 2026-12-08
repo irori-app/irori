@@ -811,5 +811,21 @@ pub fn import_from_heroic(heroic_config_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Background sync: add the Amazon games installed with Heroic since the
+/// last read, noting them in `seen` (see `import::merge_installs`). Returns
+/// how many were added; re-initialise the store afterwards so it sees them.
+pub fn import_unseen_installs_from_heroic(
+    heroic_config_dir: &Path,
+    seen: &mut std::collections::BTreeSet<String>,
+) -> Result<usize> {
+    let layout = Layout::new(Paths::get().store_config_dir(Runner::Nile));
+    import::import_unseen_installs(
+        &heroic_config_dir.join("nile_config").join("nile"),
+        &layout,
+        seen,
+    )
+    .context("Could not read the Amazon Games installs from Heroic")
+}
+
 #[cfg(test)]
 mod tests;

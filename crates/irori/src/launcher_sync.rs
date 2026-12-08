@@ -144,6 +144,41 @@ fn turned_on(was: LauncherImports, now: LauncherImports) -> bool {
 
 const HEROIC: &str = "Heroic";
 
+/// A Heroic store's background install sync: adds the installs new since
+/// the last read, noting every install seen.
+type InstallSync = fn(&std::path::Path, &mut BTreeSet<String>) -> anyhow::Result<usize>;
+
+/// Stores whose Heroic installs are synced, each with its own record in
+/// `state/launcher-imports.json` (Heroic's added-by-hand apps use `Heroic`).
+const HEROIC_INSTALLS: [(&str, irori_core::Runner, InstallSync); 3] = [
+    (
+        "Heroic/Epic Games",
+        irori_core::Runner::Legendary,
+        irori_epic::import_unseen_installs_from_heroic,
+    ),
+    (
+        "Heroic/GOG",
+        irori_core::Runner::Gog,
+        irori_gog::import_unseen_installs_from_heroic,
+    ),
+    (
+        "Heroic/Amazon Games",
+        irori_core::Runner::Nile,
+        irori_amazon::import_unseen_installs_from_heroic,
+    ),
+];
+
+/// What one read of Heroic found.
+struct HeroicRead {
+    /// Added-by-hand apps added.
+    sideloaded: usize,
+    /// Installs added, by store.
+    installed: Vec<(irori_core::Runner, usize)>,
+    /// Whether `state` has to be written back.
+    changed: bool,
+    state: Seen,
+}
+
 async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     let custom = backend.settings.app().launcher_paths.heroic_path();
     let Some(dir) = tokio::task::spawn_blocking(move || {
@@ -155,15 +190,36 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     };
     let _guard = LOCK.lock().await;
     let path = seen_path();
-    let (added, changed, state) = tokio::task::spawn_blocking({
+    let HeroicRead {
+        sideloaded,
+        installed,
+        changed,
+        state,
+    } = tokio::task::spawn_blocking({
         let path = path.clone();
-        move || -> anyhow::Result<(usize, bool, Seen)> {
+        move || -> anyhow::Result<HeroicRead> {
             let mut state: Seen = json_store::read_or_default(&path);
+            let before = state.games.clone();
             let seen = state.games.entry(HEROIC.to_string()).or_default();
-            let before = seen.clone();
-            let added = irori_sideload::import_unseen_from_heroic(&dir, seen)?;
-            let changed = *seen != before;
-            Ok((added, changed, state))
+            let sideloaded = irori_sideload::import_unseen_from_heroic(&dir, seen)?;
+            // Games installed with Heroic after the first import (its store
+            // installs are otherwise only read by the one-time import).
+            let mut installed = Vec::new();
+            for (key, runner, import) in HEROIC_INSTALLS {
+                let seen = state.games.entry(key.to_string()).or_default();
+                match import(&dir, seen) {
+                    Ok(0) => {}
+                    Ok(n) => installed.push((runner, n)),
+                    Err(e) => tracing::warn!("reading {key} installs: {e:#}"),
+                }
+            }
+            let changed = state.games != before;
+            Ok(HeroicRead {
+                sideloaded,
+                installed,
+                changed,
+                state,
+            })
         }
     })
     .await??;
@@ -173,7 +229,7 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
             tracing::warn!("recording {HEROIC}'s games: {e:#}");
         }
     }
-    if added > 0
+    if sideloaded > 0
         && let Some(sideload) = crate::stores::SIDELOAD.get()
     {
         use irori_core::Store as _;
@@ -182,7 +238,17 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
             .bus
             .emit(Event::LibraryChanged(irori_core::Runner::Sideload));
     }
-    Ok(added)
+    for &(runner, _) in &installed {
+        // The store keeps its installs in memory: read them again from disk.
+        if let Some(store) = backend.store(runner) {
+            if let Err(e) = store.init().await {
+                tracing::warn!("re-initialising {}: {e:#}", runner.store_name());
+            }
+            let _ = store.refresh(false).await;
+        }
+        backend.bus.emit(Event::LibraryChanged(runner));
+    }
+    Ok(sideloaded + installed.iter().map(|(_, n)| n).sum::<usize>())
 }
 
 async fn sync(backend: &Backend, app: &AppSettings) {

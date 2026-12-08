@@ -1322,5 +1322,23 @@ pub fn import_from_heroic(heroic_config_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Background sync: add the Epic games installed with Heroic since the last
+/// read, noting them in `seen`. Returns how many were added; re-initialise
+/// the store afterwards so it sees them.
+pub fn import_unseen_installs_from_heroic(
+    heroic_config_dir: &Path,
+    seen: &mut std::collections::BTreeSet<String>,
+) -> Result<usize> {
+    let src = heroic_config_dir.join("legendaryConfig").join("legendary");
+    let paths = Paths::get();
+    let layout = Layout {
+        config: paths.store_config_dir(Runner::Legendary),
+        cache: paths.store_cache_dir(Runner::Legendary),
+        tools: paths.tools_dir(),
+    };
+    heroic_import::import_unseen_installs(&src, &layout, seen)
+        .context("reading the Epic Games installs from Heroic")
+}
+
 #[cfg(test)]
 mod tests;

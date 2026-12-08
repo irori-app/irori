@@ -6,7 +6,7 @@
 //! `manifests/<app>_<platform>_<version>.manifest`,
 //! `third-party-installed.json` and `overlay_install.json`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
@@ -160,27 +160,7 @@ pub(crate) fn import_legendary_dir(src: &Path, layout: &Layout) -> Result<Import
         state::write_library(layout, &list)?;
     }
 
-    let theirs: BTreeMap<String, InstalledGame> = json_store::read(&src.join("installed.json"))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let mut installed = state::read_installed(layout);
-    for (app, mut game) in theirs {
-        if installed.contains_key(&app) || game.install_path.is_empty() {
-            continue;
-        }
-        if game.app_name.is_empty() {
-            game.app_name = app.clone();
-        }
-        if let Some(bytes) = find_manifest(src, &game) {
-            json_store::write_bytes(&layout.build_manifest(&app), &bytes)?;
-        }
-        installed.insert(app, game);
-        out.installs += 1;
-    }
-    if out.installs > 0 {
-        state::write_installed(layout, &installed)?;
-    }
+    out.installs = merge_installs(src, layout, None)?;
 
     for (app, platform) in json_store::read_or_default::<Vec<(String, String)>>(
         &src.join("third-party-installed.json"),
@@ -210,6 +190,72 @@ pub(crate) fn import_legendary_dir(src: &Path, layout: &Layout) -> Result<Import
         }
     }
     Ok(out)
+}
+
+/// Add legendary's installs that Irori does not know yet, with their build
+/// manifests, and return how many were added.
+///
+/// With `seen` (background sync), every install whose folder exists is noted
+/// in it, and only installs neither noted before nor already in Irori are
+/// added: a game the user took out of Irori is not brought back, and an
+/// install whose folder is gone is skipped until it is there.
+fn merge_installs(
+    src: &Path,
+    layout: &Layout,
+    mut seen: Option<&mut BTreeSet<String>>,
+) -> Result<usize> {
+    let theirs: BTreeMap<String, InstalledGame> = json_store::read(&src.join("installed.json"))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if theirs.is_empty() {
+        return Ok(0);
+    }
+    let before_seen = seen.as_deref().cloned().unwrap_or_default();
+    let mut installed = state::read_installed(layout);
+    let mut added = 0;
+    for (app, mut game) in theirs {
+        if game.install_path.is_empty() {
+            continue;
+        }
+        if let Some(seen) = seen.as_deref_mut() {
+            if !Path::new(&game.install_path).is_dir() {
+                continue;
+            }
+            seen.insert(app.clone());
+            if before_seen.contains(&app) {
+                continue;
+            }
+        }
+        if installed.contains_key(&app) {
+            continue;
+        }
+        if game.app_name.is_empty() {
+            game.app_name = app.clone();
+        }
+        if let Some(bytes) = find_manifest(src, &game) {
+            json_store::write_bytes(&layout.build_manifest(&app), &bytes)?;
+        }
+        installed.insert(app, game);
+        added += 1;
+    }
+    if added > 0 {
+        state::write_installed(layout, &installed)?;
+    }
+    Ok(added)
+}
+
+/// Add the installs legendary lists that are new since the last sync (see
+/// [`merge_installs`]); the login, library and overlay are left alone.
+pub(crate) fn import_unseen_installs(
+    src: &Path,
+    layout: &Layout,
+    seen: &mut BTreeSet<String>,
+) -> Result<usize> {
+    if !src.is_dir() {
+        return Ok(0);
+    }
+    merge_installs(src, layout, Some(seen))
 }
 
 /// legendary's own files in a config directory (removed after converting
@@ -346,6 +392,57 @@ mod tests {
         assert_eq!(
             import_legendary_dir(&tmp.path().join("none"), &layout).unwrap(),
             Imported::default()
+        );
+    }
+
+    #[test]
+    fn syncs_only_new_installs_whose_folder_exists() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("legendary");
+        std::fs::create_dir_all(src.join("manifests")).unwrap();
+        let games = tmp.path().join("games");
+        for dir in ["A", "B"] {
+            std::fs::create_dir_all(games.join(dir)).unwrap();
+        }
+        let write_installed = |apps: &[(&str, &str)]| {
+            let map: serde_json::Map<String, Value> = apps
+                .iter()
+                .map(|(app, dir)| {
+                    let game = serde_json::json!({
+                        "app_name": app, "install_path": games.join(dir).to_string_lossy(),
+                        "platform": "Windows", "version": "1", "executable": "Game.exe"
+                    });
+                    (app.to_string(), game)
+                })
+                .collect();
+            std::fs::write(src.join("installed.json"), Value::from(map).to_string()).unwrap();
+        };
+        write_installed(&[("A", "A"), ("Gone", "Gone")]);
+        std::fs::write(src.join("manifests/A_Windows_1.manifest"), b"m").unwrap();
+        let layout = Layout {
+            config: tmp.path().join("irori"),
+            cache: tmp.path().join("cache"),
+            tools: tmp.path().join("tools"),
+        };
+        let mut seen = BTreeSet::new();
+
+        // A new install is added with its manifest; one without a folder is not.
+        assert_eq!(import_unseen_installs(&src, &layout, &mut seen).unwrap(), 1);
+        assert_eq!(state::read_installed(&layout)["A"].executable, "Game.exe");
+        assert_eq!(std::fs::read(layout.build_manifest("A")).unwrap(), b"m");
+        assert_eq!(seen, BTreeSet::from(["A".to_string()]));
+
+        // Taken out of Irori: not brought back. Installed later in Heroic: added.
+        state::write_installed(&layout, &state::InstalledMap::default()).unwrap();
+        write_installed(&[("A", "A"), ("B", "B")]);
+        assert_eq!(import_unseen_installs(&src, &layout, &mut seen).unwrap(), 1);
+        let installed = state::read_installed(&layout);
+        assert!(!installed.contains_key("A"));
+        assert!(installed.contains_key("B"));
+        assert_eq!(import_unseen_installs(&src, &layout, &mut seen).unwrap(), 0);
+        assert_eq!(
+            import_unseen_installs(&tmp.path().join("none"), &layout, &mut seen).unwrap(),
+            0
         );
     }
 }
