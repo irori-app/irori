@@ -120,98 +120,9 @@ pub(crate) fn decode_installer_log(bytes: &[u8]) -> String {
     irori_runtime::setup::decode_setup_log(bytes)
 }
 
-fn strip_inno_timestamp(line: &str) -> &str {
-    let trimmed = line.trim();
-    let bytes = trimmed.as_bytes();
-    if bytes.len() > 23
-        && bytes.get(4) == Some(&b'-')
-        && bytes.get(7) == Some(&b'-')
-        && bytes.get(10) == Some(&b' ')
-        && bytes.get(13) == Some(&b':')
-        && bytes.get(16) == Some(&b':')
-        && let Some(rest) = trimmed.get(23..)
-    {
-        return rest.trim_start();
-    }
-    trimmed
-}
-
-fn is_inno_boilerplate(msg: &str) -> bool {
-    let lower = msg.to_ascii_lowercase();
-    lower.starts_with("log opened")
-        || lower.starts_with("log closed")
-        || lower.starts_with("deinitializing setup")
-        || lower.starts_with("setup version:")
-        || lower.starts_with("original setup exe:")
-        || lower.starts_with("setup command line:")
-        || lower.starts_with("compatibility mode:")
-        || lower.starts_with("windows version:")
-        || lower.starts_with("user privileges:")
-        || lower.starts_with("admin install mode:")
-        || lower.starts_with("defaulting to ")
-}
-
-fn truncate_summary(text: &str, max_chars: usize) -> String {
-    let mut chars = text.chars();
-    let prefix: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{prefix}...")
-    } else {
-        prefix
-    }
-}
-
 /// Pull a concise human-readable error line from a decoded Inno Setup log.
 pub(crate) fn installer_log_error(log_text: &str) -> Option<String> {
-    let mut msgbox_lines: Vec<String> = Vec::new();
-    let mut in_msgbox = false;
-    let mut keyword_line: Option<String> = None;
-    let mut last_meaningful: Option<String> = None;
-
-    for raw in log_text.lines() {
-        let msg = strip_inno_timestamp(raw).trim();
-        if msg.is_empty() {
-            continue;
-        }
-        let lower = msg.to_ascii_lowercase();
-        if lower.starts_with("message box (") || lower.starts_with("exception message:") {
-            in_msgbox = true;
-            continue;
-        }
-        if is_inno_boilerplate(msg) {
-            in_msgbox = false;
-            continue;
-        }
-        if in_msgbox {
-            msgbox_lines.push(msg.to_string());
-            continue;
-        }
-        if [
-            "error",
-            "failed",
-            "unable",
-            "corrupt",
-            "denied",
-            "cannot",
-            "exception",
-            "invalid",
-            "not enough",
-            "insufficient",
-        ]
-        .iter()
-        .any(|kw| lower.contains(kw))
-        {
-            keyword_line = Some(msg.to_string());
-        }
-        last_meaningful = Some(msg.to_string());
-    }
-
-    let picked = if !msgbox_lines.is_empty() {
-        Some(msgbox_lines.join(" "))
-    } else {
-        keyword_line.or(last_meaningful)
-    }?;
-    Some(truncate_summary(&picked, 240))
+    irori_runtime::setup::parse_inno_error(log_text)
 }
 
 /// Effective settings of a game: the caller's resolved settings, or the

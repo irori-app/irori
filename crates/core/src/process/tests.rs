@@ -742,3 +742,32 @@ fn error_summary_preserves_multiline_7zip_context_and_skips_wine_noise() {
     assert!(!summary.contains("fixme"), "{summary}");
     assert!(!summary.contains("[MANGOHUD]"), "{summary}");
 }
+
+#[test]
+fn error_summary_skips_wine_sync_startup_chatter() {
+    for chatter in [
+        "ntsync: up and running.",
+        "fsync: up and running.",
+        "esync: up and running.",
+    ] {
+        let res = ExecResult {
+            stdout: String::new(),
+            stderr: format!("wine: failed to initialize graphics subsystem\n{chatter}\n"),
+            code: Some(1),
+            aborted: false,
+        };
+        assert_eq!(
+            res.error_summary(),
+            "wine: failed to initialize graphics subsystem"
+        );
+    }
+
+    // If startup chatter is the only stderr line, fall back to it rather than failing empty.
+    let only_chatter = ExecResult {
+        stdout: String::new(),
+        stderr: "ntsync: up and running.\n".into(),
+        code: Some(1),
+        aborted: false,
+    };
+    assert_eq!(only_chatter.error_summary(), "ntsync: up and running.");
+}
