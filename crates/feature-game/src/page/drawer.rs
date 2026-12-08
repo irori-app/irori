@@ -98,7 +98,7 @@ impl GamePage {
                                     div().text_sm().text_color(muted).line_clamp(2).child(m)
                                 }),
                             )
-                            .child(primary)
+                            .when(action != PrimaryAction::ReadOnly, |col| col.child(primary))
                             .children(status)
                             .child(tools)
                             .child(left_off)
@@ -220,8 +220,14 @@ impl GamePage {
         };
         let last = last.map_or_else(dash, |l| format_day(&l, unix_now() as i64).into());
         let sessions = match &self.timeline.data {
-            Load::Ready(timeline) => SharedString::from(timeline.played.to_string()),
-            _ => dash(),
+            Load::Ready(timeline) if timeline.played > 0 => {
+                SharedString::from(timeline.played.to_string())
+            }
+            _ => record
+                .as_ref()
+                .and_then(|r| r.play_count)
+                .filter(|&c| c > 0)
+                .map_or_else(dash, |c| SharedString::from(c.to_string())),
         };
         let theme = cx.theme();
         let tile = |label: SharedString, value: SharedString| {

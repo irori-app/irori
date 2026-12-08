@@ -489,6 +489,12 @@ pub trait Store: Send + Sync + 'static {
         Ok(std::collections::HashMap::new())
     }
 
+    /// Number of times `app_name` was played according to the store (e.g.
+    /// PlayStation Network's `playCount`), or `None` when not tracked.
+    fn remote_play_count(&self, _app_name: &str) -> Option<u32> {
+        None
+    }
+
     /// Files offered beside the game: offline installers, patches and
     /// goodies. Empty for stores without any.
     async fn extras(&self, _app_name: &str) -> Result<Vec<ExtraFile>> {

@@ -694,12 +694,12 @@ pub(crate) fn install_in_bottle(id: &GameId, window: &mut Window, cx: &mut App) 
 /// Install `id` as its page's Install does: the install sheet, or the
 /// store's own client for games Irori doesn't install.
 pub fn install(id: &GameId, window: &mut Window, cx: &mut App) {
-    if irori_ui::models::viewer_mode(cx) {
+    if irori_ui::models::viewer_mode(cx) || id.runner.is_read_only() {
         return;
     }
     if backend(cx).store_manages_installs(id.runner) {
         crate::install::open_install_sheet(id.clone(), window, cx);
-    } else {
+    } else if id.runner.has_client() {
         client_action(id, ClientAction::Install, window, cx);
     }
 }

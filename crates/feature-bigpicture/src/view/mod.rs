@@ -815,6 +815,7 @@ impl BigPictureView {
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),
             external: !id.runner.manages_installs(),
+            read_only: id.runner.is_read_only(),
             needs_prepare: false,
         }
     }

@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "{name} abonniert und installiert.",
   "game.mods.workshop.subscribe_failed": "Workshop-Objekt konnte nicht abonniert werden",
   "game.mods.workshop.unsubscribed_notice": "{name} wurde abbestellt.",
-  "game.mods.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden"
+  "game.mods.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden",
+  "game.action.read_only": "Nur lesbar",
+  "game.info.play_count": "Anzahl Starts"
 }

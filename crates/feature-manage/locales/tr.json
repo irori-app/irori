@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "{name} abone olundu ve kuruldu.",
   "manage.mod_store.workshop.subscribe_failed": "Atölye öğesine abone olunamadı",
   "manage.mod_store.workshop.unsubscribed_notice": "{name} aboneliğinden çıkıldı.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı"
+  "manage.mod_store.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı",
+  "manage.stores.blurb.psn": "Salt okunur PlayStation 4 ve 5 kütüphanesi ve oynama süresi takibi.",
+  "manage.accounts.psn_notice": "Resmi olmayan API. 15 dakikada 300 istek sınırı vardır. Aralıklı kullanım önerilir."
 }

@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Geabonneerd op en geïnstalleerd: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Kon niet abonneren op Workshop-item",
   "manage.mod_store.workshop.unsubscribed_notice": "Afgemeld voor {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item"
+  "manage.mod_store.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item",
+  "manage.stores.blurb.psn": "Alleen-lezen PlayStation 4- en 5-bibliotheek en speeltijdtracking.",
+  "manage.accounts.psn_notice": "Onofficiële API. Beperkt tot 300 verzoeken/15 min. Incidenteel gebruik aanbevolen."
 }

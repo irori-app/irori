@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Підписано та встановлено: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Не вдалося підписатися на елемент майстерні",
   "manage.mod_store.workshop.unsubscribed_notice": "Підписку на {name} скасовано.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні"
+  "manage.mod_store.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні",
+  "manage.stores.blurb.psn": "Бібліотека PlayStation 4 та 5 лише для читання й облік часу гри.",
+  "manage.accounts.psn_notice": "Неофіційний API. Обмеження: 300 запитів за 15 хв. Рекомендовано помірне використання."
 }

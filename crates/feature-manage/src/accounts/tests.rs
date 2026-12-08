@@ -149,3 +149,20 @@ fn sorts_and_reorders_connected_stores_by_priority() {
         &[Runner::Gog, Runner::Legendary, Runner::Steam]
     );
 }
+
+#[test]
+fn psn_is_opt_in_and_read_only() {
+    let mut app = irori_core::AppSettings::default();
+    assert!(!model::store_enabled(&app, Runner::Psn));
+    model::set_store_enabled(&mut app, Runner::Psn, true);
+    assert!(model::store_enabled(&app, Runner::Psn));
+    assert!(Runner::Psn.is_read_only());
+
+    let mut psn_disabled = empty_card(Runner::Psn);
+    psn_disabled.disabled = true;
+    assert_eq!(classify_card(&psn_disabled), AccountSection::Inactive);
+
+    let mut psn_connected = empty_card(Runner::Psn);
+    psn_connected.user = Some("KratosPSN".into());
+    assert_eq!(classify_card(&psn_connected), AccountSection::Connected);
+}

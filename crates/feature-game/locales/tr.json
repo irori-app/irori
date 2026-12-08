@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "{name} abone olundu ve kuruldu.",
   "game.mods.workshop.subscribe_failed": "Atölye öğesine abone olunamadı",
   "game.mods.workshop.unsubscribed_notice": "{name} aboneliğinden çıkıldı.",
-  "game.mods.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı"
+  "game.mods.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı",
+  "game.action.read_only": "Salt okunur",
+  "game.info.play_count": "Oynama sayısı"
 }

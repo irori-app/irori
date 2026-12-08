@@ -1589,5 +1589,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Inscrito e instalado: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Não foi possível inscrever-se no item da Oficina",
   "manage.mod_store.workshop.unsubscribed_notice": "Inscrição cancelada: {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Não foi possível cancelar a inscrição no item da Oficina"
+  "manage.mod_store.workshop.unsubscribe_failed": "Não foi possível cancelar a inscrição no item da Oficina",
+  "manage.stores.blurb.psn": "Biblioteca somente leitura de PlayStation 4 e 5 e registro de tempo de jogo.",
+  "manage.accounts.psn_notice": "API não oficial. Limite de 300 requisições/15 min. Recomenda-se uso ocasional."
 }

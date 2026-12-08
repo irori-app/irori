@@ -231,17 +231,9 @@ pub fn apply_dll_overrides(env: &mut EnvMap, overrides: &[irori_core::DllOverrid
 /// `HEROIC_APP_SOURCE` value of a runner.
 pub fn app_source(runner: Runner) -> &'static str {
     match runner {
-        Runner::Gog => "gog",
         Runner::Legendary => "epic",
         Runner::Nile => "amazon",
-        Runner::Sideload => "sideload",
-        Runner::Zoom => "zoom",
-        Runner::Itch => "itch",
-        Runner::Xbox => "xbox",
-        Runner::Steam => "steam",
-        Runner::Emulation => "emulation",
-        Runner::Launchers => "launchers",
-        Runner::Recomp => "recomp",
+        other => other.id(),
     }
 }
 
@@ -258,7 +250,8 @@ pub fn umu_store(runner: Runner) -> Option<&'static str> {
         | Runner::Sideload
         | Runner::Emulation
         | Runner::Launchers
-        | Runner::Recomp => None,
+        | Runner::Recomp
+        | Runner::Psn => None,
     }
 }
 

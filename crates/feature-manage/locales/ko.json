@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "{name} 구독 및 설치 완료.",
   "manage.mod_store.workshop.subscribe_failed": "창작마당 항목을 구독할 수 없습니다",
   "manage.mod_store.workshop.unsubscribed_notice": "{name} 구독이 취소되었습니다.",
-  "manage.mod_store.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다"
+  "manage.mod_store.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다",
+  "manage.stores.blurb.psn": "읽기 전용 PlayStation 4 및 5 라이브러리와 플레이 시간 추적.",
+  "manage.accounts.psn_notice": "비공식 API입니다. 15분당 300회 요청으로 제한됩니다. 가끔 사용하는 것을 권장합니다."
 }

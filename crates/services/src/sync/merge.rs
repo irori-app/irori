@@ -57,15 +57,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use irori_core::game::{GameLink, GameOverrides, PlaytimeRecord};
+use irori_core::game::{GameLink, GameOverrides};
 use serde::{Deserialize, Serialize};
 
 use crate::journal::{JournalEntry, LeftOff};
 use crate::play_status::PlayStatusRecord;
 use crate::sessions::Session;
 use crate::smart_categories::{CategoryLook, SmartCategory};
-use crate::userdata::{MAX_RATING, UserData, adjusted, record_seconds};
+use crate::userdata::{MAX_RATING, UserData};
 pub use irori_sync::crdt::{Lww, Millis, Reg, Seen};
+
+#[path = "merge_playtime.rs"]
+mod playtime;
+use playtime::merge_playtime;
 
 /// Every register a device publishes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -173,6 +177,9 @@ pub struct PlaytimeShare {
     pub floor_seconds: u64,
     pub first_played: Option<String>,
     pub last_played: Option<String>,
+    /// Highest launch count reported by a store (such as PlayStation Network).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<u32>,
 }
 
 /// What one device publishes: its registers, playtime and sessions.
@@ -1010,121 +1017,6 @@ fn adjust_view(data: &UserData) -> BTreeMap<String, Option<i64>> {
         .filter(|(_, s)| **s != 0)
         .map(|(k, s)| (k.clone(), Some(*s)))
         .collect()
-}
-
-/// The merged playtime records, and the shares this device publishes.
-/// Shares and totals count without the user's edits; `adjust`, the merged
-/// edits, is applied to the merged totals.
-fn merge_playtime(
-    local: &UserData,
-    local_sessions: &[Session],
-    all_sessions: &[Session],
-    remotes: &[&Shared],
-    regs: &Registers,
-    adjust: &BTreeMap<String, i64>,
-) -> (
-    BTreeMap<String, PlaytimeRecord>,
-    BTreeMap<String, PlaytimeShare>,
-) {
-    let mine = seconds_by_game(local_sessions);
-    let all = seconds_by_game(all_sessions);
-    // The first and last session of each game; sessions are oldest first.
-    let mut span: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
-    for s in all_sessions {
-        span.entry(s.game.as_str())
-            .and_modify(|(_, last)| *last = s.started.as_str())
-            .or_insert((s.started.as_str(), s.started.as_str()));
-    }
-    let mut shares: BTreeMap<String, PlaytimeShare> = BTreeMap::new();
-    for (key, r) in &local.playtime {
-        let covered = mine.get(key.as_str()).copied().unwrap_or(0);
-        shares.insert(
-            key.clone(),
-            PlaytimeShare {
-                floor_seconds: local.counted_seconds(key).saturating_sub(covered),
-                first_played: r.first_played.clone(),
-                last_played: r.last_played.clone(),
-            },
-        );
-    }
-    for remote in remotes {
-        for (key, theirs) in &remote.playtime {
-            let share = shares.entry(key.clone()).or_default();
-            share.floor_seconds = share.floor_seconds.max(theirs.floor_seconds);
-            share.first_played = earliest(share.first_played.take(), theirs.first_played.clone());
-            share.last_played = latest(share.last_played.take(), theirs.last_played.clone());
-        }
-    }
-    // A game played only through sessions another device sent, or whose
-    // time was only ever set by hand.
-    for key in all.keys() {
-        shares.entry((*key).to_string()).or_default();
-    }
-    for key in adjust.keys() {
-        shares.entry(key.clone()).or_default();
-    }
-    shares.retain(|key, _| !regs.playtime_removed.get(key).is_some_and(|r| r.value));
-
-    let mut records = BTreeMap::new();
-    for (key, share) in &shares {
-        let local_record = local.playtime.get(key);
-        let counted = (share.floor_seconds + all.get(key.as_str()).copied().unwrap_or(0))
-            .max(local.counted_seconds(key));
-        let seconds = adjusted(counted, adjust.get(key).copied().unwrap_or(0));
-        let (first_session, last_session) = span
-            .get(key.as_str())
-            .map(|(f, l)| (Some(f.to_string()), Some(l.to_string())))
-            .unwrap_or_default();
-        let record = PlaytimeRecord {
-            total_minutes: seconds / 60,
-            extra_seconds: seconds % 60,
-            first_played: earliest(share.first_played.clone(), first_session),
-            last_played: latest(share.last_played.clone(), last_session),
-        };
-        // Keep the record as it was when merging didn't change it, so its
-        // times keep the offset they were written with.
-        let record = match local_record {
-            Some(r) if same_record(r, &record) => r.clone(),
-            _ => record,
-        };
-        records.insert(key.clone(), record);
-    }
-    (records, shares)
-}
-
-fn same_record(a: &PlaytimeRecord, b: &PlaytimeRecord) -> bool {
-    let same_time = |x: &Option<String>, y: &Option<String>| match (x, y) {
-        (Some(x), Some(y)) => parse_millis(x) == parse_millis(y),
-        (x, y) => x == y,
-    };
-    record_seconds(a) == record_seconds(b)
-        && same_time(&a.first_played, &b.first_played)
-        && same_time(&a.last_played, &b.last_played)
-}
-
-fn earliest(a: Option<String>, b: Option<String>) -> Option<String> {
-    pick_time(a, b, |x, y| x < y)
-}
-
-fn latest(a: Option<String>, b: Option<String>) -> Option<String> {
-    pick_time(a, b, |x, y| x > y)
-}
-
-/// The one of two RFC 3339 times `better` prefers; a time that can't be
-/// read loses to one that can.
-fn pick_time(
-    a: Option<String>,
-    b: Option<String>,
-    better: impl Fn(Millis, Millis) -> bool,
-) -> Option<String> {
-    match (a, b) {
-        (Some(a), Some(b)) => match (parse_millis(&a), parse_millis(&b)) {
-            (Some(x), Some(y)) if better(y, x) => Some(b),
-            (None, Some(_)) => Some(b),
-            _ => Some(a),
-        },
-        (a, b) => a.or(b),
-    }
 }
 
 /// An RFC 3339 time in milliseconds.

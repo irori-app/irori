@@ -28,7 +28,7 @@ use irori_ui::models;
 
 /// Stores with an entry on the Stores Hub, in display order. Steam is
 /// detected on this computer and also supports optional multi-account sign-in.
-pub(crate) const ACCOUNT_STORES: [Runner; 7] = [
+pub(crate) const ACCOUNT_STORES: [Runner; 8] = [
     Runner::Legendary,
     Runner::Gog,
     Runner::Nile,
@@ -36,6 +36,7 @@ pub(crate) const ACCOUNT_STORES: [Runner; 7] = [
     Runner::Itch,
     Runner::Xbox,
     Runner::Steam,
+    Runner::Psn,
 ];
 
 /// Fixed width of the left source rail, in rem.

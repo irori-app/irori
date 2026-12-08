@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "已訂閱並安裝 {name}。",
   "game.mods.workshop.subscribe_failed": "無法訂閱工作坊項目",
   "game.mods.workshop.unsubscribed_notice": "已取消訂閱 {name}。",
-  "game.mods.workshop.unsubscribe_failed": "無法取消訂閱工作坊項目"
+  "game.mods.workshop.unsubscribe_failed": "無法取消訂閱工作坊項目",
+  "game.action.read_only": "唯讀",
+  "game.info.play_count": "遊玩次數"
 }

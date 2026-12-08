@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Prenumererade på och installerade {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Kunde inte prenumerera på Workshop-objektet",
   "manage.mod_store.workshop.unsubscribed_notice": "Avslutade prenumerationen på {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Kunde inte avsluta prenumerationen på Workshop-objektet"
+  "manage.mod_store.workshop.unsubscribe_failed": "Kunde inte avsluta prenumerationen på Workshop-objektet",
+  "manage.stores.blurb.psn": "Skrivskyddat PlayStation 4- och 5-bibliotek samt spårning av speltid.",
+  "manage.accounts.psn_notice": "Inofficiellt API. Begränsat till 300 förfrågningar/15 min. Sparsam användning rekommenderas."
 }

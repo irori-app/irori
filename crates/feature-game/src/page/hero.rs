@@ -133,23 +133,26 @@ impl GamePage {
         };
         let top_left = top_left.outline().small().rounded(PILL);
         let top_right = self.render_hero_store_pill(game, store, cx);
-        let primary = self.primary_action(cx).map(|action| {
-            let mut primary = div()
-                .debug_selector(|| "game-primary-action".into())
-                .rounded(PILL);
-            if matches!(action, PrimaryAction::Play)
-                && let Some(tint) = self.art_tint(game, cx)
-            {
-                primary = primary.shadow(vec![BoxShadow {
-                    color: tint.opacity(0.42),
-                    offset: point(px(0.), px(4.)),
-                    blur_radius: px(22.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }]);
-            }
-            primary.child(self.render_primary(action, game, false, cx))
-        });
+        let primary = self
+            .primary_action(cx)
+            .filter(|a| *a != PrimaryAction::ReadOnly)
+            .map(|action| {
+                let mut primary = div()
+                    .debug_selector(|| "game-primary-action".into())
+                    .rounded(PILL);
+                if matches!(action, PrimaryAction::Play)
+                    && let Some(tint) = self.art_tint(game, cx)
+                {
+                    primary = primary.shadow(vec![BoxShadow {
+                        color: tint.opacity(0.42),
+                        offset: point(px(0.), px(4.)),
+                        blur_radius: px(22.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }]);
+                }
+                primary.child(self.render_primary(action, game, false, cx))
+            });
         let tools = self.render_tools(game, cx);
         let (measure, scroll) = (Rc::clone(&self.header_height), self.scroll.clone());
         let marker = canvas(
@@ -299,7 +302,11 @@ impl GamePage {
                     .join(", "),
             ),
         }
-        .filter(|p| !p.is_empty() && game.runner() != irori_core::Runner::Emulation);
+        .filter(|p| {
+            !p.is_empty()
+                && game.runner() != irori_core::Runner::Emulation
+                && !game.runner().is_read_only()
+        });
         let genres = self.shown_genres(game, cx);
         let parts: Vec<String> = date
             .into_iter()
@@ -692,10 +699,13 @@ impl GamePage {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let primary = self.primary_action(cx).map(|action| match action {
-            PrimaryAction::Play => self.render_play_pill(false, true, cx),
-            other => self.render_primary(other, game, false, cx),
-        });
+        let primary = self
+            .primary_action(cx)
+            .filter(|a| *a != PrimaryAction::ReadOnly)
+            .map(|action| match action {
+                PrimaryAction::Play => self.render_play_pill(false, true, cx),
+                other => self.render_primary(other, game, false, cx),
+            });
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
         let fav = models(cx).library.read(cx).is_favourite(&self.id);
         let th = cx.theme();
@@ -1039,6 +1049,7 @@ impl GamePage {
                         .disabled(true),
                 )
                 .into_any_element(),
+            PrimaryAction::ReadOnly => div().into_any_element(),
         }
     }
 

@@ -1146,5 +1146,7 @@
   "game.mods.workshop.subscribed_notice": "Подписка оформлена и установлено: {name}.",
   "game.mods.workshop.subscribe_failed": "Не удалось подписаться на объект мастерской",
   "game.mods.workshop.unsubscribed_notice": "Подписка на {name} отменена.",
-  "game.mods.workshop.unsubscribe_failed": "Не удалось отписаться от объекта мастерской"
+  "game.mods.workshop.unsubscribe_failed": "Не удалось отписаться от объекта мастерской",
+  "game.action.read_only": "Только чтение",
+  "game.info.play_count": "Запусков"
 }

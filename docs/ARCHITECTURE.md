@@ -21,6 +21,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/msstore` | `irori-msstore-api` | Microsoft Store and PC Game Pass protocol client (device auth, RST2 XML-DSig, SISU/XSTS, display catalog, CLEP/SPLicense) |
 | `crates/msixvc` | `irori-msixvc` | MSIXVC container reader (XVD/NTFS parsing, AES-XTS decryption, hash tree verification, resumable range streaming) |
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol (`pc-catalog.json` parser, competing-port grouping, `recomplauncher.json` schema, asset matcher) |
+| `crates/psn` | `irori-psn-api` | PlayStation Network unofficial API client (NPSSO OAuth exchange, token refresh, played titles, playtime, play counts) |
 | `crates/comet` | `comet` | Vendored GOG Galaxy communication daemon library (Apache-2.0; upstream delta in `crates/comet/README.md`) |
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around `comet` for active GOG sessions |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
@@ -47,6 +48,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/store-launchers` | `irori-launchers` | Battle.net, EA app, Ubisoft Connect, Rockstar, and Windows Xbox `Store` adapter (`Runner::Launchers`) plus optional Xbox Live account |
 | `crates/store-emulation` | `irori-emulation` | Watched ROM folder scanner, header/disc detector, and RetroAchievements `Store` adapter (`Runner::Emulation`) |
 | `crates/store-recomp` | `irori-recomp` | PC recompilations `Store` adapter (`Runner::Recomp`: cached catalog, SHA-256 GitHub release installs, non-destructive BYOD linking) |
+| `crates/store-psn` | `irori-psn` | PlayStation Network read-only `Store` adapter (`Runner::Psn`: NPSSO sign-in, played games, playtime, play counts) |
 | `crates/store-sideload` | `irori-sideload` | Manually added native, Windows/Proton, installer, and web apps `Store` adapter (`Runner::Sideload`) |
 | `crates/services` | `irori-services` | `Backend` facade (`irori-io` Tokio runtime): `LibrarySnapshot`, search/categories, download queue, `games::launch`, playtime, saves/backups/sync, OS network/display/power/replay bridges |
 | `crates/ui` | `irori-ui` | GPUI bridge (`state.rs`: `irori_ui::run`), reactive `models`, `nav`, `hooks`, `focus_zones` (`ZoneSlot`), `surface`, `style`, `theme`, desktop/wallpaper palettes, `art` (`ArtStore`, `LruImageCache`), `i18n` |
@@ -72,7 +74,7 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 
 ### Store Registration Order (`crates/irori/src/stores.rs`)
 
-`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, and Sideload.
+`stores::build` registers stores in sidebar order: Epic (`MultiAccountStore`), GOG (`MultiAccountStore`), Amazon (`MultiAccountStore`), ZOOM (`MultiAccountStore`), itch.io (`MultiAccountStore`), Xbox (`#[cfg(target_os = "linux")]`), Steam, Launchers, Emulation, Recomp, PSN, and Sideload.
 
 ## 2. Workspace Crate Dependency DAG
 
@@ -97,6 +99,7 @@ flowchart TD
         MsStoreApi["irori-msstore-api (crates/msstore)"]
         Msixvc["irori-msixvc (crates/msixvc)"]
         RecompApi["irori-recomp-api (crates/recomp)"]
+        PsnApi["irori-psn-api (crates/psn)"]
         Comet["comet (crates/comet)"]
         GogGalaxy["irori-gog-galaxy (crates/gog-galaxy)"]
         LaunchersData["irori-launchers-data (crates/launchers)"]
@@ -129,6 +132,7 @@ flowchart TD
         StoreLaunchers["irori-launchers (crates/store-launchers)"]
         StoreEmulation["irori-emulation (crates/store-emulation)"]
         StoreRecomp["irori-recomp (crates/store-recomp)"]
+        StorePsn["irori-psn (crates/store-psn)"]
         StoreSideload["irori-sideload (crates/store-sideload)"]
     end
 

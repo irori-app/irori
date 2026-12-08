@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "{name} をサブスクライブしてインストールしました。",
   "manage.mod_store.workshop.subscribe_failed": "ワークショップ項目をサブスクライブできませんでした",
   "manage.mod_store.workshop.unsubscribed_notice": "{name} のサブスクライブを解除しました。",
-  "manage.mod_store.workshop.unsubscribe_failed": "ワークショップ項目のサブスクライブを解除できませんでした"
+  "manage.mod_store.workshop.unsubscribe_failed": "ワークショップ項目のサブスクライブを解除できませんでした",
+  "manage.stores.blurb.psn": "読み取り専用のPlayStation 4 & 5ライブラリとプレイ時間記録。",
+  "manage.accounts.psn_notice": "非公式APIです。15分あたり300リクエストの制限があります。控えめな利用を推奨します。"
 }

@@ -5096,6 +5096,7 @@ dependencies = [
  "irori-launchers",
  "irori-library",
  "irori-manage",
+ "irori-psn",
  "irori-recomp",
  "irori-runtime",
  "irori-secrets",
@@ -5790,6 +5791,41 @@ dependencies = [
  "url",
  "uuid 1.28.0",
  "zerocopy",
+]
+
+[[package]]
+name = "irori-psn"
+version = "1.5.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "irori-core",
+ "irori-psn-api",
+ "irori-secrets",
+ "parking_lot",
+ "reqwest",
+ "serde",
+ "tempfile",
+ "time",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "irori-psn-api"
+version = "1.5.0"
+dependencies = [
+ "base64 0.22.1",
+ "once_cell",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "uuid 1.28.0",
 ]
 
 [[package]]

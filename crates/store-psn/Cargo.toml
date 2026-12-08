@@ -1,0 +1,28 @@
+[package]
+name = "irori-psn"
+description = "PlayStation Network read-only store adapter for Irori: NPSSO login, played games, playtime, and play counts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+irori-core.workspace = true
+irori-psn-api.workspace = true
+irori-secrets.workspace = true
+parking_lot.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

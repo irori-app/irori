@@ -37,6 +37,7 @@ irori-steam.workspace = true
 irori-itch.workspace = true
 irori-xbox.workspace = true
 irori-recomp.workspace = true
+irori-psn.workspace = true
 irori-manage.workspace = true
 irori-settings.workspace = true
 irori-bigpicture.workspace = true

@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -171,11 +172,13 @@ impl AccountsView {
                     card_data.games.to_string(),
                     cx,
                 ))
-                .child(kpi_pill(
-                    t("manage.accounts.kpi.installed"),
-                    card_data.installed.to_string(),
-                    cx,
-                ))
+                .when(!runner.is_read_only(), |row| {
+                    row.child(kpi_pill(
+                        t("manage.accounts.kpi.installed"),
+                        card_data.installed.to_string(),
+                        cx,
+                    ))
+                })
                 .when(accounts_count > 0, |row| {
                     row.child(kpi_pill(
                         t("manage.accounts.kpi.accounts"),
@@ -315,11 +318,17 @@ impl AccountsView {
                     .children(kpi_strip),
             );
 
+        let psn_notice = (runner == Runner::Psn).then(|| {
+            Alert::info("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))
+                .into_any_element()
+        });
+
         if card_data.disabled {
             return v_flex()
                 .w_full()
                 .gap_4()
                 .child(hero)
+                .children(psn_notice)
                 .child(
                     card(cx)
                         .p_4()
@@ -337,6 +346,17 @@ impl AccountsView {
                 .gap_4()
                 .child(hero)
                 .child(self.render_steam_detail_body(card_data, &app, cx))
+                .into_any_element();
+        }
+
+        if runner.is_read_only() {
+            let accounts_card = self.render_accounts_panel(card_data, &app, cx);
+            return v_flex()
+                .w_full()
+                .gap_4()
+                .child(hero)
+                .children(psn_notice)
+                .child(accounts_card)
                 .into_any_element();
         }
 

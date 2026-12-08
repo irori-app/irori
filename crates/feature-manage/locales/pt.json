@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "Subscrito e instalado: {name}.",
   "manage.mod_store.workshop.subscribe_failed": "Não foi possível subscrever o item do Workshop",
   "manage.mod_store.workshop.unsubscribed_notice": "Subscrição cancelada: {name}.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Não foi possível cancelar a subscrição do item do Workshop"
+  "manage.mod_store.workshop.unsubscribe_failed": "Não foi possível cancelar a subscrição do item do Workshop",
+  "manage.stores.blurb.psn": "Biblioteca só de leitura da PlayStation 4 e 5 e registo de tempo de jogo.",
+  "manage.accounts.psn_notice": "API não oficial. Limite de 300 pedidos/15 min. Recomenda-se utilização ocasional."
 }

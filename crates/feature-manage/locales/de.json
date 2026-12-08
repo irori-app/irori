@@ -1475,5 +1475,7 @@
   "manage.mod_store.workshop.subscribed_notice": "{name} abonniert und installiert.",
   "manage.mod_store.workshop.subscribe_failed": "Workshop-Objekt konnte nicht abonniert werden",
   "manage.mod_store.workshop.unsubscribed_notice": "{name} wurde abbestellt.",
-  "manage.mod_store.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden"
+  "manage.mod_store.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden",
+  "manage.stores.blurb.psn": "Nur lesbare PlayStation-4-&-5-Bibliothek und Spielzeitverfolgung.",
+  "manage.accounts.psn_notice": "Inoffizielle API. Begrenzt auf 300 Anfragen/15 Min. Gelegentliche Nutzung empfohlen."
 }
