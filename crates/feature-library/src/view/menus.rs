@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
     App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
@@ -601,29 +601,20 @@ fn command_item(
     let id = id.clone();
     let label = command.label(state);
     let is_category = matches!(command, GameCommand::ToggleCategory(_));
-    let is_primary = matches!(
+    let tone = if matches!(
         command,
         GameCommand::Play | GameCommand::BackToGame | GameCommand::Install | GameCommand::Update
-    );
-    let is_danger = matches!(command, GameCommand::Uninstall | GameCommand::Stop);
+    ) {
+        irori_ui::style::MenuItemTone::Primary
+    } else if matches!(command, GameCommand::Uninstall | GameCommand::Stop) {
+        irori_ui::style::MenuItemTone::Danger
+    } else {
+        irori_ui::style::MenuItemTone::Default
+    };
     let item = if is_category {
         PopupMenuItem::new(label)
     } else {
-        let icon = command.icon(state);
-        PopupMenuItem::element(move |_, cx| {
-            let theme = cx.theme();
-            let mut row = gpui_kit::component::h_flex()
-                .h(rems(1.85))
-                .items_center()
-                .child(label.clone());
-            if is_primary {
-                row = row.text_color(theme.primary).font_semibold();
-            } else if is_danger {
-                row = row.text_color(theme.danger).font_medium();
-            }
-            row
-        })
-        .icon(Icon::new(icon))
+        irori_ui::style::styled_menu_item(label, command.icon(state), tone, Some(rems(1.85)), false)
     };
     item.on_click(move |_, window, cx| {
         let command = command.clone();

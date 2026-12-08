@@ -751,12 +751,14 @@ pub(crate) fn build_menu(
             id.runner.store_name()
         };
         menu = menu.item(
-            PopupMenuItem::new(t_args("game.menu.uninstall_in_client", &[("store", store)]))
-                .icon(IconName::Trash)
-                .disabled(!idle)
-                .on_click(move |_, window, cx| {
-                    ops::client_action(&i, ClientAction::Uninstall, window, cx)
-                }),
+            irori_ui::style::danger_menu_item(
+                t_args("game.menu.uninstall_in_client", &[("store", store)]),
+                IconName::Trash,
+                !idle,
+            )
+            .on_click(move |_, window, cx| {
+                ops::client_action(&i, ClientAction::Uninstall, window, cx)
+            }),
         );
     }
     // An added game whose program is gone can still leave the library.
@@ -771,8 +773,7 @@ pub(crate) fn build_menu(
         menu = menu.separator();
         let i = id.clone();
         menu = menu.item(
-            item("game.menu.uninstall", IconName::Trash)
-                .disabled(!idle)
+            irori_ui::style::danger_menu_item(t("game.menu.uninstall"), IconName::Trash, !idle)
                 .on_click(move |_, window, cx| {
                     manage::open_uninstall_dialog(i.clone(), window, cx)
                 }),
