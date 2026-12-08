@@ -132,14 +132,17 @@ mod tests {
         );
         assert!(cmd.detach);
         assert_eq!(cmd.cwd.as_deref(), Some(dir.path()));
-        let expected_mount = dir.path().to_string_lossy();
-        assert_eq!(
-            cmd.env.get("STEAM_COMPAT_MOUNTS").map(String::as_str),
-            Some(expected_mount.as_ref())
-        );
+        #[cfg(unix)]
+        {
+            let expected_mount = dir.path().to_string_lossy();
+            assert_eq!(
+                cmd.env.get("STEAM_COMPAT_MOUNTS").map(String::as_str),
+                Some(expected_mount.as_ref())
+            );
+        }
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn direct_proton_prefix_disables_umu_automatically() {
         use std::os::unix::fs::PermissionsExt as _;
