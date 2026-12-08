@@ -16,6 +16,8 @@ use super::overview::Overview;
 
 /// Days counted for the pace towards the next milestones.
 const PACE_DAYS: u64 = 90;
+/// Pace estimates farther out than this are dropped rather than shown as far-future dates.
+const MAX_ESTIMATE_DAYS: u64 = 365 * 10;
 /// A game counts as a comeback after this many days without it.
 const COMEBACK_DAYS: u32 = 60;
 /// Days around today's date a year ago the memories cover, on each side.
@@ -426,9 +428,12 @@ pub fn milestones(
         }
         if let Some(step) = steps.next() {
             let left = (step * scale).saturating_sub(total);
-            let estimate = (recent > 0).then(|| {
-                let days = (left as f64 * PACE_DAYS as f64 / recent as f64).ceil() as u64;
-                today + Days::new(days.max(1))
+            let estimate = (recent > 0).then_some(()).and_then(|()| {
+                let days = (left as f64 * PACE_DAYS as f64 / recent as f64).ceil();
+                if !days.is_finite() || days > MAX_ESTIMATE_DAYS as f64 {
+                    return None;
+                }
+                today.checked_add_days(Days::new((days as u64).max(1)))
             });
             next.push(NextMilestone {
                 metric,
@@ -604,6 +609,31 @@ mod tests {
         assert_eq!((hours.value, hours.now), (25, 21));
         // 16 h in 90 days: 4 h more take 23 days.
         assert_eq!(hours.estimate, Some(day("2026-11-17")));
+    }
+
+    #[test]
+    fn milestone_estimate_is_omitted_when_pace_is_tiny() {
+        let today = day("2026-10-25");
+        let mut user = UserData::default();
+        // ~8,639 h imported, so the next milestone is 10,000 h (~1,361 h left).
+        user.playtime.insert(
+            "gog:1".into(),
+            PlaytimeRecord {
+                total_minutes: 31_099_500 / 60,
+                ..Default::default()
+            },
+        );
+        // 3 s of recent play would exceed NaiveDate::MAX; 60 s would land ~20,000 years out.
+        for recent_seconds in [3, 60] {
+            let h = history(vec![irori_services::Session {
+                seconds: recent_seconds,
+                ..session("gog:1", "2026-10-20", 0)
+            }]);
+            let (_, next) = milestones(&h, &user, &|_| true, today);
+            let hours = next.iter().find(|n| n.metric == Metric::Hours).unwrap();
+            assert_eq!(hours.value, 10_000);
+            assert_eq!(hours.estimate, None);
+        }
     }
 
     #[test]
