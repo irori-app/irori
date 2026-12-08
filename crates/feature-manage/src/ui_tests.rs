@@ -2796,13 +2796,23 @@ fn bios_folders_dialog_scrolls_to_the_last_console(cx: &mut TestAppContext) {
         "console list should overflow its viewport before scrolling: list={other_before:?}, viewport={viewport:?}"
     );
 
-    for _ in 0..30 {
+    // Background BIOS scans can still grow the rows after the first scroll, so
+    // keep scrolling (as a user would) until the list stops short or fits.
+    let mut viewport = viewport;
+    let mut other_after = other_before;
+    for _ in 0..200 {
         scroll_wheel(&mut vcx, viewport.center(), -240.);
+        viewport = vcx
+            .debug_bounds("bios-systems-viewport")
+            .expect("console list viewport must stay rendered");
+        other_after = vcx
+            .debug_bounds("bios-systems-other")
+            .expect("console list must stay rendered after scrolling");
+        if other_after.bottom() <= viewport.bottom() + px(1.) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-
-    let other_after = vcx
-        .debug_bounds("bios-systems-other")
-        .expect("console list must stay rendered after scrolling");
     assert!(
         other_after.top() < other_before.top(),
         "console list must scroll: before={other_before:?}, after={other_after:?}"
