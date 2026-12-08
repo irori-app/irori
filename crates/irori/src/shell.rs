@@ -268,6 +268,19 @@ impl AppShell {
                 let prefs = models(cx).settings.read(cx).app.ui.clone();
                 irori_ui::theme::apply(&prefs, Some(window), cx);
             }),
+            // Catch up on external client installs (such as Steam) when returning
+            // to Irori after an Install, Uninstall, or Verify handoff.
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    let backend = irori_ui::backend(cx);
+                    if backend.has_recent_client_action() {
+                        irori_ui::state::run_infallible(cx, async move {
+                            backend.rescan_after_client_action().await;
+                        })
+                        .detach();
+                    }
+                }
+            }),
         ];
         let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first

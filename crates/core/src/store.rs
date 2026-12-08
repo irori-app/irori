@@ -286,6 +286,13 @@ pub trait Store: Send + Sync + 'static {
     /// is otherwise cached.
     async fn refresh(&self, full: bool) -> Result<()>;
 
+    /// Re-read local installation state from disk without hitting the network
+    /// (for example after returning from an external client such as Steam).
+    /// Returns `Ok(true)` when the store's library changed.
+    async fn rescan_local(&self) -> Result<bool> {
+        Ok(false)
+    }
+
     /// All library entries (DLCs included, flagged with `is_dlc`).
     fn games(&self) -> Vec<Arc<GameInfo>>;
 

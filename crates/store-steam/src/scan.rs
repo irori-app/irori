@@ -306,14 +306,16 @@ fn is_elf_file(path: &Path) -> bool {
 pub(crate) fn steam_installs(steam_dir: &Path, home: &Path) -> Vec<PathBuf> {
     let mut installs = vec![steam_dir.to_path_buf()];
     if cfg!(target_os = "linux") {
-        installs.extend(
-            irori_core::platform::linux_steam_dirs(home)
-                .into_iter()
-                .filter(|d| {
-                    d.join("config/libraryfolders.vdf").is_file()
-                        || d.join("steamapps/libraryfolders.vdf").is_file()
-                }),
-        );
+        let mut seen = HashSet::new();
+        seen.insert(std::fs::canonicalize(steam_dir).unwrap_or_else(|_| steam_dir.to_path_buf()));
+        for d in irori_core::platform::linux_steam_dirs(home) {
+            let has_steam = d.join("steamapps").is_dir()
+                || d.join("config/libraryfolders.vdf").is_file()
+                || d.join("steamapps/libraryfolders.vdf").is_file();
+            if has_steam && seen.insert(std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone())) {
+                installs.push(d);
+            }
+        }
     }
     installs
 }
