@@ -4,7 +4,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, TitleBar, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -426,44 +426,7 @@ impl AppShell {
                     });
             }
             if is_logins_locked(&n) {
-                let retrying = std::rc::Rc::new(std::cell::Cell::new(false));
-                note = note
-                    .id::<LoginsLockedNote>()
-                    .autohide(false)
-                    .action(move |_, _, cx| {
-                        let is_retrying = retrying.get();
-                        let retrying = retrying.clone();
-                        Button::new("logins-locked-retry-unlock")
-                            .small()
-                            .primary()
-                            .label(t("shell.notice.retry_unlock"))
-                            .loading(is_retrying)
-                            .disabled(is_retrying)
-                            .on_click(cx.listener(move |_, _, window, cx| {
-                                cx.stop_propagation();
-                                if retrying.replace(true) {
-                                    return;
-                                }
-                                cx.notify();
-                                let backend = irori_ui::backend(cx);
-                                let task = irori_ui::state::run_infallible(cx, async move {
-                                    backend.retry_keyring_unlock().await
-                                });
-                                let retrying = retrying.clone();
-                                cx.spawn_in(window, async move |note, cx| {
-                                    let unlocked = task.await.unwrap_or(false);
-                                    let _ = note.update_in(cx, |note, window, cx| {
-                                        retrying.set(false);
-                                        if unlocked {
-                                            note.dismiss(window, cx);
-                                        } else {
-                                            cx.notify();
-                                        }
-                                    });
-                                })
-                                .detach();
-                            }))
-                    });
+                note = apply_logins_locked_action(note);
             }
             if is_power_countdown(&n) {
                 // Stays until the countdown ends or is cancelled, with the
@@ -900,7 +863,6 @@ impl AppShell {
 /// taken away when the countdown ends.
 struct PowerCountdownNote;
 struct LastCrashNote;
-struct LoginsLockedNote;
 
 type OpenCrashSheet = std::rc::Rc<dyn Fn(std::path::PathBuf, &mut Window, &mut App)>;
 
@@ -933,12 +895,6 @@ fn last_crash_notification(path: std::path::PathBuf, open_sheet: OpenCrashSheet)
                     note.dismiss(window, cx);
                 }))
         })
-}
-
-/// The notice the backend raises when saved logins could not be opened because
-/// the system keyring was locked or unavailable.
-fn is_logins_locked(n: &irori_core::Notice) -> bool {
-    n.title_key == Some(irori_services::LOGINS_LOCKED_NOTICE)
 }
 
 /// The notice the backend raises when a finished queue starts counting down
@@ -1251,6 +1207,9 @@ fn page_transition_key(route: &Route) -> SharedString {
 fn route_once_loaded(current: &Route, wants_onboarding: bool) -> Option<Route> {
     (*current == Route::Onboarding && !wants_onboarding).then_some(Route::Library)
 }
+
+mod keyring_notice;
+use keyring_notice::{apply_logins_locked_action, is_logins_locked};
 
 #[cfg(test)]
 mod start_tests;
