@@ -545,25 +545,17 @@ fn command_item(
     let id = id.clone();
     let label = command.label(state);
     let is_category = matches!(command, GameCommand::ToggleCategory(_));
-    let is_primary = matches!(command, GameCommand::Play | GameCommand::BackToGame);
-    let is_danger = matches!(command, GameCommand::Uninstall);
+    let tone = if matches!(command, GameCommand::Play | GameCommand::BackToGame) {
+        irori_ui::style::MenuItemTone::Primary
+    } else if matches!(command, GameCommand::Uninstall) {
+        irori_ui::style::MenuItemTone::Danger
+    } else {
+        irori_ui::style::MenuItemTone::Default
+    };
     let item = if is_category {
         PopupMenuItem::new(label)
     } else {
-        PopupMenuItem::element(move |_, cx| {
-            let theme = cx.theme();
-            let mut row = gpui_kit::component::h_flex()
-                .h(rems(2.05))
-                .items_center()
-                .child(label.clone());
-            if is_primary {
-                row = row.text_color(theme.primary);
-            } else if is_danger {
-                row = row.text_color(theme.danger);
-            }
-            row
-        })
-        .icon(Icon::new(command.icon(state)))
+        irori_ui::style::styled_menu_item(label, command.icon(state), tone, Some(rems(2.05)), false)
     };
     item.on_click(move |_, window, cx| {
         let command = command.clone();

@@ -2,10 +2,12 @@
 //! Feature crates use these instead of restyling text and surfaces by hand, so
 //! screens share one voice.
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, v_flex};
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, Theme, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Bounds, BoxShadow, Div, Edges, Hsla, InteractiveElement, IntoElement, ParentElement as _,
-    Pixels, Rgba, SharedString, Size, Styled as _, div, point, px, size,
+    Pixels, Rems, Rgba, SharedString, Size, Styled as _, div, point, px, size,
 };
 
 use crate::models;
@@ -159,6 +161,71 @@ pub fn stat(label: impl Into<SharedString>, value: impl IntoElement, cx: &App) -
         .child(div().text_sm().font_semibold().truncate().child(value))
 }
 
+/// Semantic emphasis for a [`PopupMenuItem`] label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuItemTone {
+    /// Standard menu foreground.
+    Default,
+    /// Primary call to action (e.g. Play or Back to game).
+    Primary,
+    /// Destructive action (e.g. Uninstall or Remove).
+    Danger,
+}
+
+impl MenuItemTone {
+    /// Foreground colour override in `theme`, or `None` to inherit the menu's
+    /// default text colour.
+    pub fn color(self, theme: &Theme) -> Option<Hsla> {
+        match self {
+            Self::Default => None,
+            Self::Primary => Some(theme.primary),
+            Self::Danger => Some(theme.danger),
+        }
+    }
+}
+
+/// Build a [`PopupMenuItem`] whose label carries a [`MenuItemTone`] colour and
+/// optional row height.
+///
+/// Disabled items omit the tone colour so the label inherits the menu's muted
+/// disabled foreground alongside its icon instead of staying accented or red.
+pub fn styled_menu_item(
+    label: impl Into<SharedString>,
+    icon: impl Into<Icon>,
+    tone: MenuItemTone,
+    height: Option<Rems>,
+    disabled: bool,
+) -> PopupMenuItem {
+    let label: SharedString = label.into();
+    let effective_tone = if disabled {
+        MenuItemTone::Default
+    } else {
+        tone
+    };
+    if effective_tone == MenuItemTone::Default && height.is_none() {
+        return PopupMenuItem::new(label).icon(icon).disabled(disabled);
+    }
+    PopupMenuItem::element(move |_, cx| {
+        let color = effective_tone.color(cx.theme());
+        h_flex()
+            .when_some(height, |row, h| row.h(h))
+            .items_center()
+            .when_some(color, |row, c| row.text_color(c))
+            .child(label.clone())
+    })
+    .icon(icon)
+    .disabled(disabled)
+}
+
+/// Build a [`PopupMenuItem`] styled for a destructive action (e.g. Uninstall).
+pub fn danger_menu_item(
+    label: impl Into<SharedString>,
+    icon: impl Into<Icon>,
+    disabled: bool,
+) -> PopupMenuItem {
+    styled_menu_item(label, icon, MenuItemTone::Danger, None, disabled)
+}
+
 /// A raised surface grouping related content with a whisper-quiet hairline
 /// border rather than a heavy solid outline.
 pub fn panel(cx: &App) -> Div {
@@ -302,5 +369,74 @@ mod tests {
         for bg in [hex(0x000000), hex(0x7a7a7a)] {
             assert!(contrast(fixed, bg) >= 3.0);
         }
+    }
+
+    #[test]
+    fn menu_item_tone_maps_to_expected_theme_colours() {
+        let theme = Theme::default();
+        assert_eq!(MenuItemTone::Default.color(&theme), None);
+        assert_eq!(MenuItemTone::Primary.color(&theme), Some(theme.primary));
+        assert_eq!(MenuItemTone::Danger.color(&theme), Some(theme.danger));
+    }
+
+    #[test]
+    fn danger_menu_item_uses_custom_element_when_enabled_and_standard_item_when_disabled() {
+        use gpui_kit::assets::IconName;
+
+        let enabled = danger_menu_item("Uninstall", IconName::Trash, false);
+        assert!(matches!(
+            enabled,
+            PopupMenuItem::ElementItem {
+                icon: Some(_),
+                disabled: false,
+                ..
+            }
+        ));
+
+        let disabled = danger_menu_item("Uninstall", IconName::Trash, true);
+        assert!(matches!(
+            disabled,
+            PopupMenuItem::Item {
+                icon: Some(_),
+                disabled: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn styled_menu_item_only_uses_element_when_tone_or_height_is_set() {
+        use gpui_kit::assets::IconName;
+        use gpui_kit::rems;
+
+        let plain = styled_menu_item(
+            "Open",
+            IconName::FolderOpen,
+            MenuItemTone::Default,
+            None,
+            false,
+        );
+        assert!(matches!(
+            plain,
+            PopupMenuItem::Item {
+                disabled: false,
+                ..
+            }
+        ));
+
+        let tall = styled_menu_item(
+            "Open",
+            IconName::FolderOpen,
+            MenuItemTone::Default,
+            Some(rems(2.05)),
+            false,
+        );
+        assert!(matches!(
+            tall,
+            PopupMenuItem::ElementItem {
+                disabled: false,
+                ..
+            }
+        ));
     }
 }
