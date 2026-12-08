@@ -135,24 +135,27 @@ impl Backend {
 
         // Rebuild the aggregated library when stores or user data change, an
         // opt-in store or local Steam integration is toggled, or grouping
-        // copies / program icons change.
+        // copies / program icons change. Snapshot initial settings before
+        // spawning so an immediate `update_app` after startup cannot race ahead
+        // of the watcher's baseline.
+        let initial_app = self.settings.app();
+        let mut steam_local = initial_app.steam_local;
+        let mut default_steam_path = initial_app.default_steam_path.clone();
+        // Opt-in stores show their account and games only while on.
+        let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
+        let mut on = switches(&initial_app);
+        let mut copies = initial_app.ui.group_copies;
+        let mut store_priority = initial_app.ui.effective_store_priority();
+        let mut icons = initial_app.ui.program_icon_art;
+        let mut tag_limit = initial_app.steam_tag_limit;
+        let mut proton_to_steam = initial_app.download_proton_to_steam;
+        let mut network_mode = initial_app.network_mode;
+        let mut max_download_speed = initial_app.max_download_speed;
+        let mut web_bittorrent = initial_app.web_downloads.bittorrent;
+        let mut web_max_concurrent = initial_app.web_downloads.max_concurrent;
         let b = self.clone();
         self.spawn(async move {
             let mut rx = library_rx;
-            let mut steam_local = b.settings.app().steam_local;
-            let mut default_steam_path = b.settings.app().default_steam_path.clone();
-            // Opt-in stores show their account and games only while on.
-            let switches = |a: &irori_core::AppSettings| [a.zoom_platform, a.itch_io, a.xbox];
-            let mut on = switches(&b.settings.app());
-            let mut copies = b.settings.app().ui.group_copies;
-            let mut store_priority = b.settings.app().ui.effective_store_priority();
-            let mut icons = b.settings.app().ui.program_icon_art;
-            let mut tag_limit = b.settings.app().steam_tag_limit;
-            let mut proton_to_steam = b.settings.app().download_proton_to_steam;
-            let mut network_mode = b.settings.app().network_mode;
-            let mut max_download_speed = b.settings.app().max_download_speed;
-            let mut web_bittorrent = b.settings.app().web_downloads.bittorrent;
-            let mut web_max_concurrent = b.settings.app().web_downloads.max_concurrent;
             let mut pending = std::collections::VecDeque::new();
             loop {
                 let next = match pending.pop_front() {
