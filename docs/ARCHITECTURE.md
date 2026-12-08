@@ -24,7 +24,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/comet` | `comet` | Vendored GOG Galaxy communication daemon library (Apache-2.0; upstream delta in `crates/comet/README.md`) |
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around `comet` for active GOG sessions |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
-| `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, bubblewrap (`sandbox.rs`) |
+| `crates/runtime` | `irori-runtime` | Wine/Proton/CrossOver/GPTK discovery and downloads, prefixes, DXVK/VKD3D/umu, `compose_env` (`lib.rs`) and `wine_env_for` (`env.rs`), Gamescope/MangoHud wrappers, Linux bubblewrap and Windows `irori-sandbox` (`sandbox.rs`) |
 | `crates/engines` | `irori-engines` | Emulator manifests (`assets/engines/`), managed installs, RetroArch core manager, incremental BIOS hashing, launch builders |
 | `crates/scripts` | `irori-scripts` | Typed Lutris script parser, `Approvals` consent planner (`consent.rs`), confined executor with rollback (`exec.rs`), `lutris.net` client |
 | `crates/mods` | `irori-mods` | Per-game mod storage, load order, link/overlay deployment, cross-drive NTFS mirror (`mirror.rs`), FOMOD, Thunderstore/GameBanana/Nexus clients |
@@ -55,7 +55,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-manage` | `irori-manage` | Unified Downloads (`downloads/`), Wine Manager (`wine/`), Emulators (`emulators/`), Stores Hub (Accounts, Deals, News, Recomp, PC Mod Store), Onboarding, Friends |
 | `crates/feature-settings` | `irori-settings` | App and per-game settings (`registry/`, `form.rs` + `form/`), Split Studio MangoHud (`hud/panel.rs`), OptiScaler/ReShade, Controller Hub (`controller_map.rs`), Storage, Logs |
 | `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), `gilrs` controller thread (`gamepad/reader.rs`), and in-game layer-shell/popup overlay (`overlay/`) |
-| `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`), `stores::build` (`stores.rs`), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
+| `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
 
 ### Excluded `[patch.crates-io]` Crates and Fuzz Workspace

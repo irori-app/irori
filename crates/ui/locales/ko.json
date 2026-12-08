@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "“{title}”은(는) 샌드박스에서 실행하도록 설정되어 있지만 Flatpak 버전 Irori에서는 시작할 수 없습니다. Flatpak은 내부 프로그램이 자체 샌드박스를 만드는 것을 허용하지 않습니다. 샌드박스에서 플레이하려면 Irori 네이티브 패키지를 설치하세요.",
   "ui.sandbox.refused": "“{title}”은(는) 샌드박스에서 실행하도록 설정되어 있지만 이 시스템에서는 bubblewrap이 샌드박스를 만들 수 없습니다. 비특권 사용자 네임스페이스를 허용한 다음(Ubuntu에서는 AppArmor가 제한합니다) 다시 플레이하세요.",
   "ui.sandbox.detail": "bubblewrap 메시지: {detail}",
-  "ui.sandbox.unsupported": "샌드박스 게임은 Linux에서만 사용할 수 있습니다.",
+  "ui.sandbox.unsupported": "샌드박스 게임은 Linux와 Windows에서만 사용할 수 있습니다.",
   "ui.sandbox.not_run": "Irori는 샌드박스 없이 게임을 시작하지 않았습니다.",
   "ui.sandbox.settings": "샌드박스 설정",
   "ui.sandbox.close": "닫기",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "계정을 자동으로 전환하려면 Steam에서 ‘비밀번호 기억하기’를 체크한 상태로 이 계정에 한 번 로그인하세요.",
   "ui.steam_switch.remember_body_named": "‘{name}’ 계정은 Steam에서 ‘비밀번호 기억하기’가 체크되어 있지 않습니다. 계정을 자동으로 전환하려면 Steam을 열고 ‘비밀번호 기억하기’를 체크한 상태로 로그인하세요.",
   "ui.steam_switch.title": "Steam 계정을 전환할 수 없습니다",
-  "ui.logs.fix_apply_gaming_profile": "Gaming 프로필 적용"
+  "ui.logs.fix_apply_gaming_profile": "Gaming 프로필 적용",
+  "ui.sandbox.windows_setup_title": "Windows 샌드박스 설정",
+  "ui.sandbox.windows_not_provisioned": "“{title}” 게임은 샌드박스에서 실행되도록 설정되어 있으며, 제한된 로컬 Windows 계정(irori-sandbox)이 필요합니다. 한 번만 설정하면 바로 시작됩니다.",
+  "ui.sandbox.windows_credentials_missing": "이 PC에 irori-sandbox 계정이 있지만 저장된 비밀번호가 없습니다. Windows 샌드박스를 다시 설정하여 비밀번호를 재설정하고 “{title}” 게임을 시작하세요.",
+  "ui.sandbox.windows_provision_failed": "Irori가 “{title}”용 Windows 샌드박스를 준비하지 못했습니다.",
+  "ui.sandbox.windows_detail": "세부 정보: {detail}",
+  "ui.sandbox.external_launcher_title": "이 게임은 외부 런처를 통해 시작됩니다",
+  "ui.sandbox.external_launcher": "“{title}” 항목은 Windows 바로 가기, URI 링크 또는 외부 런처 전달을 가리키며, 해당 하위 프로세스는 샌드박스 안에서 추적하거나 안전하게 격리할 수 없습니다.",
+  "ui.sandbox.run_without_sandbox": "샌드박스 없이 실행",
+  "ui.sandbox.windows_uac_note": "숨겨진 일반 사용자 계정 irori-sandbox를 만들고 무작위 비밀번호를 Windows 자격 증명 관리자에 저장하기 위해 Windows가 한 번 관리자 권한을 요청합니다.",
+  "ui.sandbox.setup_action": "Windows 샌드박스 설정",
+  "ui.sandbox.setting_up": "Windows 샌드박스 설정 중",
+  "ui.sandbox.setting_up_detail": "Windows 권한 확인 창을 승인하세요. 설정이 끝나면 바로 게임이 시작됩니다.",
+  "ui.sandbox.setup_failed": "Windows 샌드박스를 설정할 수 없습니다"
 }

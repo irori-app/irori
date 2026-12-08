@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "«{title}» должна запускаться в песочнице, но Irori из Flatpak не может её создать: Flatpak не позволяет программам внутри себя создавать собственные песочницы. Установите обычный пакет Irori, чтобы играть в песочнице.",
   "ui.sandbox.refused": "«{title}» должна запускаться в песочнице, но система не даёт bubblewrap её создать. Разрешите непривилегированные пространства имён пользователей (в Ubuntu их ограничивает AppArmor) и запустите игру снова.",
   "ui.sandbox.detail": "Сообщение bubblewrap: {detail}",
-  "ui.sandbox.unsupported": "Игры в песочнице доступны только в Linux.",
+  "ui.sandbox.unsupported": "Игры в песочнице доступны только в Linux и Windows.",
   "ui.sandbox.not_run": "Irori не стал запускать игру без песочницы.",
   "ui.sandbox.settings": "Настройки песочницы",
   "ui.sandbox.close": "Закрыть",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Войдите в этот аккаунт один раз в Steam с включённым «Запомнить пароль», чтобы переключать аккаунты автоматически.",
   "ui.steam_switch.remember_body_named": "Для «{name}» в Steam не включён параметр «Запомнить пароль». Откройте Steam и войдите с включённым «Запомнить пароль», чтобы переключать аккаунты автоматически.",
   "ui.steam_switch.title": "Не удалось переключить аккаунты Steam",
-  "ui.logs.fix_apply_gaming_profile": "Применить профиль Gaming"
+  "ui.logs.fix_apply_gaming_profile": "Применить профиль Gaming",
+  "ui.sandbox.windows_setup_title": "Настроить песочницу Windows",
+  "ui.sandbox.windows_not_provisioned": "«{title}» настроена для запуска в песочнице, для которой нужна ограниченная локальная учётная запись Windows (irori-sandbox). Настройте её один раз, и игра сразу запустится.",
+  "ui.sandbox.windows_credentials_missing": "Учётная запись irori-sandbox есть на этом ПК, но её сохранённый пароль отсутствует. Настройте песочницу Windows заново, чтобы сбросить пароль и запустить «{title}».",
+  "ui.sandbox.windows_provision_failed": "Irori не удалось подготовить песочницу Windows для «{title}».",
+  "ui.sandbox.windows_detail": "Подробности: {detail}",
+  "ui.sandbox.external_launcher_title": "Эта игра запускается через внешний лаунчер",
+  "ui.sandbox.external_launcher": "«{title}» указывает на ярлык Windows, ссылку URI или передачу внешнему лаунчеру, дочерний процесс которого невозможно отследить или надёжно изолировать в песочнице.",
+  "ui.sandbox.run_without_sandbox": "Запустить без песочницы",
+  "ui.sandbox.windows_uac_note": "Windows один раз запросит права администратора, чтобы создать скрытую учётную запись без прав администратора irori-sandbox и сохранить её случайный пароль в Диспетчере учётных данных Windows.",
+  "ui.sandbox.setup_action": "Настроить песочницу Windows",
+  "ui.sandbox.setting_up": "Настройка песочницы Windows",
+  "ui.sandbox.setting_up_detail": "Подтвердите запрос разрешений Windows. Игра запустится сразу после завершения настройки.",
+  "ui.sandbox.setup_failed": "Не удалось настроить песочницу Windows"
 }

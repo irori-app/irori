@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Skanowanie folderu…",
   "library.sideload.prefix.found_executable": "Wybrano: {program}.",
   "library.sideload.prefix.error_title_first": "Najpierw wpisz tytuł, aby Irori mógł nazwać prefiks Wine i folder gry.",
-  "library.sideload.prefix.error_create": "Nie udało się utworzyć prefiksu Wine: {error}"
+  "library.sideload.prefix.error_create": "Nie udało się utworzyć prefiksu Wine: {error}",
+  "library.sideload.sandbox.title": "Uruchom w piaskownicy",
+  "library.sideload.sandbox.help": "Izoluje dostęp do sieci lub folder domowy tej gry przy uruchomieniu.",
+  "library.sideload.sandbox.from_default": "Z ustawienia domyślnego Dodane ręcznie",
+  "library.sideload.sandbox.custom": "Własne dla tej gry",
+  "library.sideload.sandbox.no_network": "Blokuj sieć",
+  "library.sideload.sandbox.no_home": "Ukryj folder domowy",
+  "library.sideload.sandbox.reset": "Resetuj"
 }

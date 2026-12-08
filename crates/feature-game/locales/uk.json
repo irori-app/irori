@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Налаштувати пляшку Windows Steam",
   "game.hero.install_in_bottle": "Установити в пляшку Windows",
   "game.hero.install_in_bottle.tip": "Установлює версію для Windows у вашу пляшку Steam на macOS замість нативного Steam для macOS.",
-  "game.menu.install_in_bottle": "Установити в пляшку Windows"
+  "game.menu.install_in_bottle": "Установити в пляшку Windows",
+  "game.sandbox.can_game_windows": "Своя тека встановлення",
+  "game.menu.play_sandboxed": "Запустити в пісочниці"
 }

@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "« {title} » doit s’exécuter dans un bac à sable, mais le Flatpak d’Irori ne peut pas en démarrer : Flatpak n’autorise pas les programmes qu’il contient à créer leurs propres bacs à sable. Installez le paquet natif d’Irori pour y jouer isolé.",
   "ui.sandbox.refused": "« {title} » doit s’exécuter dans un bac à sable, mais ce système ne laisse pas bubblewrap en créer un. Autorisez les espaces de noms utilisateur non privilégiés (sous Ubuntu, AppArmor les restreint), puis relancez le jeu.",
   "ui.sandbox.detail": "bubblewrap indique : {detail}",
-  "ui.sandbox.unsupported": "Les jeux en bac à sable ne sont disponibles que sous Linux.",
+  "ui.sandbox.unsupported": "Les jeux en bac à sable ne sont disponibles que sous Linux et Windows.",
   "ui.sandbox.not_run": "Irori n’a pas lancé le jeu sans le bac à sable.",
   "ui.sandbox.settings": "Réglages du bac à sable",
   "ui.sandbox.close": "Fermer",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Connectez-vous une fois à ce compte dans Steam avec « Mémoriser mon mot de passe » coché pour changer de compte automatiquement.",
   "ui.steam_switch.remember_body_named": "« {name} » n’a pas « Mémoriser mon mot de passe » coché dans Steam. Ouvrez Steam et connectez-vous avec « Mémoriser mon mot de passe » coché pour changer de compte automatiquement.",
   "ui.steam_switch.title": "Impossible de changer de compte Steam",
-  "ui.logs.fix_apply_gaming_profile": "Appliquer le profil Gaming"
+  "ui.logs.fix_apply_gaming_profile": "Appliquer le profil Gaming",
+  "ui.sandbox.windows_setup_title": "Configurer le bac à sable Windows",
+  "ui.sandbox.windows_not_provisioned": "« {title} » est configuré pour s’exécuter en bac à sable, ce qui nécessite le compte local restreint Windows (irori-sandbox). Configurez-le une fois et le jeu démarrera aussitôt.",
+  "ui.sandbox.windows_credentials_missing": "Le compte irori-sandbox existe sur ce PC, mais son mot de passe enregistré est manquant. Reconfigurez le bac à sable Windows pour le réinitialiser et lancer « {title} ».",
+  "ui.sandbox.windows_provision_failed": "Irori n’a pas pu préparer le bac à sable Windows pour « {title} ».",
+  "ui.sandbox.windows_detail": "Détails : {detail}",
+  "ui.sandbox.external_launcher_title": "Ce jeu démarre via un lanceur externe",
+  "ui.sandbox.external_launcher": "« {title} » pointe vers un raccourci Windows, un lien URI ou un relais vers un lanceur externe dont le processus enfant ne peut être suivi ni isolé de façon sûre dans le bac à sable.",
+  "ui.sandbox.run_without_sandbox": "Lancer sans bac à sable",
+  "ui.sandbox.windows_uac_note": "Windows demandera une fois l’autorisation d’administrateur pour créer le compte masqué sans privilèges irori-sandbox et enregistrer son mot de passe aléatoire dans le Gestionnaire d’identification Windows.",
+  "ui.sandbox.setup_action": "Configurer le bac à sable Windows",
+  "ui.sandbox.setting_up": "Configuration du bac à sable Windows",
+  "ui.sandbox.setting_up_detail": "Approuvez l’invite d’autorisation Windows. Le jeu démarrera dès la fin de la configuration.",
+  "ui.sandbox.setup_failed": "Impossible de configurer le bac à sable Windows"
 }

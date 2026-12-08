@@ -179,6 +179,7 @@ mod tests {
                         stopping: false,
                         watch: None,
                         sandbox: None,
+                        sandbox_job: None,
                         handoff: None,
                         wine_prefix: None,
                     },

@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Windows Steam ボトルを設定",
   "game.hero.install_in_bottle": "Windows ボトルにインストール",
   "game.hero.install_in_bottle.tip": "ネイティブの macOS 版 Steam ではなく、macOS の Steam ボトル内に Windows 版をインストールします。",
-  "game.menu.install_in_bottle": "Windows ボトルにインストール"
+  "game.menu.install_in_bottle": "Windows ボトルにインストール",
+  "game.sandbox.can_game_windows": "インストールフォルダー",
+  "game.menu.play_sandboxed": "サンドボックスで実行"
 }

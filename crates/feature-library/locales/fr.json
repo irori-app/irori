@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Analyse du dossier…",
   "library.sideload.prefix.found_executable": "{program} sélectionné.",
   "library.sideload.prefix.error_title_first": "Saisissez d'abord un titre afin qu'Irori puisse nommer le préfixe Wine et le dossier du jeu.",
-  "library.sideload.prefix.error_create": "Impossible de créer le préfixe Wine : {error}"
+  "library.sideload.prefix.error_create": "Impossible de créer le préfixe Wine : {error}",
+  "library.sideload.sandbox.title": "Lancer en bac à sable",
+  "library.sideload.sandbox.help": "Isole l’accès réseau ou le dossier personnel de ce jeu au lancement.",
+  "library.sideload.sandbox.from_default": "Depuis la valeur par défaut Ajouté manuellement",
+  "library.sideload.sandbox.custom": "Personnalisé pour ce jeu",
+  "library.sideload.sandbox.no_network": "Bloquer le réseau",
+  "library.sideload.sandbox.no_home": "Masquer le dossier personnel",
+  "library.sideload.sandbox.reset": "Réinitialiser"
 }

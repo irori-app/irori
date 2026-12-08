@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "正在扫描文件夹…",
   "library.sideload.prefix.found_executable": "已选择 {program}。",
   "library.sideload.prefix.error_title_first": "请先输入标题，以便 Irori 为 Wine 前缀和游戏文件夹命名。",
-  "library.sideload.prefix.error_create": "无法创建 Wine 前缀：{error}"
+  "library.sideload.prefix.error_create": "无法创建 Wine 前缀：{error}",
+  "library.sideload.sandbox.title": "在沙盒中运行",
+  "library.sideload.sandbox.help": "在启动时隔离此游戏的网络访问或主文件夹。",
+  "library.sideload.sandbox.from_default": "继承自“手动添加”默认设置",
+  "library.sideload.sandbox.custom": "此游戏专属设置",
+  "library.sideload.sandbox.no_network": "阻止网络",
+  "library.sideload.sandbox.no_home": "隐藏主文件夹",
+  "library.sideload.sandbox.reset": "重置"
 }

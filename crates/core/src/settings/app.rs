@@ -7,8 +7,8 @@ use crate::Runner;
 
 use super::{
     AchievementToastPrefs, BackupPrefs, DEFAULT_ART_CACHE_LIMIT, DEFAULT_STEAM_TAG_LIMIT,
-    GameSettings, LauncherPaths, MacSteamBottleConfig, OverlayPrefs, ProtonCpuLevel, SunshinePrefs,
-    SyncPrefs, UiPrefs, WebDownloadPrefs,
+    FirewallMode, GameSettings, LauncherPaths, MacSteamBottleConfig, OverlayPrefs, ProtonCpuLevel,
+    SandboxSettings, SunshinePrefs, SyncPrefs, UiPrefs, WebDownloadPrefs,
 };
 
 /// Layout of the Stores → Deals view (`iroriDealsLayout`).
@@ -462,6 +462,12 @@ pub struct AppSettings {
         skip_serializing_if = "Option::is_none"
     )]
     pub mac_steam_bottle: Option<MacSteamBottleConfig>,
+    /// Windows sandbox WFP firewall mode (`iroriFirewallMode`). Irori-only.
+    #[serde(default, rename = "iroriFirewallMode")]
+    pub firewall_mode: FirewallMode,
+    /// Per-store default sandbox settings (`iroriStoreSandbox`, keyed by `runner.id()`).
+    #[serde(default, rename = "iroriStoreSandbox")]
+    pub store_sandbox: BTreeMap<String, SandboxSettings>,
 }
 
 impl Default for AppSettings {
@@ -523,6 +529,8 @@ impl Default for AppSettings {
             hud: crate::hud::GlobalHudSettings::default(),
             web_downloads: WebDownloadPrefs::default(),
             mac_steam_bottle: None,
+            firewall_mode: FirewallMode::default(),
+            store_sandbox: BTreeMap::new(),
             game: GameSettings::default(),
             add_desktop_shortcuts: false,
             add_start_menu_shortcuts: false,
@@ -712,6 +720,15 @@ impl AppSettings {
             out.push(folder);
         }
         out
+    }
+
+    /// Effective sandbox defaults for `runner`: per-store override when set,
+    /// otherwise the global game default (`self.game.sandbox`).
+    pub fn store_sandbox_for(&self, runner: Runner) -> SandboxSettings {
+        self.store_sandbox
+            .get(runner.id())
+            .copied()
+            .unwrap_or(self.game.sandbox)
     }
 }
 

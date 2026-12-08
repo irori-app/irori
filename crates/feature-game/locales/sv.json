@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Konfigurera Windows Steam-flaska",
   "game.hero.install_in_bottle": "Installera i Windows-flaska",
   "game.hero.install_in_bottle.tip": "Installera Windows-versionen i din macOS Steam-flaska i stället för i inbyggda macOS Steam.",
-  "game.menu.install_in_bottle": "Installera i Windows-flaska"
+  "game.menu.install_in_bottle": "Installera i Windows-flaska",
+  "game.sandbox.can_game_windows": "Sin installationsmapp",
+  "game.menu.play_sandboxed": "Kör i sandlåda"
 }

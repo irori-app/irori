@@ -298,11 +298,9 @@ impl Backend {
             }
         });
 
-        // A graphics card a killed session left disabled comes back
-        // (`gpu_hide`).
         if interactive && !self.isolated && gpu_hide::system_devices().is_some() {
             let b = self.clone();
-            self.spawn(async move { b.recover_hidden_gpus().await });
+            self.spawn(async move { b.recover_windows_startup().await });
         }
 
         // Windows' graphics preference follows a changed or cleared setting

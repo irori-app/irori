@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "폴더 검색 중…",
   "library.sideload.prefix.found_executable": "{program} 선택됨.",
   "library.sideload.prefix.error_title_first": "Irori가 Wine 프리픽스와 게임 폴더 이름을 지정할 수 있도록 먼저 제목을 입력하세요.",
-  "library.sideload.prefix.error_create": "Wine 프리픽스를 만들 수 없습니다: {error}"
+  "library.sideload.prefix.error_create": "Wine 프리픽스를 만들 수 없습니다: {error}",
+  "library.sideload.sandbox.title": "샌드박스에서 실행",
+  "library.sideload.sandbox.help": "실행 시 이 게임의 네트워크 접근이나 홈 폴더를 격리합니다.",
+  "library.sideload.sandbox.from_default": "직접 추가함 기본값에서 가져옴",
+  "library.sideload.sandbox.custom": "이 게임에 맞춤 설정됨",
+  "library.sideload.sandbox.no_network": "네트워크 차단",
+  "library.sideload.sandbox.no_home": "홈 폴더 숨기기",
+  "library.sideload.sandbox.reset": "초기화"
 }

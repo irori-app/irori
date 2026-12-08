@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Se scanează dosarul…",
   "library.sideload.prefix.found_executable": "Selectat: {program}.",
   "library.sideload.prefix.error_title_first": "Introdu mai întâi un titlu ca Irori să poată denumi prefixul Wine și dosarul jocului.",
-  "library.sideload.prefix.error_create": "Nu s-a putut crea prefixul Wine: {error}"
+  "library.sideload.prefix.error_create": "Nu s-a putut crea prefixul Wine: {error}",
+  "library.sideload.sandbox.title": "Rulează în sandbox",
+  "library.sideload.sandbox.help": "Izolează accesul la rețea sau folderul personal al acestui joc la lansare.",
+  "library.sideload.sandbox.from_default": "Din valoarea implicită Adăugat manual",
+  "library.sideload.sandbox.custom": "Personalizat pentru acest joc",
+  "library.sideload.sandbox.no_network": "Blochează rețeaua",
+  "library.sideload.sandbox.no_home": "Ascunde folderul personal",
+  "library.sideload.sandbox.reset": "Resetează"
 }

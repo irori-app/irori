@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Map scannen…",
   "library.sideload.prefix.found_executable": "{program} geselecteerd.",
   "library.sideload.prefix.error_title_first": "Voer eerst een titel in zodat Irori de Wine-prefix en gamemap een naam kan geven.",
-  "library.sideload.prefix.error_create": "Kon de Wine-prefix niet aanmaken: {error}"
+  "library.sideload.prefix.error_create": "Kon de Wine-prefix niet aanmaken: {error}",
+  "library.sideload.sandbox.title": "Uitvoeren in sandbox",
+  "library.sideload.sandbox.help": "Isoleert de netwerktoegang of thuismap van deze game bij het starten.",
+  "library.sideload.sandbox.from_default": "Van standaard Handmatig toegevoegd",
+  "library.sideload.sandbox.custom": "Aangepast voor deze game",
+  "library.sideload.sandbox.no_network": "Netwerk blokkeren",
+  "library.sideload.sandbox.no_home": "Thuismap verbergen",
+  "library.sideload.sandbox.reset": "Herstellen"
 }

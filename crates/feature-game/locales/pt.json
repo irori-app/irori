@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Configurar garrafa Steam do Windows",
   "game.hero.install_in_bottle": "Instalar na garrafa Windows",
   "game.hero.install_in_bottle.tip": "Instala a versão Windows dentro da sua garrafa Steam do macOS em vez do Steam nativo do macOS.",
-  "game.menu.install_in_bottle": "Instalar na garrafa Windows"
+  "game.menu.install_in_bottle": "Instalar na garrafa Windows",
+  "game.sandbox.can_game_windows": "A sua pasta de instalação",
+  "game.menu.play_sandboxed": "Executar em sandbox"
 }

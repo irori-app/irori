@@ -104,6 +104,10 @@ pub enum PanelKind {
     LibraryLookShortcut,
     /// Toggle chips controlling which extra details appear on achievement unlock cards.
     AchievementDetails,
+    /// Windows sandbox status badge and 1-click setup or removal controls.
+    WindowsSandbox,
+    /// Per-store default sandbox isolation settings (`iroriStoreSandbox`).
+    StoreSandbox,
 }
 
 /// One-shot maintenance commands listed alongside fields.
@@ -424,8 +428,14 @@ impl FieldSpec {
         // Windows' own graphics preference stands in for the card chooser
         // there, which only Linux can apply.
         match self.path {
-            "iroriWindowsGpu" | "iroriHideGpu" | "iroriOverlay.backStart" => {
+            "iroriWindowsGpu"
+            | "iroriHideGpu"
+            | "iroriOverlay.backStart"
+            | "panel.windows-sandbox" => {
                 return host == HostPlatform::Windows;
+            }
+            "iroriSandbox.noNetwork" | "iroriSandbox.noHome" | "panel.store-sandbox" => {
+                return matches!(host, HostPlatform::Linux | HostPlatform::Windows);
             }
             "iroriOverlay.screenshotKey" => return host != HostPlatform::Linux,
             "iroriGpu" if host == HostPlatform::Windows => return false,
@@ -500,8 +510,6 @@ impl FieldSpec {
                     | "iroriProtonCpuLevel"
                     | "showValveProton"
                     | "iroriShaderCacheSize"
-                    | "iroriSandbox.noNetwork"
-                    | "iroriSandbox.noHome"
                     | "iroriSteamOverlay"
             )
         {

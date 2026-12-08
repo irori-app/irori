@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "”{title}” är inställt på att köras i en sandlåda, men Irori som Flatpak kan inte starta någon: Flatpak låter inte program i den skapa egna sandlådor. Installera Iroris eget paket för att spela det i en sandlåda.",
   "ui.sandbox.refused": "”{title}” är inställt på att köras i en sandlåda, men systemet låter inte bubblewrap skapa någon. Tillåt oprivilegierade användarnamnrymder (på Ubuntu begränsar AppArmor dem) och spela igen.",
   "ui.sandbox.detail": "bubblewrap säger: {detail}",
-  "ui.sandbox.unsupported": "Spel i sandlåda finns bara på Linux.",
+  "ui.sandbox.unsupported": "Spel i sandlåda finns bara på Linux och Windows.",
   "ui.sandbox.not_run": "Irori startade inte spelet utan sandlådan.",
   "ui.sandbox.settings": "Sandlådeinställningar",
   "ui.sandbox.close": "Stäng",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Logga in på det här kontot en gång i Steam med ”Kom ihåg mitt lösenord” ikryssat för att växla konton automatiskt.",
   "ui.steam_switch.remember_body_named": "”{name}” har inte ”Kom ihåg mitt lösenord” ikryssat i Steam. Öppna Steam och logga in med ”Kom ihåg mitt lösenord” ikryssat för att växla konton automatiskt.",
   "ui.steam_switch.title": "Kunde inte växla Steam-konton",
-  "ui.logs.fix_apply_gaming_profile": "Tillämpa Gaming-profil"
+  "ui.logs.fix_apply_gaming_profile": "Tillämpa Gaming-profil",
+  "ui.sandbox.windows_setup_title": "Konfigurera Windows-sandlåda",
+  "ui.sandbox.windows_not_provisioned": "”{title}” är inställt på att köras i sandlåda, vilket kräver det begränsade lokala Windows-kontot (irori-sandbox). Konfigurera det en gång så startar spelet direkt.",
+  "ui.sandbox.windows_credentials_missing": "Kontot irori-sandbox finns på den här datorn, men det sparade lösenordet saknas. Konfigurera Windows-sandlådan igen för att återställa det och starta ”{title}”.",
+  "ui.sandbox.windows_provision_failed": "Irori kunde inte förbereda Windows-sandlådan för ”{title}”.",
+  "ui.sandbox.windows_detail": "Detaljer: {detail}",
+  "ui.sandbox.external_launcher_title": "Det här spelet startar via en extern startare",
+  "ui.sandbox.external_launcher": "”{title}” pekar på en Windows-genväg, URI-länk eller vidarebefordran till en extern startare vars underprocess inte kan spåras eller isoleras säkert i sandlådan.",
+  "ui.sandbox.run_without_sandbox": "Kör utan sandlåda",
+  "ui.sandbox.windows_uac_note": "Windows kommer en gång att be om administratörsbehörighet för att skapa det dolda icke-administratörskontot irori-sandbox och spara dess slumpade lösenord i Autentiseringshanteraren i Windows.",
+  "ui.sandbox.setup_action": "Konfigurera Windows-sandlåda",
+  "ui.sandbox.setting_up": "Konfigurerar Windows-sandlåda",
+  "ui.sandbox.setting_up_detail": "Godkänn Windows-behörighetsfrågan. Spelet startar så snart konfigurationen är klar.",
+  "ui.sandbox.setup_failed": "Kunde inte konfigurera Windows-sandlådan"
 }

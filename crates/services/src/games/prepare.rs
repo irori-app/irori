@@ -282,6 +282,9 @@ impl Backend {
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
         );
         settings.steam_runtime = launch_steam_runtime(
             id.runner,
@@ -478,6 +481,9 @@ impl Backend {
             platform,
             self.settings.overrides(id).is_overridden("iroriSandbox"),
             settings.sandbox,
+            app.store_sandbox.get(id.runner.id()).copied(),
+            app.game.sandbox,
+            None,
         );
         settings.steam_runtime = launch_steam_runtime(
             id.runner,

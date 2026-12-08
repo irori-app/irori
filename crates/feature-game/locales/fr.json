@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "Configurer la bouteille Steam Windows",
   "game.hero.install_in_bottle": "Installer dans la bouteille Windows",
   "game.hero.install_in_bottle.tip": "Installe la version Windows dans votre bouteille Steam macOS plutôt que dans Steam natif pour macOS.",
-  "game.menu.install_in_bottle": "Installer dans la bouteille Windows"
+  "game.menu.install_in_bottle": "Installer dans la bouteille Windows",
+  "game.sandbox.can_game_windows": "Son dossier d’installation",
+  "game.menu.play_sandboxed": "Lancer en bac à sable"
 }

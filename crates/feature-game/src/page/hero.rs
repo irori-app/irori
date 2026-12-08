@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -15,9 +15,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas,
-    div, linear_color_stop, linear_gradient, point, px, rems,
+    AnyElement, BoxShadow, Context, Div, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement, Pixels, Role, SharedString, Styled, StyledImage as _, Window, canvas, div,
+    linear_color_stop, linear_gradient, point, px, rems,
 };
 use irori_core::{GameInfo, StatusKind};
 use irori_services::LaunchParams;
@@ -782,7 +782,7 @@ impl GamePage {
                 .into_any_element()
             }
             PrimaryAction::Play => row
-                .child(self.render_play_button(stacked, cx))
+                .child(self.render_play_button(stacked, game.browser_url.is_some(), cx))
                 .when(stacked && self.launch_options.len() > 1, |r| {
                     r.child(
                         Select::new(&self.launch_select)
@@ -1034,128 +1034,8 @@ impl GamePage {
             .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx)))
             .into_any_element()
     }
-
-    /// Play as a split button: launch options (when the store offers
-    /// several), the user's own actions and one-off variants (verbose logs,
-    /// no update check).
-    fn render_play_button(&self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
-        let play = self.render_play_pill(stacked, false, cx);
-        let page = cx.entity();
-        let options = if self.launch_options.len() > 1 {
-            self.launch_options.clone()
-        } else {
-            Vec::new()
-        };
-        let has_actions = !irori_ui::user_actions::list(&self.id, cx).is_empty();
-        if options.is_empty() && !has_actions && !self.id.runner.manages_installs() {
-            return play;
-        }
-        let current = self.selected_option.clone();
-        let emulated = self.id.runner == irori_core::Runner::Emulation;
-        let show_prepare = self.needs_prepare;
-        let id = self.id.clone();
-        let more = Button::new("play-with")
-            .outline()
-            .rounded(PILL)
-            .large()
-            .icon(IconName::ChevronDown)
-            .accessibility_label(t("game.hero.play_with"))
-            .tooltip(t("game.hero.play_with"))
-            .dropdown_menu(move |mut menu, _, cx| {
-                menu = menu.label(t("game.hero.play_with"));
-                if show_prepare {
-                    let i = id.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("game.menu.prepare_first_launch"))
-                                .icon(IconName::Wrench)
-                                .on_click(move |_, window, cx| {
-                                    ops::prepare_game(&i, window, cx).detach();
-                                }),
-                        )
-                        .separator();
-                }
-                for option in &options {
-                    let page = page.clone();
-                    let chosen = option.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(option.label())
-                            .checked(current.as_ref() == Some(option))
-                            .on_click(move |_, window, cx| {
-                                let chosen = chosen.clone();
-                                page.update(cx, |p, cx| p.play(Some(chosen), window, cx));
-                            }),
-                    );
-                }
-                if !options.is_empty() {
-                    menu = menu.separator();
-                }
-                if emulated {
-                    let id = id.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("game.play_with.menu"))
-                                .icon(IconName::Joystick)
-                                .on_click(move |_, window, cx| {
-                                    crate::open_play_with_dialog(id.clone(), window, cx)
-                                }),
-                        )
-                        .separator();
-                }
-                menu = irori_ui::user_actions::menu_items(menu, &id, true, cx).separator();
-                for (label, icon, params) in super::menu::PLAY_VARIANTS {
-                    let page = page.clone();
-                    let option = current.clone();
-                    menu = menu.item(PopupMenuItem::new(t(label)).icon(icon).on_click(
-                        move |_, window, cx| {
-                            let p = params(LaunchParams {
-                                option: option.clone(),
-                                ..Default::default()
-                            });
-                            page.update(cx, |page, cx| page.play_with(p, window, cx));
-                        },
-                    ));
-                }
-                menu
-            });
-        h_flex()
-            .when(stacked, |r| r.w_full())
-            .items_center()
-            .gap_2()
-            .child(play)
-            .child(more)
-            .into_any_element()
-    }
 }
 
-/// Opens the game's own page, from the library's views of it.
-pub(super) fn open_page_button(id: &irori_core::GameId) -> Button {
-    let id = id.clone();
-    Button::new("game-open-page")
-        .ghost()
-        .icon(IconName::Maximize2)
-        .label(t("game.panel.open_page"))
-        .on_click(move |_, _, cx| irori_ui::navigate(irori_ui::Route::Game(id.clone()), cx))
-}
-
-/// Returns to where the page was opened from: the library when that is where
-/// the user came from or there is no history (opened from a link), "Back"
-/// otherwise.
-fn back_button(cx: &App) -> Button {
-    let previous = irori_ui::nav::navigator(cx).read(cx).previous().cloned();
-    let button = Button::new("game-back").ghost().icon(IconName::ArrowLeft);
-    match previous {
-        None => button
-            .label(t("game.page.library"))
-            .tooltip(t("game.page.back_to_library"))
-            .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Library, cx)),
-        Some(route) => button
-            .label(if route == irori_ui::Route::Library {
-                t("game.page.library")
-            } else {
-                t("game.page.back")
-            })
-            .tooltip(t("game.page.back"))
-            .on_click(|_, _, cx| irori_ui::nav::go_back(cx)),
-    }
-}
+mod actions;
+use actions::back_button;
+pub(super) use actions::open_page_button;

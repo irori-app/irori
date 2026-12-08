@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Escaneando carpeta…",
   "library.sideload.prefix.found_executable": "Seleccionado: {program}.",
   "library.sideload.prefix.error_title_first": "Introduce primero un título para que Irori pueda nombrar el prefijo de Wine y la carpeta del juego.",
-  "library.sideload.prefix.error_create": "No se pudo crear el prefijo de Wine: {error}"
+  "library.sideload.prefix.error_create": "No se pudo crear el prefijo de Wine: {error}",
+  "library.sideload.sandbox.title": "Ejecutar en entorno aislado",
+  "library.sideload.sandbox.help": "Aísla el acceso a la red o la carpeta personal de este juego al iniciarse.",
+  "library.sideload.sandbox.from_default": "Desde predeterminado de Añadido manualmente",
+  "library.sideload.sandbox.custom": "Personalizado para este juego",
+  "library.sideload.sandbox.no_network": "Bloquear la red",
+  "library.sideload.sandbox.no_home": "Ocultar carpeta personal",
+  "library.sideload.sandbox.reset": "Restablecer"
 }

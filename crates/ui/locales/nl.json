@@ -188,7 +188,7 @@
   "ui.sandbox.flatpak": "‘{title}’ is ingesteld om in een sandbox te draaien, maar de Flatpak van Irori kan er geen starten: Flatpak laat programma’s erin geen eigen sandboxen maken. Installeer het eigen pakket van Irori om het in een sandbox te spelen.",
   "ui.sandbox.refused": "‘{title}’ is ingesteld om in een sandbox te draaien, maar dit systeem laat bubblewrap er geen maken. Sta niet-geprivilegieerde gebruikersnaamruimten toe (op Ubuntu beperkt AppArmor ze) en speel opnieuw.",
   "ui.sandbox.detail": "bubblewrap meldt: {detail}",
-  "ui.sandbox.unsupported": "Games in een sandbox zijn alleen beschikbaar op Linux.",
+  "ui.sandbox.unsupported": "Games in een sandbox zijn alleen beschikbaar op Linux en Windows.",
   "ui.sandbox.not_run": "Irori heeft de game niet zonder de sandbox gestart.",
   "ui.sandbox.settings": "Sandbox-instellingen",
   "ui.sandbox.close": "Sluiten",
@@ -534,5 +534,18 @@
   "ui.steam_switch.remember_body": "Log eenmaal in op dit account in Steam met ‘Mijn wachtwoord onthouden’ aangevinkt om automatisch van account te wisselen.",
   "ui.steam_switch.remember_body_named": "Voor ‘{name}’ staat ‘Mijn wachtwoord onthouden’ niet aan in Steam. Open Steam en log in met ‘Mijn wachtwoord onthouden’ aangevinkt om automatisch van account te wisselen.",
   "ui.steam_switch.title": "Kon niet wisselen van Steam-account",
-  "ui.logs.fix_apply_gaming_profile": "Gaming-profiel toepassen"
+  "ui.logs.fix_apply_gaming_profile": "Gaming-profiel toepassen",
+  "ui.sandbox.windows_setup_title": "Windows-sandbox instellen",
+  "ui.sandbox.windows_not_provisioned": "“{title}” is ingesteld om in een sandbox te starten, waarvoor het beperkte lokale Windows-account (irori-sandbox) nodig is. Stel het eenmaal in en de game start meteen.",
+  "ui.sandbox.windows_credentials_missing": "Het irori-sandbox-account bestaat op deze pc, maar het opgeslagen wachtwoord ontbreekt. Stel de Windows-sandbox opnieuw in om het te herstellen en “{title}” te starten.",
+  "ui.sandbox.windows_provision_failed": "Irori kon de Windows-sandbox voor “{title}” niet voorbereiden.",
+  "ui.sandbox.windows_detail": "Details: {detail}",
+  "ui.sandbox.external_launcher_title": "Deze game start via een externe launcher",
+  "ui.sandbox.external_launcher": "“{title}” verwijst naar een Windows-snelkoppeling, URI-link of overdracht aan een externe launcher waarvan het onderliggende proces niet binnen de sandbox gevolgd of veilig geïsoleerd kan worden.",
+  "ui.sandbox.run_without_sandbox": "Starten zonder sandbox",
+  "ui.sandbox.windows_uac_note": "Windows vraagt eenmaal om beheerdersrechten om het verborgen niet-beheerdersaccount irori-sandbox aan te maken en het willekeurige wachtwoord op te slaan in Windows Referentiebeheer.",
+  "ui.sandbox.setup_action": "Windows-sandbox instellen",
+  "ui.sandbox.setting_up": "Windows-sandbox instellen",
+  "ui.sandbox.setting_up_detail": "Keur de Windows-machtigingsvraag goed. De game start zodra de instelling voltooid is.",
+  "ui.sandbox.setup_failed": "Kon Windows-sandbox niet instellen"
 }

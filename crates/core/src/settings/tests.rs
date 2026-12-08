@@ -1031,3 +1031,88 @@ fn mac_steam_bottle_defaults_and_round_trips() {
     assert!(!alias.is_active());
     assert_eq!(alias.display_label(), "b");
 }
+
+#[test]
+fn firewall_mode_defaults_and_round_trips() {
+    let app: AppSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(app.firewall_mode, FirewallMode::Persistent);
+
+    let json = serde_json::to_value(&app).unwrap();
+    assert_eq!(
+        json["iroriFirewallMode"],
+        Value::String("persistent".into())
+    );
+
+    let persistent: FirewallMode = serde_json::from_str(r#""persistent""#).unwrap();
+    assert_eq!(persistent, FirewallMode::Persistent);
+    let temporary: FirewallMode = serde_json::from_str(r#""temporary""#).unwrap();
+    assert_eq!(temporary, FirewallMode::Temporary);
+
+    let custom: AppSettings = serde_json::from_str(r#"{"iroriFirewallMode":"temporary"}"#).unwrap();
+    assert_eq!(custom.firewall_mode, FirewallMode::Temporary);
+    let custom_json = serde_json::to_value(&custom).unwrap();
+    assert_eq!(
+        custom_json["iroriFirewallMode"],
+        Value::String("temporary".into())
+    );
+    let back: AppSettings = serde_json::from_value(custom_json).unwrap();
+    assert_eq!(back.firewall_mode, FirewallMode::Temporary);
+}
+
+#[test]
+fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
+    let mut app: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(app.store_sandbox.is_empty());
+    assert_eq!(
+        app.store_sandbox_for(Runner::Gog),
+        SandboxSettings::default()
+    );
+
+    app.game.sandbox = SandboxSettings {
+        no_network: true,
+        no_home: false,
+    };
+    assert_eq!(app.store_sandbox_for(Runner::Gog), app.game.sandbox);
+
+    let parsed: AppSettings = serde_json::from_str(
+        r#"{
+            "iroriSandbox": {"noNetwork": true, "noHome": false},
+            "iroriStoreSandbox": {
+                "gog": {"noNetwork": false, "noHome": true},
+                "futureStore": {"noNetwork": true, "noHome": true}
+            }
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.store_sandbox_for(Runner::Gog),
+        SandboxSettings {
+            no_network: false,
+            no_home: true,
+        }
+    );
+    assert_eq!(
+        parsed.store_sandbox_for(Runner::Legendary),
+        SandboxSettings {
+            no_network: true,
+            no_home: false,
+        }
+    );
+    assert_eq!(
+        parsed.store_sandbox.get("futureStore").copied(),
+        Some(SandboxSettings {
+            no_network: true,
+            no_home: true,
+        })
+    );
+
+    let serialized = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(serialized["iroriStoreSandbox"]["gog"]["noNetwork"], false);
+    assert_eq!(serialized["iroriStoreSandbox"]["gog"]["noHome"], true);
+    assert_eq!(
+        serialized["iroriStoreSandbox"]["futureStore"]["noNetwork"],
+        true
+    );
+    let back: AppSettings = serde_json::from_value(serialized).unwrap();
+    assert_eq!(back.store_sandbox, parsed.store_sandbox);
+}

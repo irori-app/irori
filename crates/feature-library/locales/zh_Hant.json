@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "正在掃描資料夾…",
   "library.sideload.prefix.found_executable": "已選取 {program}。",
   "library.sideload.prefix.error_title_first": "請先輸入標題，讓 Irori 能夠命名 Wine 前綴與遊戲資料夾。",
-  "library.sideload.prefix.error_create": "無法建立 Wine 前綴：{error}"
+  "library.sideload.prefix.error_create": "無法建立 Wine 前綴：{error}",
+  "library.sideload.sandbox.title": "在沙盒中執行",
+  "library.sideload.sandbox.help": "啟動時隔離此遊戲的網路存取或家目錄。",
+  "library.sideload.sandbox.from_default": "承襲「手動新增」預設值",
+  "library.sideload.sandbox.custom": "此遊戲自訂設定",
+  "library.sideload.sandbox.no_network": "封鎖網路",
+  "library.sideload.sandbox.no_home": "隱藏家目錄",
+  "library.sideload.sandbox.reset": "重設"
 }

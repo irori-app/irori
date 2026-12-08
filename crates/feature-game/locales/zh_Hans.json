@@ -1125,5 +1125,7 @@
   "game.steam_bottle.cta_button": "设置 Windows Steam 容器",
   "game.hero.install_in_bottle": "安装到 Windows 容器",
   "game.hero.install_in_bottle.tip": "将 Windows 版本安装到你的 macOS Steam 容器中，而不是原生 macOS Steam。",
-  "game.menu.install_in_bottle": "安装到 Windows 容器"
+  "game.menu.install_in_bottle": "安装到 Windows 容器",
+  "game.sandbox.can_game_windows": "它的安装文件夹",
+  "game.menu.play_sandboxed": "在沙盒中运行"
 }

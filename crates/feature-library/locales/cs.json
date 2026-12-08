@@ -1407,5 +1407,12 @@
   "library.sideload.prefix.finding_executable": "Prohledávání složky…",
   "library.sideload.prefix.found_executable": "Vybráno: {program}.",
   "library.sideload.prefix.error_title_first": "Nejprve zadejte název, aby Irori mohl pojmenovat Wine prefix a složku hry.",
-  "library.sideload.prefix.error_create": "Nepodařilo se vytvořit Wine prefix: {error}"
+  "library.sideload.prefix.error_create": "Nepodařilo se vytvořit Wine prefix: {error}",
+  "library.sideload.sandbox.title": "Spustit v sandboxu",
+  "library.sideload.sandbox.help": "Izoluje síťový přístup této hry nebo její domovskou složku při spuštění.",
+  "library.sideload.sandbox.from_default": "Z výchozího nastavení Přidáno ručně",
+  "library.sideload.sandbox.custom": "Vlastní pro tuto hru",
+  "library.sideload.sandbox.no_network": "Blokovat síť",
+  "library.sideload.sandbox.no_home": "Skrýt domovskou složku",
+  "library.sideload.sandbox.reset": "Obnovit"
 }
