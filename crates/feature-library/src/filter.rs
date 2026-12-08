@@ -39,6 +39,23 @@ pub enum InstallFilter {
     NotInstalled,
 }
 
+/// Extract the 4-digit release year from a `"YYYY-MM-DD…"` date string.
+pub fn release_year_of(date: &str) -> Option<i32> {
+    date.get(..4)?.parse::<i32>().ok()
+}
+
+/// Distinct release years present in `library`, newest first.
+pub fn present_release_years(library: &LibrarySnapshot) -> Vec<i32> {
+    let mut years: BTreeSet<i32> = library
+        .games
+        .iter()
+        .filter_map(|g| g.release_date.as_deref().and_then(release_year_of))
+        .collect();
+    let mut out: Vec<i32> = std::mem::take(&mut years).into_iter().collect();
+    out.reverse();
+    out
+}
+
 /// When the shown games came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,7 +73,7 @@ impl ReleaseWindow {
     /// Whether a game released on `date` (`YYYY-MM-DD…`) falls in the window
     /// in `year`. Games with no known date only match [`ReleaseWindow::Any`].
     pub fn contains(self, date: Option<&str>, year: i32) -> bool {
-        let released = date.and_then(|d| d.get(..4)?.parse::<i32>().ok());
+        let released = date.and_then(release_year_of);
         match (self, released) {
             (ReleaseWindow::Any, _) => true,
             (_, None) => false,
@@ -530,6 +547,9 @@ pub struct ViewFilter {
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub excluded_smart_categories: BTreeSet<String>,
     pub released: ReleaseWindow,
+    /// Games released in any of these years; empty shows every game.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub release_years: BTreeSet<i32>,
     /// Emulated games of these systems only (systems catalog ids); empty
     /// shows every game.
     pub systems: BTreeSet<String>,
@@ -631,6 +651,7 @@ impl ViewFilter {
             self.has_categories(),
             self.has_excluded_categories(),
             self.released != ReleaseWindow::Any,
+            !self.release_years.is_empty(),
             !self.systems.is_empty(),
             !self.statuses.is_empty(),
             self.max_age.is_some(),
@@ -657,6 +678,23 @@ impl ViewFilter {
             group: self.group,
             ..Default::default()
         };
+    }
+
+    /// Whether sorting, score provider, direction, or grouping differ from default.
+    pub fn has_custom_organize(&self) -> bool {
+        self.sort != LibrarySort::default()
+            || self.score_provider != ScoreProvider::Default
+            || self.descending
+            || self.group != Grouping::None
+    }
+
+    /// Reset sorting, direction, score provider, and grouping to defaults
+    /// while keeping active filters and search text intact.
+    pub fn reset_organize(&mut self) {
+        self.sort = LibrarySort::default();
+        self.score_provider = ScoreProvider::Default;
+        self.descending = false;
+        self.group = Grouping::None;
     }
 
     /// Reset everything that narrows the list: search, store and filters.
@@ -736,6 +774,15 @@ impl ViewFilter {
                 .map(|id| irori_engines::systems::get(id).map_or(id.as_str(), |s| s.short.as_str()))
                 .collect();
             out.push(names.join(&t("library.filter.list_separator")));
+        }
+        if !self.release_years.is_empty() {
+            let years: Vec<String> = self
+                .release_years
+                .iter()
+                .rev()
+                .map(ToString::to_string)
+                .collect();
+            out.push(years.join(&t("library.filter.list_separator")));
         }
         if !self.statuses.is_empty() {
             let names: Vec<String> = self
@@ -1237,6 +1284,14 @@ pub fn apply_in(
     if filter.released != ReleaseWindow::Any {
         let year = chrono::Datelike::year(&chrono::Local::now());
         games.retain(|g| filter.released.contains(g.release_date.as_deref(), year));
+    }
+    if !filter.release_years.is_empty() {
+        games.retain(|g| {
+            g.release_date
+                .as_deref()
+                .and_then(release_year_of)
+                .is_some_and(|y| filter.release_years.contains(&y))
+        });
     }
     games
 }

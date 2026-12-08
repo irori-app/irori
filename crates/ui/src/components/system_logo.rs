@@ -56,6 +56,7 @@ const LOGOS: &[SystemSvg] = &[
     sys_svg!("sms", "sms.svg"),
     sys_svg!("snes", "snes.svg"),
     sys_svg!("switch", "switch.svg"),
+    sys_svg!("switch2", "switch2.svg"),
     sys_svg!("wii", "wii.svg"),
     sys_svg!("wiiu", "wiiu.svg"),
     sys_svg!("win3x", "win3x.svg"),

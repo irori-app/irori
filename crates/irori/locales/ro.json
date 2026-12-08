@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash blocare raport jurnal log bug",
   "shell.notice.manage_rollback": "Gestionează / Revino",
   "shell.nav.pinned": "Fixate",
+  "shell.nav.hide_recent": "Ascunde jocurile recente",
   "shell.palette.group.live": "Rulează",
   "shell.palette.group.current_game": "Acest joc",
   "shell.palette.group.recent": "Jocuri recente",

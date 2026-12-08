@@ -1036,7 +1036,6 @@
   "game.kpi.unrated": "평점 없음",
   "game.left_off.edit_short": "메모 편집",
   "game.links.edit_short": "편집",
-  "game.media.all_shots": "전체 {count}",
   "game.media.fullscreen": "전체 화면",
   "game.timeline.write_journal_note": "일지 메모 작성",
   "game.uninstall.remove_user_data": "포트 저장 데이터, 모드 및 텍스처 팩도 함께 삭제",

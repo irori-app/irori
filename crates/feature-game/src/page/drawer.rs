@@ -54,8 +54,8 @@ impl GamePage {
         let rating = self.render_rating(cx);
         let tiles = self.render_drawer_tiles(cx);
         let shots = self.render_drawer_shots(cx);
-        let overview = self.render_drawer_overview(game, cx);
-        let muted = cx.theme().muted_foreground;
+        let overview = self.render_drawer_overview(game);
+        let muted = self.ink.muted;
         let viewer = self.render_viewer(window, cx);
         div()
             .size_full()
@@ -165,7 +165,7 @@ impl GamePage {
                     .bg(linear_gradient(
                         180.,
                         linear_color_stop(bg.opacity(0.), 0.3),
-                        linear_color_stop(bg, 1.),
+                        linear_color_stop(bg.opacity(0.68), 1.),
                     )),
             )
             .child(
@@ -211,6 +211,9 @@ impl GamePage {
                 .map_or_else(dash, |c| SharedString::from(c.to_string())),
         };
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let (panel_bg, panel_muted, text_fg) =
+            (self.ink.panel, self.ink.panel_muted, self.ink.text);
         let tile = |label: SharedString, value: SharedString| {
             v_flex()
                 .flex_1()
@@ -219,15 +222,24 @@ impl GamePage {
                 .py_2()
                 .gap_0p5()
                 .rounded(theme.radius_lg)
-                .bg(theme.secondary)
+                .bg(panel_bg)
+                .border_1()
+                .border_color(hairline)
                 .child(
                     div()
                         .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_color(panel_muted)
                         .truncate()
                         .child(label),
                 )
-                .child(div().text_sm().font_semibold().truncate().child(value))
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(text_fg)
+                        .truncate()
+                        .child(value),
+                )
         };
         h_flex()
             .w_full()
@@ -336,7 +348,7 @@ impl GamePage {
 
     /// The store's description, cut to a few paragraphs; the full page has
     /// the rest.
-    fn render_drawer_overview(&self, game: &GameInfo, cx: &Context<Self>) -> Option<AnyElement> {
+    fn render_drawer_overview(&self, game: &GameInfo) -> Option<AnyElement> {
         let text = match &self.extra {
             Load::Ready(e) => e
                 .short_description
@@ -352,7 +364,7 @@ impl GamePage {
                 .gap_2()
                 .child(super::section_title(
                     t("game.panel.overview"),
-                    cx.theme().foreground,
+                    self.ink.text,
                 ))
                 .child(
                     div()

@@ -16,6 +16,22 @@
       }
     },
     {
+      "type": "github",
+      "repo": "RPCS3/rpcs3-binaries-win",
+      "assets": {
+        "windows-x86_64": "^rpcs3-v[\\w.-]+_win64_msvc\\.7z$"
+      },
+      "checksums": "\\.7z\\.sha256$"
+    },
+    {
+      "type": "github",
+      "repo": "RPCS3/rpcs3-binaries-mac",
+      "assets": {
+        "macos-aarch64": "^rpcs3-v[\\w.-]+_macos\\.7z$",
+        "macos-x86_64": "^rpcs3-v[\\w.-]+_macos\\.7z$"
+      }
+    },
+    {
       "type": "flatpak",
       "id": "net.rpcs3.RPCS3"
     },

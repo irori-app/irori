@@ -113,24 +113,11 @@ impl LibraryView {
         let narrowing = self.render_narrowing_inner(filter, false, cx);
         let display = self.render_display_controls(cx);
 
-        let bar_bg = cx.theme().secondary.opacity(if cx.theme().mode.is_dark() {
-            0.34
-        } else {
-            0.55
-        });
-        let bar_border = irori_ui::surface::hairline_color(cx);
-
         h_flex()
             .w_full()
-            .px_2p5()
-            .py_1p5()
             .gap_2()
             .items_center()
             .flex_wrap()
-            .rounded(rems(0.85))
-            .bg(bar_bg)
-            .border_1()
-            .border_color(bar_border)
             .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
             .on_key_down(cx.listener(|this, e, window, cx| {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
@@ -366,11 +353,16 @@ impl LibraryView {
                 }))
         });
 
+        let search_tooltip = compact_sidebar
+            .then(|| super::search_placeholder_for(active_tab.as_ref(), false, &user));
         let search_box = div()
             .id("library-search")
             .flex_1()
             .min_w(rems(if compact_sidebar { 6. } else { 12. }))
             .when(!compact_sidebar, |el| el.max_w(rems(22.)))
+            .when_some(search_tooltip, |el, tip| {
+                el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            })
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                 if !this.any_popover_open() {
                     this.step_band(super::gamepad_nav::Band::Toolbar, false, window, cx);
@@ -409,9 +401,6 @@ impl LibraryView {
                     .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                         if this.filters_open != *open {
                             this.filters_open = *open;
-                            if !*open {
-                                this.filters_panel.update(cx, |p, _| p.reset_sort_drawer());
-                            }
                             cx.notify();
                         }
                     }))
@@ -422,17 +411,16 @@ impl LibraryView {
                             .rounded_full()
                             .icon(IconName::ListFilter)
                             .selected(active > 0)
+                            .accessibility_label(if active > 0 {
+                                t_args(
+                                    "library.toolbar.filters_active",
+                                    &[("count", &active.to_string())],
+                                )
+                            } else {
+                                t("library.toolbar.filters")
+                            })
                             .tooltip(filters_tooltip)
-                            .when(!compact_sidebar || active > 0, |b| {
-                                b.label(if active > 0 {
-                                    t_args(
-                                        "library.toolbar.filters_active",
-                                        &[("count", &active.to_string())],
-                                    )
-                                } else {
-                                    t("library.toolbar.filters")
-                                })
-                            }),
+                            .when(active > 0, |b| b.label(active.to_string())),
                     )
                     .content(move |_, _, _| panel.clone()),
             );
@@ -556,7 +544,14 @@ impl LibraryView {
         .top_0()
         .left_0()
         .size_full();
-        let surface = irori_ui::glass::page(cx.theme().background, cx);
+        let theme = cx.theme();
+        let surface = if stuck {
+            irori_ui::glass::page(theme.background, cx)
+        } else {
+            theme
+                .background
+                .opacity(if theme.mode.is_dark() { 0.56 } else { 0.72 })
+        };
         let border = irori_ui::surface::hairline_color(cx);
         div()
             .id("library-list-toolbar")
@@ -566,15 +561,13 @@ impl LibraryView {
             .right_0()
             .top(y)
             .px(rems(grid::EDGE_REM))
-            .py_2()
+            .py_2p5()
             // Covers scroll under it: a click between its controls is not a
             // click on them, while the wheel still scrolls the list.
             .block_mouse_except_scroll()
-            // The border is always there, so holding the toolbar doesn't
-            // change its height (and the list's room for it).
+            .bg(surface)
             .border_b_1()
-            .border_color(gpui_kit::transparent_black())
-            .when(stuck, |el| el.bg(surface).border_color(border))
+            .border_color(border)
             .child(follow)
             .child(toolbar)
             .child(irori_ui::tour::mark(

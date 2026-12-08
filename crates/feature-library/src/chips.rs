@@ -52,7 +52,7 @@ impl PresetChip {
 
     pub fn icon(self) -> IconName {
         match self {
-            PresetChip::All => IconName::LayoutGrid,
+            PresetChip::All => IconName::LibraryBig,
             PresetChip::Installed => IconName::HardDrive,
             PresetChip::Favourites => IconName::Star,
             PresetChip::Emulated => IconName::Gamepad2,
@@ -281,6 +281,7 @@ pub enum FilterChipKind {
     Updates,
     HideUnavailable,
     Released,
+    ReleaseYears,
     Systems,
     Statuses,
     MaxAge,
@@ -308,6 +309,7 @@ impl FilterChipKind {
             FilterChipKind::Updates => "updates",
             FilterChipKind::HideUnavailable => "hide-unavailable",
             FilterChipKind::Released => "released",
+            FilterChipKind::ReleaseYears => "release-years",
             FilterChipKind::Systems => "systems",
             FilterChipKind::Statuses => "statuses",
             FilterChipKind::MaxAge => "max-age",
@@ -442,6 +444,15 @@ pub fn active_filter_chips(
         );
     }
     let sep = t("library.filter.list_separator");
+    if !filter.release_years.is_empty() {
+        let years: Vec<String> = filter
+            .release_years
+            .iter()
+            .rev()
+            .map(ToString::to_string)
+            .collect();
+        push(&mut out, FilterChipKind::ReleaseYears, years.join(&sep));
+    }
     if !filter.systems.is_empty() && !tab_is_emulated {
         let names: Vec<&str> = filter
             .systems
@@ -576,6 +587,7 @@ pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
         FilterChipKind::Updates => filter.updates_only = false,
         FilterChipKind::HideUnavailable => filter.hide_unavailable = false,
         FilterChipKind::Released => filter.released = ReleaseWindow::Any,
+        FilterChipKind::ReleaseYears => filter.release_years.clear(),
         FilterChipKind::Systems => filter.systems.clear(),
         FilterChipKind::Statuses => filter.statuses.clear(),
         FilterChipKind::MaxAge => {

@@ -196,10 +196,12 @@ impl GamePage {
         let show_hltb = DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::hidden(cx));
         let playtime = self.render_bento_playtime(cx);
         let achievements = self.render_bento_achievements(cx);
-        let install = self.render_bento_install(game, cx);
+        let install = game
+            .is_installed
+            .then(|| self.render_bento_install(game, cx));
         let hltb = show_hltb.then(|| self.render_bento_hltb(game, page_rem, cx));
 
-        let card_count: u16 = if show_hltb { 4 } else { 3 };
+        let card_count: u16 = 2 + u16::from(install.is_some()) + u16::from(show_hltb);
         let cols: u16 = if page_rem >= BENTO_FOUR_COL_REM {
             card_count
         } else if page_rem >= BENTO_TWO_COL_REM {
@@ -218,7 +220,7 @@ impl GamePage {
             .gap_3()
             .child(playtime)
             .child(achievements)
-            .child(install)
+            .children(install)
             .children(hltb)
             .into_any_element()
     }
@@ -516,7 +518,7 @@ impl GamePage {
                     platform_label(install.platform)
                 }
             }
-            _ => game.runner().store_name().into(),
+            _ => t("game.info.not_set"),
         };
 
         let launcher_val: SharedString = game.runner().store_name().into();

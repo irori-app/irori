@@ -249,20 +249,33 @@ fn resolved_tabs_reorders_protects_locked_and_hides_optional_tabs() {
         ]
     );
 
-    // Locked tabs (All, Installed) cannot be hidden, even if forced into hidden_tabs.
-    assert!(!views.set_tab_hidden(&TabKey::All, true));
-    assert!(!views.set_tab_hidden(&TabKey::Installed, true));
-    views.hidden_tabs.insert(TabKey::All);
+    // Any tab (including All and Installed) can be hidden, while at least one
+    // visible tab is always protected.
+    assert!(views.set_tab_hidden(&TabKey::Favorites, true, &smart));
+    assert!(views.set_tab_hidden(&TabKey::RecentlyAdded, true, &smart));
+    assert!(views.set_tab_hidden(&TabKey::All, true, &smart));
+    assert!(views.is_tab_hidden(&TabKey::All));
+    assert!(!views.visible_tabs(&smart).contains(&TabKey::All));
+    assert!(views.set_tab_hidden(&TabKey::All, false, &smart));
     assert!(!views.is_tab_hidden(&TabKey::All));
-    assert!(views.visible_tabs(&smart).contains(&TabKey::All));
-
-    // Favorites and Recently added can be hidden and shown again.
-    assert!(views.set_tab_hidden(&TabKey::Favorites, true));
-    assert!(views.set_tab_hidden(&TabKey::RecentlyAdded, true));
     let vis = views.visible_tabs(&smart);
     assert!(!vis.contains(&TabKey::Favorites));
     assert!(!vis.contains(&TabKey::RecentlyAdded));
     assert!(vis.contains(&TabKey::Collection("s-souls".into())));
+
+    // Attempting to hide every remaining tab refuses the last one.
+    let mut only_one = views.clone();
+    assert!(only_one.set_tab_hidden(&TabKey::All, true, &smart));
+    assert!(only_one.set_tab_hidden(&TabKey::Installed, true, &smart));
+    assert!(only_one.set_tab_hidden(&TabKey::Collection("s-souls".into()), true, &smart));
+    assert!(
+        !only_one.set_tab_hidden(&TabKey::Collection("s-indie".into()), true, &smart),
+        "must refuse hiding the last remaining visible tab"
+    );
+    assert_eq!(
+        only_one.visible_tabs(&smart),
+        vec![TabKey::Collection("s-indie".into())]
+    );
 
     // Reordering works across presets (including locked ones) and collections.
     assert!(views.move_tab(&TabKey::Installed, &TabKey::All, &smart));

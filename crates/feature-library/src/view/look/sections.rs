@@ -10,13 +10,13 @@ use gpui_kit::{
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, LibraryBackground,
-    LibraryLayout, ListRowSize, Translucency, UiPrefs,
+    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, LibraryLayout,
+    ListRowSize, UiPrefs,
 };
 use irori_ui::i18n::t;
 
 use super::{
-    Segment, TabLookState, control_label, offers_background, persist_top_section, segmented_bar,
+    Segment, TabLookState, control_label, persist_top_section, segmented_bar, surface_card,
     toggle_pill,
 };
 use crate::view::{LibraryView, persist_ui};
@@ -278,6 +278,52 @@ fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElemen
         .into_any_element()
 }
 
+/// Symmetric `Grid` | `List` style selector for Browse mode.
+fn browse_style_control(
+    layout: LibraryLayout,
+    view: &WeakEntity<LibraryView>,
+    cx: &App,
+) -> AnyElement {
+    let grid_view = view.clone();
+    let list_view = view.clone();
+    v_flex()
+        .debug_selector(|| "look-section-browse-style".into())
+        .gap_1()
+        .child(control_label(t("library.look.view_style"), cx))
+        .child(segmented_bar(
+            [
+                Segment::with_icon(
+                    "look-layout-grid",
+                    IconName::LayoutGrid,
+                    t("library.toolbar.grid"),
+                    layout == LibraryLayout::Grid,
+                    move |window, cx| {
+                        grid_view
+                            .update(cx, |this, cx| {
+                                this.on_show_layout(LibraryLayout::Grid, window, cx)
+                            })
+                            .ok();
+                    },
+                ),
+                Segment::with_icon(
+                    "look-layout-list",
+                    IconName::List,
+                    t("library.toolbar.list"),
+                    layout == LibraryLayout::List,
+                    move |window, cx| {
+                        list_view
+                            .update(cx, |this, cx| {
+                                this.on_show_layout(LibraryLayout::List, window, cx)
+                            })
+                            .ok();
+                    },
+                ),
+            ],
+            cx,
+        ))
+        .into_any_element()
+}
+
 /// Tab 1 (`Layout`): sizing, spacing, top section, and behavior toggles for the active layout.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_layout_tab(
@@ -293,203 +339,261 @@ pub(super) fn build_layout_tab(
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let mono = theme.mono_font_family.clone();
-    let mut items = match layout {
+    match layout {
         LibraryLayout::Grid => {
             let px_readout = format!("{} px", (tab_state.tile_rem * rem_px).round() as u32);
             vec![
-                v_flex()
-                    .debug_selector(|| "look-section-tile-size".into())
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .child(control_label(t("library.toolbar.tile_size"), cx))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_family(mono)
-                                    .text_color(muted)
-                                    .child(px_readout),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
+                surface_card(
+                    [
+                        browse_style_control(layout, view, cx),
+                        v_flex()
+                            .debug_selector(|| "look-section-tile-size".into())
                             .gap_1()
-                            .child(Icon::new(IconName::Grid3x3).xsmall().text_color(muted))
                             .child(
-                                div()
-                                    .debug_selector(|| "look-tile-slider-wrap".into())
-                                    .flex_1()
-                                    .min_w_0()
-                                    .px_2p5()
-                                    .py_0p5()
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(control_label(t("library.toolbar.tile_size"), cx))
                                     .child(
-                                        Slider::new(tile_slider)
-                                            .accessibility_label(t("library.toolbar.tile_size"))
-                                            .w_full(),
+                                        div()
+                                            .text_xs()
+                                            .font_family(mono)
+                                            .text_color(muted)
+                                            .child(px_readout),
                                     ),
                             )
-                            .child(Icon::new(IconName::Grid2x2).xsmall().text_color(muted)),
-                    )
-                    .into_any_element(),
-                caption_control(ui.cover_caption, false, cx),
-                top_section_control(top_section, cx),
-                density_control(ui, cx),
-                switch_row(
-                    "look-open-details",
-                    t("library.look.open_details"),
-                    ui.library_open_details_on_select,
-                    |next, cx| persist_ui(cx, move |u| u.library_open_details_on_select = next),
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(Icon::new(IconName::Grid3x3).xsmall().text_color(muted))
+                                    .child(
+                                        div()
+                                            .debug_selector(|| "look-tile-slider-wrap".into())
+                                            .flex_1()
+                                            .min_w_0()
+                                            .px_2p5()
+                                            .py_0p5()
+                                            .child(
+                                                Slider::new(tile_slider)
+                                                    .accessibility_label(t(
+                                                        "library.toolbar.tile_size",
+                                                    ))
+                                                    .w_full(),
+                                            ),
+                                    )
+                                    .child(Icon::new(IconName::Grid2x2).xsmall().text_color(muted)),
+                            )
+                            .into_any_element(),
+                        caption_control(ui.cover_caption, false, cx),
+                    ],
+                    cx,
+                ),
+                surface_card(
+                    [
+                        top_section_control(top_section, cx),
+                        density_control(ui, cx),
+                    ],
+                    cx,
+                ),
+                surface_card(
+                    [
+                        switch_row(
+                            "look-open-details",
+                            t("library.look.open_details"),
+                            ui.library_open_details_on_select,
+                            |next, cx| {
+                                persist_ui(cx, move |u| u.library_open_details_on_select = next)
+                            },
+                            cx,
+                        ),
+                        switch_row(
+                            "look-group-copies",
+                            t("library.look.group_copies"),
+                            ui.group_copies,
+                            |next, cx| persist_ui(cx, move |u| u.group_copies = next),
+                            cx,
+                        ),
+                    ],
                     cx,
                 ),
             ]
         }
-        LibraryLayout::Focus => super::focus::build_focus_layout_controls(tab_state, ui, view, cx),
+        LibraryLayout::Focus => {
+            let mut focus = super::focus::build_focus_layout_controls(tab_state, ui, view, cx);
+            focus.push(surface_card(
+                [switch_row(
+                    "look-group-copies",
+                    t("library.look.group_copies"),
+                    ui.group_copies,
+                    |next, cx| persist_ui(cx, move |u| u.group_copies = next),
+                    cx,
+                )],
+                cx,
+            ));
+            focus
+        }
         LibraryLayout::List => {
             let row_size = tab_state.list_row_size;
             let cols = ui.library_list_columns;
             vec![
-                v_flex()
-                    .debug_selector(|| "look-section-row-size".into())
-                    .gap_1()
-                    .child(control_label(t("library.look.row_size"), cx))
-                    .child(segmented_bar(
-                        [
-                            (
-                                ListRowSize::Compact,
-                                "look-row-compact",
-                                "library.look.row_size_compact",
-                            ),
-                            (
-                                ListRowSize::Medium,
-                                "look-row-medium",
-                                "library.look.row_size_medium",
-                            ),
-                            (
-                                ListRowSize::Large,
-                                "look-row-large",
-                                "library.look.row_size_large",
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, key)| {
-                            let view = view.clone();
-                            Segment::new(id, t(key), row_size == value, move |cx| {
-                                view.update(cx, |this, cx| this.set_list_row_size(value, cx))
-                                    .ok();
-                            })
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-                v_flex()
-                    .gap_1()
-                    .child(control_label(t("library.look.columns"), cx))
-                    .child(
-                        h_flex()
-                            .debug_selector(|| "look-section-columns".into())
-                            .w_full()
-                            .flex_wrap()
-                            .gap_1p5()
-                            .child(toggle_pill(
-                                "look-col-store",
-                                t("library.list.store"),
-                                cols.store,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.store = !u.library_list_columns.store
+                surface_card(
+                    [
+                        browse_style_control(layout, view, cx),
+                        v_flex()
+                            .debug_selector(|| "look-section-row-size".into())
+                            .gap_1()
+                            .child(control_label(t("library.look.row_size"), cx))
+                            .child(segmented_bar(
+                                [
+                                    (
+                                        ListRowSize::Compact,
+                                        "look-row-compact",
+                                        "library.look.row_size_compact",
+                                    ),
+                                    (
+                                        ListRowSize::Medium,
+                                        "look-row-medium",
+                                        "library.look.row_size_medium",
+                                    ),
+                                    (
+                                        ListRowSize::Large,
+                                        "look-row-large",
+                                        "library.look.row_size_large",
+                                    ),
+                                ]
+                                .into_iter()
+                                .map(|(value, id, key)| {
+                                    let view = view.clone();
+                                    Segment::new(id, t(key), row_size == value, move |cx| {
+                                        view.update(cx, |this, cx| {
+                                            this.set_list_row_size(value, cx)
+                                        })
+                                        .ok();
                                     })
-                                },
+                                }),
                                 cx,
                             ))
-                            .child(toggle_pill(
-                                "look-col-size",
-                                t("library.list.size"),
-                                cols.size,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.size = !u.library_list_columns.size
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "look-col-playtime",
-                                t("library.list.playtime"),
-                                cols.playtime,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.playtime =
-                                            !u.library_list_columns.playtime
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "look-col-last-played",
-                                t("library.list.last_played"),
-                                cols.last_played,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.last_played =
-                                            !u.library_list_columns.last_played
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "look-col-status",
-                                t("library.list.status"),
-                                cols.status,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.status =
-                                            !u.library_list_columns.status
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "look-col-compat",
-                                t("library.list.compat"),
-                                cols.compat,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.compat =
-                                            !u.library_list_columns.compat
-                                    })
-                                },
-                                cx,
-                            ))
-                            .child(toggle_pill(
-                                "look-col-score",
-                                t("library.list.score"),
-                                cols.score,
-                                |cx| {
-                                    persist_ui(cx, |u| {
-                                        u.library_list_columns.score = !u.library_list_columns.score
-                                    })
-                                },
-                                cx,
-                            )),
-                    )
-                    .into_any_element(),
-                top_section_control(top_section, cx),
+                            .into_any_element(),
+                    ],
+                    cx,
+                ),
+                surface_card(
+                    [v_flex()
+                        .gap_1()
+                        .child(control_label(t("library.look.columns"), cx))
+                        .child(
+                            h_flex()
+                                .debug_selector(|| "look-section-columns".into())
+                                .w_full()
+                                .flex_wrap()
+                                .gap_1p5()
+                                .child(toggle_pill(
+                                    "look-col-store",
+                                    t("library.list.store"),
+                                    cols.store,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.store =
+                                                !u.library_list_columns.store
+                                        })
+                                    },
+                                    cx,
+                                ))
+                                .child(toggle_pill(
+                                    "look-col-size",
+                                    t("library.list.size"),
+                                    cols.size,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.size =
+                                                !u.library_list_columns.size
+                                        })
+                                    },
+                                    cx,
+                                ))
+                                .child(toggle_pill(
+                                    "look-col-playtime",
+                                    t("library.list.playtime"),
+                                    cols.playtime,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.playtime =
+                                                !u.library_list_columns.playtime
+                                        })
+                                    },
+                                    cx,
+                                ))
+                                .child(toggle_pill(
+                                    "look-col-last-played",
+                                    t("library.list.last_played"),
+                                    cols.last_played,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.last_played =
+                                                !u.library_list_columns.last_played
+                                        })
+                                    },
+                                    cx,
+                                ))
+                                .child(toggle_pill(
+                                    "look-col-status",
+                                    t("library.list.status"),
+                                    cols.status,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.status =
+                                                !u.library_list_columns.status
+                                        })
+                                    },
+                                    cx,
+                                ))
+                                .child(toggle_pill(
+                                    "look-col-compat",
+                                    t("library.list.compat"),
+                                    cols.compat,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.compat =
+                                                !u.library_list_columns.compat
+                                        })
+                                    },
+                                    cx,
+                                ))
+                                .child(toggle_pill(
+                                    "look-col-score",
+                                    t("library.list.score"),
+                                    cols.score,
+                                    |cx| {
+                                        persist_ui(cx, |u| {
+                                            u.library_list_columns.score =
+                                                !u.library_list_columns.score
+                                        })
+                                    },
+                                    cx,
+                                )),
+                        )
+                        .into_any_element()],
+                    cx,
+                ),
+                surface_card(
+                    [
+                        top_section_control(top_section, cx),
+                        switch_row(
+                            "look-group-copies",
+                            t("library.look.group_copies"),
+                            ui.group_copies,
+                            |next, cx| persist_ui(cx, move |u| u.group_copies = next),
+                            cx,
+                        ),
+                    ],
+                    cx,
+                ),
             ]
         }
-    };
-    items.push(switch_row(
-        "look-group-copies",
-        t("library.look.group_copies"),
-        ui.group_copies,
-        |next, cx| persist_ui(cx, move |u| u.group_copies = next),
-        cx,
-    ));
-    items
+    }
 }
 
 /// Tab 2 (`Cards`): cover shape, fit, corners, hover feel, and cover overlay badges.
@@ -500,9 +604,9 @@ pub(super) fn build_cards_tab(
     view: &WeakEntity<LibraryView>,
     cx: &App,
 ) -> Vec<AnyElement> {
-    let mut items = Vec::new();
+    let mut style_card = Vec::new();
     if layout == LibraryLayout::Grid {
-        items.push(
+        style_card.push(
             v_flex()
                 .gap_1()
                 .child(control_label(t("library.look.shape"), cx))
@@ -537,7 +641,7 @@ pub(super) fn build_cards_tab(
                 .into_any_element(),
         );
         if tab_state.cover_shape == CoverShape::Portrait {
-            items.push(
+            style_card.push(
                 v_flex()
                     .gap_1()
                     .child(control_label(t("library.look.fit"), cx))
@@ -558,8 +662,8 @@ pub(super) fn build_cards_tab(
             );
         }
     }
-    items.push(corners_control(ui, cx));
-    items.push(
+    style_card.push(corners_control(ui, cx));
+    style_card.push(
         v_flex()
             .gap_1()
             .child(control_label(t("library.look.hover"), cx))
@@ -586,137 +690,15 @@ pub(super) fn build_cards_tab(
             ))
             .into_any_element(),
     );
-    items.push(
-        v_flex()
-            .gap_1()
-            .child(control_label(t("library.look.on_covers"), cx))
-            .child(on_covers_pills(ui, layout == LibraryLayout::Grid, cx))
-            .into_any_element(),
-    );
-    items
-}
-
-/// Tab 3 (`Backdrop`): ambient library art, intensity, darkening, and window glass.
-pub(super) fn build_backdrop_tab(ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
-    let bg_items: [(LibraryBackground, &'static str, &'static str); 3] = [
-        (
-            LibraryBackground::None,
-            "look-bg-none",
-            "library.look.background_none",
-        ),
-        (
-            LibraryBackground::GameArt,
-            "look-bg-art",
-            "library.look.background_art",
-        ),
-        (
-            LibraryBackground::Picture,
-            "look-bg-picture",
-            "library.look.background_picture",
-        ),
-    ];
-    let mut items = vec![
-        v_flex()
-            .debug_selector(|| "look-section-background".into())
-            .gap_1()
-            .child(control_label(t("library.look.background"), cx))
-            .child(segmented_bar(
-                bg_items
-                    .into_iter()
-                    .filter(|&(value, _, _)| offers_background(ui, value))
-                    .map(|(value, id, key)| {
-                        Segment::new(id, t(key), ui.library_background == value, move |cx| {
-                            persist_ui(cx, move |u| u.library_background = value);
-                        })
-                    }),
-                cx,
-            ))
-            .into_any_element(),
-    ];
-    if ui.library_background != LibraryBackground::None {
-        let strength = ui.library_background_strength;
-        let dim = ui.library_background_dim;
-        items.push(
-            v_flex()
+    vec![
+        surface_card(style_card, cx),
+        surface_card(
+            [v_flex()
                 .gap_1()
-                .child(control_label(t("library.look.bg_strength"), cx))
-                .child(segmented_bar(
-                    [
-                        (35u32, "look-bg-str-35", "35%"),
-                        (55, "look-bg-str-55", "55%"),
-                        (70, "look-bg-str-70", "70%"),
-                        (100, "look-bg-str-100", "100%"),
-                    ]
-                    .into_iter()
-                    .map(|(val, id, lbl)| {
-                        let active = (strength as i32 - val as i32).abs() <= 10;
-                        Segment::new(id, lbl.into(), active, move |cx| {
-                            persist_ui(cx, move |u| u.library_background_strength = val);
-                        })
-                    }),
-                    cx,
-                ))
-                .into_any_element(),
-        );
-        items.push(
-            v_flex()
-                .gap_1()
-                .child(control_label(t("library.look.bg_dim"), cx))
-                .child(segmented_bar(
-                    [
-                        (0u32, "look-bg-dim-0", "0%"),
-                        (20, "look-bg-dim-20", "20%"),
-                        (40, "look-bg-dim-40", "40%"),
-                        (65, "look-bg-dim-65", "65%"),
-                    ]
-                    .into_iter()
-                    .map(|(val, id, lbl)| {
-                        let active = (dim as i32 - val as i32).abs() <= 10;
-                        Segment::new(id, lbl.into(), active, move |cx| {
-                            persist_ui(cx, move |u| u.library_background_dim = val);
-                        })
-                    }),
-                    cx,
-                ))
-                .into_any_element(),
-        );
-    }
-    items.push(
-        v_flex()
-            .gap_1()
-            .child(control_label(t("library.look.window_glass"), cx))
-            .child(segmented_bar(
-                [
-                    (
-                        Translucency::Auto,
-                        "look-panel-auto",
-                        "library.look.panels_auto",
-                    ),
-                    (
-                        Translucency::Off,
-                        "look-panel-solid",
-                        "library.look.panels_solid",
-                    ),
-                    (
-                        Translucency::Subtle,
-                        "look-panel-subtle",
-                        "library.look.panels_subtle",
-                    ),
-                    (
-                        Translucency::Strong,
-                        "look-panel-strong",
-                        "library.look.panels_strong",
-                    ),
-                ]
-                .into_iter()
-                .map(|(value, id, key)| {
-                    Segment::new(id, t(key), ui.translucency == value, move |cx| {
-                        persist_ui(cx, move |u| u.translucency = value);
-                    })
-                }),
-                cx,
-            ))
-            .into_any_element(),
-    );
-    items
+                .child(control_label(t("library.look.on_covers"), cx))
+                .child(on_covers_pills(ui, layout == LibraryLayout::Grid, cx))
+                .into_any_element()],
+            cx,
+        ),
+    ]
 }

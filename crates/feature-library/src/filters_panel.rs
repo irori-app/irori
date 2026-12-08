@@ -7,28 +7,31 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, Global, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Task,
     WeakEntity, Window, div, rems,
 };
-use irori_core::{InstallPlatform, Runner};
+use irori_core::{GameMode, InstallPlatform, Runner};
 use irori_services::{EffectiveStatus, StoreFilter};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{models, play_status};
 
+mod quick_filters;
 mod widgets;
-use widgets::{
-    FilterSegment, collapsible_section_header, filter_chip, section, segmented_filter_bar,
+use quick_filters::{
+    FiltersTab, library_has_controller_data, library_present_modes, render_controller,
+    render_footer, render_game_modes, render_hidden, render_install_and_platform,
+    render_more_filters, render_release_years, render_tabs,
 };
+use widgets::{collapsible_section_header, filter_card, filter_chip, section};
 
-use crate::filter::{self, AccountFilter, HiddenMode, InstallFilter, ViewFilter};
+use crate::filter::{self, AccountFilter, ViewFilter};
 use crate::value_search::{self, Section, ValueCache};
 
 /// Owner of the library's [`ViewFilter`]. Persists every change except the
@@ -136,6 +139,12 @@ pub struct FiltersPanel {
     tags: crate::filter::PerRevision<Vec<(String, String)>>,
     /// Whether the library holds any browser / web-app games.
     has_browser_games: crate::filter::PerRevision<bool>,
+    /// Whether any game carries controller support metadata.
+    has_controller_data: crate::filter::PerRevision<bool>,
+    /// Distinct game modes present in the library.
+    present_modes: crate::filter::PerRevision<Vec<GameMode>>,
+    /// Distinct release years present in the library, newest first.
+    present_years: crate::filter::PerRevision<Vec<i32>>,
     /// Bottom edge of the Filters trigger button in window coordinates,
     /// updated during trigger prepaint so the panel sizes to the room below
     /// the button on the very first frame without measuring itself.
@@ -145,22 +154,27 @@ pub struct FiltersPanel {
     search: Option<Entity<InputState>>,
     /// Every filter value with its count, for the search field.
     values: ValueCache,
-    /// Whether the secondary Sort & Group drawer is expanded (`None` = auto).
-    sort_more_open: Option<bool>,
+    /// Active tab inside the popover (`Filters` | `Sort & Group`).
+    active_tab: FiltersTab,
+    /// Whether any installed game currently has missing files on disk.
+    has_missing: bool,
     /// User-toggled expansion for long filter sections (`None` = auto-open only
     /// when a filter inside that section is active).
     systems_open: Option<bool>,
     statuses_open: Option<bool>,
+    modes_open: Option<bool>,
+    controller_open: Option<bool>,
+    release_years_open: Option<bool>,
     genres_open: Option<bool>,
     tags_open: Option<bool>,
+    more_filters_open: Option<bool>,
     _observe: Vec<Subscription>,
 }
 
 /// Vertical chrome around the scrollable filter body (`library-filters-sections`
-/// or search results): popover offset (0.25rem), popover padding and borders
-/// (~1.6rem), search field (~1.75rem), panel gaps (1.5rem), footer (~2.3rem),
-/// popup window margin (0.5rem), and a small safety margin.
-const PANEL_CHROME_REM: f32 = 8.5;
+/// or search results): popover offset, padding, search field, tab strip,
+/// footer, and popup window margin.
+const PANEL_CHROME_REM: f32 = 10.5;
 
 /// Maximum height of the scrollable filter list so the popover fits cleanly
 /// below `anchor_bottom` without triggering upward viewport clamping. Falls
@@ -195,14 +209,22 @@ impl FiltersPanel {
             genres: Default::default(),
             tags: Default::default(),
             has_browser_games: Default::default(),
+            has_controller_data: Default::default(),
+            present_modes: Default::default(),
+            present_years: Default::default(),
             anchor_bottom: Rc::new(Cell::new(None)),
             search: None,
             values: ValueCache::default(),
-            sort_more_open: None,
+            active_tab: FiltersTab::Filters,
+            has_missing: false,
             systems_open: None,
             statuses_open: None,
+            modes_open: None,
+            controller_open: None,
+            release_years_open: None,
             genres_open: None,
             tags_open: None,
+            more_filters_open: None,
             _observe: vec![
                 cx.observe(&model, |_, _, cx| cx.notify()),
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
@@ -219,9 +241,12 @@ impl FiltersPanel {
         self.anchor_bottom.clone()
     }
 
-    /// Reset the Sort & Group "More options" drawer state when the popover closes.
-    pub(crate) fn reset_sort_drawer(&mut self) {
-        self.sort_more_open = None;
+    /// Update whether any installed game has missing files on disk.
+    pub(crate) fn set_has_missing(&mut self, has_missing: bool, cx: &mut Context<Self>) {
+        if self.has_missing != has_missing {
+            self.has_missing = has_missing;
+            cx.notify();
+        }
     }
 
     fn set(&self, f: impl FnOnce(&mut ViewFilter) + 'static, cx: &mut Context<Self>) {
@@ -564,7 +589,6 @@ impl FiltersPanel {
                 .child(collapsible_section_header(
                     "filter-section-system",
                     t("library.filters.section.system"),
-                    present.len(),
                     active_count,
                     expanded,
                     move |cx| {
@@ -613,7 +637,9 @@ impl FiltersPanel {
 }
 
 impl FiltersPanel {
-    /// One chip per play status; several may be picked.
+    /// One chip per play status; single-select in the Filters popover
+    /// (clicking another status replaces the previous pick; clicking the
+    /// active status clears it).
     fn render_statuses(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
         let active_count = f.statuses.len();
         let expanded = self.statuses_open.unwrap_or(active_count > 0);
@@ -626,7 +652,6 @@ impl FiltersPanel {
             .child(collapsible_section_header(
                 "filter-section-status",
                 t("library.filters.section.play_status"),
-                EffectiveStatus::ALL.len(),
                 active_count,
                 expanded,
                 move |cx| {
@@ -652,7 +677,11 @@ impl FiltersPanel {
                                 model.update(cx, |m, cx| {
                                     m.update(
                                         move |f| {
-                                            if !f.statuses.remove(&status) {
+                                            if f.statuses.len() == 1 && f.statuses.contains(&status)
+                                            {
+                                                f.statuses.clear();
+                                            } else {
+                                                f.statuses.clear();
                                                 f.statuses.insert(status);
                                             }
                                         },
@@ -695,7 +724,6 @@ impl FiltersPanel {
                 .child(collapsible_section_header(
                     "filter-section-genre",
                     t("library.filters.section.genre"),
-                    genres.len(),
                     active_count,
                     expanded,
                     move |cx| {
@@ -773,7 +801,6 @@ impl FiltersPanel {
                 .child(collapsible_section_header(
                     "filter-section-tags",
                     t("library.filters.section.steam_tags"),
-                    tags.len(),
                     active_count,
                     expanded,
                     move |cx| {
@@ -840,76 +867,6 @@ impl FiltersPanel {
                 .into_any_element(),
         )
     }
-
-    /// Hide / show / only hidden games, behind the PIN when one is set, and
-    /// the PIN itself: set it, lock again, or change it.
-    fn render_hidden(
-        &self,
-        f: &ViewFilter,
-        hidden: [(HiddenMode, SharedString); 3],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        use irori_ui::hidden_lock;
-        let locked = hidden_lock::locked(cx);
-        let pin_set = hidden_lock::pin_set(cx);
-        // While locked the filter can't be showing hidden games, whatever a
-        // saved view says.
-        let shown = if locked { HiddenMode::Hide } else { f.hidden };
-        let model = self.model.clone();
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .justify_between()
-                    .child(section(t("library.filters.section.hidden"), cx))
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .when(pin_set && !locked, |row| {
-                                row.child(
-                                    Button::new("hidden-lock")
-                                        .ghost()
-                                        .xsmall()
-                                        .icon(IconName::Lock)
-                                        .label(t("library.filters.hidden.lock"))
-                                        .on_click(|_, _, cx| hidden_lock::lock(cx)),
-                                )
-                            })
-                            .when(!locked, |row| {
-                                row.child(
-                                    Button::new("hidden-pin")
-                                        .ghost()
-                                        .xsmall()
-                                        .label(if pin_set {
-                                            t("library.filters.hidden.change_pin")
-                                        } else {
-                                            t("library.filters.hidden.set_pin")
-                                        })
-                                        .on_click(|_, window, cx| {
-                                            hidden_lock::open_pin_dialog(window, cx)
-                                        }),
-                                )
-                            }),
-                    ),
-            )
-            .child(segmented_filter_bar(
-                hidden.into_iter().enumerate().map(|(ix, (v, label))| {
-                    let model = model.clone();
-                    FilterSegment::new(
-                        SharedString::from(format!("hidden-{ix}")),
-                        (locked && v != HiddenMode::Hide).then_some(IconName::Lock),
-                        label,
-                        shown == v,
-                        move |window, cx| crate::apply_hidden_mode(model.clone(), v, window, cx),
-                    )
-                }),
-                cx,
-            ))
-            .into_any_element()
-    }
 }
 
 impl Render for FiltersPanel {
@@ -921,53 +878,24 @@ impl Render for FiltersPanel {
         let systems = self.render_systems(&f, cx);
         let genres = self.render_genres(&f, cx);
         let tags = self.render_tags(&f, cx);
-        let has_browser = {
+        let (has_browser, has_controller, present_modes, present_years) = {
             let snapshot = models(cx).library.read(cx).snapshot.clone();
-            *self
-                .has_browser_games
-                .get(&snapshot, library_has_browser_games)
+            (
+                *self
+                    .has_browser_games
+                    .get(&snapshot, library_has_browser_games),
+                *self
+                    .has_controller_data
+                    .get(&snapshot, library_has_controller_data),
+                self.present_modes
+                    .get(&snapshot, library_present_modes)
+                    .clone(),
+                self.present_years
+                    .get(&snapshot, filter::present_release_years)
+                    .clone(),
+            )
         };
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
         let model = self.model.clone();
-
-        let mut platforms: Vec<(Option<InstallPlatform>, SharedString)> = vec![
-            (None, t("library.filters.platform.any")),
-            (
-                Some(InstallPlatform::Windows),
-                InstallPlatform::Windows.label().into(),
-            ),
-            (
-                Some(InstallPlatform::Linux),
-                InstallPlatform::Linux.label().into(),
-            ),
-            (
-                Some(InstallPlatform::Mac),
-                InstallPlatform::Mac.label().into(),
-            ),
-        ];
-        if has_browser || f.platform == Some(InstallPlatform::Browser) {
-            platforms.push((
-                Some(InstallPlatform::Browser),
-                t("library.platform.browser"),
-            ));
-        }
-        let installs = [
-            (InstallFilter::Any, t("library.filters.install.all")),
-            (
-                InstallFilter::Installed,
-                t("library.filters.install.installed"),
-            ),
-            (
-                InstallFilter::NotInstalled,
-                t("library.filters.install.not_installed"),
-            ),
-        ];
-        let hidden = [
-            (HiddenMode::Hide, t("library.filters.hidden.hide")),
-            (HiddenMode::Show, t("library.filters.hidden.show")),
-            (HiddenMode::Only, t("library.filters.hidden.only")),
-        ];
 
         // The popover opens under its button and clamps upward if it overflows
         // the window: size the scrollable body from the button's measured
@@ -976,164 +904,179 @@ impl Render for FiltersPanel {
         let rem = window.rem_size();
         let max_h = filters_body_height(visible, self.anchor_bottom.get(), rem);
 
-        if crate::view::sort::has_secondary_active(f.sort, f.group) && self.sort_more_open.is_none()
-        {
-            self.sort_more_open = Some(true);
-        }
-        let more_expanded = self.sort_more_open.unwrap_or(false);
         let panel_weak = cx.entity().downgrade();
-        let organize = crate::view::sort::render_organize_section(
-            model.clone(),
+        let tab_panel_weak = panel_weak.clone();
+        let modes_weak = panel_weak.clone();
+        let ctrl_weak = panel_weak.clone();
+        let rel_weak = panel_weak.clone();
+        let more_weak = panel_weak;
+        let organize = crate::view::sort::render_organize_section(model.clone(), &f, cx);
+
+        let modes_expanded = self.modes_open.unwrap_or(!f.modes.is_empty());
+        let ctrl_expanded = self.controller_open.unwrap_or(f.controller.is_some());
+        let years_expanded = self
+            .release_years_open
+            .unwrap_or(!f.release_years.is_empty());
+        let more_active = f.favourites_only
+            || f.updates_only
+            || f.offline_only
+            || f.hide_unavailable
+            || f.hide_third_party;
+        let more_expanded = self.more_filters_open.unwrap_or(more_active);
+        let has_updates = !models(cx).library.read(cx).updates.is_empty();
+        let more_filters = render_more_filters(
+            &model,
             &f,
+            has_updates,
+            self.has_missing,
             more_expanded,
             move |cx| {
-                panel_weak
+                more_weak
                     .update(cx, |this, cx| {
-                        this.sort_more_open = Some(!more_expanded);
+                        this.more_filters_open = Some(!more_expanded);
                         cx.notify();
                     })
                     .ok();
             },
             cx,
         );
-
-        let install_model = model.clone();
-        let platform_model = model.clone();
+        let game_modes = render_game_modes(
+            &model,
+            &f,
+            &present_modes,
+            modes_expanded,
+            move |cx| {
+                modes_weak
+                    .update(cx, |this, cx| {
+                        this.modes_open = Some(!modes_expanded);
+                        cx.notify();
+                    })
+                    .ok();
+            },
+            cx,
+        );
+        let controller = render_controller(
+            &model,
+            &f,
+            has_controller,
+            ctrl_expanded,
+            move |cx| {
+                ctrl_weak
+                    .update(cx, |this, cx| {
+                        this.controller_open = Some(!ctrl_expanded);
+                        cx.notify();
+                    })
+                    .ok();
+            },
+            cx,
+        );
+        let release_years = render_release_years(
+            &model,
+            &f,
+            &present_years,
+            years_expanded,
+            move |cx| {
+                rel_weak
+                    .update(cx, |this, cx| {
+                        this.release_years_open = Some(!years_expanded);
+                        cx.notify();
+                    })
+                    .ok();
+            },
+            cx,
+        );
+        let install_and_platform = render_install_and_platform(&model, &f, has_browser, cx);
+        let store_card = (stores.is_some() || accounts.is_some()).then(|| {
+            let mut items = Vec::new();
+            if let Some(s) = stores {
+                items.push(s);
+            }
+            if let Some(a) = accounts {
+                items.push(a);
+            }
+            filter_card(items, cx)
+        });
+        let tab_body: AnyElement = match self.active_tab {
+            FiltersTab::Filters => v_flex()
+                .id("library-filters-sections")
+                .size_full()
+                .overflow_y_scrollbar()
+                .pr_2()
+                .gap_2p5()
+                .child(install_and_platform)
+                .children(store_card)
+                .when_some(systems, |el, systems| el.child(systems))
+                .child(self.render_statuses(&f, cx))
+                .when_some(game_modes, |el, gm| el.child(gm))
+                .when_some(controller, |el, ctrl| el.child(ctrl))
+                .when_some(release_years, |el, yrs| el.child(yrs))
+                .when_some(genres, |el, genres| el.child(genres))
+                .when_some(tags, |el, tags| el.child(tags))
+                .child(more_filters)
+                .child(render_hidden(&model, &f, cx))
+                .into_any_element(),
+            FiltersTab::Organize => v_flex()
+                .id("library-filters-organize")
+                .size_full()
+                .overflow_y_scrollbar()
+                .pr_2()
+                .gap_2p5()
+                .child(organize)
+                .into_any_element(),
+        };
         let sections = v_flex().w_full().min_w_0().max_h(max_h).child(
-            v_flex().flex_1().overflow_hidden().child(
-                div().flex_1().overflow_hidden().child(
-                    v_flex()
-                        .id("library-filters-sections")
-                        .size_full()
-                        .overflow_y_scrollbar()
-                        .pr_3()
-                        .gap_4()
-                        .child(organize)
-                        .child(irori_ui::surface::hairline(cx))
-                        .when_some(stores, |el, stores| el.child(stores))
-                        .when_some(accounts, |el, accounts| el.child(accounts))
-                        .when_some(systems, |el, systems| el.child(systems))
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .min_w_0()
-                                .gap_2()
-                                .child(section(t("library.filters.section.install"), cx))
-                                .child(segmented_filter_bar(
-                                    installs.into_iter().enumerate().map(|(ix, (v, label))| {
-                                        let m = install_model.clone();
-                                        FilterSegment::new(
-                                            SharedString::from(format!("install-{ix}")),
-                                            None,
-                                            label,
-                                            f.install == v,
-                                            move |_, cx| {
-                                                m.update(cx, |m, cx| {
-                                                    m.update(move |f| f.install = v, cx)
-                                                });
-                                            },
-                                        )
-                                    }),
-                                    cx,
-                                )),
-                        )
-                        .child(
-                            v_flex()
-                                .w_full()
-                                .min_w_0()
-                                .gap_2()
-                                .child(section(t("library.filters.section.platform"), cx))
-                                .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                                    platforms.into_iter().enumerate().map(|(ix, (p, label))| {
-                                        let m = platform_model.clone();
-                                        filter_chip(
-                                            SharedString::from(format!("platform-{ix}")),
-                                            None,
-                                            label,
-                                            f.platform == p,
-                                            move |_, cx| {
-                                                m.update(cx, |m, cx| {
-                                                    m.update(move |f| f.platform = p, cx)
-                                                });
-                                            },
-                                            cx,
-                                        )
-                                    }),
-                                )),
-                        )
-                        .child(self.render_statuses(&f, cx))
-                        .when_some(genres, |el, genres| el.child(genres))
-                        .when_some(tags, |el, tags| el.child(tags))
-                        .child(self.render_hidden(&f, hidden, cx)),
-                ),
-            ),
+            v_flex()
+                .flex_1()
+                .overflow_hidden()
+                .child(div().flex_1().overflow_hidden().child(tab_body)),
         );
 
         let search = self.search_field(window, cx);
         let query = search.read(cx).value().trim().to_owned();
+        let active_count = f.active_count();
+        let tabs = query.is_empty().then(|| {
+            render_tabs(
+                self.active_tab,
+                active_count,
+                f.group != crate::filter::Grouping::None,
+                move |tab, cx| {
+                    tab_panel_weak
+                        .update(cx, |this, cx| {
+                            if this.active_tab != tab {
+                                this.active_tab = tab;
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                },
+                cx,
+            )
+        });
         let body = if query.is_empty() {
             sections.into_any_element()
         } else {
             self.render_values(&f, &query, max_h, cx)
         };
 
-        v_flex()
+        irori_ui::surface::glass_panel(rem * 0.95, cx)
             .id("library-filters-panel")
             .debug_selector(|| "library-filters-panel".into())
-            .relative()
-            .w(rems(25.))
+            .flex()
+            .flex_col()
+            .w(rems(25.5))
             .p_3p5()
-            .gap_3()
-            .rounded(rems(0.95))
-            .overflow_hidden()
-            .bg(cx.theme().popover)
+            .gap_2p5()
             .text_color(cx.theme().popover_foreground)
-            .border_1()
-            .border_color(irori_ui::surface::hairline_strong(cx))
-            .shadow(irori_ui::surface::elevation_shadow(cx))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(gpui_kit::px(1.))
-                    .bg(irori_ui::surface::specular_color(cx)),
-            )
             .child(
                 Input::new(&search)
                     .small()
+                    .rounded_full()
                     .cleanable(true)
                     .prefix(Icon::new(IconName::Search).small()),
             )
+            .children(tabs)
             .child(body)
-            .child(
-                h_flex()
-                    .justify_between()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(irori_ui::surface::hairline_color(cx))
-                    .child(div().text_xs().text_color(muted).min_w_0().child(
-                        match f.active_count() {
-                            0 => t("library.filters.active_none"),
-                            1 => t("library.filters.active_one"),
-                            n => {
-                                t_args("library.filters.active_other", &[("count", &n.to_string())])
-                            }
-                        },
-                    ))
-                    .child(
-                        Button::new("filter-reset")
-                            .small()
-                            .ghost()
-                            .rounded_full()
-                            .label(t("library.filters.reset"))
-                            .disabled(f.active_count() == 0)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set(ViewFilter::reset_filters, cx)
-                            })),
-                    ),
-            )
+            .child(render_footer(self.active_tab, &f, &model, cx))
     }
 }
 

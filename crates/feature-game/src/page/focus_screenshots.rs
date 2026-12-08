@@ -2,7 +2,7 @@
 //! 16:9 trailer stage for Focus mode (`GamePanel::Focus`).
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{
     ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -12,7 +12,7 @@ use gpui_kit::{
     rems,
 };
 use irori_ui::components::{ArtImage, art_image, art_loading, art_missing};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::GamePage;
@@ -75,16 +75,6 @@ impl GamePage {
                     }
                     cx.notify();
                 }))
-        });
-
-        let view_all = (!shots.is_empty()).then(|| {
-            let cnt = shots.len().to_string();
-            Button::new("focus-shots-all")
-                .xsmall()
-                .ghost()
-                .rounded_full()
-                .label(t_args("game.media.all_shots", &[("count", &cnt)]))
-                .on_click(cx.listener(|this, _, w, cx| this.open_screenshot(0, w, cx)))
         });
 
         let trailer_stage = (expanded && !videos.is_empty())
@@ -207,13 +197,7 @@ impl GamePage {
                                 ))
                                 .children(count_pill),
                         )
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1p5()
-                                .children(trailer_btn)
-                                .children(view_all),
-                        ),
+                        .child(h_flex().items_center().gap_1p5().children(trailer_btn)),
                 )
                 .children(trailer_stage)
                 .children(thumbs)

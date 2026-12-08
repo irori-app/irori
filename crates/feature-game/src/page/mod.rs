@@ -1010,13 +1010,28 @@ impl Render for GamePage {
             .or_else(|| game.wide_cover_art())
             .map(str::to_owned);
         if self.panel == Some(GamePanel::Drawer) {
-            self.ink = BackdropInk::of(None, cx);
-            return base.child(self.render_drawer(&game, window, cx));
+            let reduce_t = irori_ui::theme::reduce_transparency(cx);
+            self.ink =
+                BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
+            let backdrop = (!reduce_t).then(|| {
+                ArtBackdrop::new(art)
+                    .panel_backed()
+                    .strength(0.85)
+                    .image_cache(&self.image_cache)
+            });
+            return base
+                .relative()
+                .children(backdrop)
+                .child(self.render_drawer(&game, window, cx));
         }
         let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        self.ink = BackdropInk::of((!reduce_t).then_some(art.as_deref()).flatten(), cx);
-        let backdrop = (self.panel.is_none() && !reduce_t)
-            .then(|| ArtBackdrop::new(art).image_cache(&self.image_cache));
+        self.ink =
+            BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
+        let backdrop = (self.panel.is_none() && !reduce_t).then(|| {
+            ArtBackdrop::new(art)
+                .panel_backed()
+                .image_cache(&self.image_cache)
+        });
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();

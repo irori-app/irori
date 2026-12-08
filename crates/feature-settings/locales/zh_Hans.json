@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "阻止网络",
   "settings.store_sandbox.no_home": "隐藏主文件夹",
   "settings.store_sandbox.reset": "重置",
-  "settings.how_it_starts.sandboxed_windows": "它在受限的 irori-sandbox Windows 账户下运行，并具有限定的文件夹权限。"
+  "settings.how_it_starts.sandboxed_windows": "它在受限的 irori-sandbox Windows 账户下运行，并具有限定的文件夹权限。",
+  "settings.field.ui_sidebar_recent_games.help": "在左侧边栏列出最近启动的游戏以便快速访问。",
+  "settings.field.ui_sidebar_recent_games.label": "在侧边栏显示最近玩过的游戏",
+  "settings.field.ui_sidebar_recent_games.tip": "关闭后侧边栏仅保留导航和固定的合集。"
 }

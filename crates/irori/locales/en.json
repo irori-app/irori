@@ -306,6 +306,7 @@
   "shell.notice.manage_rollback": "Manage / Rollback",
   "shell.notice.prepare": "Prepare",
   "shell.nav.pinned": "Pinned",
+  "shell.nav.hide_recent": "Hide recent games",
   "shell.palette.group.live": "Running",
   "shell.palette.group.current_game": "This game",
   "shell.palette.group.recent": "Recent games",

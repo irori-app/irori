@@ -7,9 +7,7 @@ use std::time::Instant;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::{Context, Entity, Focusable as _, ScrollStrategy, SharedString, Window};
-use irori_core::settings::{
-    CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize,
-};
+use irori_core::settings::{CoverShape, FocusSidebarMode, LibraryLayout, ListRowSize};
 use irori_core::{GameId, GameInfo, Runner, UpdateRequest};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
@@ -629,6 +627,7 @@ impl LibraryView {
         }
         self.layout = layout;
         self.chosen_layout = layout;
+        self.remember_browse_layout(layout);
         if !self.compat_active() {
             self.cancel_compat();
         }
@@ -673,18 +672,6 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Switch Focus cover size for the active tab (or globally when no tab is active).
-    pub(crate) fn set_focus_cover_size(&mut self, size: FocusCoverSize, cx: &mut Context<Self>) {
-        if self.focus_cover_size == size {
-            return;
-        }
-        self.focus_cover_size = size;
-        if !self.save_active_tab_prefs(|p| p.focus_cover_size = Some(size), cx) {
-            persist_ui(cx, move |ui| ui.library_focus_cover_size = size);
-        }
-        cx.notify();
-    }
-
     /// Restore the visual properties (layout, cover shape, sizes) saved for
     /// `tab`, falling back to global `ui_prefs` for any property the tab hasn't
     /// customized yet.
@@ -701,6 +688,7 @@ impl LibraryView {
             .cloned()
             .unwrap_or_default();
         let next_layout = prefs.layout.unwrap_or(self.ui_prefs.library_layout);
+        self.remember_browse_layout(next_layout);
         if self.layout != next_layout || self.chosen_layout != next_layout {
             self.layout = next_layout;
             self.chosen_layout = next_layout;

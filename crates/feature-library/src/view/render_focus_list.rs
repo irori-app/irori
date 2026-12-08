@@ -1,6 +1,6 @@
 //! Focus view's left sidebar header (search, filters, game count/sort, and
-//! collapse toggle) and compact single-column list rows (`FocusSidebarMode::List`,
-//! supporting 2-line and 3-line styles).
+//! collapse toggle) and compact single-column 3-line list rows
+//! (`FocusSidebarMode::List`).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -13,7 +13,7 @@ use gpui_kit::{
     StyledImage as _, Window, div, px, rems,
 };
 use irori_core::StatusKind;
-use irori_core::settings::{CoverShape, FocusListLines, FocusSidebarMode, LibraryLayout};
+use irori_core::settings::{CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout};
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::gliding_progress;
@@ -25,7 +25,19 @@ use super::{LibraryView, persist_ui, status_text};
 use crate::filter::ViewFilter;
 
 impl LibraryView {
-    /// Switch Focus left sidebar style (`Covers` vs `List`) for the active tab
+    /// Switch Focus cover size for the active tab (or globally when no tab is active).
+    pub(crate) fn set_focus_cover_size(&mut self, size: FocusCoverSize, cx: &mut Context<Self>) {
+        if self.focus_cover_size == size {
+            return;
+        }
+        self.focus_cover_size = size;
+        if !self.save_active_tab_prefs(|p| p.focus_cover_size = Some(size), cx) {
+            persist_ui(cx, move |ui| ui.library_focus_cover_size = size);
+        }
+        cx.notify();
+    }
+
+    /// Switch Focus left sidebar style (`Grid` vs `List`) for the active tab
     /// (or globally when no tab is active).
     pub(crate) fn set_focus_sidebar_mode(
         &mut self,
@@ -46,24 +58,7 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Switch Focus `List` row lines (`Two` vs `Three`) for the active tab
-    /// (or globally when no tab is active).
-    pub(crate) fn set_focus_list_lines(&mut self, lines: FocusListLines, cx: &mut Context<Self>) {
-        if self.focus_list_lines == lines {
-            return;
-        }
-        self.focus_list_lines = lines;
-        if !self.compat_active() {
-            self.cancel_compat();
-        }
-        if !self.save_active_tab_prefs(|p| p.focus_list_lines = Some(lines), cx) {
-            persist_ui(cx, move |ui| ui.library_focus_list_lines = lines);
-        }
-        self.scroll_to_focused();
-        cx.notify();
-    }
-
-    /// Restore the active tab's Focus cover size, sidebar mode, and list density.
+    /// Restore the active tab's Focus cover size and sidebar mode.
     pub(super) fn apply_focus_tab_prefs(&mut self, prefs: &crate::views::TabViewPrefs) {
         self.focus_cover_size = prefs
             .focus_cover_size
@@ -71,9 +66,6 @@ impl LibraryView {
         self.focus_sidebar_mode = prefs
             .focus_sidebar_mode
             .unwrap_or(self.ui_prefs.library_focus_sidebar_mode);
-        self.focus_list_lines = prefs
-            .focus_list_lines
-            .unwrap_or(self.ui_prefs.library_focus_list_lines);
     }
 
     /// Select `id` in place inside Focus mode (used when clicking a Related game).
@@ -100,12 +92,13 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Discovery and display controls ("Surprise me" + Display studio popover).
+    /// Discovery and display controls (icon-only "Surprise me" + Display studio popover).
     pub(super) fn render_display_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+        let divider = irori_ui::surface::hairline_color(cx);
         h_flex()
             .flex_shrink_0()
             .items_center()
-            .gap_2()
+            .gap_1p5()
             .child(
                 Button::new("library-random")
                     .debug_selector(|| "library-random-trigger".into())
@@ -113,12 +106,13 @@ impl LibraryView {
                     .outline()
                     .rounded_full()
                     .icon(IconName::Dices)
-                    .label(t("library.random.button"))
+                    .accessibility_label(t("library.random.button"))
                     .tooltip(t("library.random.tooltip"))
                     .on_click(|_, window, cx| {
                         crate::dialogs::shuffle::open_shuffle_dialog(window, cx)
                     }),
             )
+            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
             .child(self.render_look_popover(cx))
             .into_any_element()
     }
@@ -194,11 +188,12 @@ impl LibraryView {
         let selecting = self.selection.is_active();
         let picked = self.selection.contains(&id);
         let selected = self.focused.as_ref() == Some(&id);
-        let three_lines = self.focus_list_lines == FocusListLines::Three;
-        if three_lines && self.ui_prefs.cover_compat_badges {
+        if self.ui_prefs.cover_compat_badges {
             self.request_compat(&game, true, cx);
         }
-        let compat_badge = (three_lines && self.ui_prefs.cover_compat_badges)
+        let compat_badge = self
+            .ui_prefs
+            .cover_compat_badges
             .then(|| self.compat.get(&id))
             .flatten();
 
@@ -232,11 +227,7 @@ impl LibraryView {
         let pill_border = irori_ui::surface::hairline_color(cx);
 
         let scale = self.density.row_scale().min(1.0);
-        let icon_rem = if three_lines {
-            2.65 * scale
-        } else {
-            2.05 * scale
-        };
+        let icon_rem = 2.65 * scale;
         let icon_img = game
             .art_icon
             .as_deref()
@@ -347,7 +338,7 @@ impl LibraryView {
             }
         };
 
-        let capsule_row = three_lines.then(|| {
+        let capsule_row = {
             let store_text = game
                 .system
                 .as_deref()
@@ -389,7 +380,7 @@ impl LibraryView {
                 .child(pill(store_text.into(), muted))
                 .children(status_pill)
                 .children(compat_pill)
-        });
+        };
 
         let view = cx.entity().downgrade();
         let menu_game = game.clone();
@@ -466,7 +457,7 @@ impl LibraryView {
                                         )
                                     }),
                             )
-                            .children(capsule_row)
+                            .child(capsule_row)
                             .child(secondary_line),
                     )
                     .context_menu(move |menu, window, cx| {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Context, Pixels, ScrollStrategy, SharedString, Size, Window, px, size};
-use irori_core::settings::{FocusListLines, FocusSidebarMode, LibraryLayout};
+use irori_core::settings::{FocusSidebarMode, LibraryLayout};
 use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::StoreFilter;
 use irori_ui::i18n::t;
@@ -52,7 +52,6 @@ struct FrameKey {
     groups: Vec<(GroupKind, usize)>,
     layout: LibraryLayout,
     focus_sidebar_mode: FocusSidebarMode,
-    focus_list_lines: FocusListLines,
     /// Width of the region the covers or rows fill, in rem.
     list_rem: u32,
     metrics: GridMetrics,
@@ -148,12 +147,14 @@ impl LibraryView {
         self.check_availability(&snapshot, cx);
         let missing = self.availability.missing().clone();
 
-        let lang = irori_ui::i18n::language();
-        if self.search_placeholder_lang.as_deref() != Some(lang.as_str()) {
-            let placeholder = t("library.search.placeholder");
+        let compact_search = self.layout == LibraryLayout::Focus && !snapshot.games.is_empty();
+        let placeholder =
+            super::search_placeholder_for(self.active_tab.as_ref(), compact_search, &user);
+        if self.search_placeholder_applied.as_ref() != Some(&placeholder) {
+            let text = placeholder.clone();
             self.search
-                .update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
-            self.search_placeholder_lang = Some(lang);
+                .update(cx, |s, cx| s.set_placeholder(text, window, cx));
+            self.search_placeholder_applied = Some(placeholder);
         }
 
         if std::mem::take(&mut self.tile_slider_dirty) {
@@ -277,7 +278,7 @@ impl LibraryView {
             ),
         };
         metrics.list_row_rem = grid::list_row_rem(self.list_row_size, self.density);
-        metrics.focus_list_row_rem = grid::focus_list_row_rem(self.focus_list_lines, self.density);
+        metrics.focus_list_row_rem = grid::focus_list_row_rem(self.density);
         let (top_card_widths, top_card_height_rem) = match &top {
             Some((TopKind::ContinuePlaying, games)) => {
                 grid::top_card_widths(games.len(), available)
@@ -301,7 +302,6 @@ impl LibraryView {
                 .collect(),
             layout: self.layout,
             focus_sidebar_mode: self.focus_sidebar_mode,
-            focus_list_lines: self.focus_list_lines,
             list_rem: (list_rem * 16.0).round() as u32,
             metrics,
             rem,
@@ -533,6 +533,9 @@ impl LibraryView {
             let missing = task.await.unwrap_or_default();
             this.update(cx, |this, cx| {
                 if this.availability.finish(revision, missing) {
+                    let any_missing = !this.availability.missing().is_empty();
+                    this.filters_panel
+                        .update(cx, |p, cx| p.set_has_missing(any_missing, cx));
                     cx.notify();
                 }
             })

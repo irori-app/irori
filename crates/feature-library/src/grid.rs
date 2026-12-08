@@ -3,9 +3,7 @@
 
 use std::ops::Range;
 
-use irori_core::settings::{
-    CoverCaption, CoverShape, Density, FocusListLines, ListColumns, ListRowSize,
-};
+use irori_core::settings::{CoverCaption, CoverShape, Density, ListColumns, ListRowSize};
 
 /// Gap between tiles, in rem.
 pub const GAP_REM: f32 = 1.25;
@@ -190,13 +188,9 @@ pub fn list_columns_for(
     shown
 }
 
-/// Height of one compact list row in Focus `List` mode for `lines` and `density`, in rem.
-pub fn focus_list_row_rem(lines: FocusListLines, density: Density) -> f32 {
-    let base = match lines {
-        FocusListLines::Two => 3.15,
-        FocusListLines::Three => 4.35,
-    };
-    base * density.row_scale()
+/// Height of one compact 3-line list row in Focus `List` mode at `density`, in rem.
+pub fn focus_list_row_rem(density: Density) -> f32 {
+    4.35 * density.row_scale()
 }
 
 /// Resolved layout of the grid for one viewport width.
@@ -268,7 +262,7 @@ pub fn grid_metrics_shaped(
         row_rem: ROW_INSET_REM + tile_rem * shape.ratio() + caption_rem(caption) + gap,
         gap_rem: gap,
         list_row_rem: LIST_ROW_REM * density.row_scale(),
-        focus_list_row_rem: focus_list_row_rem(FocusListLines::Two, density),
+        focus_list_row_rem: focus_list_row_rem(density),
     }
 }
 
@@ -294,7 +288,7 @@ pub fn focus_metrics_at(
         row_rem: ROW_INSET_REM + tile_rem * COVER_RATIO + caption_rem(caption) + gap,
         gap_rem: gap,
         list_row_rem: LIST_ROW_REM * density.row_scale(),
-        focus_list_row_rem: focus_list_row_rem(FocusListLines::Two, density),
+        focus_list_row_rem: focus_list_row_rem(density),
     }
 }
 
