@@ -4092,17 +4092,27 @@ fn collection_pin_to_sidebar_toggles_and_preserves_look(cx: &mut TestAppContext)
             "Installed tab exposes a visibility switch"
         );
     }
+    let wait_pinned = |cx: &mut TestAppContext, expected: bool| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            settle(cx);
+            let entry = cx.read(|cx| {
+                crate::category_list(cx)
+                    .into_iter()
+                    .find(|e| e.category == CategoryRef::Smart(col_id.clone()))
+                    .expect("Zombies entry exists")
+            });
+            if entry.pinned == expected || Instant::now() >= deadline {
+                return entry;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
     cx.update(|cx| {
         crate::set_category_pinned(&CategoryRef::Smart(col_id.clone()), true, cx);
     });
-    settle(cx);
-
-    let entry = cx.read(|cx| {
-        crate::category_list(cx)
-            .into_iter()
-            .find(|e| e.category == CategoryRef::Smart(col_id.clone()))
-            .expect("Zombies entry exists")
-    });
+    let entry = wait_pinned(cx, true);
     assert!(entry.pinned, "clicking pin button must pin collection");
     assert_eq!(entry.colour.as_deref(), Some("red"));
     assert_eq!(entry.icon.as_deref(), Some("skull"));
@@ -4111,13 +4121,7 @@ fn collection_pin_to_sidebar_toggles_and_preserves_look(cx: &mut TestAppContext)
     cx.update(|cx| {
         crate::set_category_pinned(&CategoryRef::Smart(col_id.clone()), false, cx);
     });
-    settle(cx);
-    let entry = cx.read(|cx| {
-        crate::category_list(cx)
-            .into_iter()
-            .find(|e| e.category == CategoryRef::Smart(col_id.clone()))
-            .expect("Zombies entry exists")
-    });
+    let entry = wait_pinned(cx, false);
     assert!(!entry.pinned, "unpinning must clear pinned flag");
     assert_eq!(entry.colour.as_deref(), Some("red"));
     assert_eq!(entry.icon.as_deref(), Some("skull"));
