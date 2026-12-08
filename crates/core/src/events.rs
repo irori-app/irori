@@ -1,3 +1,12 @@
+//! Backend-to-UI event bus (`broadcast` capacity 1024) and user notices.
+//!
+//! Events carry identities rather than payloads so lagging subscribers re-read
+//! current state and never apply stale snapshots. Views must react to
+//! [`Event::LibraryUpdated`] (never raw [`Event::LibraryChanged`]) and
+//! [`Event::AchievementsUnlocked`] (never raw [`Event::AchievementSignal`]).
+//! Notices emitted before the UI subscribes must use [`EventBus::startup_notice`]
+//! so they wait for [`EventBus::ui_listening`] instead of being dropped.
+
 use std::sync::Arc;
 
 use parking_lot::Mutex;

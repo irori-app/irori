@@ -1,3 +1,10 @@
+//! XVD container reader, segment/XVC metadata parser, and decrypted NTFS view.
+//!
+//! Bridges async range reads into synchronous NTFS parsing via `SyncIoBridge`
+//! inside `block_in_place` and caches verified hash-tree pages in `hash_cache`.
+//! Never call blocking `SyncSubstream` reads directly on a Tokio worker without
+//! `block_in_place`.
+
 use std::cmp::min;
 use std::collections::HashMap;
 use std::fmt::Debug;

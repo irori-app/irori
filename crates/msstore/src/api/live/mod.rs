@@ -1,3 +1,10 @@
+//! Microsoft Live device registration (`deviceaddcredential.srf`) and RST2
+//! token exchanges.
+//!
+//! Device responses are capped at 1 MiB (`DEVICE_RESPONSE_LIMIT`) before XML
+//! parsing, and [`exchange_failure_stage`] emits only static stage labels so
+//! raw XML, keys, and account metadata never leak into logs or UI errors.
+
 use base64_23::prelude::*;
 use zerocopy::transmute;
 

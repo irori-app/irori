@@ -1,3 +1,10 @@
+//! Atomic, epoch-bound credential snapshots (`UserTokenSnapshot`) for signing
+//! and license operations.
+//!
+//! Intentionally omits `Debug` because snapshots carry live tokens. Each
+//! snapshot records the slot epoch (and empty player-slot fallback epoch for
+//! [`AccountRole::Xbox`]) so stale refreshes fail with `SessionChanged`.
+
 use super::accounts::Credentials;
 use super::*;
 

@@ -1,6 +1,6 @@
 //! Installing Irori's own update, only where nothing else does: the
 //! AppImage, the Linux tarball, the macOS app, and the Windows zip, portable
-//! zip and setup ([`InstallKind::Manual`]). Package managers (Flatpak,
+//! zip and setup ([`crate::app_update::InstallKind::Manual`]). Package managers (Flatpak,
 //! distribution packages, Homebrew, Scoop, winget) keep updating their own
 //! installs; Irori never touches those.
 //!

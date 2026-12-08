@@ -1,3 +1,9 @@
+//! Microsoft Live user-token selection and device-bound SISU sign-in.
+//!
+//! [`issued_user_tokens`] selects compact and legacy refresh tokens by token
+//! type rather than XML response order and rejects placeholder values (`"d="`,
+//! `"t="`) or duplicate roles so response ordering cannot swap credentials.
+
 use reqwest::Client;
 
 use crate::models::live::ExchangeUserTokenOutcome;

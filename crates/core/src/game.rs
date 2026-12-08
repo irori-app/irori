@@ -1,3 +1,10 @@
+//! Shared read-only library record (`GameInfo`) and game metadata types.
+//!
+//! Stores return all owned entries including DLC; callers counting, listing, or
+//! summing full games must filter `!game.is_dlc` (Epic mirrors base playtime
+//! onto DLC records). Runtime-derived fields (`sort_title`, `program_icon`) are
+//! skipped on serialization and recomputed by services on each library rebuild.
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

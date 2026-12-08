@@ -1,3 +1,9 @@
+//! Xbox Live user authentication (RPS ticket -> user token -> XSTS token).
+//!
+//! Delegation compact tickets must be forwarded as-is without adding a `d=` or
+//! `t=` prefix; all transport and HTTP failures pass through `diagnostics` so
+//! tokens never appear in error messages.
+
 use crate::models::xbox::{
     UserAuthProperties, UserAuthRequest, XstsPropertyBag, XstsRequest, XstsResponse,
 };

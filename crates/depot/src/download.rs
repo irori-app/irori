@@ -64,7 +64,7 @@ pub struct Options {
     /// refuses a signed address. Dropped connections, stalls and busy
     /// servers are retried until the download is cancelled.
     pub retries: u32,
-    /// Signs chunk addresses instead of using [`Chunk::urls`].
+    /// Signs chunk addresses instead of using [`crate::plan::Chunk::urls`].
     pub signer: Option<Signer>,
     /// Shared dynamic bandwidth limiter (takes precedence over
     /// [`Self::max_bytes_per_sec`] when set, allowing live speed changes).

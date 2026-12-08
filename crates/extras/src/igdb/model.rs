@@ -24,7 +24,7 @@ pub(crate) const GAME_FIELDS: &str = "name,summary,storyline,first_release_date,
 /// Search results asked for at once.
 pub(crate) const SEARCH_LIMIT: u32 = 10;
 
-/// What [`IgdbGame::source`] names in the game page.
+/// Source attribution label written by [`fill_extra`] and shown on the game page.
 pub const SOURCE_NAME: &str = "IGDB";
 
 /// One game as IGDB describes it. Images are IGDB's image ids; build their

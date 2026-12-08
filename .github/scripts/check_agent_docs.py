@@ -29,7 +29,8 @@ Checks performed:
    hazards, and raw ``<tag>`` substrings stripped by GitHub's DOMPurify HTML
    label sanitizer.
 6. The 800-line ceiling on new production ``*.rs`` modules and legacy ratchet
-   in ``.github/scripts/large_rs_baseline.json``.
+   in ``.github/scripts/large_rs_baseline.json``, plus ``//!`` module docs on
+   every first-party active crate entrypoint (``crates/*/src/{lib,main}.rs``).
 """
 
 from __future__ import annotations
@@ -53,6 +54,11 @@ DOCS_MAX_BYTES = 55_000
 LARGE_RS_CEILING = 800
 LARGE_RS_BASELINE_REL = ".github/scripts/large_rs_baseline.json"
 MIN_ARCH_MERMAID_BLOCKS = 2
+
+# Active workspace crates that track upstream third-party code rather than first-party Irori modules.
+VENDORED_ACTIVE_CRATES = frozenset({
+    "crates/comet",
+})
 
 THIN_POINTER_DOCS = (
     "CLAUDE.md",
@@ -1365,6 +1371,65 @@ def check_large_rs_ratchet(
             )
 
 
+def _has_crate_inner_doc(text: str) -> bool:
+    """Return True when a crate root has an inner doc comment (`//!` or `/*!`) before code."""
+    in_block_comment = False
+    in_inner_attr = False
+    attr_bracket_depth = 0
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if in_block_comment:
+            if "*/" in line:
+                in_block_comment = False
+            continue
+        if in_inner_attr:
+            attr_bracket_depth += line.count("[") - line.count("]")
+            if attr_bracket_depth <= 0:
+                in_inner_attr = False
+            continue
+        if line.startswith("//!") or line.startswith("/*!"):
+            return True
+        if line.startswith("//"):
+            continue
+        if line.startswith("/*"):
+            if "*/" not in line[2:]:
+                in_block_comment = True
+            continue
+        if line.startswith("#!["):
+            attr_bracket_depth = line.count("[") - line.count("]")
+            if attr_bracket_depth > 0:
+                in_inner_attr = True
+            continue
+        return False
+    return False
+
+
+def check_crate_entrypoint_docs(
+    root: Path,
+    workspace: WorkspaceInfo,
+    problems: list[str],
+) -> None:
+    """Require a `//!` crate overview in every first-party active crate entrypoint."""
+    for rel_dir, _ in workspace.active_members:
+        if rel_dir in VENDORED_ACTIVE_CRATES:
+            continue
+        src_dir = root / rel_dir / "src"
+        candidates = [
+            path for path in (src_dir / "lib.rs", src_dir / "main.rs") if path.is_file()
+        ]
+        if not candidates:
+            continue
+        for entry in candidates:
+            rel_entry = entry.relative_to(root).as_posix()
+            if not _has_crate_inner_doc(entry.read_text(encoding="utf-8")):
+                problems.append(
+                    f"{rel_entry}: missing crate-level `//!` overview before the first code item "
+                    "(document crate boundaries and invariants)"
+                )
+
+
 def check_issue_template_prose(
     root: Path,
     workspace: WorkspaceInfo,
@@ -1510,6 +1575,7 @@ def check_repo(root: Path) -> list[str]:
     check_workspace_crate_coverage(root, workspace, problems)
     check_security_forbid_unsafe_coverage(root, workspace, problems)
     check_large_rs_ratchet(root, workspace, problems)
+    check_crate_entrypoint_docs(root, workspace, problems)
 
     skills_dir = root / ".agents" / "skills"
     if skills_dir.exists():

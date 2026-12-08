@@ -120,7 +120,7 @@ impl Backend {
         self.engine_releases_with_kind(engine, refresh, check).await
     }
 
-    /// Downloadable versions of `engine`, with an explicit [`CheckKind`] for
+    /// Downloadable versions of `engine`, with an explicit [`irori_core::github_releases::CheckKind`] for
     /// GitHub's shared API rate-limit budget.
     pub async fn engine_releases_with_kind(
         &self,

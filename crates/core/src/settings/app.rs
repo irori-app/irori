@@ -1,3 +1,9 @@
+//! Application-wide settings schema (`AppSettings`).
+//!
+//! `game` is `#[serde(flatten)]`ed into the top-level JSON object to preserve
+//! Heroic's `config.json` layout. Irori-only fields use the `irori*` camelCase
+//! prefix; never store credentials or API tokens here (use `irori-secrets`).
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

@@ -1,3 +1,10 @@
+//! Subsystem preference schemas (backups, multi-device sync, Sunshine, sandbox,
+//! web downloads, overlays).
+//!
+//! These structs serialize into plain `config.json`: credentials and tokens must
+//! never be stored here (store them in `irori-secrets`), and backup/sync scopes
+//! must never copy store login files.
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};

@@ -17,7 +17,7 @@
 //!   Turning ReShade off renames its DLL; removing it deletes only the files
 //!   Irori wrote that are still unchanged, so the user's `ReShade.ini` and
 //!   presets stay. A failed or cancelled install undoes its writes.
-//! - [`install`] puts these together.
+//! - [`mod@install`] puts these together.
 //! - [`renodx`] adds RenoDX's HDR add-ons beside ReShade's build with
 //!   add-on support: its official catalog and builds, checked against the
 //!   digests its release lists, through the same journal.

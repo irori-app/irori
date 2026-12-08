@@ -1,3 +1,10 @@
+//! XTS-AES-128 (IEEE 1619-2007) page encryption and decryption for XVC regions.
+//!
+//! Each 4 KiB [`PAGE_SIZE`] page uses a 16-byte little-endian tweak formed from
+//! `(data_unit, region_id, vduid[0..8])`, encrypted with the tweak key and
+//! stepped per 16-byte block by `GF(2^128)` multiplication (`0x87`). Pages are
+//! processed in 8-block stack batches for AES-NI interleaving without allocation.
+
 use crate::layout::PAGE_SIZE;
 use crate::models::xvd::XvcRegionId;
 

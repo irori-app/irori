@@ -1,3 +1,10 @@
+//! Strongly typed page ([`Pages`]) and byte ([`Bytes`]) units for MSIXVC images.
+//!
+//! [`PAGE_SIZE`] is 4 KiB (`0x1000`) and [`BLOCK_SIZE`] is 170 pages (`0xAA000`),
+//! matching one leaf page of 24-byte hash entries. Byte offsets above
+//! `u32::MAX * PAGE_SIZE` are invalid because every address must map to a `u32`
+//! page index.
+
 use std::marker::PhantomData;
 use std::ops::{Add, AddAssign, Sub};
 

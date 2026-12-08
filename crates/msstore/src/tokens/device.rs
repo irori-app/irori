@@ -1,3 +1,9 @@
+//! Device registration and STS token renewal against Microsoft Live.
+//!
+//! Renewals serialize under `session::renewal_lock` and verify that the stored
+//! device license did not change mid-flight; optional background reads call
+//! [`refresh_existing_device_credentials`] and must never provision a new device.
+
 use crate::hardware;
 use crate::licensing::splicense::SPLicense;
 use crate::licensing::utils::{generate_string, parse_bcrypt_rsa_private};

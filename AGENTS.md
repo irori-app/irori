@@ -88,6 +88,9 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
 - Split `.rs` files before 600 to 800 lines into `<module>.rs` + `<module>/*.rs` (`<module>/tests.rs`
   past ~300 lines). `check_agent_docs.py` enforces an 800-line ceiling on new production `.rs` files
   and ratchets `.github/scripts/large_rs_baseline.json`.
+- Document invariants, protocol/OS constraints, and non-obvious traps in `//!` at every first-party
+  crate entrypoint (`crates/*/src/{lib,main}.rs`, enforced by `check_agent_docs.py`) and in complex
+  domain/protocol modules; omit redundant comments that repeat names/types or narrate git history.
 - Prefer `std` and existing workspace deps (`cargo deny check`); sync
   `crates/{comet,gpui-pre-windows,gpui-pre-linux,gilrs,gilrs-core}` with `PATCHES.md`/`README.md` and
   `THIRD-PARTY-NOTICES.md`; update `SECURITY.md` when adding hosts, sockets, paths, or helpers.

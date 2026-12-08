@@ -216,6 +216,11 @@ jobs:
       - name: Doc tests (Linux)
         if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux' && needs.changes.outputs.has_lib_targets != 'false'
         run: cargo test --doc --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
+      - name: Rustdoc links (Linux)
+        if: needs.changes.outputs.code_changed == 'true' && runner.os == 'Linux'
+        env:
+          RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
+        run: cargo doc --no-deps --locked ${{ needs.changes.outputs.cargo_scope_args }} --profile ci
       - name: Tests
         if: needs.changes.outputs.code_changed == 'true' && runner.os != 'Linux'
         run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci

@@ -1,5 +1,5 @@
 //! Irori's shared UI layer. Feature crates depend on this crate for backend
-//! access ([`state`]), observable models ([`models`]), navigation ([`nav`]),
+//! access ([`state`]), observable models ([`mod@models`]), navigation ([`nav`]),
 //! game art ([`art`]), theming ([`theme`]), motion ([`motion`]), desktop
 //! notifications ([`system_notify`]) and domain components.
 
