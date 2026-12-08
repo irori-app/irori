@@ -235,7 +235,7 @@ fn installed_game(install_dir: &Path) -> Arc<GameInfo> {
     )
 }
 
-fn test_root() -> &'static std::path::Path {
+pub(crate) fn test_root() -> &'static std::path::Path {
     static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();
