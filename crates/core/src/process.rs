@@ -607,6 +607,9 @@ impl ExecResult {
             line.contains(":fixme:")
                 || line.contains("[MANGOHUD]")
                 || line.starts_with("WARNING: radv")
+                || line == "ntsync: up and running."
+                || line == "fsync: up and running."
+                || line == "esync: up and running."
         }
         let source = if self.stderr.lines().any(|l| !l.trim().is_empty()) {
             self.stderr.as_str()
