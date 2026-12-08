@@ -1,8 +1,11 @@
 use std::path::Path;
+#[cfg(unix)]
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use irori_core::{AppSettings, OpContext, Paths};
+use irori_core::OpContext;
+#[cfg(unix)]
+use irori_core::{AppSettings, Paths};
 
 use super::*;
 
@@ -19,6 +22,7 @@ const ISSKIN_SETUP_LOG: &str = "\
                           Cannot Import dll:C:\\users\\steamuser\\AppData\\Local\\Temp\\is-2NA83.tmp\\ISSkin.dll.\r\n\
 2026-12-07 12:15:40.283   Deinitializing Setup.\r\n";
 
+#[cfg(unix)]
 fn isolate_paths() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
