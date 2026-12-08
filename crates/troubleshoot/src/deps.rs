@@ -46,6 +46,7 @@ pub(crate) const RUNTIME_VERBS: &[(&str, &str)] = &[
     ("msvcr90", "vcrun2008"),
     ("msvcp80", "vcrun2005"),
     ("msvcr80", "vcrun2005"),
+    ("mfc42", "mfc42"),
     // DirectX helper & shader compiler libraries
     ("d3dx9_", "d3dx9"),
     ("d3dx10_", "d3dx10"),
@@ -87,6 +88,7 @@ pub fn verb_display_name(verb: &str) -> &'static str {
         "vcrun2010" => "Visual C++ 2010",
         "vcrun2008" => "Visual C++ 2008",
         "vcrun2005" => "Visual C++ 2005",
+        "mfc42" => "Visual C++ 6 MFC (mfc42)",
         "d3dx9" => "DirectX 9 (d3dx9)",
         "d3dx10" => "DirectX 10 (d3dx10)",
         "d3dx11_43" => "DirectX 11 (d3dx11)",

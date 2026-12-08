@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Блокировать сеть",
   "settings.store_sandbox.no_home": "Скрыть домашнюю папку",
   "settings.store_sandbox.reset": "Сбросить",
-  "settings.how_it_starts.sandboxed_windows": "Запускается под ограниченной учётной записью Windows irori-sandbox с правами на выбранные папки."
+  "settings.how_it_starts.sandboxed_windows": "Запускается под ограниченной учётной записью Windows irori-sandbox с правами на выбранные папки.",
+  "settings.field.ui_sidebar_recent_games.help": "Отображает недавно запущенные игры в левой боковой панели для быстрого доступа.",
+  "settings.field.ui_sidebar_recent_games.label": "Показывать недавние игры на боковой панели",
+  "settings.field.ui_sidebar_recent_games.tip": "Отключите, чтобы оставить на боковой панели только навигацию и закреплённые коллекции."
 }

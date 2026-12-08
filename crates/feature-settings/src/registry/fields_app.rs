@@ -288,6 +288,23 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "toolbar",
     ]),
     app(
+        "iroriUi.sidebarRecentGames",
+        "settings.field.ui_sidebar_recent_games.label",
+        Appearance,
+        "settings.group.library_look",
+        Toggle,
+    )
+    .help("settings.field.ui_sidebar_recent_games.help")
+    .tooltip("settings.field.ui_sidebar_recent_games.tip")
+    .keywords(&[
+        "recent",
+        "recently played",
+        "sidebar",
+        "hide",
+        "navigation",
+        "history",
+    ]),
+    app(
         "iroriUi.coverHover",
         "settings.field.ui_cover_hover.label",
         Appearance,

@@ -16,6 +16,8 @@ mod copies;
 mod details;
 mod drawer;
 mod extras;
+mod focus_body;
+mod focus_screenshots;
 mod game_modes;
 mod hero;
 mod info;
@@ -62,7 +64,7 @@ use irori_ui::i18n::t;
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::choice::{Choice, ChoiceSelect, choice_select, set_choices};
-use crate::hooks::{self, CompatibilityInfo};
+use crate::hooks::CompatibilityInfo;
 use crate::load::Load;
 use crate::state::{ActionInputs, PrimaryAction};
 use crate::{
@@ -144,6 +146,9 @@ pub enum GamePageEvent {
     /// A Steam tag chip was chosen: show the library's games with that tag
     /// (`irori_library::show_tag`).
     ShowTag(SharedString),
+    /// A related game was clicked inside Focus mode: select it in-place in
+    /// the Focus sidebar (`irori_library::select_focus_game`).
+    SelectInFocus(GameId),
 }
 
 /// A small uppercase label over the page ("SCREENSHOTS", "DETAILS"), in
@@ -238,6 +243,9 @@ pub struct GamePage {
     launch_select: Entity<ChoiceSelect>,
     selected_option: Option<LaunchOption>,
     compat: Load<CompatibilityInfo>,
+    /// Fast-path ProtonDB + Steam Deck summary populated from `<cache>/compat/`
+    /// or `Backend::fetch_compat` while the full `compat` payload loads.
+    quick_compat: Option<crate::compat_source::QuickSteamCompat>,
     /// How the game's Steam app is received (reviews, players now);
     /// `Ready(None)` for a game Steam doesn't sell.
     reception: Load<Option<irori_services::steam_reception::SteamReception>>,
@@ -300,6 +308,8 @@ pub struct GamePage {
     media_selection: media::MediaSelection,
     /// Every trailer in the media rail is shown, not just the default cap.
     trailers_expanded: bool,
+    /// Whether the inline trailer stage is expanded inside Focus's screenshot strip.
+    focus_trailer_expanded: bool,
     /// Every Steam tag chip is shown, not just the strongest.
     tags_expanded: bool,
     /// Index of the screenshot open in the viewer.
@@ -444,6 +454,7 @@ impl GamePage {
             launch_select,
             selected_option: None,
             compat: Load::Idle,
+            quick_compat: None,
             reception: Load::Idle,
             this_pc: None,
             pc_check: None,
@@ -477,6 +488,7 @@ impl GamePage {
             trailer_index: 0,
             media_selection: media::MediaSelection::Trailer(0),
             trailers_expanded: false,
+            focus_trailer_expanded: false,
             viewer_focus: cx.focus_handle(),
             viewer_strip: ScrollHandle::new(),
             timeline: timeline::TimelineView::default(),
@@ -628,55 +640,6 @@ impl GamePage {
                 if this.tab == InfoTab::Achievements && !this.has_achievements() {
                     this.tab = InfoTab::About;
                 }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Read the compatibility data again (after the HowLongToBeat match
-    /// changed).
-    pub(super) fn reload_compat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.compat = Load::Idle;
-        self.load_compat(window, cx);
-        cx.notify();
-    }
-
-    fn load_compat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
-        // PC compatibility data (ProtonDB, Steam Deck) says nothing about
-        // emulated games, and for an added game a title match would be
-        // another game, unless the user linked it to its Steam app.
-        let linked = matches!(self.steam_link, irori_services::SteamLink::Chosen(_));
-        match game.runner() {
-            irori_core::Runner::Emulation => return,
-            irori_core::Runner::Sideload if !linked => return,
-            _ => {}
-        }
-        let Some(task) = hooks::fetch_compatibility(game, cx) else {
-            return;
-        };
-        self.compat = Load::Loading;
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |this, cx| {
-                let result = match result {
-                    Ok(mut info) => {
-                        crate::recomp_setup::merge_compat(&this.id, &mut info, cx);
-                        Ok(info)
-                    }
-                    Err(err) => {
-                        let mut fallback = CompatibilityInfo::default();
-                        if crate::recomp_setup::merge_compat(&this.id, &mut fallback, cx) {
-                            Ok(fallback)
-                        } else {
-                            Err(err)
-                        }
-                    }
-                };
-                this.compat = Load::from_result(result);
                 cx.notify();
             });
         })
@@ -1047,13 +1010,28 @@ impl Render for GamePage {
             .or_else(|| game.wide_cover_art())
             .map(str::to_owned);
         if self.panel == Some(GamePanel::Drawer) {
-            self.ink = BackdropInk::of(None, cx);
-            return base.child(self.render_drawer(&game, window, cx));
+            let reduce_t = irori_ui::theme::reduce_transparency(cx);
+            self.ink =
+                BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
+            let backdrop = (!reduce_t).then(|| {
+                ArtBackdrop::new(art)
+                    .panel_backed()
+                    .strength(0.85)
+                    .image_cache(&self.image_cache)
+            });
+            return base
+                .relative()
+                .children(backdrop)
+                .child(self.render_drawer(&game, window, cx));
         }
         let reduce_t = irori_ui::theme::reduce_transparency(cx);
-        self.ink = BackdropInk::of((!reduce_t).then_some(art.as_deref()).flatten(), cx);
-        let backdrop = (self.panel.is_none() && !reduce_t)
-            .then(|| ArtBackdrop::new(art).image_cache(&self.image_cache));
+        self.ink =
+            BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
+        let backdrop = (self.panel.is_none() && !reduce_t).then(|| {
+            ArtBackdrop::new(art)
+                .panel_backed()
+                .image_cache(&self.image_cache)
+        });
         let header = self.render_header(&game, window, cx);
         let body = self.render_body(&game, window, cx);
         self.sticky = self.sticky_wanted();

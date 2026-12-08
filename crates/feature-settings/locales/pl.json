@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Blokuj sieć",
   "settings.store_sandbox.no_home": "Ukryj folder domowy",
   "settings.store_sandbox.reset": "Resetuj",
-  "settings.how_it_starts.sandboxed_windows": "Działa na ograniczonym koncie Windows irori-sandbox z uprawnieniami ograniczonymi do wybranych folderów."
+  "settings.how_it_starts.sandboxed_windows": "Działa na ograniczonym koncie Windows irori-sandbox z uprawnieniami ograniczonymi do wybranych folderów.",
+  "settings.field.ui_sidebar_recent_games.help": "Wyświetla ostatnio uruchamiane gry na lewym pasku bocznym.",
+  "settings.field.ui_sidebar_recent_games.label": "Pokaż ostatnie gry na pasku bocznym",
+  "settings.field.ui_sidebar_recent_games.tip": "Wyłącz, aby pozostawić na pasku bocznym tylko nawigację i przypięte kolekcje."
 }

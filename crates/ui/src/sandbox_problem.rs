@@ -50,9 +50,7 @@ pub(crate) fn resolve(
     };
     let can_setup_windows = matches!(
         problem,
-        SandboxProblem::NotProvisioned
-            | SandboxProblem::CredentialsMissing
-            | SandboxProblem::ProvisionFailed { .. }
+        SandboxProblem::NotProvisioned | SandboxProblem::CredentialsMissing
     );
     let is_external_launcher = matches!(problem, SandboxProblem::ExternalLauncher { .. });
     if can_setup_windows && cx.default_global::<SettingUp>().0 {
@@ -186,6 +184,7 @@ pub(crate) fn resolve(
                 )
                 .child(
                     Button::new("sandbox-problem-setup")
+                        .debug_selector(|| "sandbox-problem-setup".into())
                         .primary()
                         .label(t("ui.sandbox.setup_action"))
                         .on_click(move |_, window, cx| {
@@ -201,6 +200,7 @@ pub(crate) fn resolve(
         } else {
             footer = footer.child(
                 Button::new("sandbox-problem-settings")
+                    .debug_selector(|| "sandbox-problem-settings".into())
                     .primary()
                     .label(t("ui.sandbox.settings"))
                     .on_click(move |_, window, cx| {
@@ -324,6 +324,39 @@ mod tests {
             vcx.debug_bounds("sandbox-problem-run-unsandboxed")
                 .is_some()
         );
+        assert!(vcx.debug_bounds("sandbox-problem-setup").is_none());
+    }
+
+    #[gpui_kit::test]
+    fn provision_failed_dialog_omits_setup_button(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::i18n::register(crate::i18n::CATALOGS);
+            crate::theme::install(cx);
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+                cx.new(|_| gpui_kit::Empty)
+            })
+            .expect("open test window")
+        });
+        let id = GameId::new(Runner::Gog, "tomb-raider");
+        let err = anyhow::Error::from(SandboxUnavailable {
+            problem: SandboxProblem::ProvisionFailed {
+                detail: "Windows Firewall refused to update the sandbox rule".into(),
+            },
+        });
+        let handled = cx
+            .update_window(handle, |_, window, cx| {
+                resolve(&id, &LaunchParams::default(), &err, window, cx)
+            })
+            .expect("window open");
+        assert!(handled);
+        cx.run_until_parked();
+
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(vcx.debug_bounds("sandbox-problem-settings").is_some());
         assert!(vcx.debug_bounds("sandbox-problem-setup").is_none());
     }
 }

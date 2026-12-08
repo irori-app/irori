@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash awaria raport log błąd bug",
   "shell.notice.manage_rollback": "Zarządzaj / Cofnij",
   "shell.nav.pinned": "Przypięte",
+  "shell.nav.hide_recent": "Ukryj ostatnie gry",
   "shell.palette.group.live": "Uruchomione",
   "shell.palette.group.current_game": "Ta gra",
   "shell.palette.group.recent": "Ostatnie gry",

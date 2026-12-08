@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
-use irori_core::settings::{CoverShape, FocusCoverSize, LibraryLayout, ListRowSize};
+use irori_core::settings::{
+    CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize,
+};
 use irori_core::{Paths, json_store};
 use irori_services::{EffectiveStatus, LibrarySort, ScoreProvider};
 use irori_ui::i18n::t;
@@ -172,11 +174,6 @@ pub enum TabKey {
 }
 
 impl TabKey {
-    /// `All` and `Installed` can be reordered, never hidden or deleted.
-    pub fn is_locked(&self) -> bool {
-        matches!(self, TabKey::All | TabKey::Installed)
-    }
-
     /// Canonical JSON map key for per-tab visualization preferences.
     pub fn storage_key(&self) -> String {
         match self {
@@ -224,6 +221,8 @@ pub struct TabViewPrefs {
     pub list_row_size: Option<ListRowSize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_cover_size: Option<FocusCoverSize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_sidebar_mode: Option<FocusSidebarMode>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -245,6 +244,7 @@ impl TabViewPrefs {
             && self.tile_size.is_none()
             && self.list_row_size.is_none()
             && self.focus_cover_size.is_none()
+            && self.focus_sidebar_mode.is_none()
             && self.sort.is_none()
             && self.score_provider.is_none()
             && self.descending.is_none()
@@ -453,19 +453,19 @@ impl SavedViews {
         }
     }
 
-    /// Whether `key` is hidden from the top tab bar. Locked tabs (`All` and
-    /// `Installed`) are never hidden.
+    /// Whether `key` is hidden from the top tab bar.
     pub fn is_tab_hidden(&self, key: &TabKey) -> bool {
-        !key.is_locked() && self.hidden_tabs.contains(key)
+        self.hidden_tabs.contains(key)
     }
 
-    /// Show or hide `key` in the top tab bar. Returns `false` if `key` is
-    /// locked or already in that state.
-    pub fn set_tab_hidden(&mut self, key: &TabKey, hidden: bool) -> bool {
-        if key.is_locked() {
-            return false;
-        }
+    /// Show or hide `key` in the top tab bar. Refuses to hide the last
+    /// remaining visible tab (keeping at least one tab visible). Returns
+    /// `false` if already in that state or blocked by the minimum-one guard.
+    pub fn set_tab_hidden(&mut self, key: &TabKey, hidden: bool, smart_ids: &[String]) -> bool {
         if hidden {
+            if !self.hidden_tabs.contains(key) && self.visible_tabs(smart_ids).len() <= 1 {
+                return false;
+            }
             self.hidden_tabs.insert(key.clone())
         } else {
             self.hidden_tabs.remove(key)
@@ -558,12 +558,19 @@ impl SavedViews {
         }
     }
 
-    /// Tabs currently visible in the top strip, in resolved order.
+    /// Tabs currently visible in the top strip, in resolved order. Always
+    /// yields at least one tab even if a persisted file hid every entry.
     pub fn visible_tabs(&self, smart_ids: &[String]) -> Vec<TabKey> {
-        self.resolved_tabs(smart_ids)
+        let vis: Vec<TabKey> = self
+            .resolved_tabs(smart_ids)
             .into_iter()
             .filter(|k| !self.is_tab_hidden(k))
-            .collect()
+            .collect();
+        if vis.is_empty() {
+            vec![TabKey::All]
+        } else {
+            vis
+        }
     }
 
     /// Move `from` to `to`'s slot in the unified tab order.

@@ -184,11 +184,13 @@ impl MenuItemTone {
     }
 }
 
-/// Build a [`PopupMenuItem`] whose label carries a [`MenuItemTone`] colour and
-/// optional row height.
+/// Build a [`PopupMenuItem`] whose label carries a [`MenuItemTone`] colour,
+/// weight (`font_semibold` for primary, `font_medium` for danger), and optional
+/// row height.
 ///
-/// Disabled items omit the tone colour so the label inherits the menu's muted
-/// disabled foreground alongside its icon instead of staying accented or red.
+/// Disabled items omit the tone colour and weight so the label inherits the
+/// menu's muted disabled foreground alongside its icon instead of staying
+/// accented or red.
 pub fn styled_menu_item(
     label: impl Into<SharedString>,
     icon: impl Into<Icon>,
@@ -207,11 +209,16 @@ pub fn styled_menu_item(
     }
     PopupMenuItem::element(move |_, cx| {
         let color = effective_tone.color(cx.theme());
-        h_flex()
+        let mut row = h_flex()
             .when_some(height, |row, h| row.h(h))
             .items_center()
-            .when_some(color, |row, c| row.text_color(c))
-            .child(label.clone())
+            .when_some(color, |row, c| row.text_color(c));
+        match effective_tone {
+            MenuItemTone::Primary => row = row.font_semibold(),
+            MenuItemTone::Danger => row = row.font_medium(),
+            MenuItemTone::Default => {}
+        }
+        row.child(label.clone())
     })
     .icon(icon)
     .disabled(disabled)

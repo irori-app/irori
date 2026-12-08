@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "Blockera nätverk",
   "settings.store_sandbox.no_home": "Dölj hemmapp",
   "settings.store_sandbox.reset": "Återställ",
-  "settings.how_it_starts.sandboxed_windows": "Det körs under det begränsade Windows-kontot irori-sandbox med avgränsade mappbehörigheter."
+  "settings.how_it_starts.sandboxed_windows": "Det körs under det begränsade Windows-kontot irori-sandbox med avgränsade mappbehörigheter.",
+  "settings.field.ui_sidebar_recent_games.help": "Visar dina senast spelade spel i det vänstra sidofältet för snabb åtkomst.",
+  "settings.field.ui_sidebar_recent_games.label": "Visa senaste spel i sidofältet",
+  "settings.field.ui_sidebar_recent_games.tip": "Stäng av för att hålla sidofältet fokuserat på navigering och fästa samlingar."
 }

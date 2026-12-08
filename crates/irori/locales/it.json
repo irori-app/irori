@@ -299,6 +299,7 @@
   "shell.palette.latest_crash_report_keywords": "crash arresto rapporto log panic bug",
   "shell.notice.manage_rollback": "Gestisci / Ripristina",
   "shell.nav.pinned": "Fissati",
+  "shell.nav.hide_recent": "Nascondi giochi recenti",
   "shell.palette.group.live": "In esecuzione",
   "shell.palette.group.current_game": "Questo gioco",
   "shell.palette.group.recent": "Giochi recenti",

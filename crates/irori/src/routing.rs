@@ -45,6 +45,9 @@ pub fn game_event(
         }
         GamePageEvent::ShowGameMode(mode) => irori_library::show_game_mode(*mode, cx),
         GamePageEvent::ShowTag(tag) => irori_library::show_tag(tag.to_string(), cx),
+        GamePageEvent::SelectInFocus(id) => {
+            irori_library::select_focus_game(id.clone(), window, cx)
+        }
     }
 }
 

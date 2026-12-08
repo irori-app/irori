@@ -126,23 +126,48 @@ impl GamePage {
         let bar = div().w(px(3.)).flex_shrink_0().bg(th.primary);
         let mut txt = div().w_full().text_sm().text_color(self.ink.text);
         txt = txt.child(note);
-        let cap = super::caption(t("game.left_off.title"), self.ink.panel_muted);
-        let body = v_flex().flex_1().min_w_0().gap_0p5().child(cap).child(txt);
+        let cap = h_flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py(px(1.))
+            .rounded_full()
+            .bg(th.primary.opacity(0.14))
+            .border_1()
+            .border_color(th.primary.opacity(0.4))
+            .child(
+                Icon::new(IconName::Bookmark)
+                    .xsmall()
+                    .text_color(th.primary),
+            )
+            .child(super::caption(t("game.left_off.title"), th.primary));
         let (el, cl) = (t("game.left_off.edit"), t("game.left_off.clear"));
-        let mut edit = Button::new("left-off-callout-edit").ghost().xsmall();
+        let mut edit = Button::new("left-off-callout-edit")
+            .ghost()
+            .xsmall()
+            .rounded_full();
         edit = edit.icon(IconName::Pencil).tooltip(el.clone());
         edit = edit.accessibility_label(el).on_click(move |_, w, cx| {
             irori_ui::journal::open_left_off_editor(eid.clone(), &title, w, cx);
         });
-        let mut clear = Button::new("left-off-callout-clear").ghost().xsmall();
+        let mut clear = Button::new("left-off-callout-clear")
+            .ghost()
+            .xsmall()
+            .rounded_full();
         clear = clear.icon(IconName::X).tooltip(cl.clone());
         clear = clear.accessibility_label(cl).on_click(move |_, w, cx| {
             irori_ui::journal::set_left_off(cid.clone(), String::new(), w, cx);
         });
         let acts = h_flex().flex_shrink_0().gap_1().child(edit).child(clear);
-        let icon = Icon::new(IconName::Bookmark).small().text_color(th.primary);
-        let mut inner = h_flex().flex_1().min_w_0().items_start().gap_3();
-        inner = inner.px_3p5().py_3().child(icon).child(body).child(acts);
+        let head = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(cap)
+            .child(acts);
+        let body = v_flex().flex_1().min_w_0().gap_1p5().child(head).child(txt);
+        let inner = h_flex().flex_1().min_w_0().px_3p5().py_3().child(body);
         let mut card = div().id("game-left-off-callout").flex().flex_row();
         card = card.debug_selector(|| "game-left-off-callout".into());
         card = card.items_stretch().w_full().overflow_hidden();

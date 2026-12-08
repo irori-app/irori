@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicU32, Ordering, compiler_fence};
 use anyhow::{Context as _, Result, anyhow, bail};
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_MEMBER_IN_ALIAS,
-    ERROR_PIPE_CONNECTED, ERROR_SUCCESS, GENERIC_READ, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-    WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_PIPE_CONNECTED, ERROR_SUCCESS, GENERIC_READ, GetLastError, HANDLE, HLOCAL,
+    INVALID_HANDLE_VALUE, LocalFree, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::NetworkManagement::NetManagement::{
     LOCALGROUP_MEMBERS_INFO_0, NERR_Success, NERR_UserExists, NERR_UserInGroup, NERR_UserNotFound,
@@ -17,6 +17,7 @@ use windows_sys::Win32::NetworkManagement::NetManagement::{
     NetUserSetInfo, UF_DONT_EXPIRE_PASSWD, UF_PASSWD_CANT_CHANGE, UF_SCRIPT, USER_INFO_1,
     USER_INFO_1003, USER_PRIV_USER,
 };
+use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{
     CreateWellKnownSid, LookupAccountSidW, SID_NAME_USE, WinBuiltinUsersSid,
 };
@@ -36,7 +37,9 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::Threading::{
     CreateEventW, GetExitCodeProcess, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows_sys::Win32::UI::Shell::{
+    DeleteProfileW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 use super::config::zeroize_bytes;
@@ -704,13 +707,43 @@ fn unhide_from_signin_screen() -> Result<()> {
     }
 }
 
+struct LocalStringSid(*mut u16);
+
+impl Drop for LocalStringSid {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was allocated by `ConvertSidToStringSidW` and freed via `LocalFree`.
+            unsafe { LocalFree(self.0.cast::<core::ffi::c_void>() as HLOCAL) };
+            self.0 = std::ptr::null_mut();
+        }
+    }
+}
+
+fn lookup_sandbox_string_sid() -> Option<LocalStringSid> {
+    let mut sid = lookup_account_sid(SANDBOX_USERNAME).ok()?;
+    let mut raw: *mut u16 = std::ptr::null_mut();
+    // SAFETY: `sid` is a valid binary SID returned by `LookupAccountNameW`;
+    // `raw` is freed on drop by `LocalStringSid`.
+    let ok = unsafe { ConvertSidToStringSidW(sid.as_mut_ptr().cast(), &mut raw) };
+    (ok != 0 && !raw.is_null()).then_some(LocalStringSid(raw))
+}
+
 fn helper_teardown(rules: &[String]) -> i32 {
     let _ = helper_firewall_clear(rules);
     let reg_ok = unhide_from_signin_screen().is_ok();
+    // Resolve the SID before deleting the SAM account so `DeleteProfileW` can
+    // remove `C:\Users\irori-sandbox` without leaving an orphaned profile behind.
+    let sid_str = lookup_sandbox_string_sid();
     let user_wide = wide(SANDBOX_USERNAME);
     // SAFETY: `user_wide` is NUL-terminated.
     let del_status = unsafe { NetUserDel(std::ptr::null(), user_wide.as_ptr()) };
     let user_ok = del_status == NERR_Success || del_status == NERR_UserNotFound;
+    if user_ok && let Some(sid_str) = sid_str {
+        // Best-effort profile cleanup: ignore `ERROR_FILE_NOT_FOUND` when the
+        // account never logged on and no profile directory exists yet.
+        // SAFETY: `sid_str.0` is a valid NUL-terminated UTF-16 SID string.
+        let _ = unsafe { DeleteProfileW(sid_str.0, std::ptr::null(), std::ptr::null()) };
+    }
     if reg_ok && user_ok {
         exit::OK
     } else {

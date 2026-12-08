@@ -1,0 +1,59 @@
+"""SignPath's artifact configurations match what release.yml sends it."""
+import fnmatch
+from pathlib import Path
+import re
+import unittest
+import xml.etree.ElementTree as ET
+
+import release_manifests
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIGS = ROOT / ".signpath" / "artifact-configurations"
+WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+NS = "{http://signpath.io/artifact-configuration/v1}"
+
+
+def slugs() -> set[str]:
+    text = WORKFLOW.read_text(encoding="utf-8")
+    return set(re.findall(r"artifact-configuration-slug:\s*(\S+)", text))
+
+
+def signed_paths(slug: str) -> list[str]:
+    """The paths of the zip's files the configuration signs, in order."""
+    root = ET.parse(CONFIGS / f"{slug}.xml").getroot()
+    if root.tag != f"{NS}artifact-configuration":
+        raise AssertionError(f"{slug}.xml: unexpected root {root.tag}")
+    (archive,) = list(root)
+    if archive.tag != f"{NS}zip-file":
+        raise AssertionError(f"{slug}.xml: GitHub artifacts arrive as a zip, not {archive.tag}")
+    paths = []
+    for file in archive:
+        if file.tag != f"{NS}pe-file":
+            raise AssertionError(f"{slug}.xml: unexpected {file.tag}")
+        if file.find(f"{NS}authenticode-sign") is None:
+            raise AssertionError(f"{slug}.xml: {file.get('path')} is not signed")
+        if file.get("product-name") != "Irori":
+            raise AssertionError(f"{slug}.xml: {file.get('path')} has no product-name constraint")
+        paths.append(file.get("path"))
+    return paths
+
+
+class SignPathTests(unittest.TestCase):
+    def test_every_slug_the_workflow_names_has_a_configuration(self):
+        self.assertEqual(slugs(), {"executables", "installer"})
+        on_disk = {path.stem for path in CONFIGS.glob("*.xml")}
+        self.assertEqual(on_disk, slugs())
+
+    def test_executables_sign_both_programs(self):
+        self.assertEqual(signed_paths("executables"), ["irori.exe", "irori-sign-in.exe"])
+
+    def test_installer_matches_each_setup_and_nothing_else(self):
+        (pattern,) = signed_paths("installer")
+        names = release_manifests.artifact_names("1.2.3")
+        for key, name in names.items():
+            with self.subTest(name=name):
+                self.assertEqual(fnmatch.fnmatch(name, pattern), key.endswith("-setup"))
+
+
+if __name__ == "__main__":
+    unittest.main()

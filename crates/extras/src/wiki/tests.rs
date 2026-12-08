@@ -294,6 +294,43 @@ async fn compat_cache_persists_positive_and_negative_results() {
 }
 
 #[test]
+fn known_steam_id_uses_explicit_link_or_native_steam_app_name() {
+    let steam_native = StoreIds {
+        runner: Runner::Steam,
+        app_name: "1091500".into(),
+        store_url: None,
+        hltb_id: None,
+        release_year: None,
+        steam_link: None,
+        steam_guess: None,
+    };
+    assert_eq!(known_steam_id(&steam_native).as_deref(), Some("1091500"));
+
+    let linked_gog = StoreIds {
+        runner: Runner::Gog,
+        app_name: "1207658924".into(),
+        store_url: None,
+        hltb_id: None,
+        release_year: None,
+        steam_link: Some("292030".into()),
+        steam_guess: None,
+    };
+    assert_eq!(known_steam_id(&linked_gog).as_deref(), Some("292030"));
+
+    let explicit_none = StoreIds {
+        steam_link: Some(STEAM_NONE.into()),
+        ..steam_native.clone()
+    };
+    assert_eq!(known_steam_id(&explicit_none), None);
+
+    let unlinked_gog = StoreIds {
+        steam_link: None,
+        ..linked_gog
+    };
+    assert_eq!(known_steam_id(&unlinked_gog), None);
+}
+
+#[test]
 fn steam_locale_maps_ui_languages_to_store_language_and_country() {
     assert_eq!(steam_locale("zh_Hans"), ("schinese", "CN"));
     assert_eq!(steam_locale("zh-CN"), ("schinese", "CN"));

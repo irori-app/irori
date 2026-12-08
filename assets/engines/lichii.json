@@ -1,0 +1,67 @@
+{
+  "id": "lichii",
+  "name": "Lichii",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/zortos293/Lichii",
+  "kind": "standalone",
+  "systems": [
+    "switch",
+    "switch2"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "zortos293/Lichii",
+      "assets": {
+        "linux-x86_64": "^lichii-linux-x86_64-pgo\\.AppImage$",
+        "linux-aarch64": "^lichii-linux-aarch64\\.AppImage$",
+        "macos-aarch64": "^lichii-macos-arm64\\.zip$",
+        "windows-x86_64": "^lichii-windows-x86_64-pgo\\.zip$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "lichii"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "Lichii.app"
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "lichii-*.AppImage",
+      "lichii"
+    ],
+    "macos": [
+      "Lichii.app",
+      "lichii.app"
+    ],
+    "windows": [
+      "lichii.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "-f"
+        ]
+      },
+      "-g",
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "exitHotkey": "Esc",
+  "experimental": true
+}

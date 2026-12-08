@@ -140,9 +140,8 @@
         "gameboy"
       ],
       "engines": [
-        "retroarch:gambatte",
-        "retroarch:mgba",
-        "mgba"
+        "mgba",
+        "retroarch:gambatte"
       ]
     },
     {
@@ -165,9 +164,8 @@
         "gameboy color"
       ],
       "engines": [
-        "retroarch:gambatte",
-        "retroarch:mgba",
-        "mgba"
+        "mgba",
+        "retroarch:gambatte"
       ]
     },
     {
@@ -770,7 +768,8 @@
       ],
       "folderOnly": true,
       "engines": [
-        "mame"
+        "retroarch:fbneo",
+        "retroarch:mame"
       ]
     },
     {
@@ -1014,7 +1013,34 @@
         "nintendo switch"
       ],
       "engines": [
-        "ryujinx"
+        "lichii"
+      ]
+    },
+    {
+      "id": "switch2",
+      "name": "Nintendo Switch 2",
+      "short": "NS2",
+      "maker": "Nintendo",
+      "year": 2025,
+      "libretro": "",
+      "colors": [
+        "#e60012",
+        "#1a1a1a"
+      ],
+      "extensions": [
+        "nsp",
+        "xci",
+        "nup"
+      ],
+      "folders": [
+        "switch2",
+        "switch 2",
+        "nintendo switch 2",
+        "nx2"
+      ],
+      "folderOnly": true,
+      "engines": [
+        "lichii"
       ]
     },
     {

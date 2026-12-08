@@ -344,6 +344,7 @@ const SAFE_HOST_ENV: &[&str] = &[
     "COMMONPROGRAMFILES",
     "COMMONPROGRAMFILES(X86)",
     "COMMONPROGRAMW6432",
+    "COMPUTERNAME",
     "COMSPEC",
     "DRIVERDATA",
     "NUMBER_OF_PROCESSORS",
@@ -368,6 +369,30 @@ const SAFE_HOST_ENV: &[&str] = &[
 const SAFE_HOST_PREFIXES: &[&str] = &[
     "AMD_", "DXVK_", "MESA_", "NV_", "SDL_", "VK_", "VKD3D_", "__GL_", "__NV_",
 ];
+
+/// Strip a Windows verbatim prefix (`\\?\`) when present so redirected
+/// profile environment variables stay compatible with legacy CRT/Win32 callers.
+fn strip_verbatim_prefix(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
+}
+
+/// Extract Windows `(HOMEDRIVE, HOMEPATH)` from a drive-rooted path such as
+/// `C:\Users\...` (or `\\?\C:\Users\...`). Returns `None` for non-drive paths.
+pub(crate) fn windows_drive_and_path(path: &Path) -> Option<(String, String)> {
+    let clean = strip_verbatim_prefix(path);
+    let bytes = clean.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+    {
+        let drive = clean[..2].to_ascii_uppercase();
+        let rest = clean[2..].replace('/', r"\");
+        return Some((drive, rest));
+    }
+    None
+}
 
 /// Build the filtered environment map for a Windows sandboxed process.
 pub fn sandbox_env(
@@ -397,18 +422,32 @@ pub fn sandbox_env(
     }
     env.insert("IRORI_SANDBOX".into(), "1".into());
     if let Some(home) = sandbox_home {
-        let home_str = home.to_string_lossy().into_owned();
-        let roaming = home.join("AppData").join("Roaming");
-        let local = home.join("AppData").join("Local");
-        let temp = home.join("Temp");
-        for (k, v) in [
+        let home_str = strip_verbatim_prefix(home);
+        let home_clean = Path::new(&home_str);
+        let roaming = home_clean.join("AppData").join("Roaming");
+        let local = home_clean.join("AppData").join("Local");
+        let temp = home_clean.join("Temp");
+        let computer_name = env
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("COMPUTERNAME"))
+            .map(|(_, v)| v.clone());
+        let mut overrides = vec![
             ("USERPROFILE", home_str.clone()),
             ("HOME", home_str),
             ("APPDATA", roaming.to_string_lossy().into_owned()),
             ("LOCALAPPDATA", local.to_string_lossy().into_owned()),
             ("TEMP", temp.to_string_lossy().into_owned()),
             ("TMP", temp.to_string_lossy().into_owned()),
-        ] {
+            ("USERNAME", SANDBOX_USERNAME.to_string()),
+        ];
+        if let Some(domain) = computer_name {
+            overrides.push(("USERDOMAIN", domain));
+        }
+        if let Some((drive, home_path)) = windows_drive_and_path(home) {
+            overrides.push(("HOMEDRIVE", drive));
+            overrides.push(("HOMEPATH", home_path));
+        }
+        for (k, v) in overrides {
             env.retain(|existing, _| !existing.eq_ignore_ascii_case(k));
             env.insert(k.into(), v);
         }

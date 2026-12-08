@@ -3469,5 +3469,8 @@
   "settings.github.test_ok": "{remaining} / {limit} remaining",
   "settings.field.ui_viewer_mode.label": "Viewer mode",
   "settings.field.ui_viewer_mode.help": "Hide Play, Install, Update, Repair, Uninstall, and shortcut actions across Irori so you can browse and organize your library without launching games.",
-  "settings.field.ui_viewer_mode.tip": "Turn on to use Irori as a catalog and library browser on any machine. Click the Viewer mode pill in the title bar or use the Command Palette to exit at any time."
+  "settings.field.ui_viewer_mode.tip": "Turn on to use Irori as a catalog and library browser on any machine. Click the Viewer mode pill in the title bar or use the Command Palette to exit at any time.",
+  "settings.field.ui_sidebar_recent_games.help": "List your most recently played games in the left sidebar for quick access.",
+  "settings.field.ui_sidebar_recent_games.label": "Show recent games in sidebar",
+  "settings.field.ui_sidebar_recent_games.tip": "Turn off to keep the sidebar focused on navigation and pinned collections."
 }

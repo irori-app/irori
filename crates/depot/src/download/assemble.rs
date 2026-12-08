@@ -19,6 +19,11 @@ use crate::progress::Stats;
 
 /// Persist a multi-chunk checkpoint after this many bytes written.
 const CHECKPOINT_BYTES: u64 = if cfg!(test) { 64 * 1024 } else { 16 << 20 };
+/// Headroom added to an unranged chunk's expected wire size so container
+/// header upgrades (such as Epic manifests recording a 62-byte v2 chunk size
+/// while the CDN serves a 66-byte v3 or 98-byte v4 chunk) and compression
+/// variance are accepted without allowing unbounded memory growth.
+const CHUNK_WIRE_HEADROOM: u64 = 64 * 1024;
 
 /// Where the bytes of one part come from.
 enum PartData {
@@ -122,6 +127,7 @@ impl Ctx {
             {
                 return Err(match e {
                     Error::Cancelled => e,
+                    Error::Other(err) => Error::Other(err.context(f.path.clone())),
                     e => Error::Other(anyhow::Error::from(e).context(f.path.clone())),
                 });
             }
@@ -479,7 +485,10 @@ impl Ctx {
                 Kind::Corrupt => {
                     corrupt += 1;
                     if corrupt > self.retries.max(mirrors as u32 - 1) {
-                        return Err(e);
+                        // Chunk retries are exhausted across all mirrors;
+                        // surface as fatal so `process_file` does not multiply
+                        // retries by re-running the whole file loop.
+                        return Err(Error::Other(anyhow::Error::from(e)));
                     }
                     tracing::warn!("chunk {} (attempt {corrupt}): {e}", chunk.key);
                     next += 1;
@@ -589,7 +598,13 @@ impl Ctx {
                 "the server does not support partial downloads"
             )));
         }
-        let mut raw = Vec::with_capacity(chunk.download_size as usize);
+        let max_raw = chunk_wire_limit(chunk);
+        let initial_cap = if chunk.range.is_some() {
+            chunk.download_size
+        } else {
+            chunk.download_size.saturating_add(128)
+        };
+        let mut raw = Vec::with_capacity(initial_cap.min(64 << 20) as usize);
         let mut body = resp.bytes_stream();
         let mut watch = Watchdog::new(STALL, Instant::now());
         loop {
@@ -602,11 +617,12 @@ impl Ctx {
             watch.pause(self.throttle(bytes.len()).await?);
             self.stats.add_received(bytes.len() as u64);
             raw.extend_from_slice(&bytes);
-            if chunk.download_size > 0 && raw.len() as u64 > chunk.download_size {
+            if let Some(limit) = max_raw
+                && raw.len() as u64 > limit
+            {
                 return Err(Error::Corrupt(format!(
-                    "{} sent more than the chunk's {} bytes",
+                    "{} sent more than the chunk's {limit}-byte limit",
                     redact(url),
-                    chunk.download_size
                 )));
             }
             watch
@@ -615,6 +631,17 @@ impl Ctx {
         }
         Ok(raw)
     }
+}
+
+/// Maximum wire bytes accepted for `chunk`. Ranged requests enforce the exact
+/// requested span; unranged chunks allow container and compression headroom on
+/// top of `max(download_size, size)` because integrity is verified after decode.
+fn chunk_wire_limit(chunk: &Chunk) -> Option<u64> {
+    if let Some((_, len)) = chunk.range {
+        return Some(len);
+    }
+    let base = chunk.download_size.max(chunk.size);
+    (base > 0).then(|| base.saturating_add(CHUNK_WIRE_HEADROOM))
 }
 
 /// Validate a journaled [`PartCheckpoint`] against `f` and the on-disk `.irori-part`.

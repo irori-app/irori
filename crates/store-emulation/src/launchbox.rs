@@ -43,6 +43,7 @@ pub const PLATFORMS: &[(&str, &str)] = &[
     ("Nintendo Wii", "wii"),
     ("Nintendo Wii U", "wiiu"),
     ("Nintendo Switch", "switch"),
+    ("Nintendo Switch 2", "switch2"),
     ("Sega Master System", "sms"),
     ("Sega Genesis", "genesis"),
     ("Sega Game Gear", "gamegear"),

@@ -3469,5 +3469,8 @@
   "settings.store_sandbox.no_network": "네트워크 차단",
   "settings.store_sandbox.no_home": "홈 폴더 숨기기",
   "settings.store_sandbox.reset": "초기화",
-  "settings.how_it_starts.sandboxed_windows": "폴더 권한이 제한된 Windows 계정 irori-sandbox 아래에서 실행됩니다."
+  "settings.how_it_starts.sandboxed_windows": "폴더 권한이 제한된 Windows 계정 irori-sandbox 아래에서 실행됩니다.",
+  "settings.field.ui_sidebar_recent_games.help": "빠른 접근을 위해 왼쪽 사이드바에 최근 플레이한 게임을 표시합니다.",
+  "settings.field.ui_sidebar_recent_games.label": "사이드바에 최근 게임 표시",
+  "settings.field.ui_sidebar_recent_games.tip": "끄면 사이드바가 탐색과 고정된 컬렉션에만 집중됩니다."
 }

@@ -381,6 +381,19 @@ fn is_current(info: &WikiInfo) -> bool {
         .is_none_or(|p| p.version >= pcgamingwiki::PARSE_VERSION)
 }
 
+/// Steam AppID already known from the user's explicit link or native Steam
+/// store ID, before consulting GamesDB or PCGamingWiki.
+fn known_steam_id(ids: &StoreIds) -> Option<String> {
+    match ids.steam_link.as_deref().map(str::trim) {
+        Some(STEAM_NONE) => None,
+        Some(id) if !id.is_empty() => Some(id.to_string()),
+        _ if ids.runner == Runner::Steam && !ids.app_name.trim().is_empty() => {
+            Some(ids.app_name.trim().to_string())
+        }
+        _ => None,
+    }
+}
+
 /// Look a game up in every source (cached for 30 days). Fails only when
 /// every source was unreachable.
 pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
@@ -389,10 +402,28 @@ pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
     }
     let title = clean_title(title);
     let gog_id = (ids.runner == Runner::Gog).then_some(ids.app_name.as_str());
-    let (pcgw, gamesdb, umu) = futures::join!(
+    let cached_steam = cached_compat(ids).await;
+    let known_steam = known_steam_id(ids);
+
+    // Wave 1: query PCGamingWiki, GamesDB, and umu in parallel, plus ProtonDB
+    // and Steam Deck immediately when the Steam AppID is already known and not
+    // in `<cache>/compat/`.
+    let (pcgw, gamesdb, umu, early_steam) = futures::join!(
         pcgamingwiki::fetch(&title, gog_id),
         sources::gamesdb_steam_id(ids.runner, &ids.app_name),
         umu_id(ids.runner, &ids.app_name),
+        async {
+            if cached_steam.is_none()
+                && let Some(sid) = known_steam.as_deref()
+            {
+                Some(futures::join!(
+                    sources::protondb(sid),
+                    sources::steam_deck(sid)
+                ))
+            } else {
+                None
+            }
+        },
     );
 
     let mut failures: Vec<String> = Vec::new();
@@ -400,42 +431,87 @@ pub async fn game_info(title: &str, ids: &StoreIds) -> Result<Arc<WikiInfo>> {
     let gamesdb_steam_id = take("GamesDB", &title, &mut failures, gamesdb);
     let umu_id = take("umu", &title, &mut failures, umu);
 
-    let hltb = match ids.hltb_id.as_deref() {
-        Some(HLTB_NONE) => Ok(None),
-        Some(id) => hltb::fetch_by_id(id).await,
-        None => find_hltb(&title, ids, pcgamingwiki.as_ref()).await,
+    let found_steam = gamesdb_steam_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            pcgamingwiki
+                .as_ref()
+                .map(|p| p.steam_id.as_str())
+                .filter(|s| !s.is_empty())
+        });
+    let steam_link = ids
+        .steam_link
+        .clone()
+        .or_else(|| found_steam.is_none().then(|| known_steam.clone()).flatten())
+        .or_else(|| {
+            found_steam
+                .is_none()
+                .then(|| ids.steam_guess.clone())
+                .flatten()
+        });
+    let resolved_steam_id = match steam_link.as_deref().map(str::trim) {
+        Some(STEAM_NONE) => None,
+        Some(id) if !id.is_empty() => Some(id.to_string()),
+        _ => found_steam.map(str::to_string),
     };
+
+    // Wave 2: run HowLongToBeat and any deferred ProtonDB/Steam Deck lookup
+    // (for non-Steam games whose Steam AppID came from GamesDB/PCGamingWiki)
+    // concurrently.
+    let need_late_steam = cached_steam.is_none() && early_steam.is_none();
+    let (hltb, late_steam) = futures::join!(
+        async {
+            match ids.hltb_id.as_deref() {
+                Some(HLTB_NONE) => Ok(None),
+                Some(id) => hltb::fetch_by_id(id).await,
+                None => find_hltb(&title, ids, pcgamingwiki.as_ref()).await,
+            }
+        },
+        async {
+            if need_late_steam && let Some(sid) = resolved_steam_id.as_deref() {
+                Some(futures::join!(
+                    sources::protondb(sid),
+                    sources::steam_deck(sid)
+                ))
+            } else {
+                None
+            }
+        },
+    );
     let howlongtobeat = take("HowLongToBeat", &title, &mut failures, hltb);
 
-    let mut info = WikiInfo {
+    let steam_pair = early_steam.or(late_steam);
+    let queried_steam = steam_pair.is_some();
+    let steam = if let Some((proton, deck)) = steam_pair {
+        let steam_ok = proton.is_ok() && deck.is_ok();
+        let protondb = take("ProtonDB", &title, &mut failures, proton);
+        let steam_deck = take("Steam Deck", &title, &mut failures, deck);
+        let compat = (protondb.is_some() || steam_deck.is_some()).then_some(SteamCompat {
+            protondb,
+            steam_deck,
+        });
+        // Persist ProtonDB/Steam Deck independently so transient HLTB or
+        // PCGamingWiki errors do not force re-querying Steam badges next open.
+        if steam_ok && let Err(e) = util::cache_write(&compat_cache_file(ids), &compat).await {
+            tracing::warn!("caching compatibility entry: {e:#}");
+        }
+        compat
+    } else {
+        cached_steam.flatten()
+    };
+
+    let info = WikiInfo {
         pcgamingwiki,
         howlongtobeat,
         gamesdb_steam_id,
-        steam: None,
+        steam,
         umu_id,
-        steam_link: None,
+        steam_link,
     };
-    info.steam_link = ids.steam_link.clone().or_else(|| {
-        info.found_steam_app_id()
-            .is_none()
-            .then(|| ids.steam_guess.clone())
-            .flatten()
-    });
-    if let Some(steam_id) = info.steam_app_id().map(str::to_string) {
-        let (proton, deck) =
-            futures::join!(sources::protondb(&steam_id), sources::steam_deck(&steam_id));
-        let protondb = take("ProtonDB", &title, &mut failures, proton);
-        let steam_deck = take("Steam Deck", &title, &mut failures, deck);
-        if protondb.is_some() || steam_deck.is_some() {
-            info.steam = Some(SteamCompat {
-                protondb,
-                steam_deck,
-            });
-        }
-    }
 
-    let total_sources = if info.steam_app_id().is_some() { 6 } else { 4 };
-    if failures.len() >= total_sources {
+    let total_sources = if queried_steam { 6 } else { 4 };
+    if failures.len() >= total_sources && info.steam.is_none() {
         bail!(
             "Game information is unavailable (no connection to {}).",
             failures.join(", ")
