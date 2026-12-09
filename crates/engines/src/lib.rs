@@ -132,6 +132,14 @@ pub const BUILT_IN: &[(&str, &str)] = &[
     ("rpcs3", include_str!("../../../assets/engines/rpcs3.json")),
     ("xemu", include_str!("../../../assets/engines/xemu.json")),
     (
+        "xenia-canary",
+        include_str!("../../../assets/engines/xenia-canary.json"),
+    ),
+    (
+        "xenia-edge",
+        include_str!("../../../assets/engines/xenia-edge.json"),
+    ),
+    (
         "shadps4",
         include_str!("../../../assets/engines/shadps4.json"),
     ),

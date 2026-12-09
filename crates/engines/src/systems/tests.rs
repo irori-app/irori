@@ -193,6 +193,56 @@ fn recognises_disc_images_by_their_marker_files() {
 }
 
 #[test]
+fn new_systems_resolve_from_es_de_folders_and_extensions() {
+    for (folder, system) in [
+        ("zxspectrum", "zxspectrum"),
+        ("atari5200", "atari5200"),
+        ("vectrex", "vectrex"),
+        ("x68000", "x68000"),
+        ("naomi", "naomi"),
+        ("naomi2", "naomi"),
+        ("atomiswave", "naomi"),
+        ("xbox360", "xbox360"),
+        ("Microsoft - Xbox 360", "xbox360"),
+    ] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some(system),
+            "folder {folder}"
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (file, system) in [
+        ("Manic Miner.tzx", "zxspectrum"),
+        ("Pac-Man.a52", "atari5200"),
+        ("Mine Storm.vec", "vectrex"),
+        ("Castlevania.dim", "x68000"),
+    ] {
+        let path = dir.path().join(file);
+        std::fs::write(&path, [0u8; 64]).unwrap();
+        assert_eq!(
+            detect(&path, None).map(|s| s.id.as_str()),
+            Some(system),
+            "{file}"
+        );
+    }
+    // Romset archives and discs claim nothing outside their own folder.
+    let zip = dir.path().join("Ikaruga.zip");
+    std::fs::write(&zip, [0u8; 64]).unwrap();
+    assert_eq!(
+        detect(&zip, by_folder("naomi")).map(|s| s.id.as_str()),
+        Some("naomi")
+    );
+    let iso = dir.path().join("Halo 3.iso");
+    std::fs::write(&iso, [0u8; 64]).unwrap();
+    assert_eq!(
+        detect(&iso, by_folder("xbox360")).map(|s| s.id.as_str()),
+        Some("xbox360")
+    );
+    assert_ne!(detect(&iso, None).map(|s| s.id.as_str()), Some("xbox360"));
+}
+
+#[test]
 fn es_de_folder_names_name_their_systems() {
     for (folder, system) in [
         ("pcenginecd", "pcecd"),

@@ -156,6 +156,9 @@ pub fn scan(
             },
         );
         let mut stack = vec![(root.clone(), hint, overridden, 0usize)];
+        // Files a cue sheet or playlist lists, in its folder or below; a
+        // folder is scanned before its subfolders.
+        let mut owned: HashSet<PathBuf> = HashSet::new();
         while let Some((dir, hint, dir_overridden, depth)) = stack.pop() {
             scan_dir(
                 &dir,
@@ -169,6 +172,7 @@ pub fn scan(
                 &mut out,
                 &mut folder_reports,
                 &mut stack,
+                &mut owned,
             );
             progress(out.entries.len());
         }
@@ -234,6 +238,7 @@ fn scan_dir(
     out: &mut Scanned,
     folder_reports: &mut BTreeMap<PathBuf, FolderScanSummary>,
     stack: &mut Vec<(PathBuf, Option<&'static System>, bool, usize)>,
+    owned: &mut HashSet<PathBuf>,
 ) {
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
@@ -294,6 +299,7 @@ fn scan_dir(
                     playlists,
                     out,
                     folder_reports,
+                    owned,
                 );
             }
             return;
@@ -350,6 +356,7 @@ fn scan_dir(
         playlists,
         out,
         folder_reports,
+        owned,
     );
 
     if depth < MAX_DEPTH {
@@ -381,9 +388,9 @@ fn scan_files(
     playlists: &Path,
     out: &mut Scanned,
     folder_reports: &mut BTreeMap<PathBuf, FolderScanSummary>,
+    owned: &mut HashSet<PathBuf>,
 ) {
     // Files a cue sheet or playlist lists are not games of their own.
-    let mut owned: HashSet<PathBuf> = HashSet::new();
     for (path, _, _) in &files {
         match extension(path).as_deref() {
             Some("cue") => owned.extend(cue_tracks(path)),

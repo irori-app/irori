@@ -32,6 +32,7 @@ const LOGOS: &[SystemSvg] = &[
     sys_svg!("apple2gs", "apple2gs.svg"),
     sys_svg!("arcade", "arcade.svg"),
     sys_svg!("atari2600", "atari2600.svg"),
+    sys_svg!("atari5200", "atari5200.svg"),
     sys_svg!("atari7800", "atari7800.svg"),
     sys_svg!("cdi", "cdi.svg"),
     sys_svg!("coleco", "coleco.svg"),
@@ -50,6 +51,7 @@ const LOGOS: &[SystemSvg] = &[
     sys_svg!("lynx", "lynx.svg"),
     sys_svg!("msx", "msx.svg"),
     sys_svg!("n64", "n64.svg"),
+    sys_svg!("naomi", "naomi.svg"),
     sys_svg!("nds", "nds.svg"),
     sys_svg!("neogeocd", "neogeocd.svg"),
     sys_svg!("nes", "nes.svg"),
@@ -71,13 +73,17 @@ const LOGOS: &[SystemSvg] = &[
     sys_svg!("snes", "snes.svg"),
     sys_svg!("switch", "switch.svg"),
     sys_svg!("switch2", "switch2.svg"),
+    sys_svg!("vectrex", "vectrex.svg"),
     sys_svg!("virtualboy", "virtualboy.svg"),
     sys_svg!("wii", "wii.svg"),
     sys_svg!("wiiu", "wiiu.svg"),
     sys_svg!("win3x", "win3x.svg"),
     sys_svg!("win9x", "win9x.svg"),
     sys_svg!("wonderswan", "wonderswan.svg"),
+    sys_svg!("x68000", "x68000.svg"),
     sys_svg!("xbox", "xbox.svg"),
+    sys_svg!("xbox360", "xbox360.svg"),
+    sys_svg!("zxspectrum", "zxspectrum.svg"),
 ];
 
 fn lookup(id: &str) -> Option<&'static SystemSvg> {

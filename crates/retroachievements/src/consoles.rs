@@ -41,8 +41,11 @@ pub fn console_for(system: &str) -> Option<Console> {
         "saturn" => (39, Method::SegaCd),
         "psp" => (41, Method::Psp),
         "coleco" => (44, Method::Whole),
+        "vectrex" => (46, Method::Whole),
+        "atari5200" => (50, Method::Whole),
         "atari7800" => (51, Method::Atari7800),
         "wonderswan" => (53, Method::Whole),
+        "zxspectrum" => (59, Method::Whole),
         _ => return None,
     };
     Some(Console { id, method })

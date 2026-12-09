@@ -59,3 +59,9 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `sg1000.svg` | Sega SG-1000 | Original Irori vector mark | GPL-3.0-or-later |
 | `virtualboy.svg` | Virtual Boy | Original Irori vector mark | GPL-3.0-or-later |
 | `wonderswan.svg` | WonderSwan / Color | Original Irori vector mark | GPL-3.0-or-later |
+| `atari5200.svg` | Atari 5200 | Original Irori vector mark | GPL-3.0-or-later |
+| `naomi.svg` | NAOMI / Atomiswave | Original Irori vector mark | GPL-3.0-or-later |
+| `vectrex.svg` | Vectrex | Original Irori vector mark | GPL-3.0-or-later |
+| `x68000.svg` | Sharp X68000 | Original Irori vector mark | GPL-3.0-or-later |
+| `xbox360.svg` | Xbox 360 | Original Irori vector mark | GPL-3.0-or-later |
+| `zxspectrum.svg` | ZX Spectrum | Original Irori vector mark | GPL-3.0-or-later |

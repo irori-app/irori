@@ -508,3 +508,46 @@ fn skips_tar_archives_even_with_stale_cache_and_keeps_iso_gz() {
     assert_eq!(found.cache[&tarball].rules, DETECTION_RULES);
     assert_eq!(found.unrecognized, 0);
 }
+
+#[test]
+fn playlists_own_discs_in_subfolders() {
+    // ES-DE's layout for multi-disk games: the `.m3u` sits in the system
+    // folder and lists disks kept in a subfolder.
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    touch(
+        &roms.join("x68000/Akumajou Dracula.m3u"),
+        b"dim/Akumajou Dracula (Disk 1 of 2).dim\ndim/Akumajou Dracula (Disk 2 of 2).dim\n",
+    );
+    touch(
+        &roms.join("x68000/dim/Akumajou Dracula (Disk 1 of 2).dim"),
+        b"x",
+    );
+    touch(
+        &roms.join("x68000/dim/Akumajou Dracula (Disk 2 of 2).dim"),
+        b"x",
+    );
+    touch(&roms.join("x68000/dim/Cyber Core.dim"), b"x");
+    let playlists = dir.path().join("playlists");
+
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &ScanCache::new(),
+        &playlists,
+        &|_| {},
+    );
+    let mut paths: Vec<_> = found
+        .entries
+        .iter()
+        .map(|e| e.path.strip_prefix(&roms).unwrap().to_path_buf())
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            PathBuf::from("x68000/Akumajou Dracula.m3u"),
+            PathBuf::from("x68000/dim/Cyber Core.dim"),
+        ]
+    );
+}
