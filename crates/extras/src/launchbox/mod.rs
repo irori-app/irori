@@ -18,7 +18,12 @@
 //! file naming the game of each MAME machine ([`MameNames`], from the
 //! archive's `Mame.xml`), which names arcade ROM sets. A failed download is
 //! tried again after [`RETRY_AFTER`].
+//!
+//! With the database, [`dat`] fetches MAME 2003-Plus's machine list
+//! ([`MAME_DAT_URL`], with its own `If-None-Match`) for the sets MAME has
+//! since renamed; [`Index::mame_names`] prefers LaunchBox's names.
 
+mod dat;
 mod mame;
 mod matching;
 mod parse;
@@ -39,6 +44,10 @@ pub use matching::{Lookup, best, rank, wanted_regions};
 
 /// LaunchBox's whole database, the file it offers other programs.
 pub const METADATA_URL: &str = "https://gamesdb.launchbox-app.com/Metadata.zip";
+/// MAME 2003-Plus's machine list: names for sets MAME has since renamed,
+/// which `Mame.xml` lacks. Fetched to the user's machine, never bundled: its
+/// data is under MAME's non-commercial license.
+pub const MAME_DAT_URL: &str = "https://raw.githubusercontent.com/libretro/mame2003-plus-libretro/master/metadata/mame2003-plus.xml";
 /// Where LaunchBox serves an image by its file name.
 pub const IMAGE_BASE: &str = "https://images.launchbox-app.com/";
 /// The name shown where its pictures are offered.
@@ -58,6 +67,8 @@ const XML_NAME: &str = "Metadata.xml";
 const MAME_XML: &str = "Mame.xml";
 /// The file the machines' names are kept in, in the index's folder.
 const MAME_FILE: &str = "mame.json";
+/// The names read from the machine list at [`MAME_DAT_URL`].
+const DAT_FILE: &str = "mame-dat.json";
 /// What the index files hold: a new format builds them again, as a new
 /// platform table does ([`table_key`]). 2: the MAME machines' names.
 const FORMAT: u32 = 2;
@@ -126,6 +137,8 @@ pub struct IndexState {
     /// The platform table the files were built with ([`table_key`]): a new
     /// one (a system Irori learned) builds them again.
     pub table: String,
+    /// The machine list's ETag ([`MAME_DAT_URL`]).
+    pub dat_etag: Option<String>,
 }
 
 impl IndexState {
@@ -165,6 +178,8 @@ pub fn now() -> u64 {
 pub struct Index {
     dir: PathBuf,
     url: String,
+    /// The machine list's address; empty fetches none.
+    dat_url: String,
     /// One download at a time.
     lock: tokio::sync::Mutex<()>,
 }
@@ -172,14 +187,21 @@ pub struct Index {
 impl Index {
     /// An index kept in `dir`, built from LaunchBox's database.
     pub fn new(dir: PathBuf) -> Self {
-        Self::with_url(dir, METADATA_URL.into())
+        Self::with_urls(dir, METADATA_URL.into(), MAME_DAT_URL.into())
     }
 
-    /// An index built from the archive at `url` (tests).
+    /// An index built from the archive at `url` (tests), with no machine list.
     pub fn with_url(dir: PathBuf, url: String) -> Self {
+        Self::with_urls(dir, url, String::new())
+    }
+
+    /// An index built from the archive at `url` and the machine list at
+    /// `dat_url` (tests).
+    pub fn with_urls(dir: PathBuf, url: String, dat_url: String) -> Self {
         Self {
             dir,
             url,
+            dat_url,
             lock: tokio::sync::Mutex::new(()),
         }
     }
@@ -215,14 +237,21 @@ impl Index {
         }
     }
 
-    /// The game of each MAME machine, if the index has them. Blocking.
+    /// The game of each MAME machine, if the index has them: LaunchBox's,
+    /// and for sets LaunchBox lacks, the machine list's. Blocking.
     pub fn mame_names(&self) -> Option<MameNames> {
-        match json_store::read(&self.dir.join(MAME_FILE)) {
-            Ok(found) => found,
-            Err(e) => {
-                tracing::warn!("reading LaunchBox's MAME names: {e:#}");
-                None
+        let read = |file: &str| -> Option<MameNames> {
+            json_store::read(&self.dir.join(file))
+                .inspect_err(|e| tracing::warn!("reading the MAME names in {file}: {e:#}"))
+                .ok()
+                .flatten()
+        };
+        match (read(DAT_FILE), read(MAME_FILE)) {
+            (Some(mut names), Some(launchbox)) => {
+                names.extend(launchbox);
+                Some(names)
             }
+            (names, launchbox) => launchbox.or(names),
         }
     }
 
@@ -276,6 +305,7 @@ impl Index {
             .context("Could not reach LaunchBox's games database")?;
         if response.status() == reqwest::StatusCode::NOT_MODIFIED {
             next.updated_at = now();
+            self.refresh_dat(&mut next).await;
             self.save_state(&next).await?;
             return Ok(Refreshed::Unchanged);
         }
@@ -347,6 +377,7 @@ impl Index {
         next.last_modified = last_modified;
         next.systems = systems;
         next.table = table;
+        self.refresh_dat(&mut next).await;
         self.save_state(&next).await?;
         Ok(Refreshed::Updated { games })
     }
@@ -385,7 +416,14 @@ impl Index {
                 std::fs::remove_dir_all(&systems)
                     .with_context(|| format!("Could not delete {}", systems.display()))?;
             }
-            for name in ["state.json", MAME_FILE, "Metadata.zip", "Metadata.zip.part"] {
+            for name in [
+                "state.json",
+                MAME_FILE,
+                DAT_FILE,
+                dat::DAT_PART,
+                "Metadata.zip",
+                "Metadata.zip.part",
+            ] {
                 let path = dir.join(name);
                 match std::fs::remove_file(&path) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -470,7 +508,7 @@ fn build(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::io::Write as _;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -479,7 +517,7 @@ mod tests {
 
     use super::*;
 
-    fn archive(xml: &str) -> Vec<u8> {
+    pub(super) fn archive(xml: &str) -> Vec<u8> {
         let mut buf = std::io::Cursor::new(Vec::new());
         {
             let mut w = zip::ZipWriter::new(&mut buf);
