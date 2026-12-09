@@ -5,7 +5,7 @@ description: 'Irori and LaunchBox compared: LaunchBox leads in retro database an
 rival: LaunchBox
 summary: LaunchBox pairs a massive retro database with a paid 2027 Linux release; Irori is free and open source today with native stores and mods.
 order: 4
-updated: 2026-12-04
+updated: 2026-12-08
 related: [openboxgl, playnite, lutris]
 rows:
   - feature: Systems
@@ -24,22 +24,22 @@ rows:
     irori: Epic Games and GOG, asks on conflict
     rival: Left to store clients on Windows; cross-machine save sync on Linux roadmap
   - feature: Built-in PC Mod Store
-    irori: Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles and visual config editor
+    irori: Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, profiles and visual config editor
     rival: No (external mod managers)
   - feature: First-launch prep & Windows installer detection
     irori: Prefetch runtimes, PE redist detection, offline Run Installer and auto exe picker
     rival: Windows only today; automated Proton and prefix setup announced for Linux
   - feature: Wine and Proton manager
-    irori: Nine Linux runtime families, Steam linking, rollback, plus macOS GPTK and CrossOver
+    irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Automated Proton selection and prefix setup announced for Linux 2027
   - feature: Emulators and retro database
-    irori: 31 platforms, managed and Flathub installs, per-console BIOS folders
+    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
     rival: 150+ platforms, automatic emulator downloads and 180,000+ title LaunchBox Games DB
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: No
-  - feature: OptiScaler, ReShade and RenoDX HDR
-    irori: Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal
+  - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
+    irori: Bento UI with upscaler swap, LSFG-VK/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
@@ -77,7 +77,7 @@ LaunchBox is a proprietary product with a freemium model on Windows (free deskto
 
 ## Where LaunchBox is ahead
 
-- LaunchBox supports 150+ platforms and matches artwork, videos, manuals and metadata against the LaunchBox Games Database of 180,000+ titles, far beyond Irori’s 31 emulated platforms.
+- LaunchBox supports 150+ platforms and matches artwork, videos, manuals and metadata against the LaunchBox Games Database of 180,000+ titles, far beyond Irori’s 36 emulated platforms.
 - LaunchBox’s Windows and Big Box ecosystem has years of community themes, spinning 3D box art, EmuMovies integration, arcade marquee support and dedicated cabinet hardware features (with light guns, spinners, trackballs and MAME software lists on the Linux beta roadmap too).
 - LaunchBox ships a dedicated Android app and focuses heavily on very large retro collections (50,000+ games) with multi-disc, archive and DOS folder handling.
 

@@ -1,11 +1,11 @@
 ---
 title: Irori vs Heroic Games Launcher
 seoTitle: 'Irori vs Heroic Games Launcher: an honest comparison'
-description: 'Irori and Heroic compared: built-in Rust store protocols, Steam, itch.io, a PC Mod Store, 31 emulated platforms, Prepare for first launch and lower memory.'
+description: 'Irori and Heroic compared: built-in Rust store protocols, Steam, PSN, itch.io, PC Mod Store, 36 emulated platforms, Prepare for first launch and lower memory.'
 rival: Heroic
-summary: The same stores without Electron or helper tools, plus Steam, itch.io, PC Mod Store, emulators and first-launch prep.
+summary: The same stores without Electron or helper tools, plus Steam, PSN, itch.io, PC Mod Store, emulators and first-launch prep.
 order: 1
-updated: 2026-12-03
+updated: 2026-12-08
 related: [lutris, playnite, openboxgl]
 rows:
   - feature: Systems
@@ -36,7 +36,7 @@ rows:
     irori: Epic Games, GOG, Amazon Games, ZOOM, itch.io with 1-click default star
     rival: No
   - feature: Built-in PC Mod Store
-    irori: Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles and visual config editor
+    irori: Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, profiles and visual config editor
     rival: No (external mod managers)
   - feature: First-launch prep & Windows installer detection
     irori: Prefetch runtimes, PE redist detection, offline Run Installer and auto exe picker
@@ -45,16 +45,16 @@ rows:
     irori: Epic Games and GOG, asks on conflict
     rival: Epic Games and GOG
   - feature: Wine and Proton
-    irori: Nine Linux runtime families, Steam linking, rollback, plus macOS GPTK and CrossOver
+    irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Linux builds, plus GPTK, Wine-Crossover and Wine-Staging on macOS
   - feature: Emulators and ROM library
-    irori: 31 platforms, managed and Linux Flathub installs, per-console BIOS folders
+    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
     rival: No
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: Toggle on/off; uses external config or GOverlay
-  - feature: OptiScaler, ReShade and RenoDX HDR
-    irori: Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal
+  - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
+    irori: Bento UI with upscaler swap, LSFG-VK/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
@@ -88,13 +88,13 @@ Heroic Games Launcher is the launcher most Linux players reach for first, and fo
 
 Both launchers install, update and launch Epic Games, GOG and Amazon Games libraries, sync Epic and GOG cloud saves, run Windows games through Wine or Proton on Linux and through Game Porting Toolkit, Wine-Crossover or Wine-Staging on macOS, support ZOOM Platform, add sideloaded games and run on Linux, macOS and Windows.
 
-Irori also reads Heroic’s settings with Heroic’s own names, which is why [moving from Heroic](/guides/move-from-heroic/) takes one click and supports optional 15-minute auto-sync for newly installed Heroic games.
+Irori also reads Heroic’s settings with Heroic’s own names, which is why [moving from Heroic](/guides/move-from-heroic/) takes one click and supports 15-minute auto-sync for newly installed Epic Games, GOG, Amazon Games, ZOOM Platform and sideloaded Heroic games.
 
 ## Where Irori differs
 
 - Irori compiles Rust ports of the required legendary, gogdl and nile protocols straight into the app instead of driving separate command-line helpers.
-- Irori runs as one native Rust GPU process with no Electron. In the 0.2.0 empty-profile comparison on the same Linux PC, Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes, and in 1.5.0 Irori releases its Linux Vulkan GPU context when closed to tray.
-- One library covers Steam, itch.io (enabled by default with playtime sync), Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 31 emulated platforms and 1,700+ PC recompilations, grouping multi-store copies into one card.
+- Irori runs as one native Rust GPU process with no Electron. In the 0.2.0 empty-profile comparison on the same Linux PC, Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes, and Irori releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray.
+- One library covers Steam (with optional Aurelia Workshop and macOS Windows Steam bottles), itch.io (enabled by default with playtime sync), PlayStation Network (read-only), Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 36 emulated platforms (including Switch 2 and the full eXo suite) and 1,700+ PC recompilations, grouping multi-store copies using your global store priority order.
 - Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each support multiple signed-in accounts with 1-click default stars and a compact account switcher beside Play.
 - **Stores › Mods** builds Thunderstore, GameBanana and Nexus Mods management (profiles, Play Vanilla, FOMOD installers, visual Config Editor and Big Picture toggles) straight into the launcher, whereas Heroic relies on external mod managers.
 - **Prepare for first launch** prefetches runtimes while online and detects bundled Windows redistributables via PE imports, and **Run Installer** automatically detects the installed game executable when a standalone `.exe` or `.msi` setup finishes. Heroic’s **Run Installer First** requires selecting the final game executable and installing winetricks components manually afterward.

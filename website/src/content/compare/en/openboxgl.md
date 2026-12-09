@@ -5,7 +5,7 @@ description: 'Irori and OpenBoxGL compared: OpenBoxGL scales local libraries to 
 rival: OpenBoxGL
 summary: Both use Rust and stay local-first; OpenBoxGL focuses on retro catalogs and plugins over a webview, while Irori ships native GPU UI, store downloads and mods.
 order: 5
-updated: 2026-12-04
+updated: 2026-12-08
 related: [launchbox, heroic, lutris]
 rows:
   - feature: Systems
@@ -24,22 +24,22 @@ rows:
     irori: Epic Games and GOG cloud saves, Ludusavi backups
     rival: Local Save Vault snapshots, Ludusavi/Hoard hooks and optional folder sync
   - feature: Built-in PC Mod Store
-    irori: Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles and visual config editor
+    irori: Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, profiles and visual config editor
     rival: No (external mod managers)
   - feature: First-launch prep & Windows installer detection
     irori: Prefetch runtimes, PE redist detection, offline Run Installer and auto exe picker
     rival: Launches existing executables, Proton/Wine profiles or Heroic/Lutris installs
   - feature: Wine and Proton manager
-    irori: Nine Linux runtime families, Steam linking, rollback, plus macOS GPTK and CrossOver
+    irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Discovers Proton runtimes and custom Wine prefixes on Linux
   - feature: Emulators and metadata
-    irori: 31 platforms, managed and Flathub installs, per-console BIOS folders
+    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
     rival: 44 YAML emulator definitions, Flathub installs, LaunchBox DB, ScreenScraper and RetroAchievements
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
     rival: Toggle on/off on Linux (MANGOHUD=1); uses external config
-  - feature: OptiScaler, ReShade and RenoDX HDR
-    irori: Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal
+  - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
+    irori: Bento UI with upscaler swap, LSFG-VK/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs

@@ -1,13 +1,13 @@
 ---
 title: Stats that show how you play
 seoTitle: 'Game playtime tracker with stats, achievements and a year in review'
-description: 'Irori times every session locally, merges store playtime across Epic, GOG, Steam, Xbox and itch.io, and tracks achievements, journals and Year in review.'
+description: 'Irori times every session locally, merges store playtime across Epic, GOG, Steam, Xbox, PSN and itch.io, and tracks achievements, journals and Year in review.'
 tag: Stats
 summary: Every session timed locally, merged with store totals and displayed across playtime charts, Backlog, Album, Journal and Year in review.
 icon: chart
 screen: stats
 order: 14
-updated: 2026-12-03
+updated: 2026-12-08
 related: [library, playing, performance]
 highlights:
   - title: Sessions timed by Irori
@@ -28,15 +28,15 @@ highlights:
 
 Irori times every game it launches from start until the game exits. For titles owned by Steam, Battle.net, the EA app, Ubisoft Connect or Rockstar, Irori follows the actual game process rather than the wrapper launcher, so sessions never stop early when a bootstrapper closes.
 
-Stores maintain their own playtime totals too. Irori syncs playtime across Epic Games, GOG, itch.io, Steam and Xbox, keeps the higher total and counts base games only so DLC entries never double-count your hours.
+Stores maintain their own playtime totals too. Irori syncs playtime across Epic Games, GOG, itch.io, Steam (including last-played and recent activity times), Xbox and read-only PlayStation Network, keeps the higher total and counts base games only so DLC entries never double-count your hours.
 
 ## The Stats page
 
-Irori 1.5.0 refines **Stats** with cleaner specular overview cards and a compact capsule header:
+**Stats** presents clean specular overview cards and a compact capsule header:
 
 - Playtime breaks down by week, month, year or all time against the previous period, highlighting streaks, comebacks and newly played games alongside monthly bar charts.
 - Store breakdowns and top-played lists show where your hours went across every store, PC recompilation and emulated console.
-- **Backlog** tracks your yearly completion goal, current pace and a timeline of every finished title.
+- **Backlog** tracks your yearly completion goal, current pace (safely bounded against extreme date horizons) and a timeline of every finished title.
 - **Journal** links daily notes for each game with the screenshots captured that day.
 - **Album** gathers screenshots per game, reading Steam’s folders and captures saved while playing through Irori without duplicating files on disk.
 
@@ -48,7 +48,7 @@ Select any year you played to walk through full-window stories layered over your
 
 ## Achievements everywhere
 
-Irori aggregates achievements from GOG, Epic Games, Steam, Xbox accounts and RetroAchievements for emulated ROMs. Steam games with Achievement Sets display per-set progress and clearly mark unowned DLC sets instead of mixing them with missing base achievements.
+Irori aggregates achievements and trophies from GOG, Epic Games, Steam, Xbox, PlayStation Network and RetroAchievements for emulated ROMs. Steam games with Achievement Sets display per-set progress and clearly mark unowned DLC sets instead of mixing them with missing base achievements.
 
 For DRM-free or offline copies that keep local achievement files next to the game, turning on **Read achievements from game files** reads Goldberg, `gbe_fork`, CODEX and RUNE records read-only, names them from Steam’s public list and reports newly earned achievements after a session.
 

@@ -4,7 +4,7 @@ seoTitle: 'Irori troubleshooting: sign-in, logins, games that won’t start'
 description: 'Fixes for common Irori problems: no sign-in window on Linux, stores looking logged out, Keychain prompts, SmartScreen, games that don’t start and missing BIOS files.'
 summary: Sign-in, logins, prompts, games that won’t start, and where to look next.
 order: 7
-updated: 2026-11-03
+updated: 2026-12-08
 related: [faq, files-and-folders, environment-variables]
 ---
 
@@ -17,10 +17,18 @@ If you built Irori yourself, build the window as well: `cargo build --release -p
 
 ## My stores look logged out
 
-Logins are encrypted with a key kept in your system keyring. If the keyring is locked, or its key
-is gone, Irori leaves the login files alone, shows a notice at start, and the stores look logged
-out. Unlock the keyring and restart Irori, or sign in again. Sandboxed packages need access to
-`org.freedesktop.secrets` to reach the keyring.
+Logins are encrypted with a key kept in your system keyring. If the keyring is locked (including
+on Linux desktops using `oo7-daemon` Secret Service) or its key is temporarily unavailable, Irori
+refuses to overwrite your stored encryption key, leaves the login files untouched, shows a notice
+at start, and the stores appear logged out until you unlock the keyring and restart Irori.
+Sandboxed packages need access to `org.freedesktop.secrets` to reach the keyring.
+
+## GitHub release checks hit a rate limit
+
+GitHub limits unauthenticated API requests to 60 per hour per IP address, which can be reached
+when checking Wine, Proton, DXVK, emulators, graphics tools, Ludusavi and Irori updates. Add an
+optional personal **GitHub API token** in **Settings** (encrypted locally like store logins) to
+raise the limit cleanly.
 
 ## macOS asks for Keychain access after every update
 
@@ -38,7 +46,7 @@ against `SHA256SUMS` in its release, or verify its build attestation with
 1. Open the game’s log from its page, or let it open by itself when the game starts. Wine’s errors
    are there.
 2. Try another Wine or Proton build in the game’s settings. On a Mac, try another family:
-   Game Porting Toolkit, Wine-Crossover or Wine-Staging-macOS.
+   Sikarugir WS12 (with optional DXMT), Game Porting Toolkit, Wine-Crossover or Wine-Staging-macOS.
 3. Check the game’s ProtonDB and anticheat information on its page. Some anticheat refuses to run
    under Wine at all.
 4. Game Porting Toolkit needs Apple silicon and macOS 14 or later. Intel Wine builds on Apple silicon

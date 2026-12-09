@@ -64,7 +64,7 @@ export const en = {
     faq: 'FAQ',
     alternativeTo: 'Irori on AlternativeTo',
     disclaimer:
-      'Irori is free software, made independently. It is not affiliated with or endorsed by Epic Games, GOG, Amazon, ZOOM Platform, itch.io, Valve, Blizzard, Electronic Arts, Ubisoft or Rockstar Games; their names belong to their owners.',
+      'Irori is free software, made independently. It is not affiliated with or endorsed by Epic Games, GOG, Amazon, ZOOM Platform, itch.io, Valve, Blizzard, Electronic Arts, Ubisoft, Rockstar Games, Microsoft or Sony Interactive Entertainment; their names belong to their owners.',
     demoGames: 'Screenshots show Irori running on Linux with real games and their store art. Account names are shortened for privacy.',
     artwork: 'Game names and artwork belong to their publishers. Shown to illustrate games Irori can run.',
   },
@@ -79,11 +79,11 @@ export const en = {
   screens: {
     library: {
       title: 'Library',
-      caption: 'Steam, Epic Games, GOG and added games in one virtualized grid, with capsule collection tabs, tabbed Display studio and grouped copies.',
+      caption: 'Steam, Epic Games, GOG, PlayStation Network and added games in one virtualized grid, with playtime on cards, review score and recent activity sorting, Focus mode and grouped copies.',
     },
     game: {
       title: 'Game page',
-      caption: 'Hero art, compatibility badges, segmented HowLongToBeat bar, trailers, Prepare for first launch and multi-store switching.',
+      caption: 'Hero art, compatibility badges, segmented HowLongToBeat bar, trailers, Prepare for first launch, Related games and revamped Bento game settings.',
     },
     'game-kiln': {
       title: 'Play history',
@@ -115,7 +115,7 @@ export const en = {
     },
     emulators: {
       title: 'Emulators',
-      caption: 'Visual 31-console grid with vector platform logos, managed downloads, Linux Flathub installs, per-console BIOS folders and ROM scanning.',
+      caption: 'Visual 36-console grid with vector platform logos, Lichii Switch 1 & 2, managed downloads, Linux Flathub installs, per-console BIOS folders and full eXo packs.',
     },
     stats: {
       title: 'Stats',
@@ -139,7 +139,7 @@ export const en = {
     },
     accounts: {
       title: 'Stores Hub',
-      caption: 'Master-detail Stores Hub with primary store stars, multi-account switching, per-store Epic and GOG settings and launcher importers.',
+      caption: 'Master-detail Stores Hub with global store priority, multi-account switching, PlayStation Network, optional Steam Aurelia and Workshop, and launcher importers.',
     },
     'settings-appearance': {
       title: 'Appearance',
@@ -147,7 +147,7 @@ export const en = {
     },
     mods: {
       title: 'Mod Store',
-      caption: 'Browse Thunderstore, GameBanana and Nexus Mods with collection filters, profiles, FOMOD installs and visual config editing.',
+      caption: 'Browse Thunderstore, GameBanana, Nexus Mods and Steam Workshop with collection filters, profiles, FOMOD installs and visual config editing.',
     },
     controller: {
       title: 'Controller Hub',
@@ -164,7 +164,7 @@ export const en = {
       word: 'noun.',
       meaning: 'The sunken hearth of a Japanese house; the place everyone gathers.',
       title: 'Every game you own, around one fire.',
-      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with twelve stores, a built-in PC Mod Store, emulators, recompilations, deals, news and tuning tools in one fast window.',
+      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with thirteen stores, a built-in PC Mod Store, 36 emulated platforms, recompilations, deals, news and tuning tools in one fast window.',
       explore: 'Explore features',
       ticks: ['Built with Rust', 'Free and open source, GPL-3.0', 'No account needed', 'No ads, no telemetry'],
       pause: 'Pause motion',
@@ -172,7 +172,7 @@ export const en = {
     },
     stores: {
       tag: 'Gathers',
-      title: 'Twelve stores and launchers, built in',
+      title: 'Thirteen stores and sources, built in',
       body: 'Irori speaks the Epic Games, GOG and Amazon Games protocols itself, in Rust. There is no legendary, gogdl or nile to download, update or break.',
       more: 'How each store works',
       notes: {
@@ -181,34 +181,56 @@ export const en = {
         amazon: 'Signed manifests',
         zoom: 'Opt-in',
         itch: 'Enabled by default, playtime sync',
-        steam: 'No sign-in needed',
+        steam: 'No sign-in needed, optional Workshop',
         battlenet: 'Own Wine prefix',
         ea: 'Own Wine prefix',
         ubisoft: 'Owned library, auto-detect',
         rockstar: 'Own Wine prefix',
         xbox: 'Game Pass on Linux',
+        psn: 'Read-only, PS4 & PS5',
         recomp: '1,700+ native ports',
       },
     },
     tour: {
       tag: 'A tour of the room',
       title: 'Everything in its place',
-      body: 'This is Irori 1.5.0 on Linux, with real games and their art. Pick a number to see what each part does.',
+      body: 'This is Irori on Linux, with real games and their art. Pick a number to see what each part does.',
       hint: 'Select a number on the screenshot, or a line in this list.',
     },
     flows: {
       tag: 'In motion',
       title: 'See real workflows end to end',
-      body: 'Short captures from Irori 1.5.0 on Linux. Switch tabs to watch downloads, PC modding, store accounts and controller tuning in action.',
+      body: 'Looping captures from Irori 1.6.0 on Linux. Switch tabs to watch Focus mode, Game Settings, Stores Hub, Viewer mode, PC modding, downloads and controller tuning in action.',
       pause: 'Pause video',
       play: 'Play video',
       items: [
         {
-          id: 'downloads' as const,
-          tab: 'Direct downloads',
-          title: 'Paste a link, extract and play',
-          caption: 'Click the idle Downloads pill to open Add download, paste an HTTP, HTTPS, magnet or .torrent link, auto-extract archives and add the game to your library.',
-          href: '/features/downloads/',
+          id: 'library-focus' as const,
+          tab: 'Focus & Library',
+          title: 'Revamped Focus mode, playtime cards and review sorting',
+          caption: 'See per-game playtime right on grid cards, sort by Metacritic, OpenCritic, IGDB or Recent activity, and switch to Focus mode with a 2- or 3-line list sidebar, Capsule Bento details and Related games.',
+          href: '/features/library/',
+        },
+        {
+          id: 'game-settings' as const,
+          tab: 'Game Settings',
+          title: 'Bento settings, Hex Patcher, Frame Gen and Winetricks profiles',
+          caption: 'Tune games in a grouped full-width Bento layout with a 1-click Hex Patcher, surgical ReShade.ini controls, RenoDX HDR auto-detection, LSFG-VK/AFMF/Smooth Motion and reusable Winetricks prefix presets.',
+          href: '/features/playing/',
+        },
+        {
+          id: 'stores' as const,
+          tab: 'Stores Hub',
+          title: 'Thirteen stores, global priority and Steam Workshop',
+          caption: 'Drag stores into your preferred priority order for grouped copies, connect PlayStation Network read-only, opt in to Steam Aurelia and Workshop, and auto-sync Epic, GOG, Amazon and ZOOM installs from Heroic.',
+          href: '/features/stores/',
+        },
+        {
+          id: 'viewer-hidden' as const,
+          tab: 'Viewer & Hidden',
+          title: 'Clean catalog browsing and instant hidden toggle',
+          caption: 'Turn on Viewer mode to browse and curate your library without Play, Install or Uninstall actions, and press Ctrl+H or use the command palette to toggle hidden games.',
+          href: '/features/library/',
         },
         {
           id: 'mods' as const,
@@ -218,11 +240,11 @@ export const en = {
           href: '/features/mods/',
         },
         {
-          id: 'stores' as const,
-          tab: 'Stores Hub',
-          title: 'Every store and account in one view',
-          caption: 'Star your primary store and default accounts, configure Epic EOS Overlay and GOG Galaxy in place, and import Heroic, Lutris, Bottles or Playnite in one click.',
-          href: '/features/stores/',
+          id: 'downloads' as const,
+          tab: 'Direct downloads',
+          title: 'Paste a link, extract and play',
+          caption: 'Click the idle Downloads pill to open Add download, paste an HTTP, HTTPS, magnet or .torrent link, auto-extract archives and add the game to your library.',
+          href: '/features/downloads/',
         },
         {
           id: 'controller' as const,
@@ -265,18 +287,18 @@ export const en = {
         languages: 'languages, switchable live',
       },
       versus: 'Memory with the window open',
-      irori: 'Irori 1.5.0, one process',
+      irori: 'Irori (measured 1.1.0), one process',
       heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
-      note: 'Measured on Linux (CachyOS, Wayland, RX 9070 XT): 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library. Shipped release builds use mimalloc by default, and on Linux Irori releases its Vulkan GPU context when closed to tray. Heroic figure is from the 0.2.0 empty-profile baseline.',
+      note: 'Measured on Linux (1.1.0 on CachyOS, Wayland, RX 9070 XT): 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library. 1.6.0 adds cross-OS RAM, GPU and CPU reductions, Windows D3D11 detach on tray hide, Linux minimize VRAM release, bounded image caches and mimalloc worker sweeps. Heroic figure is from the 0.2.0 empty-profile baseline.',
       link: 'How Irori stays fast',
     },
     platforms: {
       tag: 'Everywhere',
       title: 'Windows games on every system',
       body: 'Irori keeps the system running the launcher apart from each game’s own platform, and picks the right way to start it.',
-      linux: 'Wine, Proton or umu, with GE-Proton, Proton-CachyOS, Proton-Wineland, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE and Kron4ek builds downloaded for you.',
-      macos: 'Wine, CrossOver or Apple’s Game Porting Toolkit on Apple silicon, plus Wine-Crossover and Wine-Staging-macOS.',
-      windows: 'Windows games run natively. No Wine, no extra downloads, no administrator rights.',
+      linux: 'Wine, Proton or umu, with GE-Proton, Proton-CachyOS, Proton-Wineland, UMU-Proton, DW-Proton, Proton-EM, Proton-Sarek, Wine-GE and Kron4ek builds plus Winetricks prefix profiles.',
+      macos: 'Wine, CrossOver, Sikarugir WS12 engines, DXMT DirectX 10/11 translation, Apple’s Game Porting Toolkit, Wine-Staging-macOS and Windows Steam bottles on macOS.',
+      windows: 'Windows games run natively with no administrator rights, plus opt-in Windows Sandbox isolated launches when you want containment.',
       link: 'Wine, Proton and Game Porting Toolkit',
     },
     bigpicture: {
@@ -362,7 +384,7 @@ export const en = {
     },
     {
       title: 'Multi-store grouped covers',
-      body: 'Covers are thumbnailed once to disk in a bounded GPU cache, and games owned across multiple stores stay grouped as one card.',
+      body: 'Covers are thumbnailed once to disk in a bounded GPU cache, show per-game playtime right on played cards, and group copies using your global store priority order.',
     },
     {
       title: '+ Add game and Display studio',
@@ -384,7 +406,7 @@ export const en = {
     },
     {
       q: 'How do Windows games run on Linux and macOS?',
-      a: 'On Linux through Wine, Proton or umu; on macOS through Wine, CrossOver or Apple’s Game Porting Toolkit. Irori downloads and manages these builds for you, prepares prefixes and redistributables before first launch, and lets each game pick its own runtime.',
+      a: 'On Linux through Wine, Proton or umu with Winetricks prefix presets; on macOS through Wine, CrossOver, Sikarugir WS12 engines, DXMT or Apple’s Game Porting Toolkit (including Windows Steam bottles). Irori downloads and manages these builds for you, prepares prefixes and redistributables before first launch, and lets each game pick its own runtime.',
     },
     {
       q: 'Does Irori download BIOS files, ROMs or copyrighted game files?',
@@ -392,7 +414,7 @@ export const en = {
     },
     {
       q: 'Can I bring my Heroic or Lutris library?',
-      a: 'Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click (with optional Heroic auto-sync), and reads Lutris’s games, categories and playtime without changing anything in Lutris. Bottles and Faugus Launcher libraries come along too, and on Windows so does Playnite’s.',
+      a: 'Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click (with Heroic auto-sync picking up newly installed Epic, GOG, Amazon, ZOOM and sideloaded games), and reads Lutris’s games, categories and playtime without changing anything in Lutris. Bottles and Faugus Launcher libraries come along too, and on Windows so does Playnite’s.',
     },
     {
       q: 'Does Irori collect data about me?',
@@ -415,7 +437,7 @@ export const en = {
     allFiles: 'All files and checksums',
     signing: 'How releases are signed',
     signingBody:
-      'The Mac app is signed with Irori’s Apple Developer ID and notarized by Apple, and the Linux packages are signed with the Irori packages key. Windows builds will be signed through SignPath Foundation; until then they are unsigned.',
+      'The Mac app is signed with Irori’s Apple Developer ID and notarized by Apple, and the Linux packages are signed with the Irori packages key. Irori has been accepted into SignPath Foundation for Windows signing; builds remain unsigned until the production certificate is enabled.',
     build: 'Build it yourself',
     buildBody: 'Irori needs Rust 1.95 or newer. On Linux, the sign-in window also needs WebKitGTK 4.1; Irori runs without it.',
     planned: 'Flathub submission starts with 1.4.1; winget and the AUR are planned.',
@@ -443,7 +465,7 @@ export const en = {
       },
       nixos: {
         label: 'NixOS',
-        note: 'Flake package for NixOS and Nix users.',
+        note: 'Available in nixpkgs (pkgs.irori) or built from source via the repository flake, including a nix develop contributor shell.',
       },
       homebrew: { label: 'Homebrew', note: '' },
       dmg: { label: 'Disk image', note: 'Download the .dmg for Apple silicon or Intel from the releases page and drag Irori to Applications.' },
@@ -462,12 +484,12 @@ export const en = {
     description:
       'Irori’s features: unified library, native stores, PC Mod Store, Controller Hub, deals, news, recompilations, MangoHud, OptiScaler, Wine, emulators and Big Picture.',
     h1: 'Everything Irori does',
-    lede: 'A native Rust launcher that brings twelve stores, a PC Mod Store, 31 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Controller Hub and Big Picture into one fast window.',
+    lede: 'A native Rust launcher that brings thirteen stores, a PC Mod Store, 36 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Frame Generation, Hex Patcher, Controller Hub and Big Picture into one fast window.',
     read: 'Read more',
     gallery: {
       tag: 'Screenshots',
       title: 'Look around the room',
-      body: 'Every screen as it runs on Linux in 1.5.0, with real games and their store art in dark and light themes.',
+      body: 'Every screen as it runs on Linux, with real games and their store art in dark and light themes.',
       dark: 'Dark',
       light: 'Light',
       previous: 'Previous screenshot',

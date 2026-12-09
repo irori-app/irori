@@ -1,27 +1,28 @@
 ---
 title: One click to play, zero-guesswork setup
 seoTitle: 'Game pages, Prepare for first launch, Run Installer and per-game tuning'
-description: 'Fluid game pages with HowLongToBeat, Prepare for first launch, offline Run Installer, Easy/Raw launch logs, gamescope, replay clips and bubblewrap sandboxing.'
+description: 'Revamped Bento game settings, 1-click Hex Patcher, Prepare for first launch, offline Run Installer, Easy logs, replay clips and Linux or Windows sandboxing.'
 tag: Play
-summary: Fluid game pages with Prepare for first launch, offline Windows installers, Easy logs and per-game overrides.
+summary: Fluid game pages, revamped Bento game settings, Hex Patcher, Prepare for first launch and cross-OS sandboxing.
 icon: gamepad
 screen: game
+flow: game-settings
 order: 3
-updated: 2026-12-03
+updated: 2026-12-08
 related: [mods, tools, wine]
 highlights:
+  - title: Revamped Bento game settings
+    body: Grouped Run, Graphics & overlay, Extras and System sidebar with a responsive 1/2/3-column Bento layout and soft ambient blur.
+  - title: 1-click Hex Patcher
+    body: Apply custom binary hex patches to game executables with automatic backup and one-click restore right inside Game Settings.
   - title: Prepare for first launch
-    body: Prefetch runtimes while online, set up prefixes and detect bundled VC++, DirectX or PhysX redistributables before playing.
+    body: Prefetch runtimes while online, set up prefixes with Winetricks profiles and detect bundled VC++, DirectX or PhysX redistributables.
   - title: Offline Run Installer
-    body: Install store or sideloaded Windows games from local .exe or .msi files with automatic executable detection when setup ends.
-  - title: Fluid two-column game page
-    body: Hero art, ProtonDB and Steam Deck badges, segmented HowLongToBeat bar, Cinema trailers and capsule info tabs.
+    body: Unpack native Linux archives directly or install Windows .exe/.msi setups with automatic executable detection when setup ends.
   - title: Easy and Raw launch logs
     body: Plain-English failure causes with one-click missing dependency installs, crash toasts and sanitized Settings › Logs.
-  - title: Inherited per-game tuning
-    body: Override gamescope, GPU selection, DXVK, OptiScaler, MangoHud or launch scripts per game while seeing what changed.
-  - title: Saves, clips, Sunshine and sandbox
-    body: Cloud saves, one-click Ludusavi backups, replay clips, Sunshine/Apollo streaming and Linux bubblewrap isolation.
+  - title: Linux and Windows sandboxing
+    body: Run untrusted games isolated via Linux bubblewrap or opt-in Windows Sandbox restricted local user, with 1-click Play menu launch.
 ---
 
 ## One click, from anywhere
@@ -40,15 +41,15 @@ If you press **Play** while preparation is still running, Irori hands off cleanl
 
 ## Offline Run Installer and automatic executable detection
 
-Already have an offline setup file on disk? Click **Run Installer** right beside **Already installed? Locate…** in a store game’s install dialog (supported for ZOOM Platform, GOG, itch.io, Epic, Amazon and Recomp), or drop a standalone `.exe` or `.msi` installer (including Inno Setup repacks) into **+ Add game**.
+Already have an offline setup file on disk? Click **Run Installer** right beside **Already installed? Locate…** in a store game’s install dialog (supported for ZOOM Platform, GOG, itch.io, Epic, Amazon and Recomp), or drop a standalone `.exe`, `.msi` or Linux archive into **+ Add game**.
 
-Irori runs setup inside the game’s Wine prefix on Linux or macOS (or natively with UAC support on Windows), scans the prefix when setup exits, skips uninstallers and crash handlers, picks the main game binary (or opens a quick picker if several plausible binaries exist) and shows the real error with **Open log** if setup fails.
+Native Linux archives and bundles unpack directly on Linux without creating a Wine prefix. For Windows setups (including Inno Setup repacks and skinned itch.io installers with automatic `mfc42` retry and `innoextract` fallback), Irori runs setup inside the game’s Wine prefix on Linux or macOS (or natively with UAC support on Windows), scans the prefix when setup exits, skips uninstallers and crash handlers, picks the main game binary (or opens a quick picker if several plausible binaries exist) and shows the real error with **Open log** if setup fails.
 
 ## A fluid page for every game
 
 Each game opens to a two-column layout that adapts cleanly from compact laptops to ultrawide monitors. At the top sit the hero banner, ProtonDB and Steam Deck badges, a single-row action bar with an account switcher on shared multi-account titles, a scrollable **More actions** menu (**Wine**, **Shortcuts** and **Copies** submenus) and a 4-card summary strip combining playtime, achievements, a segmented **HowLongToBeat** bar and your star rating.
 
-Below, an inline Cinema trailer and screenshot rail pairs with specular inspector cards and capsule info tabs (**About**, **Achievements**, **Compatibility**, **Requirements**, **News** and **Mods**) that you can cycle with controller shoulder buttons.
+Below, an inline Cinema trailer and screenshot rail pairs with specular inspector cards, overhauled single-row **Related games**, parallelized ProtonDB and Steam Deck compatibility lookups (hiding the Compatibility tab automatically when no extra details exist) and capsule info tabs (**About**, **Achievements**, **Compatibility**, **Requirements**, **News** and **Mods**) that you can cycle with controller shoulder buttons.
 
 ## Easy and Raw launch logs
 
@@ -59,20 +60,25 @@ When a game crashes or fails to open, Irori reads the log and opens an **Easy** 
 - Low `vm.max_map_count` values on Linux show the exact commands to copy without Irori ever invoking `sudo`.
 - Recent app logs, game logs and crash reports stay searchable inside **Settings › Logs** with home-path redaction on by default.
 
-## Settings that inherit
+## Revamped per-game Bento settings and Hex Patcher
 
-Per-game settings open in a compact single-row toolbar and inherit every global default until you override a field. Reset any overridden control to return to the global value.
+Per-game settings collapse the outer navigation sidebar to give your tuning controls full width, organized into **Run**, **Graphics & overlay**, **Extras** and **System** groups inside a responsive Bento layout (1, 2 or 3 columns depending on window width) over a soft ambient backdrop. Every field inherits global defaults until changed, and the **Changed** tab tracks every override (including panel-managed settings) so you can inspect or reset them in one click.
 
-- Toggle **gamescope** with optional upscaling, **GameMode**, **NTSync**, **MangoHud**, **SDL controller support** and **DXVK / VKD3D-Proton** versions without memorizing environment variables.
-- Pick your Linux GPU (`DRI_PRIME`, `MESA_VK_DEVICE_SELECT`), turn on **NVIDIA Smooth Motion**, **Vulkan Reflex** or **lsfg-vk** frame generation, or set Windows’ native per-app GPU preference (`UserGpuPreferences`).
-- Configure **OptiScaler**, **ReShade**, **RenoDX HDR** and **PC Mods** directly from the game’s own tabs. See [Mod Store](/features/mods/) and [Built-in tools](/features/tools/) for the full details.
+- Toggle **gamescope** (including **Gamescope HDR**), **GameMode**, **NTSync**, **MangoHud** (expanding the full studio under **Inherit global** and promoting to **Custom** on your first edit), **vkBasalt**, **SDL controller support** and **DXVK / VKD3D-Proton** versions without memorizing environment variables.
+- Pick your Linux GPU (`DRI_PRIME`, `MESA_VK_DEVICE_SELECT`), choose from a unified **Frame Generation** selector with full-color project logos (**LSFG-VK**, **AFMF (`afmf-linux`)** on AMD GPUs and **Smooth Motion** on NVIDIA GPUs, with 1-click LSFG-VK/AFMF installation), or set Windows’ native per-app GPU preference (`UserGpuPreferences`).
+- Apply custom binary fixes in the **Hex Editor** tab (ultrawide aspect ratios, FPS unlocks or custom byte patches) with automatic backup and one-click restore.
+- Copy combined Steam launch options from the unified Steam launch composer, and configure **OptiScaler**, **ReShade** (with surgical `ReShade.ini` controls), **RenoDX HDR**, **Winetricks prefix profiles** and **PC Mods** right inside the same screen. See [Mod Store](/features/mods/) and [Built-in tools](/features/tools/) for the full details.
 
 ## Saves, shortcuts, replay clips and streaming
 
 Epic Games and GOG cloud saves sync before and after play and stop to ask whenever both local and cloud copies changed. Under **Settings › Saves & backup**, install [Ludusavi](https://github.com/mtkennerly/ludusavi) in one click to back up saves inside Wine or Proton prefixes on demand, after sessions or on a timer, alongside library backups and folder, WebDAV or rclone sync.
 
-**Add to Steam** adds any game to Steam under an Irori collection (editing shortcuts only while Steam is closed and backing up first), while **Sunshine / Apollo** integration keeps your installed games or favorites ready for Moonlight streaming and ends the Irori session when the stream closes. On Linux, enable the **Replay** tab to keep a rolling [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/) clip buffer in memory and save clips with a hotkey or Guide chord.
+**Add to Steam** adds any game to Steam under an Irori collection (editing shortcuts only while Steam is closed and backing up first), while **Sunshine / Apollo** integration keeps your installed games or favorites ready for Moonlight streaming and ends the Irori session when the stream closes. On Linux, enable the **Clips** tab (with 1-click user-scope Flatpak install for [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/)) to keep a rolling replay buffer in memory and save clips with a hotkey or Guide chord.
 
-## Linux bubblewrap sandbox
+## Linux and Windows game sandboxing
 
-For games you do not fully trust, turn on the per-game [bubblewrap](https://github.com/containers/bubblewrap) sandbox on Linux to block network access, hide your home directory or both. Irori starts the game in a clean environment without session tokens and preserves NixOS `buildFHSEnv` mounts and symlinked Proton tools. If the sandbox cannot initialize, the game refuses to launch instead of running unsandboxed.
+For games you do not fully trust, turn on per-game sandboxing or launch any eligible title sandboxed in one click from the **Play** menu:
+
+- On Linux, [bubblewrap](https://github.com/containers/bubblewrap) isolates network access, your home directory or both inside a clean environment without session tokens while preserving NixOS `buildFHSEnv` mounts and symlinked Proton tools.
+- On Windows, opt-in **Windows Sandbox** runs managed games under a restricted local user with isolated home folders and Windows Filtering Platform (WFP) network blocking, staying completely off by default so Irori never asks for administrator permission unless you opt in.
+- On both systems, if the sandbox cannot initialize, the game refuses to launch instead of running unsandboxed.

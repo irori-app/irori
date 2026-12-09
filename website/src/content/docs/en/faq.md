@@ -4,7 +4,7 @@ seoTitle: 'Irori FAQ: questions about the game launcher'
 description: 'Answers about Irori: how it relates to Heroic, what it costs, privacy, which stores and systems it supports, Wine and Proton, emulators, Steam and translations.'
 summary: Heroic, privacy, stores, Wine, emulators, Steam and more.
 order: 8
-updated: 2026-11-03
+updated: 2026-12-08
 related: [getting-started, troubleshooting, installation]
 ---
 
@@ -34,20 +34,26 @@ a sign-in, and emulated and added games need no account at all.
 
 ## Which stores does it support?
 
-Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io, installed and updated by Irori; Steam,
-read from Steam and played through it; and Battle.net, the EA app, Ubisoft Connect and the Rockstar
-Games Launcher, set up in their own Wine prefix with their games in your library.
+Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io (enabled by default), installed and
+updated directly by Irori; Steam, read locally with optional owned library, Family games, macOS
+Windows Steam bottles and opt-in Aurelia Steam Workshop; Battle.net, the EA app, Ubisoft Connect
+and Rockstar Games Launcher in their own Wine prefixes; Microsoft Store and PC Game Pass on Linux
+(and Xbox app detection on Windows); PlayStation Network as an opt-in read-only PS4/PS5 library
+source; plus over 1,700 open-source PC recompilations and 36 emulated platforms.
 
 ## Can I use more than one account per store?
 
-Yes, for Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io. Each installed game launches with
-the account it was installed with.
+Yes, for Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io and Steam (with automatic Steam
+account switching on Windows, macOS and Linux). Each installed game launches with the account it
+was installed with, and a global store priority list orders uninstalled grouped copies across
+stores.
 
 ## How do Windows games run on Linux and macOS?
 
-On Linux through Wine, Proton or umu; on macOS through Wine, CrossOver or Apple’s Game Porting
-Toolkit. Irori downloads and manages these builds for you, and each game can use its own. On
-Windows, games run natively.
+On Linux through Wine, Proton or umu with optional Winetricks prefix profiles; on macOS through
+Wine, CrossOver, Sikarugir WS12 engines, DXMT or Apple’s Game Porting Toolkit. Irori downloads
+and manages these builds for you, and each game can use its own. On Windows, games run natively
+(with opt-in Windows Sandbox isolation when you want containment).
 
 ## Does Irori download BIOS files or games for emulators?
 
@@ -61,8 +67,9 @@ launch options and overlay. Install, Verify files and Uninstall open Steam’s o
 
 ## Can I bring my Heroic or Lutris library?
 
-Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click,
-and reads Lutris’s games, categories and playtime without changing anything in Lutris.
+Yes. Irori imports Heroic’s accounts, installs, settings, favourites and categories in one click
+(with 15-minute auto-sync covering Epic, GOG, Amazon, ZOOM and sideloaded installs), and reads
+Lutris, Bottles, Faugus Launcher and Playnite (on Windows) read-only without changing them.
 
 ## Which languages is it in?
 

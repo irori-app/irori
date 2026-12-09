@@ -45,7 +45,7 @@ export const ROWS: Row[] = [
     feature: 'macOS',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Wine, CrossOver, Game Porting Toolkit' },
+      irori: { v: 'yes', note: 'Wine, CrossOver, Sikarugir, DXMT, GPTK and Windows Steam bottles' },
       heroic: { v: 'yes', note: 'macOS 14 or newer' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },
@@ -115,7 +115,7 @@ export const ROWS: Row[] = [
     feature: 'Built-in PC Mod Store',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles and visual config editor' },
+      irori: { v: 'yes', note: 'Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, profiles and visual config editor' },
       heroic: { v: 'no', note: 'External mod managers' },
       playnite: { v: 'no', note: 'External mod managers; link-only community extensions' },
       lutris: { v: 'no', note: 'External mod managers in Wine' },
@@ -138,7 +138,7 @@ export const ROWS: Row[] = [
   {
     feature: 'Wine and Proton manager',
     cells: {
-      irori: { v: 'yes', note: 'Linux and macOS, Steam linking and rollback' },
+      irori: { v: 'yes', note: 'Linux and macOS (Sikarugir, DXMT), Winetricks profiles, Steam linking and rollback' },
       heroic: { v: 'yes' },
       playnite: { v: 'no', note: 'Windows only' },
       lutris: { v: 'yes' },
@@ -150,7 +150,7 @@ export const ROWS: Row[] = [
     feature: 'Emulators',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '31 platforms, managed and Flathub installs, BIOS folders' },
+      irori: { v: 'yes', note: '36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders' },
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },
@@ -174,7 +174,7 @@ export const ROWS: Row[] = [
     feature: 'OptiScaler, ReShade and RenoDX HDR',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal' },
+      irori: { v: 'yes', note: 'Bento UI with upscaler swap, LSFG-VK/AFMF/Smooth Motion, surgical ReShade.ini, Hex Patcher and 1-click RenoDX' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },

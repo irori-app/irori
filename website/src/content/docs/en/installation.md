@@ -4,7 +4,7 @@ seoTitle: 'Install Irori on Linux, macOS and Windows'
 description: 'Every way to install Irori: apt, dnf and pacman, Flatpak, AppImage, Homebrew, the disk image, the Windows installer, portable zip and Scoop, or from source.'
 summary: Packages for every system, how they update, and building from source.
 order: 2
-updated: 2026-11-08
+updated: 2026-12-08
 related: [getting-started, files-and-folders, troubleshooting]
 ---
 
@@ -53,7 +53,21 @@ flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/fl
 flatpak install --user ./Irori-*-linux.flatpak
 ```
 
-Irori isn’t on Flathub yet, so install each new version the same way.
+Irori isn’t on Flathub yet, so install each new version the same way. In Flatpak, game and
+launcher menu shortcuts, autostart entries and URL/file handlers write directly to your host
+desktop folders so your desktop menu picks them up cleanly.
+
+### NixOS and Nix
+
+Irori is packaged in nixpkgs (`pkgs.irori` wrapped with the Steam runtime on `x86_64`, or
+`pkgs.irori-unwrapped` on `aarch64` or without the Steam runtime). To build the latest `main`
+from source via flakes or enter the contributor dev shell:
+
+```bash
+nix run github:irori-app/irori
+# Or inside a checkout:
+nix develop
+```
 
 ### AppImage
 
@@ -106,25 +120,26 @@ adds nothing to Windows: no Start menu entry, no `irori://` links, no registry k
 Logins are encrypted with a key in your Windows account, so on another computer you sign in
 to your stores again. Delete the `portable` file to switch that copy to the usual folders.
 
-Windows builds aren’t signed yet, so SmartScreen may warn the first time: choose **More info**,
-then **Run anyway**.
+Irori has been accepted into SignPath Foundation for Windows code signing; until the production
+certificate is active, builds remain unsigned and SmartScreen may warn on first run: choose
+**More info**, then **Run anyway**.
 
 ## Keeping Irori up to date
 
-Irori looks for its own new versions only where nothing else updates it:
+Update delivery matches how Irori was installed:
 
 | Installed with | Irori |
 | --- | --- |
-| apt, dnf, pacman, AUR, Nix, Flatpak | Never checks: your system updates it |
-| Built from source | Never checks |
+| apt, dnf, zypper, pacman, Flatpak | Offers one-click terminal handoff (`Update in terminal`) instead of overwriting managed files |
+| Nix (nixpkgs) / Built from source | Never checks: updated by nixpkgs or your checkout |
 | Homebrew | Checks, and offers `brew upgrade --cask irori` |
 | Scoop | Checks, and offers `scoop update irori` |
 | winget | Checks, and offers `winget upgrade Irori.Irori` |
-| Windows setup, zip or portable zip, disk image, tarball, AppImage | Checks, and links to the release page |
+| Linux AppImage, `--user` tarball, macOS `.app`, Windows setup/zip/portable | Checks, verifies `SHA256SUMS` and applies staged in-app updates with rollback |
 
 The check asks GitHub at most once a day, only while online, and can be turned off in
-**Settings › General › Updates**. Irori never downloads or installs itself. Flathub, winget, Fedora
-COPR and the AUR are planned: releases are ready to publish to each once its account is set up.
+**Settings › General › Updates**. Flathub, winget, Fedora COPR and the AUR are planned: releases
+are ready to publish to each once its account is set up.
 
 ## Building from source
 

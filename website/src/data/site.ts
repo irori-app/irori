@@ -78,11 +78,42 @@ export const STORES = [
   { id: 'ubisoft', name: 'Ubisoft Connect', feature: 'stores' },
   { id: 'rockstar', name: 'Rockstar Games Launcher', feature: 'stores' },
   { id: 'xbox', name: 'Microsoft Store', feature: 'stores' },
+  { id: 'psn', name: 'PlayStation Network', feature: 'stores' },
   { id: 'recomp', name: 'PC Recomps', feature: 'recomp' },
 ] as const
 
 /** Systems as Irori badges them in the library. */
-export const SYSTEMS = ['NES', 'SNES', 'N64', 'GB', 'GBC', 'GBA', 'NDS', '3DS', 'GC', 'Wii', 'PS1', 'PS2', 'PSP', 'Genesis', 'PCE', 'DOS', 'Win3x', 'DOOM', 'Arcade']
+export const SYSTEMS = [
+  'NES',
+  'SNES',
+  'N64',
+  'GB',
+  'GBC',
+  'GBA',
+  'NDS',
+  '3DS',
+  'GC',
+  'Wii',
+  'Wii U',
+  'Switch',
+  'Switch 2',
+  'PS1',
+  'PS2',
+  'PS3',
+  'PSP',
+  'PS Vita',
+  'Genesis',
+  'Dreamcast',
+  'PCE',
+  'DOS',
+  'Win3x',
+  'Win9x',
+  'Apple IIGS',
+  'DREAMM',
+  'IF',
+  'DOOM',
+  'Arcade',
+]
 
 export type Platform = 'linux' | 'macos' | 'windows'
 
