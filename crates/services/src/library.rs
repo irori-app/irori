@@ -669,24 +669,7 @@ impl Backend {
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);
-        if !self.isolated && self.is_online() {
-            let (b, list) = (self.clone(), games.clone());
-            self.spawn(async move {
-                let facts = b.facts.refresh(&list).await;
-                let apps: Vec<u32> = list
-                    .iter()
-                    .filter_map(|g| b.steam_links.linked(g).app_id())
-                    .collect();
-                let tags = b.steam_tags.refresh(&apps, tag_language).await;
-                if facts || tags {
-                    b.rebuild_library();
-                }
-                // After the tags: a title found here brings its own.
-                if b.match_steam_titles(&list).await {
-                    b.rebuild_library();
-                }
-            });
-        }
+        let online_refresh_games = (!self.isolated && self.is_online()).then(|| games.clone());
         // Read the icons of programs new or changed since the last rebuild;
         // the library is rebuilt once they are there.
         if program_icons {
@@ -735,6 +718,26 @@ impl Backend {
         let mut snapshot = LibrarySnapshot::with_enrichment(revision, grouped, owners, enrichment);
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
+        // Spawn after publishing the snapshot so `match_steam_titles` observes
+        // this revision's enriched release dates when disambiguating remakes.
+        if let Some(list) = online_refresh_games {
+            let b = self.clone();
+            self.spawn(async move {
+                let facts = b.facts.refresh(&list).await;
+                let apps: Vec<u32> = list
+                    .iter()
+                    .filter_map(|g| b.steam_links.linked(g).app_id())
+                    .collect();
+                let tags = b.steam_tags.refresh(&apps, tag_language).await;
+                if facts || tags {
+                    b.rebuild_library();
+                }
+                // After the tags: a title found here brings its own.
+                if b.match_steam_titles(&list).await {
+                    b.rebuild_library();
+                }
+            });
+        }
         if mark_stores_ready {
             self.last_refresh_rev.store(revision, Ordering::Release);
             // Emit `LibraryUpdated` before clearing `init_in_progress` and

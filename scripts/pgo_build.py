@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Two-stage local LLVM PGO + lld call-graph `.text` build helper for Irori on Linux.
+"""Three-stage Linux LLVM PGO + lld startup `.text` build helper for Irori.
 
 Runs:
 1. Instrumented release build of `irori` into a separate target dir
-   (`target-pgo-gen`, using thin LTO by default to halve training compile time).
-2. Deterministic offline training via `scripts/pgo_train.py` -> `merged.profdata`.
-3. Final release build of `irori` with `-C profile-use=...`, `ld.lld`,
-   `--icf=safe`, `--call-graph-profile-sort`, and (when host glibc >= 2.36 or
+   (`target-pgo-gen`, using matching `fat` LTO by default and temporal
+   profiling `-pgo-temporal-instrumentation` so 1-call startup functions are
+   captured).
+2. Deterministic offline training via `scripts/pgo_train.py` -> `merged.profdata`,
+   immediately freeing `target-pgo-gen` before stage 3 unless `--keep-gen` is set.
+3. Final release build of `irori` with `-C profile-use=...`, bundled `rust-lld`,
+   `--icf=safe`, `--irpgo-profile`, `--bp-startup-sort=function`,
+   `--call-graph-profile-sort=cdsort`, and (when host glibc >= 2.36 or
    `--dt-relr` is requested) `-Wl,-z,pack-relative-relocs` (`DT_RELR`).
 """
 
@@ -44,6 +48,42 @@ def detect_host_glibc() -> tuple[int, int] | None:
 def glibc_supports_dt_relr(version: tuple[int, int] | None) -> bool:
     """Return True when glibc supports `DT_RELR` (`>= 2.36`)."""
     return version is not None and version >= (2, 36)
+
+
+def encode_rustflags(flags: list[str]) -> str:
+    """Encode rustc arguments for `CARGO_ENCODED_RUSTFLAGS` (0x1f-separated)."""
+    return "\x1f".join(flags)
+
+
+def build_stage1_flags(profraw_dir: Path, lld_args: list[str]) -> list[str]:
+    """Return rustc flags for stage-1 temporal PGO instrumentation."""
+    return [
+        "-C",
+        f"profile-generate={profraw_dir}",
+        "-C",
+        "llvm-args=-pgo-temporal-instrumentation",
+        *lld_args,
+    ]
+
+
+def build_stage3_flags(profdata: Path, lld_args: list[str], *, use_dt_relr: bool) -> list[str]:
+    """Return rustc flags for stage-3 PGO-optimized + lld startup-sorted release build."""
+    flags = [
+        "-C",
+        f"profile-use={profdata}",
+        *lld_args,
+        "-C",
+        "link-arg=-Wl,--icf=safe",
+        "-C",
+        f"link-arg=-Wl,--irpgo-profile={profdata}",
+        "-C",
+        "link-arg=-Wl,--bp-startup-sort=function",
+        "-C",
+        "link-arg=-Wl,--call-graph-profile-sort=cdsort",
+    ]
+    if use_dt_relr:
+        flags.extend(["-C", "link-arg=-Wl,-z,pack-relative-relocs"])
+    return flags
 
 
 def resolve_lld_link_args(shim_dir: Path) -> list[str]:
@@ -160,25 +200,23 @@ def main(argv: list[str] | None = None) -> int:
         work = Path(tmp)
         lld_args = resolve_lld_link_args(work / "lld-shim")
         gen_target_dir = args.gen_target_dir.resolve()
-        profraw_dir = gen_target_dir / "pgo-profraw"
-        profdata = gen_target_dir / "merged.profdata"
+        profraw_dir = work / "pgo-profraw"
+        profdata = work / "merged.profdata"
         profraw_dir.mkdir(parents=True, exist_ok=True)
 
         # Stage 1: Instrumented build with temporal profiling so lld's
         # `--bp-startup-sort=function` can pack 1-call startup functions too.
         gen_env = dict(os.environ)
+        gen_env.pop("RUSTFLAGS", None)
         gen_env["RUSTC_WRAPPER"] = ""
         gen_env["LLVM_PROFILE_FILE"] = os.devnull
         gen_env["CARGO_TARGET_DIR"] = str(gen_target_dir)
         gen_env["CARGO_PROFILE_RELEASE_LTO"] = args.gen_lto
         if args.gen_lto != "fat":
             gen_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "16"
-        gen_flags = [
-            f"-C profile-generate={profraw_dir}",
-            "-C llvm-args=-pgo-temporal-instrumentation",
-            *lld_args,
-        ]
-        gen_env["RUSTFLAGS"] = " ".join(gen_flags)
+        gen_env["CARGO_ENCODED_RUSTFLAGS"] = encode_rustflags(
+            build_stage1_flags(profraw_dir, lld_args)
+        )
 
         print(f"[1/3] Building instrumented irori (lto={args.gen_lto}, temporal PGO)...")
         subprocess.run(
@@ -206,21 +244,21 @@ def main(argv: list[str] | None = None) -> int:
             train_cmd.append("--software-vulkan")
         subprocess.run(train_cmd, cwd=ROOT, check=True)
 
+        # Free stage-1 build artifacts (~6-8 GiB) before stage-3 fat-LTO link
+        # so CI runners with limited disk space never hold both target trees at once.
+        if args.keep_gen:
+            shutil.copy2(profdata, gen_target_dir / "merged.profdata")
+        elif gen_target_dir.exists():
+            shutil.rmtree(gen_target_dir, ignore_errors=True)
+
         # Stage 3: Final PGO-optimized + lld balanced-partitioning startup sort + cdsort build.
         use_env = dict(os.environ)
+        use_env.pop("RUSTFLAGS", None)
         use_env["RUSTC_WRAPPER"] = ""
         use_env["CARGO_TARGET_DIR"] = str(args.target_dir.resolve())
-        use_flags = [
-            f"-C profile-use={profdata}",
-            *lld_args,
-            "-C link-arg=-Wl,--icf=safe",
-            f"-C link-arg=-Wl,--irpgo-profile={profdata}",
-            "-C link-arg=-Wl,--bp-startup-sort=function",
-            "-C link-arg=-Wl,--call-graph-profile-sort=cdsort",
-        ]
-        if use_dt_relr:
-            use_flags.append("-C link-arg=-Wl,-z,pack-relative-relocs")
-        use_env["RUSTFLAGS"] = " ".join(use_flags)
+        use_env["CARGO_ENCODED_RUSTFLAGS"] = encode_rustflags(
+            build_stage3_flags(profdata, lld_args, use_dt_relr=use_dt_relr)
+        )
 
         print(f"[3/3] Building final PGO release binary (DT_RELR={use_dt_relr})...")
         subprocess.run(
@@ -229,9 +267,6 @@ def main(argv: list[str] | None = None) -> int:
             env=use_env,
             check=True,
         )
-
-    if not args.keep_gen and args.gen_target_dir.exists():
-        shutil.rmtree(args.gen_target_dir, ignore_errors=True)
 
     final_bin = args.target_dir.resolve() / "release" / "irori"
     size_mib = final_bin.stat().st_size / (1024 * 1024)

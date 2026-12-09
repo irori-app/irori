@@ -134,9 +134,9 @@ impl Backend {
             runner: game.runner(),
             app_name: game.app_name.clone(),
             title: game.title.clone(),
-            release_year: game
-                .release_date
-                .as_deref()
+            release_year: self
+                .library()
+                .release_date(game)
                 .and_then(|d| d.get(..4))
                 .and_then(|y| y.parse().ok()),
             chosen: Some(chosen.trim().to_string()).filter(|c| !c.is_empty()),

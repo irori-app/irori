@@ -78,6 +78,97 @@ class PgoTrainTests(unittest.TestCase):
         self.assertTrue(pgo_build.glibc_supports_dt_relr((2, 39)))
         self.assertTrue(pgo_build.glibc_supports_dt_relr((2, 41)))
 
+    def test_encoded_rustflags_preserves_paths_with_spaces(self) -> None:
+        profdata = Path("/tmp/dir with spaces/merged.profdata")
+        lld_args = ["-C", "link-arg=-B/opt/rust lld/gcc-ld", "-C", "link-arg=-fuse-ld=lld"]
+        stage1 = pgo_build.build_stage1_flags(Path("/tmp/dir with spaces/profraw"), lld_args)
+        encoded1 = pgo_build.encode_rustflags(stage1)
+        self.assertIn("profile-generate=/tmp/dir with spaces/profraw", encoded1.split("\x1f"))
+        self.assertIn("llvm-args=-pgo-temporal-instrumentation", encoded1.split("\x1f"))
+
+        stage3_no_relr = pgo_build.build_stage3_flags(profdata, lld_args, use_dt_relr=False)
+        tokens_no_relr = pgo_build.encode_rustflags(stage3_no_relr).split("\x1f")
+        self.assertIn(f"profile-use={profdata}", tokens_no_relr)
+        self.assertIn(f"link-arg=-Wl,--irpgo-profile={profdata}", tokens_no_relr)
+        self.assertIn("link-arg=-Wl,--bp-startup-sort=function", tokens_no_relr)
+        self.assertIn("link-arg=-Wl,--call-graph-profile-sort=cdsort", tokens_no_relr)
+        self.assertNotIn("link-arg=-Wl,-z,pack-relative-relocs", tokens_no_relr)
+
+        stage3_relr = pgo_build.build_stage3_flags(profdata, lld_args, use_dt_relr=True)
+        self.assertIn(
+            "link-arg=-Wl,-z,pack-relative-relocs",
+            pgo_build.encode_rustflags(stage3_relr).split("\x1f"),
+        )
+
+    def test_pgo_build_removes_gen_target_dir_before_stage3(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target_dir = root / "target"
+            gen_dir = root / "target-pgo-gen"
+            stage_calls: list[tuple[list[str], bool, bool]] = []
+
+            def fake_run(cmd: list[str], *, cwd: Path, env: dict[str, str] | None = None, check: bool = False) -> None:
+                if cmd[0] == "cargo" and env is not None and env.get("CARGO_TARGET_DIR") == str(gen_dir):
+                    (gen_dir / "release").mkdir(parents=True, exist_ok=True)
+                    (gen_dir / "release" / "irori").write_bytes(b"fake-gen")
+                    stage_calls.append(("stage1", gen_dir.exists(), "RUSTFLAGS" in env))
+                elif len(cmd) >= 2 and cmd[1].endswith("pgo_train.py"):
+                    out_idx = cmd.index("--output") + 1
+                    Path(cmd[out_idx]).write_bytes(b"profdata")
+                    stage_calls.append(("stage2", gen_dir.exists(), False))
+                elif cmd[0] == "cargo" and env is not None and env.get("CARGO_TARGET_DIR") == str(target_dir):
+                    (target_dir / "release").mkdir(parents=True, exist_ok=True)
+                    (target_dir / "release" / "irori").write_bytes(b"fake-final")
+                    stage_calls.append(("stage3", gen_dir.exists(), "RUSTFLAGS" in env))
+
+            with (
+                mock.patch.object(pgo_build, "resolve_lld_link_args", return_value=["-C", "link-arg=-fuse-ld=lld"]),
+                mock.patch.object(pgo_build.subprocess, "run", side_effect=fake_run),
+                mock.patch.dict("os.environ", {"RUSTFLAGS": "-C link-arg=-fuse-ld=lld"}, clear=False),
+            ):
+                rc = pgo_build.main(
+                    [
+                        "--target-dir",
+                        str(target_dir),
+                        "--gen-target-dir",
+                        str(gen_dir),
+                        "--no-dt-relr",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                stage_calls,
+                [
+                    ("stage1", True, False),
+                    ("stage2", True, False),
+                    ("stage3", False, False),
+                ],
+            )
+
+    def test_start_xvfb_reads_displayfd_and_reports_startup_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_xvfb = root / "fake-xvfb.sh"
+            fake_xvfb.write_text(
+                "#!/bin/sh\n"
+                "fd=\"$2\"\n"
+                "printf '107\\n' >&\"$fd\"\n"
+                "sleep 30\n",
+                encoding="utf-8",
+            )
+            fake_xvfb.chmod(0o755)
+            proc, display = pgo_train._start_xvfb(str(fake_xvfb), root / "xvfb.stderr")
+            try:
+                self.assertEqual(display, ":107")
+            finally:
+                pgo_train._stop_cleanly(proc, timeout=3.0)
+
+            bad_xvfb = root / "bad-xvfb.sh"
+            bad_xvfb.write_text("#!/bin/sh\necho 'boom' >&2\nexit 1\n", encoding="utf-8")
+            bad_xvfb.chmod(0o755)
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                pgo_train._start_xvfb(str(bad_xvfb), root / "bad.stderr")
+
 
 if __name__ == "__main__":
     unittest.main()

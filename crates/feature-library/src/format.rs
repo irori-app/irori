@@ -132,6 +132,7 @@ pub fn sort_value(
 }
 
 /// [`sort_value`] reading enriched release dates and review scores from `library`.
+// Mirrors `sort_value`'s existing signature plus the snapshot reference.
 #[allow(clippy::too_many_arguments)]
 pub fn sort_value_in(
     library: &irori_services::LibrarySnapshot,
@@ -156,6 +157,7 @@ pub fn sort_value_in(
     )
 }
 
+// Shared internal helper taking pre-resolved enriched release_date and score.
 #[allow(clippy::too_many_arguments)]
 fn sort_value_with(
     sort: irori_services::LibrarySort,

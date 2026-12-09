@@ -18,6 +18,7 @@ import argparse
 import glob
 import json
 import os
+import select
 import shutil
 import signal
 import struct
@@ -336,6 +337,78 @@ def _maybe_drive_x11_inputs(env: dict[str, str]) -> None:
     time.sleep(0.5)
 
 
+def _read_stderr_tail(path: Path, max_chars: int = 800) -> str:
+    """Return the last `max_chars` of a stderr log file, ignoring decode errors."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return text[-max_chars:]
+
+
+def _start_xvfb(
+    xvfb: str,
+    stderr_path: Path,
+    timeout: float = 10.0,
+) -> tuple[subprocess.Popen[bytes], str]:
+    """Launch Xvfb using `-displayfd` so it allocates a free display and signals readiness."""
+    read_fd, write_fd = os.pipe()
+    os.set_inheritable(write_fd, True)
+    try:
+        with open(stderr_path, "wb") as stderr_file:
+            proc = subprocess.Popen(
+                [
+                    xvfb,
+                    "-displayfd",
+                    str(write_fd),
+                    "-screen",
+                    "0",
+                    "1440x900x24",
+                    "-nolisten",
+                    "tcp",
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_file,
+                pass_fds=(write_fd,),
+                start_new_session=True,
+            )
+    except Exception:
+        os.close(read_fd)
+        os.close(write_fd)
+        raise
+
+    os.close(write_fd)
+    buf = bytearray()
+    deadline = time.monotonic() + timeout
+    try:
+        while b"\n" not in buf:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                _stop_cleanly(proc, timeout=3.0)
+                raise RuntimeError(
+                    f"Xvfb timed out waiting for -displayfd: {_read_stderr_tail(stderr_path)}"
+                )
+            ready, _, _ = select.select([read_fd], [], [], remaining)
+            if not ready:
+                continue
+            chunk = os.read(read_fd, 64)
+            if not chunk:
+                break
+            buf.extend(chunk)
+    finally:
+        os.close(read_fd)
+
+    display_text = buf.decode("ascii", errors="replace").strip()
+    if not display_text.isdigit() or proc.poll() is not None:
+        _stop_cleanly(proc, timeout=3.0)
+        raise RuntimeError(
+            f"Xvfb failed to start (code={proc.returncode}, displayfd={display_text!r}): "
+            f"{_read_stderr_tail(stderr_path)}"
+        )
+    return proc, f":{display_text}"
+
+
 def run_gui_training(
     binary: Path,
     app_names: list[str],
@@ -343,6 +416,7 @@ def run_gui_training(
     env: dict[str, str],
     *,
     settle_seconds: float,
+    log_dir: Path | None = None,
 ) -> None:
     """Run hot daily GUI flows (Grid, Game Pages, Focus) under Xvfb and exit cleanly."""
     # CLI fast paths (also exercise single-binary startup and store loading).
@@ -361,35 +435,31 @@ def run_gui_training(
     if not xvfb:
         raise FileNotFoundError("Xvfb is required for headless PGO GUI training")
 
-    display_num = 90 + (os.getpid() % 50)
-    xvfb_proc = subprocess.Popen(
-        [xvfb, f":{display_num}", "-screen", "0", "1440x900x24", "-nolisten", "tcp"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    logs = log_dir if log_dir is not None else irori_home.parent
+    logs.mkdir(parents=True, exist_ok=True)
+    xvfb_proc, display = _start_xvfb(xvfb, logs / "xvfb.stderr")
     gui_env = dict(env)
-    gui_env["DISPLAY"] = f":{display_num}"
-    time.sleep(0.8)
+    gui_env["DISPLAY"] = display
 
     try:
         # Session 1: Startup -> Library Grid -> Game Pages -> Return to Grid -> scroll/search -> quit.
         write_settings(irori_home, "grid")
-        proc = subprocess.Popen(
-            [str(binary)],
-            env=gui_env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
+        grid_stderr = logs / "grid.stderr"
+        with open(grid_stderr, "wb") as stderr_file:
+            proc = subprocess.Popen(
+                [str(binary)],
+                env=gui_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_file,
+                start_new_session=True,
+            )
         try:
             time.sleep(settle_seconds)
             if proc.poll() is not None:
-                err = (proc.stderr.read() if proc.stderr else b"").decode(errors="replace")
                 raise RuntimeError(
-                    f"instrumented irori exited early during Grid session (code={proc.returncode}): {err[-800:]}"
+                    f"instrumented irori exited early during Grid session (code={proc.returncode}): "
+                    f"{_read_stderr_tail(grid_stderr)}"
                 )
             _maybe_drive_x11_inputs(gui_env)
             for app in app_names[:2]:
@@ -399,32 +469,28 @@ def run_gui_training(
             time.sleep(max(1.5, settle_seconds * 0.35))
         finally:
             _stop_cleanly(proc)
-            if proc.stderr:
-                proc.stderr.close()
 
         # Session 2: Focus layout (embedded game page beside cover rail) -> clean quit.
         write_settings(irori_home, "focus")
-        proc_focus = subprocess.Popen(
-            [str(binary)],
-            env=gui_env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-        )
+        focus_stderr = logs / "focus.stderr"
+        with open(focus_stderr, "wb") as stderr_file:
+            proc_focus = subprocess.Popen(
+                [str(binary)],
+                env=gui_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_file,
+                start_new_session=True,
+            )
         try:
             time.sleep(max(3.0, settle_seconds * 0.7))
             if proc_focus.poll() is not None:
-                err = (proc_focus.stderr.read() if proc_focus.stderr else b"").decode(
-                    errors="replace"
-                )
                 raise RuntimeError(
-                    f"instrumented irori exited early during Focus session (code={proc_focus.returncode}): {err[-800:]}"
+                    f"instrumented irori exited early during Focus session (code={proc_focus.returncode}): "
+                    f"{_read_stderr_tail(focus_stderr)}"
                 )
         finally:
             _stop_cleanly(proc_focus)
-            if proc_focus.stderr:
-                proc_focus.stderr.close()
     finally:
         _stop_cleanly(xvfb_proc, timeout=5.0)
 

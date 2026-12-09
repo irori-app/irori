@@ -480,6 +480,13 @@ impl Backend {
     /// Which entry the wikis look up for `game`, with the user's choices.
     pub(crate) fn wiki_ids(&self, game: &GameInfo) -> StoreIds {
         let mut ids = StoreIds::of(game);
+        if ids.release_year.is_none() {
+            ids.release_year = self
+                .library()
+                .release_date(game)
+                .and_then(|d| d.get(..4))
+                .and_then(|y| y.parse().ok());
+        }
         let settings = self.settings.game(&game.id());
         ids.hltb_id = Some(settings.hltb_id.trim().to_owned()).filter(|c| !c.is_empty());
         match self.steam_link(game) {

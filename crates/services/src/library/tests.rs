@@ -856,6 +856,11 @@ fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
 
     assert_eq!(lib.release_date(got_epic), Some("2021-06-15"));
     assert_eq!(lib.rating(got_epic), Some(84));
+    // External metadata lookups read enriched release dates on unmaterialized snapshot games.
+    assert_eq!(backend.igdb_lookup(got_epic).release_year, Some(2021));
+    assert_eq!(backend.vndb_lookup(got_epic).release_year, Some(2021));
+    assert_eq!(backend.wiki_ids(got_epic).release_year, Some(2021));
+    assert_eq!(crate::steam_link::release_year(&lib, got_epic), Some(2021));
     assert_eq!(lib.rating(got_a), Some(95));
     assert_eq!(lib.scores(got_a).metacritic, Some(95));
     assert_eq!(lib.game_modes(got_a), &[GameMode::Single, GameMode::Coop]);
