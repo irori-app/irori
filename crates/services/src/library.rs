@@ -694,7 +694,7 @@ impl Backend {
         // Learn missing release dates and scores in the background; the
         // library is rebuilt once they arrive.
         self.seed_steam_links(&games);
-        if self.is_online() {
+        if !self.isolated && self.is_online() {
             let (b, list) = (self.clone(), games.clone());
             self.spawn(async move {
                 let facts = b.facts.refresh(&list).await;
@@ -755,11 +755,19 @@ impl Backend {
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
         if mark_stores_ready {
+            self.last_refresh_rev.store(revision, Ordering::Release);
+            // Emit `LibraryUpdated` before clearing `init_in_progress` and
+            // signaling `stores_ready` so any mid-init `LibraryChanged` events
+            // already buffered in the coalescer are guaranteed to sit behind
+            // this revision, and `wait_until_stores_ready` callers observe the
+            // broadcast immediately.
+            self.bus.emit(Event::LibraryUpdated(revision));
+            self.init_in_progress.store(false, Ordering::SeqCst);
             self.stores_ready.store(true, Ordering::Release);
             self.stores_ready_tx.send_replace(true);
-            self.last_refresh_rev.store(revision, Ordering::Release);
-            self.init_in_progress.store(false, Ordering::SeqCst);
-        } else if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
             self.last_refresh_rev.store(revision, Ordering::Release);
         }
         self.bus.emit(Event::LibraryUpdated(revision));

@@ -79,12 +79,12 @@ jobs:
       - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
         with:
           tool: cargo-deb,cargo-generate-rpm
-      # Safety margin for the arm64 runner during thin-LTO linking.
+      # Safety margin for the arm64 runner during fat-LTO linking.
       - name: Swap for the release link
         if: matrix.arch == 'aarch64'
         run: |
           swap=/irori-swap
-          sudo fallocate -l 4G "$swap"
+          sudo fallocate -l 8G "$swap"
           sudo chmod 600 "$swap"
           sudo mkswap "$swap"
           sudo swapon "$swap"
@@ -414,7 +414,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Safety margin for the arm64 runner during thin-LTO linking inside the
+      # Safety margin for the arm64 runner during fat-LTO linking inside the
       # privileged container. RUNNER_TEMP is the host's disk, so swap can be
       # added here (not in the checkout, which the build copies).
       # The image has no mkswap or swapon, so Python writes the swap header
@@ -425,7 +425,7 @@ jobs:
         run: |
           import ctypes, os, struct
           path = os.path.join(os.environ["RUNNER_TEMP"], "irori-swap")
-          size = 4 << 30
+          size = 8 << 30
           page = os.sysconf("SC_PAGE_SIZE")
           fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
           os.posix_fallocate(fd, 0, size)
