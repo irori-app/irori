@@ -1376,8 +1376,17 @@ impl X11WindowStatePtr {
         if !is_resize && let Some(ref mut fun) = callbacks.moved {
             fun();
         }
+        drop(callbacks);
+        if is_resize {
+            self.schedule_frame();
+        }
 
         Ok(())
+    }
+
+    pub fn schedule_frame(&self) {
+        let client = self.state.borrow().client.clone();
+        client.schedule_frame(self.x_window);
     }
 
     pub fn set_active(&self, focus: bool) {
@@ -1469,7 +1478,9 @@ impl X11WindowStatePtr {
         match visibility {
             WindowVisibility::Hidden => self.unconfigure_surface(),
             WindowVisibility::Visible => {
-                self.reconfigure_surface();
+                if self.reconfigure_surface() {
+                    self.schedule_frame();
+                }
             }
         }
         let callback = self.callbacks.borrow_mut().visibility_change.take();
@@ -1878,37 +1889,49 @@ impl PlatformWindow for X11Window {
                 }
             }
         }
-        let mut inner = self.0.state.borrow_mut();
-        let inner = &mut *inner;
-        let Some(renderer) = &mut inner.renderer else {
-            return;
-        };
-
-        if renderer.device_lost() {
-            let raw_window = RawWindow {
-                connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
-                    &*self.0.xcb,
-                ) as *mut _,
-                screen_id: inner.x_screen_index,
-                window_id: self.0.x_window,
-                visual_id: inner.visual_id,
+        let needs_schedule = {
+            let mut guard = self.0.state.borrow_mut();
+            let inner = &mut *guard;
+            let Some(renderer) = &mut inner.renderer else {
+                return;
             };
-            match renderer.recover(&raw_window) {
-                Ok(()) => {}
-                Err(err) => {
-                    log::warn!("GPU recovery failed, will retry on next frame: {err}");
+
+            if renderer.device_lost() {
+                let raw_window = RawWindow {
+                    connection: as_raw_xcb_connection::AsRawXcbConnection::as_raw_xcb_connection(
+                        &*self.0.xcb,
+                    ) as *mut _,
+                    screen_id: inner.x_screen_index,
+                    window_id: self.0.x_window,
+                    visual_id: inner.visual_id,
+                };
+                match renderer.recover(&raw_window) {
+                    Ok(()) => {}
+                    Err(err) => {
+                        log::warn!("GPU recovery failed, will retry on next frame: {err}");
+                    }
+                }
+
+                inner.force_render_after_recovery = true;
+                true
+            } else {
+                renderer.draw(scene);
+
+                if renderer.needs_redraw() {
+                    inner.force_render_after_recovery = true;
+                    true
+                } else {
+                    false
                 }
             }
-
-            inner.force_render_after_recovery = true;
-            return;
+        };
+        if needs_schedule {
+            self.0.schedule_frame();
         }
+    }
 
-        renderer.draw(scene);
-
-        if renderer.needs_redraw() {
-            inner.force_render_after_recovery = true;
-        }
+    fn schedule_frame(&self) {
+        self.0.schedule_frame();
     }
 
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {

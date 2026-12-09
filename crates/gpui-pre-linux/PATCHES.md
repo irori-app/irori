@@ -127,3 +127,22 @@ Now:
 - `LinuxCommon::start_power_listener` (`src/linux/platform.rs`) spawns
   `listen_for_system_power_events` on `self.background_executor` (matching
   `XDPEventSource`), eliminating the extra `smol-1` thread.
+
+### Demand-driven X11 frame scheduling via `schedule_frame` (`src/linux/x11/client.rs`, `src/linux/x11/window.rs`)
+
+Upstream `X11Client::start_refresh_loop` inserted a permanent `calloop::timer::Timer`
+ticking at the display refresh rate (or 60 Hz fallback on XWayland) for every visible
+X11 window, waking the main thread continuously even when the window was completely
+idle (~0.133% CPU at 60 Hz, higher on 144/240 Hz displays), while `X11Window` left
+`PlatformWindow::schedule_frame` as a no-op.
+
+Now:
+
+- `X11Window` implements `PlatformWindow::schedule_frame()` (matching `WaylandWindow`)
+  and schedules a frame on resize, surface restore, and GPU recovery (`device_lost` /
+  `needs_redraw`).
+- `X11ClientState` tracks `RefreshState::{Idle, Scheduled, Ticking}`: idle windows hold
+  no armed calloop timer (`TimeoutAction::Drop`), first demand after idle schedules
+  immediately, bursts/animations pace to the monitor refresh rate while reusing the
+  active timer source (`TimeoutAction::ToInstant`), and hidden windows defer pending
+  frames until mapped/visible again.

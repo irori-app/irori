@@ -112,13 +112,45 @@ impl Deref for WindowRef {
 }
 
 enum RefreshState {
-    Hidden {
+    /// No timer is armed on calloop (zero idle wakeups).
+    Idle {
         refresh_rate: Duration,
+        last_frame: Option<Instant>,
+        /// A frame was requested while hidden; schedule once visible again.
+        pending: bool,
     },
-    PeriodicRefresh {
+    /// A one-shot calloop timer is armed for the next frame slot.
+    Scheduled {
         refresh_rate: Duration,
         event_loop_token: RegistrationToken,
     },
+    /// Currently executing `window.refresh(...)`; re-entrant `schedule_frame()`
+    /// marks `reschedule = true` so the timer continues seamlessly at the next
+    /// refresh slot without re-inserting the calloop source.
+    Ticking {
+        refresh_rate: Duration,
+        event_loop_token: RegistrationToken,
+        frame_start: Instant,
+        reschedule: bool,
+    },
+}
+
+fn next_frame_deadline(
+    last_frame: Option<Instant>,
+    refresh_rate: Duration,
+    now: Instant,
+) -> Option<Instant> {
+    let last = last_frame?;
+    let next = last + refresh_rate;
+    (next > now).then_some(next)
+}
+
+fn next_tick_instant(frame_start: Instant, refresh_rate: Duration, now: Instant) -> Instant {
+    let mut next = frame_start + refresh_rate;
+    while next < now {
+        next += refresh_rate;
+    }
+    next
 }
 
 #[derive(Debug)]
@@ -256,7 +288,7 @@ impl X11ClientStatePtr {
         let mut state = client.0.borrow_mut();
 
         if let Some(window_ref) = state.windows.remove(&x_window)
-            && let Some(RefreshState::PeriodicRefresh {
+            && let Some(RefreshState::Scheduled {
                 event_loop_token, ..
             }) = window_ref.refresh_state
         {
@@ -281,6 +313,14 @@ impl X11ClientStatePtr {
         if let Some(gpu_context) = gpu_context {
             *gpu_context.borrow_mut() = None;
         }
+    }
+
+    pub fn schedule_frame(&self, x_window: xproto::Window) {
+        let Some(client) = self.get_client() else {
+            return;
+        };
+        let mut state = client.0.borrow_mut();
+        state.schedule_frame(x_window);
     }
 
     pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {
@@ -353,7 +393,7 @@ impl Drop for X11Connection {
             .windows
             .values_mut()
             .filter_map(|window| match window.refresh_state.take() {
-                Some(RefreshState::PeriodicRefresh {
+                Some(RefreshState::Scheduled {
                     event_loop_token, ..
                 }) => Some(event_loop_token),
                 _ => None,
@@ -1979,30 +2019,51 @@ impl X11ClientState {
         };
         let is_visible = window_ref.visibility().is_visible();
         match (is_visible, window_ref.refresh_state.take()) {
-            (false, refresh_state @ Some(RefreshState::Hidden { .. }))
-            | (false, refresh_state @ None)
-            | (true, refresh_state @ Some(RefreshState::PeriodicRefresh { .. })) => {
+            (false, Some(RefreshState::Scheduled {
+                refresh_rate,
+                event_loop_token,
+            })) => {
+                self.loop_handle.remove(event_loop_token);
+                if let Some(window_ref) = self.windows.get_mut(&x_window) {
+                    window_ref.refresh_state = Some(RefreshState::Idle {
+                        refresh_rate,
+                        last_frame: None,
+                        pending: true,
+                    });
+                }
+            }
+            (false, Some(RefreshState::Idle {
+                refresh_rate,
+                last_frame,
+                ..
+            })) => {
+                window_ref.refresh_state = Some(RefreshState::Idle {
+                    refresh_rate,
+                    last_frame,
+                    pending: true,
+                });
+            }
+            (false, refresh_state @ (None | Some(RefreshState::Ticking { .. })))
+            | (
+                true,
+                refresh_state @ (Some(RefreshState::Scheduled { .. })
+                | Some(RefreshState::Ticking { .. })),
+            ) => {
                 window_ref.refresh_state = refresh_state;
             }
-            (
-                false,
-                Some(RefreshState::PeriodicRefresh {
+            (true, Some(RefreshState::Idle {
+                refresh_rate,
+                last_frame,
+                pending,
+            })) => {
+                window_ref.refresh_state = Some(RefreshState::Idle {
                     refresh_rate,
-                    event_loop_token,
-                }),
-            ) => {
-                self.loop_handle.remove(event_loop_token);
-                window_ref.refresh_state = Some(RefreshState::Hidden { refresh_rate });
-            }
-            (true, Some(RefreshState::Hidden { refresh_rate })) => {
-                let event_loop_token = self.start_refresh_loop(x_window, refresh_rate);
-                let Some(window_ref) = self.windows.get_mut(&x_window) else {
-                    return;
-                };
-                window_ref.refresh_state = Some(RefreshState::PeriodicRefresh {
-                    refresh_rate,
-                    event_loop_token,
+                    last_frame,
+                    pending,
                 });
+                if pending {
+                    self.schedule_frame(x_window);
+                }
             }
             (true, None) => {
                 let Some(screen_resources) = get_reply(
@@ -2041,54 +2102,153 @@ impl X11ClientState {
                     }
                 };
 
-                let event_loop_token = self.start_refresh_loop(x_window, refresh_rate);
-                let Some(window_ref) = self.windows.get_mut(&x_window) else {
+                if let Some(window_ref) = self.windows.get_mut(&x_window) {
+                    window_ref.refresh_state = Some(RefreshState::Idle {
+                        refresh_rate,
+                        last_frame: None,
+                        pending: true,
+                    });
+                }
+                self.schedule_frame(x_window);
+            }
+        }
+    }
+
+    pub(crate) fn schedule_frame(&mut self, x_window: xproto::Window) {
+        let Some(window_ref) = self.windows.get_mut(&x_window) else {
+            return;
+        };
+        let is_visible = window_ref.visibility().is_visible();
+        match window_ref.refresh_state.take() {
+            Some(RefreshState::Idle {
+                refresh_rate,
+                last_frame,
+                ..
+            }) => {
+                if !is_visible {
+                    window_ref.refresh_state = Some(RefreshState::Idle {
+                        refresh_rate,
+                        last_frame,
+                        pending: true,
+                    });
                     return;
-                };
-                window_ref.refresh_state = Some(RefreshState::PeriodicRefresh {
+                }
+                let deadline = next_frame_deadline(last_frame, refresh_rate, Instant::now());
+                let event_loop_token = self.arm_refresh_timer(x_window, deadline);
+                if let Some(window_ref) = self.windows.get_mut(&x_window) {
+                    window_ref.refresh_state = Some(RefreshState::Scheduled {
+                        refresh_rate,
+                        event_loop_token,
+                    });
+                }
+            }
+            Some(RefreshState::Ticking {
+                refresh_rate,
+                event_loop_token,
+                frame_start,
+                ..
+            }) => {
+                window_ref.refresh_state = Some(RefreshState::Ticking {
                     refresh_rate,
                     event_loop_token,
+                    frame_start,
+                    reschedule: true,
                 });
+            }
+            other => {
+                window_ref.refresh_state = other;
             }
         }
     }
 
     #[must_use]
-    fn start_refresh_loop(
+    fn arm_refresh_timer(
         &self,
         x_window: xproto::Window,
-        refresh_rate: Duration,
+        deadline: Option<Instant>,
     ) -> RegistrationToken {
+        let timer = match deadline {
+            Some(at) => calloop::timer::Timer::from_deadline(at),
+            None => calloop::timer::Timer::immediate(),
+        };
         self.loop_handle
-            .insert_source(calloop::timer::Timer::immediate(), {
+            .insert_source(timer, {
                 let this = self.this.clone();
-                move |mut instant, (), _| {
+                move |instant, (), _| {
                     let Some(client) = this.get_client() else {
                         return calloop::timer::TimeoutAction::Drop;
                     };
-                    let xcb_connection = {
+                    let (window, xcb_connection) = {
                         let mut state = client.0.borrow_mut();
                         let xcb_connection = state.xcb_connection.clone();
-                        if let Some(window) = state.windows.get_mut(&x_window) {
-                            let window = window.window.clone();
-                            drop(state);
-                            window.refresh(RequestFrameOptions {
-                                require_presentation: false,
-                                force_render: false,
-                                signal_at: PlatformFrameSignal::capture(|| instant),
-                                signal_source: FrameRequestSource::LocalSchedule,
-                            });
-                        }
-                        xcb_connection
+                        let window = state.windows.get_mut(&x_window).and_then(|window_ref| {
+                            match window_ref.refresh_state.take() {
+                                Some(RefreshState::Scheduled {
+                                    refresh_rate,
+                                    event_loop_token,
+                                }) => {
+                                    window_ref.refresh_state = Some(RefreshState::Ticking {
+                                        refresh_rate,
+                                        event_loop_token,
+                                        frame_start: instant,
+                                        reschedule: false,
+                                    });
+                                    Some(window_ref.window.clone())
+                                }
+                                other => {
+                                    window_ref.refresh_state = other;
+                                    None
+                                }
+                            }
+                        });
+                        (window, xcb_connection)
                     };
+                    if let Some(window) = window {
+                        window.refresh(RequestFrameOptions {
+                            require_presentation: false,
+                            force_render: false,
+                            signal_at: PlatformFrameSignal::capture(|| instant),
+                            signal_source: FrameRequestSource::LocalSchedule,
+                        });
+                    }
                     client.process_x11_events(&xcb_connection).log_err();
 
-                    // Take into account that some frames have been skipped
-                    let now = Instant::now();
-                    while instant < now {
-                        instant += refresh_rate;
+                    let mut state = client.0.borrow_mut();
+                    let Some(window_ref) = state.windows.get_mut(&x_window) else {
+                        return calloop::timer::TimeoutAction::Drop;
+                    };
+                    match window_ref.refresh_state.take() {
+                        Some(RefreshState::Ticking {
+                            refresh_rate,
+                            event_loop_token,
+                            frame_start,
+                            reschedule,
+                        }) => {
+                            if reschedule && window_ref.visibility().is_visible() {
+                                let next = next_tick_instant(
+                                    frame_start,
+                                    refresh_rate,
+                                    Instant::now(),
+                                );
+                                window_ref.refresh_state = Some(RefreshState::Scheduled {
+                                    refresh_rate,
+                                    event_loop_token,
+                                });
+                                calloop::timer::TimeoutAction::ToInstant(next)
+                            } else {
+                                window_ref.refresh_state = Some(RefreshState::Idle {
+                                    refresh_rate,
+                                    last_frame: Some(frame_start),
+                                    pending: reschedule,
+                                });
+                                calloop::timer::TimeoutAction::Drop
+                            }
+                        }
+                        other => {
+                            window_ref.refresh_state = other;
+                            calloop::timer::TimeoutAction::Drop
+                        }
                     }
-                    calloop::timer::TimeoutAction::ToInstant(instant)
                 }
             })
             .expect("Failed to initialize window refresh timer")
@@ -3217,5 +3377,26 @@ mod tests {
 
         // Assert pressing space while on the Czech layout still types a space.
         assert_eq!(key_event_state.key_get_utf8(space), " ");
+    }
+
+    #[test]
+    fn demand_driven_frame_pacing_schedules_immediately_after_idle_and_paces_bursts() {
+        let rate = Duration::from_millis(16);
+        let t0 = Instant::now();
+
+        assert_eq!(next_frame_deadline(None, rate, t0), None);
+        assert_eq!(next_frame_deadline(Some(t0), rate, t0 + rate), None);
+        assert_eq!(
+            next_frame_deadline(Some(t0), rate, t0 + Duration::from_millis(4)),
+            Some(t0 + rate),
+        );
+        assert_eq!(
+            next_tick_instant(t0, rate, t0 + Duration::from_millis(5)),
+            t0 + rate,
+        );
+        assert_eq!(
+            next_tick_instant(t0, rate, t0 + Duration::from_millis(35)),
+            t0 + rate * 3,
+        );
     }
 }
