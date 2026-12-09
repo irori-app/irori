@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Intrare de desktop · {program}",
   "library.folder.from_shortcut": "Comandă rapidă · {program}",
   "library.folder.none_found": "Nu s-au găsit jocuri în {folder}.",
+  "library.folder.unrecognized_roms_hint": "Imaginile de disc (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sunt comune mai multor console. Pune-le într-un dosar cu numele consolei (cum ar fi PS2 sau PS1) sau adaugă un singur fișier cu Adaugă joc.",
   "library.folder.found_one": "S-a găsit 1 joc în {folder}.",
   "library.folder.found_other": "Jocuri găsite în {folder}: {count}",
   "library.folder.select_all": "Selectează tot",

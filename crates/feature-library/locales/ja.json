@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "デスクトップエントリ · {program}",
   "library.folder.from_shortcut": "ショートカット · {program}",
   "library.folder.none_found": "{folder} にゲームは見つかりませんでした。",
+  "library.folder.unrecognized_roms_hint": "ディスクイメージ (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) は複数のコンソールで共通です。コンソール名のフォルダ (PS2 や PS1 など) に入れるか、「ゲームを追加」から単一ファイルを追加してください。",
   "library.folder.found_one": "{folder} に 1 本のゲームが見つかりました。",
   "library.folder.found_other": "{folder} に {count} 本のゲームが見つかりました。",
   "library.folder.select_all": "すべて選択",

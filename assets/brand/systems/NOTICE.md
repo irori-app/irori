@@ -43,3 +43,19 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `win3x.svg` | Windows 3.x | Wikimedia Commons (`File:Windows_logo_-_1992.svg`) | Public domain |
 | `win9x.svg` | Windows 9x | Original Irori vector mark | GPL-3.0-or-later |
 | `xbox.svg` | Xbox | Wikimedia Commons (`File:Xbox_Logo.svg`) | Public domain |
+| `32x.svg` | Sega 32X | Original Irori vector mark | GPL-3.0-or-later |
+| `3do.svg` | 3DO Interactive Multiplayer | Original Irori vector mark | GPL-3.0-or-later |
+| `atari2600.svg` | Atari 2600 | Original Irori vector mark | GPL-3.0-or-later |
+| `atari7800.svg` | Atari 7800 | Original Irori vector mark | GPL-3.0-or-later |
+| `cdi.svg` | Philips CD-i | Original Irori vector mark | GPL-3.0-or-later |
+| `coleco.svg` | ColecoVision | Original Irori vector mark | GPL-3.0-or-later |
+| `jaguar.svg` | Atari Jaguar | Original Irori vector mark | GPL-3.0-or-later |
+| `lynx.svg` | Atari Lynx | Original Irori vector mark | GPL-3.0-or-later |
+| `msx.svg` | MSX / MSX2 | Original Irori vector mark | GPL-3.0-or-later |
+| `neogeocd.svg` | Neo Geo CD | Original Irori vector mark | GPL-3.0-or-later |
+| `ngp.svg` | Neo Geo Pocket / Color | Original Irori vector mark | GPL-3.0-or-later |
+| `pcecd.svg` | PC Engine CD / TurboGrafx-CD | Original Irori vector mark | GPL-3.0-or-later |
+| `saturn.svg` | Sega Saturn | Original Irori vector mark | GPL-3.0-or-later |
+| `sg1000.svg` | Sega SG-1000 | Original Irori vector mark | GPL-3.0-or-later |
+| `virtualboy.svg` | Virtual Boy | Original Irori vector mark | GPL-3.0-or-later |
+| `wonderswan.svg` | WonderSwan / Color | Original Irori vector mark | GPL-3.0-or-later |

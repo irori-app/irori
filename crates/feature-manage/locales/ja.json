@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "{name} のサブスクライブを解除しました。",
   "manage.mod_store.workshop.unsubscribe_failed": "ワークショップ項目のサブスクライブを解除できませんでした",
   "manage.stores.blurb.psn": "読み取り専用のPlayStation 4 & 5ライブラリとプレイ時間記録。",
-  "manage.accounts.psn_notice": "非公式APIです。15分あたり300リクエストの制限があります。控えめな利用を推奨します。"
+  "manage.accounts.psn_notice": "非公式APIです。15分あたり300リクエストの制限があります。控えめな利用を推奨します。",
+  "manage.setup.folders.system_auto": "自動",
+  "manage.setup.folders.system_auto_detected": "自動 ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 件のファイルを認識できませんでした: このフォルダに対応するシステムがありません。",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} 件のファイルを認識できませんでした: このフォルダに対応するシステムがありません。",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 件のファイルを認識できませんでした: システムを判別できません。",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} 件のファイルを認識できませんでした: システムを判別できません。",
+  "manage.setup.folders.unrecognized_mixed": "{count} 件のファイルを認識できませんでした (フォルダ未対応: {no_folder}、システム不明: {ambiguous})。"
 }

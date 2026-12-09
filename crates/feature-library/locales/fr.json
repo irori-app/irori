@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Entrée de bureau · {program}",
   "library.folder.from_shortcut": "Raccourci · {program}",
   "library.folder.none_found": "Aucun jeu trouvé dans {folder}.",
+  "library.folder.unrecognized_roms_hint": "Les images de disque (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sont partagées entre plusieurs consoles. Placez-les dans un dossier portant le nom de la console (comme PS2 ou PS1), ou ajoutez un fichier seul avec Ajouter un jeu.",
   "library.folder.found_one": "1 jeu trouvé dans {folder}.",
   "library.folder.found_other": "{count} jeux trouvés dans {folder}.",
   "library.folder.select_all": "Tout sélectionner",

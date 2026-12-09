@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "桌面項目 · {program}",
   "library.folder.from_shortcut": "捷徑 · {program}",
   "library.folder.none_found": "在 {folder} 中找不到遊戲。",
+  "library.folder.unrecognized_roms_hint": "光碟映像 (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) 由多款主機共用。請將它們放進以主機命名的資料夾（例如 PS2 或 PS1），或透過「新增遊戲」加入單一檔案。",
   "library.folder.found_one": "在 {folder} 中找到 1 款遊戲。",
   "library.folder.found_other": "在 {folder} 中找到 {count} 款遊戲。",
   "library.folder.select_all": "全選",

@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Avslutade prenumerationen på {name}.",
   "manage.mod_store.workshop.unsubscribe_failed": "Kunde inte avsluta prenumerationen på Workshop-objektet",
   "manage.stores.blurb.psn": "Skrivskyddat PlayStation 4- och 5-bibliotek samt spårning av speltid.",
-  "manage.accounts.psn_notice": "Inofficiellt API. Begränsat till 300 förfrågningar/15 min. Sparsam användning rekommenderas."
+  "manage.accounts.psn_notice": "Inofficiellt API. Begränsat till 300 förfrågningar/15 min. Sparsam användning rekommenderas.",
+  "manage.setup.folders.system_auto": "Automatiskt",
+  "manage.setup.folders.system_auto_detected": "Automatiskt ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 fil kändes inte igen: inget system för den här mappen.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} filer kändes inte igen: inget system för den här mappen.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 fil kändes inte igen: kan inte avgöra vilket system.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} filer kändes inte igen: kan inte avgöra vilket system.",
+  "manage.setup.folders.unrecognized_mixed": "{count} filer kändes inte igen ({no_folder} utan mappsystem, {ambiguous} med okänt system)."
 }

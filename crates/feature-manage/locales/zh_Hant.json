@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "已取消訂閱 {name}。",
   "manage.mod_store.workshop.unsubscribe_failed": "無法取消訂閱工作坊項目",
   "manage.stores.blurb.psn": "唯讀 PlayStation 4 與 5 遊戲庫與遊玩時間記錄。",
-  "manage.accounts.psn_notice": "非官方 API。限制為每 15 分鐘 300 次請求。建議偶爾按需使用。"
+  "manage.accounts.psn_notice": "非官方 API。限制為每 15 分鐘 300 次請求。建議偶爾按需使用。",
+  "manage.setup.folders.system_auto": "自動",
+  "manage.setup.folders.system_auto_detected": "自動 ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 個檔案未能辨識: 此資料夾未對應到系統。",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} 個檔案未能辨識: 此資料夾未對應到系統。",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 個檔案未能辨識: 無法判斷所屬系統。",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} 個檔案未能辨識: 無法判斷所屬系統。",
+  "manage.setup.folders.unrecognized_mixed": "{count} 個檔案未能辨識 (資料夾未對應系統: {no_folder}，無法判斷系統: {ambiguous})。"
 }

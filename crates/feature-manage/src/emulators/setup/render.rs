@@ -13,8 +13,16 @@ impl Render for SetupGuide {
         let success = theme.success;
         let info = theme.info;
 
+        if self.language.changed() {
+            self.folder_selects.clear();
+        }
         let app = models(cx).settings.read(cx).app.clone();
         let folders = app.rom_folders.clone();
+        let report = crate::emulation_store(cx)
+            .map(|s| s.scan_report())
+            .unwrap_or_default();
+        let folder_rows_data = folders::collect_folder_rows(&app, &report);
+        let folder_rows = self.render_folder_rows(&folder_rows_data, window, cx);
         let counts = self.counts(cx);
         let games: usize = counts.values().sum();
         let choices = self.choices(cx);
@@ -402,45 +410,8 @@ impl Render for SetupGuide {
                                 ),
                         )
                     })
-                    .when(!folders.is_empty(), |d| {
-                        d.child(v_flex().gap_1p5().children(folders.iter().enumerate().map(
-                            |(ix, folder)| {
-                                let remove_path = folder.clone();
-                                h_flex()
-                                    .gap_2()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .rounded(radius)
-                                    .bg(bg)
-                                    .border_1()
-                                    .border_color(border)
-                                    .items_center()
-                                    .child(Icon::new(IconName::Folder).small().text_color(muted))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_xs()
-                                            .truncate()
-                                            .child(folder.clone()),
-                                    )
-                                    .child(
-                                        Button::new(ElementId::Name(
-                                            format!("setup-remove-folder-{ix}").into(),
-                                        ))
-                                        .xsmall()
-                                        .ghost()
-                                        .icon(IconName::X)
-                                        .tooltip(t("manage.setup.folders.remove"))
-                                        .disabled(self.scanning)
-                                        .on_click(
-                                            cx.listener(move |this, _, window, cx| {
-                                                this.remove_folder(remove_path.clone(), window, cx);
-                                            }),
-                                        ),
-                                    )
-                            },
-                        )))
+                    .when(!folder_rows.is_empty(), |d| {
+                        d.child(v_flex().gap_1p5().children(folder_rows))
                     })
                     .child(
                         h_flex()

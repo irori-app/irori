@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Підписку на {name} скасовано.",
   "manage.mod_store.workshop.unsubscribe_failed": "Не вдалося відписатися від елемента майстерні",
   "manage.stores.blurb.psn": "Бібліотека PlayStation 4 та 5 лише для читання й облік часу гри.",
-  "manage.accounts.psn_notice": "Неофіційний API. Обмеження: 300 запитів за 15 хв. Рекомендовано помірне використання."
+  "manage.accounts.psn_notice": "Неофіційний API. Обмеження: 300 запитів за 15 хв. Рекомендовано помірне використання.",
+  "manage.setup.folders.system_auto": "Авто",
+  "manage.setup.folders.system_auto_detected": "Авто ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 файл не розпізнано: для цієї теки не визначено систему.",
+  "manage.setup.folders.unrecognized_no_folder_other": "Не розпізнано файлів: {count} (для цієї теки не визначено систему).",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 файл не розпізнано: не вдалося визначити систему.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "Не розпізнано файлів: {count} (не вдалося визначити систему).",
+  "manage.setup.folders.unrecognized_mixed": "Не розпізнано файлів: {count} (без системи теки: {no_folder}, систему не визначено: {ambiguous})."
 }

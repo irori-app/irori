@@ -512,8 +512,48 @@ impl Backend {
 
     /// Stop scanning a ROM folder; its games leave the library. Files stay.
     pub async fn remove_rom_folder(&self, folder: &str) -> Result<()> {
-        self.settings
-            .update_app(|s| s.rom_folders.retain(|f| f != folder));
+        let removed = irori_core::paths::expand_home(folder);
+        self.settings.update_app(|s| {
+            s.rom_folders.retain(|f| f != folder);
+            let remaining: Vec<PathBuf> = s
+                .rom_folders
+                .iter()
+                .map(|f| irori_core::paths::expand_home(f))
+                .collect();
+            s.rom_folder_systems.retain(|path, _| {
+                let p = irori_core::paths::expand_home(path);
+                !p.starts_with(&removed) || remaining.iter().any(|r| p.starts_with(r))
+            });
+        });
+        self.refresh_store(irori_core::Runner::Emulation, false)
+            .await
+    }
+
+    /// Override the detected console system for a ROM folder (or subfolder),
+    /// or clear the override (`None`) to return to automatic detection, then
+    /// rescan the ROM library.
+    pub async fn set_rom_folder_system(
+        &self,
+        folder: PathBuf,
+        system: Option<String>,
+    ) -> Result<()> {
+        if let Some(id) = system.as_deref() {
+            anyhow::ensure!(
+                irori_engines::systems::get(id).is_some(),
+                "Irori does not know the system {id}"
+            );
+        }
+        let key = folder.display().to_string();
+        let expanded = irori_core::paths::expand_home(&key);
+        self.settings.update_app(|s| {
+            // Remove any equivalent entry (for example unexpanded `~/...`) so
+            // there is only one override per folder.
+            s.rom_folder_systems
+                .retain(|k, _| k != &key && irori_core::paths::expand_home(k) != expanded);
+            if let Some(id) = system {
+                s.rom_folder_systems.insert(key, id);
+            }
+        });
         self.refresh_store(irori_core::Runner::Emulation, false)
             .await
     }

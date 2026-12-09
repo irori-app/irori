@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Položka plochy · {program}",
   "library.folder.from_shortcut": "Zástupce · {program}",
   "library.folder.none_found": "Ve složce {folder} nebyly nalezeny žádné hry.",
+  "library.folder.unrecognized_roms_hint": "Obrazy disků (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sdílí více konzolí. Vložte je do složky pojmenované podle konzole (například PS2 nebo PS1), nebo přidejte jednotlivý soubor pomocí Přidat hru.",
   "library.folder.found_one": "Ve složce {folder} byla nalezena 1 hra.",
   "library.folder.found_other": "Nalezené hry ve složce {folder}: {count}",
   "library.folder.select_all": "Vybrat vše",

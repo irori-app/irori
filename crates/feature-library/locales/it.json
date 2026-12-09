@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Voce desktop · {program}",
   "library.folder.from_shortcut": "Collegamento · {program}",
   "library.folder.none_found": "Nessun gioco trovato in {folder}.",
+  "library.folder.unrecognized_roms_hint": "Le immagini disco (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) sono condivise tra più console. Mettile in una cartella con il nome della console (come PS2 o PS1) oppure aggiungi un singolo file con Aggiungi gioco.",
   "library.folder.found_one": "1 gioco trovato in {folder}.",
   "library.folder.found_other": "{count} giochi trovati in {folder}.",
   "library.folder.select_all": "Seleziona tutto",

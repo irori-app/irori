@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Skrivbordspost · {program}",
   "library.folder.from_shortcut": "Genväg · {program}",
   "library.folder.none_found": "Inga spel hittades i {folder}.",
+  "library.folder.unrecognized_roms_hint": "Skivavbilder (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) delas mellan flera konsoler. Lägg dem i en mapp uppkallad efter konsolen (till exempel PS2 eller PS1), eller lägg till en enskild fil med Lägg till spel.",
   "library.folder.found_one": "1 spel hittades i {folder}.",
   "library.folder.found_other": "{count} spel hittades i {folder}.",
   "library.folder.select_all": "Markera alla",

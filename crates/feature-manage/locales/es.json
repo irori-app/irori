@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Suscripción cancelada: {name}.",
   "manage.mod_store.workshop.unsubscribe_failed": "No se pudo cancelar la suscripción al elemento de Workshop",
   "manage.stores.blurb.psn": "Biblioteca de PlayStation 4 y 5 de solo lectura y seguimiento del tiempo de juego.",
-  "manage.accounts.psn_notice": "API no oficial. Límite de 300 solicitudes/15 min. Se recomienda uso ocasional."
+  "manage.accounts.psn_notice": "API no oficial. Límite de 300 solicitudes/15 min. Se recomienda uso ocasional.",
+  "manage.setup.folders.system_auto": "Automático",
+  "manage.setup.folders.system_auto_detected": "Automático ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 archivo no reconocido: no hay sistema para esta carpeta.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} archivos no reconocidos: no hay sistema para esta carpeta.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 archivo no reconocido: no se pudo determinar el sistema.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} archivos no reconocidos: no se pudo determinar el sistema.",
+  "manage.setup.folders.unrecognized_mixed": "{count} archivos no reconocidos ({no_folder} sin sistema de carpeta, {ambiguous} con sistema indeterminado)."
 }

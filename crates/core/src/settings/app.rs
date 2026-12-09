@@ -189,6 +189,15 @@ pub struct AppSettings {
     /// Folders scanned for console and retro games.
     #[serde(rename = "iroriRomFolders", alias = "emberRomFolders")]
     pub rom_folders: Vec<String>,
+    /// Optional per-folder system overrides (`"/path/to/folder"` -> `"ps2"`),
+    /// overriding automatic folder-name resolution for that folder and its
+    /// subfolders.
+    #[serde(
+        rename = "iroriRomFolderSystems",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub rom_folder_systems: BTreeMap<String, String>,
     /// Where the user keeps shared BIOS files ("" = not chosen).
     #[serde(rename = "iroriBiosFolder", alias = "emberBiosFolder")]
     pub bios_folder: String,
@@ -427,6 +436,7 @@ impl Default for AppSettings {
             compat_tools_path: String::new(),
             system_engines: BTreeMap::new(),
             rom_folders: Vec::new(),
+            rom_folder_systems: BTreeMap::new(),
             bios_folder: String::new(),
             system_bios_folders: BTreeMap::new(),
             third_party_launchers: false,

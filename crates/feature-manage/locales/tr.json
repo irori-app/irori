@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "{name} aboneliğinden çıkıldı.",
   "manage.mod_store.workshop.unsubscribe_failed": "Atölye öğesi aboneliğinden çıkılamadı",
   "manage.stores.blurb.psn": "Salt okunur PlayStation 4 ve 5 kütüphanesi ve oynama süresi takibi.",
-  "manage.accounts.psn_notice": "Resmi olmayan API. 15 dakikada 300 istek sınırı vardır. Aralıklı kullanım önerilir."
+  "manage.accounts.psn_notice": "Resmi olmayan API. 15 dakikada 300 istek sınırı vardır. Aralıklı kullanım önerilir.",
+  "manage.setup.folders.system_auto": "Otomatik",
+  "manage.setup.folders.system_auto_detected": "Otomatik ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 dosya tanınmadı: bu klasör için sistem belirlenemedi.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} dosya tanınmadı: bu klasör için sistem belirlenemedi.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 dosya tanınmadı: hangi sisteme ait olduğu belirlenemedi.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} dosya tanınmadı: hangi sisteme ait olduğu belirlenemedi.",
+  "manage.setup.folders.unrecognized_mixed": "{count} dosya tanınmadı ({no_folder} klasör sistemi olmadan, {ambiguous} belirsiz sistemle)."
 }

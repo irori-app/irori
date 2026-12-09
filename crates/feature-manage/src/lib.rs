@@ -104,6 +104,24 @@ pub(crate) const DOWNLOADS_CONTEXT: &str = "Downloads";
 struct KeysBound;
 impl gpui_kit::Global for KeysBound {}
 
+struct EmulationHandle(std::sync::Arc<irori_emulation::EmulationStore>);
+impl gpui_kit::Global for EmulationHandle {}
+
+/// Register the emulation store so management screens can read the latest
+/// per-folder scan diagnostics without blocking the UI thread.
+pub fn install_emulation_store(
+    store: std::sync::Arc<irori_emulation::EmulationStore>,
+    cx: &mut gpui_kit::App,
+) {
+    cx.set_global(EmulationHandle(store));
+}
+
+pub(crate) fn emulation_store(
+    cx: &gpui_kit::App,
+) -> Option<std::sync::Arc<irori_emulation::EmulationStore>> {
+    cx.try_global::<EmulationHandle>().map(|h| h.0.clone())
+}
+
 /// Register this crate's translations (`manage.` keys) and key bindings.
 /// Idempotent; the views also call it on construction.
 pub fn init(cx: &mut gpui_kit::App) {

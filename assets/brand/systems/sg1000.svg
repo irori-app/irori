@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+  <path d="M5 3h14a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 19 21H5a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 5 3zm.5 2v14h13V5h-13z"/>
+  <rect x="7" y="7" width="10" height="5" rx="0.75"/>
+  <rect x="7" y="14" width="10" height="1.5"/>
+  <rect x="7" y="16.5" width="10" height="1.5"/>
+</svg>

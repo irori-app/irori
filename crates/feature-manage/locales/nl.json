@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Afgemeld voor {name}.",
   "manage.mod_store.workshop.unsubscribe_failed": "Kon niet afmelden voor Workshop-item",
   "manage.stores.blurb.psn": "Alleen-lezen PlayStation 4- en 5-bibliotheek en speeltijdtracking.",
-  "manage.accounts.psn_notice": "Onofficiële API. Beperkt tot 300 verzoeken/15 min. Incidenteel gebruik aanbevolen."
+  "manage.accounts.psn_notice": "Onofficiële API. Beperkt tot 300 verzoeken/15 min. Incidenteel gebruik aanbevolen.",
+  "manage.setup.folders.system_auto": "Automatisch",
+  "manage.setup.folders.system_auto_detected": "Automatisch ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 bestand niet herkend: geen systeem voor deze map.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} bestanden niet herkend: geen systeem voor deze map.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 bestand niet herkend: systeem kan niet worden bepaald.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} bestanden niet herkend: systeem kan niet worden bepaald.",
+  "manage.setup.folders.unrecognized_mixed": "{count} bestanden niet herkend ({no_folder} zonder mapsysteem, {ambiguous} met onbekend systeem)."
 }

@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "已取消订阅 {name}。",
   "manage.mod_store.workshop.unsubscribe_failed": "无法取消订阅创意工坊项目",
   "manage.stores.blurb.psn": "只读 PlayStation 4 与 5 游戏库及游玩时长记录。",
-  "manage.accounts.psn_notice": "非官方 API。限制为每 15 分钟 300 次请求。建议按需偶尔使用。"
+  "manage.accounts.psn_notice": "非官方 API。限制为每 15 分钟 300 次请求。建议按需偶尔使用。",
+  "manage.setup.folders.system_auto": "自动",
+  "manage.setup.folders.system_auto_detected": "自动 ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 个文件未能识别: 此文件夹未匹配到系统。",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} 个文件未能识别: 此文件夹未匹配到系统。",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 个文件未能识别: 无法判断所属系统。",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} 个文件未能识别: 无法判断所属系统。",
+  "manage.setup.folders.unrecognized_mixed": "{count} 个文件未能识别 (文件夹未匹配系统: {no_folder}，无法判断系统: {ambiguous})。"
 }

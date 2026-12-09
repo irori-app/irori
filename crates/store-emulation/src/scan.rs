@@ -11,6 +11,12 @@
 //! modification time, so a rescan of a 10,000-file library only lists
 //! folders. Nothing here touches the network.
 
+mod report;
+#[cfg(test)]
+mod tests;
+
+pub use report::{FolderScanSummary, UnrecognizedReason};
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -57,8 +63,10 @@ pub struct RomEntry {
 /// (1: disc images by their marker files; 2: Dreamcast, PS Vita and Switch,
 /// and the tracks a `.gdi` lists; 3: DOOM's WADs aren't Wii games; 4: DOOM
 /// standalone IWADs; 5: local eXo collections; 6: require `.iso.gz` for PS2
-/// and exclude `.tar.*` compound archives).
-pub const DETECTION_RULES: u32 = 6;
+/// and exclude `.tar.*` compound archives; 7: Redump/No-Intro folder
+/// matching, RVZ/WIA headers, CHD content sniffing, Genesis `.bin`, zipped
+/// single ROMs, new CD/cartridge systems, and per-folder overrides).
+pub const DETECTION_RULES: u32 = 7;
 
 /// What a file was detected as last time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +78,14 @@ pub struct Seen {
     /// version).
     #[serde(default)]
     pub rules: u32,
+    /// The effective folder hint (`systems::by_folder` or per-folder override)
+    /// active when this file was last evaluated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// Why a game-like file was unrecognized last time, so cached rescans keep
+    /// accurate per-folder diagnostics without reopening files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<UnrecognizedReason>,
 }
 
 pub type ScanCache = HashMap<PathBuf, Seen>;
@@ -80,6 +96,9 @@ pub struct Scanned {
     pub cache: ScanCache,
     /// Game-like files no system claims.
     pub unrecognized: usize,
+    /// Per-folder summary for configured roots and any subfolder with
+    /// unrecognized files or an explicit override.
+    pub folders: Vec<FolderScanSummary>,
 }
 
 /// A stable id for the game at `source` (its first disc or folder).
@@ -91,35 +110,107 @@ pub fn app_name_of(system: &str, source: &Path) -> String {
     hex::encode(&h.finalize()[..8])
 }
 
-/// Scan `roots`, reusing `previous` detections. Playlists of multi-disc
-/// games are written into `playlists`. `progress` is called with the number
-/// of games found so far.
+/// Scan `roots`, reusing `previous` detections and applying any per-folder
+/// `overrides` (`folder_path -> system_id`). Playlists of multi-disc games
+/// are written into `playlists`. `progress` is called with the number of games
+/// found so far.
 pub fn scan(
     roots: &[PathBuf],
+    overrides: &HashMap<PathBuf, String>,
     previous: &ScanCache,
     playlists: &Path,
     progress: &dyn Fn(usize),
 ) -> Scanned {
     let mut out = Scanned::default();
+    let mut folder_reports: BTreeMap<PathBuf, FolderScanSummary> = BTreeMap::new();
     for root in roots {
+        let before_entries = out.entries.len();
         if crate::exo::is_exo_root(root) {
             out.entries.extend(crate::exo::scan_root(root, root));
+            folder_reports.insert(
+                root.clone(),
+                FolderScanSummary {
+                    path: root.clone(),
+                    root: root.clone(),
+                    resolved_system: None,
+                    overridden: false,
+                    games: out.entries.len().saturating_sub(before_entries),
+                    unrecognized_no_folder_system: 0,
+                    unrecognized_ambiguous: 0,
+                },
+            );
             progress(out.entries.len());
             continue;
         }
-        let hint = root
-            .file_name()
-            .and_then(|n| systems::by_folder(&n.to_string_lossy()));
-        let mut stack = vec![(root.clone(), hint, 0usize)];
-        while let Some((dir, hint, depth)) = stack.pop() {
+        let (hint, overridden) = resolve_dir_hint(root, None, overrides);
+        folder_reports.insert(
+            root.clone(),
+            FolderScanSummary {
+                path: root.clone(),
+                root: root.clone(),
+                resolved_system: hint.map(|s| s.id.clone()),
+                overridden,
+                games: 0,
+                unrecognized_no_folder_system: 0,
+                unrecognized_ambiguous: 0,
+            },
+        );
+        let mut stack = vec![(root.clone(), hint, overridden, 0usize)];
+        while let Some((dir, hint, dir_overridden, depth)) = stack.pop() {
             scan_dir(
-                &dir, root, hint, depth, previous, playlists, &mut out, &mut stack,
+                &dir,
+                root,
+                hint,
+                dir_overridden,
+                depth,
+                overrides,
+                previous,
+                playlists,
+                &mut out,
+                &mut folder_reports,
+                &mut stack,
             );
             progress(out.entries.len());
         }
+        if let Some(root_summary) = folder_reports.get_mut(root) {
+            root_summary.games = out.entries.len().saturating_sub(before_entries);
+        }
     }
     out.entries.sort_by_key(|e| e.title.to_lowercase());
+    // Emit configured roots in user order, followed by any subfolders under
+    // each root that have unrecognized files or an explicit user override.
+    let mut emitted = HashSet::new();
+    for root in roots {
+        if let Some(summary) = folder_reports.get(root)
+            && emitted.insert(summary.path.clone())
+        {
+            out.folders.push(summary.clone());
+        }
+        for summary in folder_reports.values() {
+            if summary.root == *root
+                && summary.path != *root
+                && (summary.unrecognized() > 0 || summary.overridden)
+                && emitted.insert(summary.path.clone())
+            {
+                out.folders.push(summary.clone());
+            }
+        }
+    }
     out
+}
+
+fn resolve_dir_hint(
+    dir: &Path,
+    parent_hint: Option<&'static System>,
+    overrides: &HashMap<PathBuf, String>,
+) -> (Option<&'static System>, bool) {
+    if let Some(sys) = overrides.get(dir).and_then(|id| systems::get(id.as_str())) {
+        return (Some(sys), true);
+    }
+    let named = dir
+        .file_name()
+        .and_then(|n| systems::by_folder(&n.to_string_lossy()));
+    (named.or(parent_hint), false)
 }
 
 struct Candidate {
@@ -135,15 +226,31 @@ fn scan_dir(
     dir: &Path,
     root: &Path,
     hint: Option<&'static System>,
+    dir_overridden: bool,
     depth: usize,
+    overrides: &HashMap<PathBuf, String>,
     previous: &ScanCache,
     playlists: &Path,
     out: &mut Scanned,
-    stack: &mut Vec<(PathBuf, Option<&'static System>, usize)>,
+    folder_reports: &mut BTreeMap<PathBuf, FolderScanSummary>,
+    stack: &mut Vec<(PathBuf, Option<&'static System>, bool, usize)>,
 ) {
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
     };
+    if dir_overridden {
+        folder_reports
+            .entry(dir.to_path_buf())
+            .or_insert_with(|| FolderScanSummary {
+                path: dir.to_path_buf(),
+                root: root.to_path_buf(),
+                resolved_system: hint.map(|s| s.id.clone()),
+                overridden: true,
+                games: 0,
+                unrecognized_no_folder_system: 0,
+                unrecognized_ambiguous: 0,
+            });
+    }
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     for entry in read.flatten() {
@@ -177,7 +284,17 @@ fn scan_dir(
         if !system.disc_files.is_empty() {
             files.retain(|(path, _, _)| system.takes_disc_image(path));
             if !files.is_empty() {
-                scan_files(files, root, hint, previous, playlists, out);
+                scan_files(
+                    files,
+                    dir,
+                    root,
+                    hint,
+                    dir_overridden,
+                    previous,
+                    playlists,
+                    out,
+                    folder_reports,
+                );
             }
             return;
         }
@@ -223,14 +340,22 @@ fn scan_dir(
             None => rest.push(sub),
         }
     }
-    scan_files(files, root, hint, previous, playlists, out);
+    scan_files(
+        files,
+        dir,
+        root,
+        hint,
+        dir_overridden,
+        previous,
+        playlists,
+        out,
+        folder_reports,
+    );
 
     if depth < MAX_DEPTH {
         for sub in rest.into_iter().rev() {
-            let named = sub
-                .file_name()
-                .and_then(|n| systems::by_folder(&n.to_string_lossy()));
-            stack.push((sub, named.or(hint), depth + 1));
+            let (sub_hint, sub_overridden) = resolve_dir_hint(&sub, hint, overrides);
+            stack.push((sub, sub_hint, sub_overridden, depth + 1));
         }
     }
 }
@@ -245,13 +370,17 @@ fn marked_disc_folder(folder: &Path) -> Option<&'static System> {
 }
 
 /// The games among the files of one folder.
+#[allow(clippy::too_many_arguments)] // single internal caller from scan_dir
 fn scan_files(
     files: Vec<(PathBuf, u64, u64)>,
+    dir: &Path,
     root: &Path,
     hint: Option<&'static System>,
+    dir_overridden: bool,
     previous: &ScanCache,
     playlists: &Path,
     out: &mut Scanned,
+    folder_reports: &mut BTreeMap<PathBuf, FolderScanSummary>,
 ) {
     // Files a cue sheet or playlist lists are not games of their own.
     let mut owned: HashSet<PathBuf> = HashSet::new();
@@ -264,18 +393,39 @@ fn scan_files(
         }
     }
 
+    let hint_id = hint.map(|s| s.id.as_str());
     let mut candidates = Vec::new();
     for (path, size, mtime) in files {
         if owned.contains(&path) {
             continue;
         }
-        let system = match previous.get(&path) {
+        let (system, reason) = match previous.get(&path) {
             Some(seen)
-                if seen.size == size && seen.mtime == mtime && seen.rules == DETECTION_RULES =>
+                if seen.size == size
+                    && seen.mtime == mtime
+                    && seen.rules == DETECTION_RULES
+                    && seen.hint.as_deref() == hint_id =>
             {
-                seen.system.as_deref().and_then(systems::get)
+                let sys = seen.system.as_deref().and_then(systems::get);
+                let reason = if sys.is_none() && is_game_like(&path) {
+                    Some(
+                        seen.reason
+                            .unwrap_or_else(|| classify_unrecognized(&path, hint)),
+                    )
+                } else {
+                    None
+                };
+                (sys, reason)
             }
-            _ => systems::detect(&path, hint),
+            _ => {
+                let sys = systems::detect(&path, hint);
+                let reason = if sys.is_none() && is_game_like(&path) {
+                    Some(classify_unrecognized(&path, hint))
+                } else {
+                    None
+                };
+                (sys, reason)
+            }
         };
         out.cache.insert(
             path.clone(),
@@ -284,11 +434,26 @@ fn scan_files(
                 mtime,
                 system: system.map(|s| s.id.clone()),
                 rules: DETECTION_RULES,
+                hint: hint_id.map(str::to_string),
+                reason,
             },
         );
         let Some(system) = system else {
-            if is_game_like(&path) {
+            if let Some(reason) = reason {
                 out.unrecognized += 1;
+                let summary =
+                    folder_reports
+                        .entry(dir.to_path_buf())
+                        .or_insert_with(|| FolderScanSummary {
+                            path: dir.to_path_buf(),
+                            root: root.to_path_buf(),
+                            resolved_system: hint.map(|s| s.id.clone()),
+                            overridden: dir_overridden,
+                            games: 0,
+                            unrecognized_no_folder_system: 0,
+                            unrecognized_ambiguous: 0,
+                        });
+                summary.record_unrecognized(reason);
             }
             continue;
         };
@@ -306,6 +471,13 @@ fn scan_files(
             path,
             size,
         });
+    }
+
+    if dir != root
+        && !candidates.is_empty()
+        && let Some(s) = folder_reports.get_mut(dir)
+    {
+        s.games += candidates.len();
     }
 
     // Group the discs of one game.
@@ -383,8 +555,37 @@ fn extension(path: &Path) -> Option<String> {
 fn is_game_like(path: &Path) -> bool {
     matches!(
         extension(path).as_deref(),
-        Some("zip" | "7z" | "iso" | "bin" | "rom" | "img" | "chd" | "cue")
+        Some(
+            "zip"
+                | "7z"
+                | "iso"
+                | "bin"
+                | "rom"
+                | "img"
+                | "chd"
+                | "cue"
+                | "rvz"
+                | "wia"
+                | "gcz"
+                | "wbfs"
+                | "cso"
+                | "pbp"
+                | "gdi"
+                | "cdi"
+        )
     )
+}
+
+fn classify_unrecognized(path: &Path, hint: Option<&'static System>) -> UnrecognizedReason {
+    if hint.is_some() {
+        return UnrecognizedReason::AmbiguousSystem;
+    }
+    match extension(path).as_deref() {
+        Some("iso" | "bin" | "img" | "chd" | "rvz" | "wia" | "gcz" | "cso" | "pbp" | "rom") => {
+            UnrecognizedReason::AmbiguousSystem
+        }
+        _ => UnrecognizedReason::NoFolderSystem,
+    }
 }
 
 fn is_dos_program(path: &Path) -> bool {
@@ -637,412 +838,4 @@ fn write_playlist(dir: &Path, app_name: &str, discs: &[PathBuf]) -> Option<PathB
         irori_core::json_store::write_bytes(&path, text.as_bytes()).ok()?;
     }
     Some(path)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn touch(path: &Path, bytes: &[u8]) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, bytes).unwrap();
-    }
-
-    #[test]
-    fn scans_dreamcast_vita_and_switch_games() {
-        use irori_engines::sfo;
-        let dir = tempfile::tempdir().unwrap();
-        let roms = dir.path().join("roms");
-        // A GD-ROM dump: the `.gdi` owns its tracks, quoted names included.
-        let gdi = "3\n1 0 4 2352 track01.bin 0\n2 756 0 2352 \"track 02.raw\" 0\n\
-                   3 45000 4 2352 track03.bin 0\n";
-        touch(
-            &roms.join("dreamcast/Shenmue (USA)/Shenmue (USA).gdi"),
-            gdi.as_bytes(),
-        );
-        for track in ["track01.bin", "track 02.raw", "track03.bin"] {
-            touch(&roms.join("dreamcast/Shenmue (USA)").join(track), b"x");
-        }
-        touch(&roms.join("Sega Dreamcast/Ikaruga (Japan).cdi"), b"x");
-        // Vita3K's own app folder: each game is its title id's folder.
-        touch(&roms.join("ux0/app/PCSE00000/eboot.bin"), b"x");
-        touch(
-            &roms.join("ux0/app/PCSE00000/sce_sys/param.sfo"),
-            &sfo::build(&[("TITLE", "Gravity Rush"), ("TITLE_ID", "PCSE00000")]),
-        );
-        touch(&roms.join("switch/Some Game [0100000000010000].nsp"), b"x");
-        touch(&roms.join("loose/Other Game.xci"), b"x");
-
-        let found = scan(
-            std::slice::from_ref(&roms),
-            &ScanCache::new(),
-            &dir.path().join("playlists"),
-            &|_| {},
-        );
-        let mut got: Vec<(&str, &str, String)> = found
-            .entries
-            .iter()
-            .map(|e| {
-                let file = e.path.file_name().unwrap().to_string_lossy().into_owned();
-                (e.system.as_str(), e.title.as_str(), file)
-            })
-            .collect();
-        got.sort();
-        assert_eq!(
-            got,
-            [
-                ("dreamcast", "Ikaruga", "Ikaruga (Japan).cdi".to_string()),
-                ("dreamcast", "Shenmue", "Shenmue (USA).gdi".to_string()),
-                ("psvita", "Gravity Rush", "eboot.bin".to_string()),
-                ("switch", "Other Game", "Other Game.xci".to_string()),
-                (
-                    "switch",
-                    "Some Game",
-                    "Some Game [0100000000010000].nsp".to_string()
-                ),
-            ]
-        );
-        assert_eq!(found.unrecognized, 0);
-    }
-
-    #[test]
-    fn scans_systems_discs_and_folder_games() {
-        let dir = tempfile::tempdir().unwrap();
-        let roms = dir.path().join("roms");
-        touch(&roms.join("SNES/Chrono Trigger (USA).sfc"), b"x");
-        touch(&roms.join("SNES/notes.txt"), b"x");
-        touch(&roms.join("loose/Metroid Fusion (USA).gba"), b"x");
-        // A disc game with its tracks, and a two-disc game.
-        touch(
-            &roms.join("PS1/Vagrant Story (USA).cue"),
-            b"FILE \"Vagrant Story (USA).bin\" BINARY\n",
-        );
-        touch(&roms.join("PS1/Vagrant Story (USA).bin"), b"x");
-        touch(&roms.join("PS1/Final Fantasy VII (USA) (Disc 1).chd"), b"x");
-        touch(&roms.join("PS1/Final Fantasy VII (USA) (Disc 2).chd"), b"x");
-        // DOS folders and a ScummVM folder.
-        touch(&roms.join("DOS/Commander Keen/KEEN1.EXE"), b"MZ");
-        touch(&roms.join("DOS/Commander Keen/SETUP.EXE"), b"MZ");
-        touch(&roms.join("ScummVM/Monkey Island/MONKEY.000"), b"x");
-        touch(
-            &roms.join("PS3/Demon's Souls/PS3_GAME/USRDIR/EBOOT.BIN"),
-            b"x",
-        );
-        touch(&roms.join("PS3/Empty Folder/readme.txt"), b"x");
-        // PS5 dumps are named by title id; `param.json` names the game.
-        touch(&roms.join("PS5/PPSA00000/eboot.bin"), b"\x7fELF");
-        touch(
-            &roms.join("PS5/PPSA00000/sce_sys/param.json"),
-            br#"{"localizedParameters": {"en-US": {"titleName": "Zone of Test"}}}"#,
-        );
-        touch(&roms.join("MAME/pacman.zip"), b"PK");
-        touch(&roms.join("PS1/unknown.zip"), b"PK");
-        touch(&roms.join("other/mystery.iso"), &[0u8; 64]);
-
-        let playlists = dir.path().join("playlists");
-        let found = scan(
-            std::slice::from_ref(&roms),
-            &ScanCache::new(),
-            &playlists,
-            &|_| {},
-        );
-        let titles: Vec<(&str, &str)> = found
-            .entries
-            .iter()
-            .map(|e| (e.system.as_str(), e.title.as_str()))
-            .collect();
-        assert_eq!(
-            titles,
-            [
-                ("snes", "Chrono Trigger"),
-                ("dos", "Commander Keen"),
-                ("ps3", "Demon's Souls"),
-                ("psx", "Final Fantasy VII"),
-                ("gba", "Metroid Fusion"),
-                ("scummvm", "Monkey Island"),
-                ("arcade", "pacman"),
-                ("psx", "unknown"),
-                ("psx", "Vagrant Story"),
-                ("ps5", "Zone of Test"),
-            ]
-        );
-        let ff7 = &found.entries[3];
-        assert_eq!(ff7.discs.len(), 2);
-        assert_eq!(ff7.path.extension().unwrap(), "m3u");
-        let playlist = std::fs::read_to_string(&ff7.path).unwrap();
-        assert!(playlist.contains("(Disc 1).chd\n") && playlist.contains("(Disc 2).chd\n"));
-        assert!(found.entries[1].path.ends_with("KEEN1.EXE"));
-        assert_eq!(found.entries[0].tags, ["USA"]);
-        assert_eq!(found.unrecognized, 1);
-
-        // A rescan reuses detections and keeps ids stable.
-        let again = scan(&[roms], &found.cache, &playlists, &|_| {});
-        let ids = |s: &Scanned| {
-            s.entries
-                .iter()
-                .map(|e| e.app_name.clone())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ids(&again), ids(&found));
-    }
-
-    #[test]
-    fn names_playstation_folder_games_from_param_sfo() {
-        use irori_engines::sfo;
-        let dir = tempfile::tempdir().unwrap();
-        let roms = dir.path().join("roms");
-        // A disc dump named by its serial, its title in `PS3_GAME`.
-        touch(&roms.join("PS3/BLUS30443/PS3_GAME/USRDIR/EBOOT.BIN"), b"x");
-        touch(
-            &roms.join("PS3/BLUS30443/PS3_GAME/PARAM.SFO"),
-            &sfo::build(&[("TITLE", "Demon's Souls™"), ("TITLE_ID", "BLUS30443")]),
-        );
-        // A folder named like the game keeps its name for thumbnails.
-        touch(&roms.join("PS3/Flower (USA)/USRDIR/EBOOT.BIN"), b"x");
-        touch(
-            &roms.join("PS3/Flower (USA)/PARAM.SFO"),
-            &sfo::build(&[("TITLE", "Flower")]),
-        );
-        // A game one folder deeper than usual.
-        touch(
-            &roms.join("PS3/Collection/BCES00001/PS3_GAME/USRDIR/EBOOT.BIN"),
-            b"x",
-        );
-        touch(
-            &roms.join("PS3/Collection/BCES00001/PS3_GAME/PARAM.SFO"),
-            &sfo::build(&[("TITLE", "Nested\nGame")]),
-        );
-        // A `PS3_GAME` folder on its own without a title file: nothing
-        // better than its own name, never the system's folder.
-        touch(&roms.join("PS3/PS3_GAME/USRDIR/EBOOT.BIN"), b"x");
-        touch(&roms.join("PS4/CUSA00572/eboot.bin"), b"x");
-        touch(
-            &roms.join("PS4/CUSA00572/sce_sys/param.sfo"),
-            &sfo::build(&[("TITLE", "Sample Quest")]),
-        );
-        // A damaged file leaves the folder's name.
-        touch(&roms.join("PS4/CUSA00001/eboot.bin"), b"x");
-        touch(&roms.join("PS4/CUSA00001/sce_sys/param.sfo"), b"\0PSF");
-
-        let playlists = dir.path().join("playlists");
-        let found = scan(
-            std::slice::from_ref(&roms),
-            &ScanCache::new(),
-            &playlists,
-            &|_| {},
-        );
-        let got: Vec<(&str, &str, &str)> = found
-            .entries
-            .iter()
-            .map(|e| (e.system.as_str(), e.title.as_str(), e.stem.as_str()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("ps4", "CUSA00001", "CUSA00001"),
-                ("ps3", "Demon's Souls", "Demon's Souls"),
-                ("ps3", "Flower", "Flower (USA)"),
-                ("ps3", "Nested Game", "Nested Game"),
-                ("ps3", "PS3 GAME", "PS3_GAME"),
-                ("ps4", "Sample Quest", "Sample Quest"),
-            ]
-        );
-        let flower = &found.entries[2];
-        assert_eq!(flower.tags, ["USA"]);
-        let nested = &found.entries[3];
-        assert!(nested.path.ends_with("BCES00001/PS3_GAME/USRDIR/EBOOT.BIN"));
-
-        // A game already in the library takes its title on the next scan,
-        // under the same id.
-        let before = found.entries[0].app_name.clone();
-        touch(
-            &roms.join("PS4/CUSA00001/sce_sys/param.sfo"),
-            &sfo::build(&[("TITLE", "Fixed Title")]),
-        );
-        let again = scan(&[roms], &found.cache, &playlists, &|_| {});
-        let fixed = again.entries.iter().find(|e| e.app_name == before).unwrap();
-        assert_eq!(fixed.title, "Fixed Title");
-    }
-
-    #[test]
-    fn finds_playstation_3_disc_images_and_dumps() {
-        use irori_engines::{iso9660, sfo};
-        let dir = tempfile::tempdir().unwrap();
-        let roms = dir.path().join("roms");
-        let sfo_of = |title: &str| sfo::build(&[("TITLE", title), ("CATEGORY", "DG")]);
-        let ps3_iso = |title: &str| {
-            iso9660::build(&[
-                ("PS3_DISC.SFB", b".SFB"),
-                ("PS3_GAME/PARAM.SFO", &sfo_of(title)),
-                ("PS3_GAME/USRDIR/EBOOT.BIN", b"SCE"),
-            ])
-        };
-        // Images in the system's folder, one folder deeper, and among other
-        // systems' games, all named by the title file inside.
-        touch(&roms.join("PS3/BLUS30443.iso"), &ps3_iso("Demon's Souls"));
-        touch(&roms.join("PS3/Discs/Flower (USA).iso"), &ps3_iso("Flower"));
-        touch(&roms.join("Mixed/BCES00001.iso"), &ps3_iso("Mixed Disc"));
-        // A PSP disc among them is a PSP game; a PS2 disc has no marker.
-        touch(
-            &roms.join("Mixed/Patapon.iso"),
-            &iso9660::build(&[("UMD_DATA.BIN", b"x"), ("PSP_GAME/PARAM.SFO", b"x")]),
-        );
-        touch(
-            &roms.join("Mixed/ps2.iso"),
-            &iso9660::build(&[("SYSTEM.CNF", b"BOOT2 = cdrom0:SLUS_200.62;1")]),
-        );
-        // An extracted disc outside a PS3 folder, known by its marker file.
-        touch(&roms.join("Games/BLES00001/PS3_DISC.SFB"), b".SFB");
-        touch(
-            &roms.join("Games/BLES00001/PS3_GAME/USRDIR/EBOOT.BIN"),
-            b"x",
-        );
-        touch(
-            &roms.join("Games/BLES00001/PS3_GAME/PARAM.SFO"),
-            &sfo_of("Extracted Disc"),
-        );
-        // RPCS3's own folder: an installed game and a patch for a disc game.
-        touch(&roms.join("dev_hdd0/game/NPUB30001/USRDIR/EBOOT.BIN"), b"x");
-        touch(
-            &roms.join("dev_hdd0/game/NPUB30001/PARAM.SFO"),
-            &sfo::build(&[("TITLE", "Installed Game"), ("CATEGORY", "HG")]),
-        );
-        touch(&roms.join("dev_hdd0/game/BLUS30443/USRDIR/EBOOT.BIN"), b"x");
-        touch(
-            &roms.join("dev_hdd0/game/BLUS30443/PARAM.SFO"),
-            &sfo::build(&[("TITLE", "Demon's Souls"), ("CATEGORY", "GD")]),
-        );
-
-        let playlists = dir.path().join("playlists");
-        // A cache an older Irori wrote, which took the image for nothing.
-        let mut old = ScanCache::new();
-        let mixed = roms.join("Mixed/BCES00001.iso");
-        let meta = std::fs::metadata(&mixed).unwrap();
-        old.insert(
-            mixed.clone(),
-            Seen {
-                size: meta.len(),
-                mtime: meta
-                    .modified()
-                    .unwrap()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap()
-                    .as_secs(),
-                system: None,
-                rules: 0,
-            },
-        );
-        let found = scan(std::slice::from_ref(&roms), &old, &playlists, &|_| {});
-        let got: Vec<(&str, &str, PathBuf)> = found
-            .entries
-            .iter()
-            .map(|e| {
-                let path = e.path.strip_prefix(&roms).unwrap().to_path_buf();
-                (e.system.as_str(), e.title.as_str(), path)
-            })
-            .collect();
-        let want: Vec<(&str, &str, PathBuf)> = [
-            ("ps3", "Demon's Souls", "PS3/BLUS30443.iso"),
-            (
-                "ps3",
-                "Extracted Disc",
-                "Games/BLES00001/PS3_GAME/USRDIR/EBOOT.BIN",
-            ),
-            ("ps3", "Flower", "PS3/Discs/Flower (USA).iso"),
-            (
-                "ps3",
-                "Installed Game",
-                "dev_hdd0/game/NPUB30001/USRDIR/EBOOT.BIN",
-            ),
-            ("ps3", "Mixed Disc", "Mixed/BCES00001.iso"),
-            ("psp", "Patapon", "Mixed/Patapon.iso"),
-        ]
-        .iter()
-        .map(|(s, t, p)| (*s, *t, p.split('/').collect::<PathBuf>()))
-        .collect();
-        assert_eq!(got, want);
-        assert_eq!(found.entries[2].stem, "Flower (USA)");
-        assert_eq!(found.entries[2].tags, ["USA"]);
-        assert_eq!(found.unrecognized, 1);
-        assert_eq!(
-            found.cache[&mixed].system.as_deref(),
-            Some("ps3"),
-            "an old detection is redone"
-        );
-    }
-
-    #[test]
-    fn layout_folders_never_name_games() {
-        let ps3 = systems::get("ps3").unwrap();
-        let top = Path::new("/roms/PS3");
-        let at = |p: &str| naming_folder(ps3, Path::new(p), top).to_path_buf();
-        assert_eq!(at("/roms/PS3/BLUS30443"), Path::new("/roms/PS3/BLUS30443"));
-        assert_eq!(
-            at("/roms/PS3/Folklore/PS3_GAME"),
-            Path::new("/roms/PS3/Folklore")
-        );
-        assert_eq!(
-            at("/roms/PS3/Folklore/ps3_game/USRDIR"),
-            Path::new("/roms/PS3/Folklore")
-        );
-        // The system's folder (or the ROM folder) is never a game's name.
-        assert_eq!(at("/roms/PS3/PS3_GAME"), Path::new("/roms/PS3/PS3_GAME"));
-    }
-
-    #[test]
-    fn picks_dos_programs() {
-        let dir = tempfile::tempdir().unwrap();
-        let game = dir.path().join("Doom");
-        touch(&game.join("INSTALL.EXE"), b"MZ");
-        touch(&game.join("DOOM.EXE"), b"MZ");
-        touch(&game.join("GO.BAT"), b"x");
-        assert!(dos_program(&game).unwrap().ends_with("DOOM.EXE"));
-        let conf = dir.path().join("Quake");
-        touch(&conf.join("QUAKE.EXE"), b"MZ");
-        touch(&conf.join("dosbox.conf"), b"[autoexec]");
-        assert!(dos_program(&conf).unwrap().ends_with("dosbox.conf"));
-        let nested = dir.path().join("Duke");
-        touch(&nested.join("DUKE3D/DUKE3D.EXE"), b"MZ");
-        assert!(dos_program(&nested).unwrap().ends_with("DUKE3D/DUKE3D.EXE"));
-    }
-
-    #[test]
-    fn skips_tar_archives_even_with_stale_cache_and_keeps_iso_gz() {
-        let dir = tempfile::tempdir().unwrap();
-        let downloads = dir.path().join("Downloads");
-        let tarball = downloads.join("homelab-kit-fenix-latest.tar.gz");
-        let iso_gz = downloads.join("Shadow of the Colossus (USA).iso.gz");
-        touch(&tarball, b"\x1f\x8b\x08\x00tar");
-        touch(&iso_gz, b"\x1f\x8b\x08\x00iso");
-
-        let meta = std::fs::metadata(&tarball).unwrap();
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
-        let mut stale_cache = ScanCache::new();
-        stale_cache.insert(
-            tarball.clone(),
-            Seen {
-                size: meta.len(),
-                mtime,
-                system: Some("ps2".to_string()),
-                rules: 5,
-            },
-        );
-
-        let found = scan(
-            std::slice::from_ref(&downloads),
-            &stale_cache,
-            &dir.path().join("playlists"),
-            &|_| {},
-        );
-        assert_eq!(found.entries.len(), 1, "{:?}", found.entries);
-        assert_eq!(found.entries[0].system, "ps2");
-        assert_eq!(found.entries[0].path, iso_gz);
-        assert_eq!(found.cache[&tarball].system, None);
-        assert_eq!(found.cache[&tarball].rules, DETECTION_RULES);
-        assert_eq!(found.unrecognized, 0);
-    }
 }

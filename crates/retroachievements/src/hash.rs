@@ -12,7 +12,8 @@ use std::path::Path;
 use anyhow::{Context as _, Result, bail};
 use md5::{Digest as _, Md5};
 
-use crate::disc::{Track, extension};
+use crate::disc::extension;
+pub use crate::disc::{SECTOR, SectorSource, Track};
 
 /// Largest cartridge read whole; anything bigger is not a cartridge.
 const MAX_CART: u64 = 64 * 1024 * 1024;
@@ -50,6 +51,29 @@ pub enum Method {
     SegaCd,
     /// The file name without its extension (MAME's set name).
     Arcade,
+}
+
+impl Method {
+    /// Whether this hash method reads sectors from a disc image (`Track`).
+    pub fn is_disc(self) -> bool {
+        matches!(
+            self,
+            Self::PlayStation | Self::PlayStation2 | Self::Psp | Self::SegaCd
+        )
+    }
+}
+
+/// Compute the RetroAchievements hash of an already opened disc [`Track`]
+/// (used for compressed containers such as CHD).
+pub fn hash_disc(method: Method, track: &mut Track) -> Result<String> {
+    let digest = match method {
+        Method::PlayStation => playstation_track(track, "BOOT", "cdrom:", Some("PSX.EXE"))?,
+        Method::PlayStation2 => playstation_track(track, "BOOT2", "cdrom0:", None)?,
+        Method::Psp => psp_track(track)?,
+        Method::SegaCd => sega_cd_track(track)?,
+        _ => bail!("this system is not hashed as a disc image"),
+    };
+    Ok(hex(&digest))
 }
 
 /// The RetroAchievements hash (lower-case hex MD5) of a game file.
@@ -241,6 +265,15 @@ pub(crate) fn boot_program(cnf: &str, key: &str, device: &str) -> Option<String>
 
 fn playstation(path: &Path, key: &str, device: &str, fallback: Option<&str>) -> Result<Vec<u8>> {
     let mut track = open_disc(path)?;
+    playstation_track(&mut track, key, device, fallback)
+}
+
+fn playstation_track(
+    track: &mut Track,
+    key: &str,
+    device: &str,
+    fallback: Option<&str>,
+) -> Result<Vec<u8>> {
     let program = match track.find("SYSTEM.CNF")? {
         Some((lba, len)) => {
             let cnf = track.read(lba, (len as usize).min(2048))?;
@@ -255,8 +288,13 @@ fn playstation(path: &Path, key: &str, device: &str, fallback: Option<&str>) -> 
     if key == "BOOT" {
         // A PlayStation program's header gives its real size.
         let first = track.sector(lba)?;
-        if &first[..8] == b"PS-X EXE" {
-            len = u32::from_le_bytes(first[28..32].try_into().expect("4 bytes")) + 2048;
+        if first.get(..8) == Some(b"PS-X EXE".as_slice()) {
+            let exe_len = first
+                .get(28..32)
+                .and_then(|b| b.try_into().ok())
+                .map(u32::from_le_bytes)
+                .context("short PS-X EXE header")?;
+            len = exe_len + 2048;
         }
     }
     let mut h = Md5::new();
@@ -267,6 +305,10 @@ fn playstation(path: &Path, key: &str, device: &str, fallback: Option<&str>) -> 
 
 fn psp(path: &Path) -> Result<Vec<u8>> {
     let mut track = open_disc(path)?;
+    psp_track(&mut track)
+}
+
+fn psp_track(track: &mut Track) -> Result<Vec<u8>> {
     let mut h = Md5::new();
     for file in ["PSP_GAME\\PARAM.SFO", "PSP_GAME\\SYSDIR\\EBOOT.BIN"] {
         let (lba, len) = track
@@ -279,9 +321,15 @@ fn psp(path: &Path) -> Result<Vec<u8>> {
 
 fn sega_cd(path: &Path) -> Result<Vec<u8>> {
     let mut track = open_disc(path)?;
+    sega_cd_track(&mut track)
+}
+
+fn sega_cd_track(track: &mut Track) -> Result<Vec<u8>> {
     let first = track.sector(0)?;
-    if &first[..16] != b"SEGADISCSYSTEM  " && &first[..16] != b"SEGA SEGASATURN " {
-        bail!("the disc is not a Sega CD game");
+    if first.get(..16) != Some(b"SEGADISCSYSTEM  ".as_slice())
+        && first.get(..16) != Some(b"SEGA SEGASATURN ".as_slice())
+    {
+        bail!("the disc is not a Sega CD or Saturn game");
     }
     Ok(Md5::digest(&first[..512]).to_vec())
 }

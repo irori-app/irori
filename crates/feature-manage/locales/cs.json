@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Odběr {name} byl zrušen.",
   "manage.mod_store.workshop.unsubscribe_failed": "Nepodařilo se zrušit odběr položky Workshopu",
   "manage.stores.blurb.psn": "Knihovna PlayStation 4 a 5 pouze pro čtení a sledování herního času.",
-  "manage.accounts.psn_notice": "Neoficiální API. Omezeno na 300 požadavků/15 min. Doporučeno občasné použití."
+  "manage.accounts.psn_notice": "Neoficiální API. Omezeno na 300 požadavků/15 min. Doporučeno občasné použití.",
+  "manage.setup.folders.system_auto": "Automaticky",
+  "manage.setup.folders.system_auto_detected": "Automaticky ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 soubor nebyl rozpoznán: tato složka nemá určený systém.",
+  "manage.setup.folders.unrecognized_no_folder_other": "Nerozpoznáno {count} souborů: tato složka nemá určený systém.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 soubor nebyl rozpoznán: nelze určit systém.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "Nerozpoznáno {count} souborů: nelze určit systém.",
+  "manage.setup.folders.unrecognized_mixed": "Nerozpoznáno {count} souborů ({no_folder} bez systému složky, {ambiguous} s neurčitým systémem)."
 }

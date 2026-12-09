@@ -11,6 +11,7 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::select::SelectState;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -26,7 +27,7 @@ use gpui_kit::{
 use irori_engines::bios::{DetectedBiosFolder, SystemBios, SystemState};
 use irori_engines::{EngineRef, Host, systems};
 use irori_services::{EngineStatus, RomPlan};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::style::visible_size;
 use irori_ui::{backend, models};
 
@@ -43,13 +44,19 @@ pub fn open_emulation_setup(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let guide = cx.new(|cx| SetupGuide::new(window, cx));
     let rem = window.rem_size();
-    let width = (rem * 38.).min((visible_size(window).width - rem * 3.).max(rem * 20.));
+    let width = (rem * 44.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
     window.open_dialog(cx, move |d, _, _| {
         d.title(t("manage.setup.title"))
             .width(width)
             .child(guide.clone())
     });
 }
+
+type FolderSelectEntry = (
+    String,
+    Entity<SelectState<Vec<folders::FolderSystemChoice>>>,
+    Subscription,
+);
 
 struct SetupGuide {
     scanning: bool,
@@ -60,6 +67,9 @@ struct SetupGuide {
     found: Option<RomPlan>,
     /// How many ROM folders settings currently name, to notice changes.
     rom_folders: usize,
+    /// Per-folder system override Select widgets, keyed by expanded path.
+    folder_selects: BTreeMap<PathBuf, FolderSelectEntry>,
+    language: LanguageStamp,
     ops: Entity<EngineOps>,
     _ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -91,6 +101,8 @@ impl SetupGuide {
             detected_bios: Vec::new(),
             found: None,
             rom_folders: m.settings.read(cx).app.rom_folders.len(),
+            folder_selects: BTreeMap::new(),
+            language: LanguageStamp::new(),
             ops,
             _ticker: None,
             _subscriptions: subscriptions,
@@ -180,6 +192,36 @@ impl SetupGuide {
         self.scanning = true;
         cx.notify();
         let task = irori_ui::run(cx, async move { b.remove_rom_folder(&folder).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.scanning = false;
+                if let Err(e) = result {
+                    notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx);
+                }
+                this.load(window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn set_folder_system(
+        &mut self,
+        folder: PathBuf,
+        system: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.scanning {
+            return;
+        }
+        let b = backend(cx);
+        self.scanning = true;
+        cx.notify();
+        let task = irori_ui::run(
+            cx,
+            async move { b.set_rom_folder_system(folder, system).await },
+        );
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -425,6 +467,7 @@ fn found_paths(plan: &RomPlan) -> Vec<PathBuf> {
     paths
 }
 
+mod folders;
 mod render;
 #[cfg(test)]
 mod tests;

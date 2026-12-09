@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Anulowano subskrypcję: {name}.",
   "manage.mod_store.workshop.unsubscribe_failed": "Nie udało się anulować subskrypcji elementu Workshop",
   "manage.stores.blurb.psn": "Biblioteka PlayStation 4 i 5 tylko do odczytu oraz śledzenie czasu gry.",
-  "manage.accounts.psn_notice": "Nieoficjalne API. Limit 300 zapytań/15 min. Zalecane sporadyczne używanie."
+  "manage.accounts.psn_notice": "Nieoficjalne API. Limit 300 zapytań/15 min. Zalecane sporadyczne używanie.",
+  "manage.setup.folders.system_auto": "Automatycznie",
+  "manage.setup.folders.system_auto_detected": "Automatycznie ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 plik nierozpoznany: brak systemu dla tego folderu.",
+  "manage.setup.folders.unrecognized_no_folder_other": "Nierozpoznano {count} plików: brak systemu dla tego folderu.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 plik nierozpoznany: nie można określić systemu.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "Nierozpoznano {count} plików: nie można określić systemu.",
+  "manage.setup.folders.unrecognized_mixed": "Nierozpoznano {count} plików ({no_folder} bez systemu folderu, {ambiguous} z nieokreślonym systemem)."
 }
