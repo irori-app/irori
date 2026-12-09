@@ -405,6 +405,117 @@ async fn covers_are_launchboxs_box_of_the_games_region() {
     );
 }
 
+/// LaunchBox's database with its list of MAME machines.
+fn launchbox_archive_with_mame(xml: &str, mame: &str) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut w = zip::ZipWriter::new(&mut buf);
+        for (name, body) in [("Metadata.xml", xml), ("Mame.xml", mame)] {
+            w.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+#[tokio::test]
+async fn arcade_sets_take_their_machines_game_name_and_box() {
+    use irori_depot::test_server::{Resp, TestServer};
+    const XML: &str = r#"<?xml version="1.0" standalone="yes"?>
+<LaunchBox>
+  <Game>
+    <Name>3 Count Bout</Name>
+    <DatabaseID>20</DatabaseID>
+    <Platform>Arcade</Platform>
+  </Game>
+  <GameImage>
+    <DatabaseID>20</DatabaseID>
+    <FileName>bout-box.jpg</FileName>
+    <Type>Box - Front</Type>
+  </GameImage>
+</LaunchBox>"#;
+    const MAME: &str = r#"<?xml version="1.0" standalone="yes"?>
+<LaunchBox>
+  <MameFile><FileName>3countb</FileName><Name>3 Count Bout</Name></MameFile>
+  <MameFile>
+    <FileName>fswords</FileName><Name>3 Count Bout</Name>
+    <CloneOf>3countb</CloneOf><Version>(Korean release)</Version>
+  </MameFile>
+  <MameFile><FileName>mslug</FileName><Name>Metal Slug</Name></MameFile>
+</LaunchBox>"#;
+    let dir = test_dir("launchbox-mame");
+    let roms = dir.join("roms");
+    touch(&roms.join("arcade/3countb.zip"), b"PK\x05\x06");
+    touch(&roms.join("arcade/fswords.zip"), b"PK\x05\x06");
+    touch(&roms.join("arcade/unknownset.zip"), b"PK\x05\x06");
+    let body = launchbox_archive_with_mame(XML, MAME);
+    let server = TestServer::start(move |_| Resp {
+        status: 200,
+        body: body.clone(),
+        ..Default::default()
+    });
+    let app = Arc::new(AppSettings {
+        rom_folders: vec![roms.display().to_string()],
+        launchbox: true,
+        ..Default::default()
+    });
+    let s = EmulationStore::with_parts(
+        EventBus::new(),
+        Arc::new(move || app.clone()),
+        dir.join("config"),
+        dir.join("cache"),
+        Some(server.url("/Metadata.zip")),
+    );
+    s.init().await.unwrap();
+    s.refresh(false).await.unwrap();
+
+    // The set is named after its machine's game, and LaunchBox's box for
+    // that name is its cover.
+    let bout = cover_of(
+        &s,
+        "3 Count Bout",
+        "https://images.launchbox-app.com/bout-box.jpg",
+    )
+    .await;
+    assert!(bout.tags.is_empty(), "{:?}", bout.tags);
+    // A clone shares the name and says what sets it apart.
+    let clone = s
+        .games()
+        .into_iter()
+        .find(|g| g.tags.iter().any(|t| t == "Korean release"))
+        .unwrap();
+    assert_eq!(clone.title, "3 Count Bout");
+    // A set MAME doesn't know keeps its file name.
+    assert!(s.games().iter().any(|g| g.title == "unknownset"));
+
+    // A title the user gave wins over the machine's.
+    let mslug = dir.join("mslug.zip");
+    touch(&mslug, b"PK\x05\x06");
+    s.add_game(&mslug, Some("arcade"), Some("My Slug".into()))
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(s.games().iter().any(|g| g.title == "My Slug"));
+    assert!(!s.games().iter().any(|g| g.title == "Metal Slug"));
+
+    // Without LaunchBox's index the sets go back to their file names.
+    s.remove_launchbox().await.unwrap();
+    for _ in 0..200 {
+        if s.games().iter().any(|g| g.title == "3countb") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        s.games().iter().any(|g| g.title == "3countb"),
+        "{:?}",
+        s.games()
+    );
+}
+
 #[tokio::test]
 async fn launchbox_off_never_downloads_on_its_own() {
     use irori_depot::test_server::{Resp, TestServer};

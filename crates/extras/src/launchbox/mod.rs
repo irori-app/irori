@@ -1,7 +1,8 @@
 //! Box art from the LaunchBox Games Database, for the ROM library.
 //!
 //! LaunchBox publishes its whole database as one file, `Metadata.zip`
-//! (games, their alternate names and the file names of their images), and
+//! (games, their alternate names, the file names of their images, and the
+//! game each MAME machine runs), and
 //! points programs that want its data at that file rather than at its web
 //! pages; the images themselves are served by file name from
 //! `images.launchbox-app.com`. That file and those images are all Irori
@@ -13,9 +14,12 @@
 //! has games, or the user), read as a stream ([`parse`]), and deleted once
 //! read. What stays is one small file per system under `<dir>/systems/`,
 //! holding the games of the LaunchBox platforms the caller maps to it and
-//! the front boxes of each, with their regions ([`SystemIndex`]). A failed
-//! download is tried again after [`RETRY_AFTER`].
+//! the front boxes of each, with their regions ([`SystemIndex`]), and one
+//! file naming the game of each MAME machine ([`MameNames`], from the
+//! archive's `Mame.xml`), which names arcade ROM sets. A failed download is
+//! tried again after [`RETRY_AFTER`].
 
+mod mame;
 mod matching;
 mod parse;
 
@@ -30,6 +34,7 @@ use irori_core::json_store;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt as _;
 
+pub use mame::{MameName, MameNames};
 pub use matching::{Lookup, best, rank, wanted_regions};
 
 /// LaunchBox's whole database, the file it offers other programs.
@@ -49,6 +54,13 @@ const MAX_DOWNLOAD: u64 = 1 << 30;
 const MAX_XML: u64 = 4 << 30;
 /// The XML file in the archive.
 const XML_NAME: &str = "Metadata.xml";
+/// The archive's list of MAME machines.
+const MAME_XML: &str = "Mame.xml";
+/// The file the machines' names are kept in, in the index's folder.
+const MAME_FILE: &str = "mame.json";
+/// What the index files hold: a new format builds them again, as a new
+/// platform table does ([`table_key`]). 2: the MAME machines' names.
+const FORMAT: u32 = 2;
 
 /// One front box of a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,10 +145,11 @@ impl IndexState {
     }
 }
 
-/// A fingerprint of a platform → system table.
+/// A fingerprint of a platform → system table, and of the index's format.
 pub fn table_key(platforms: &HashMap<String, String>) -> String {
     let mut pairs: Vec<String> = platforms.iter().map(|(p, s)| format!("{p}={s}")).collect();
     pairs.sort();
+    pairs.push(format!("format={FORMAT}"));
     format!("{:x}", Md5::digest(pairs.join("\n")))
 }
 
@@ -197,6 +210,17 @@ impl Index {
             Ok(found) => found,
             Err(e) => {
                 tracing::warn!("reading LaunchBox's index of {system}: {e:#}");
+                None
+            }
+        }
+    }
+
+    /// The game of each MAME machine, if the index has them. Blocking.
+    pub fn mame_names(&self) -> Option<MameNames> {
+        match json_store::read(&self.dir.join(MAME_FILE)) {
+            Ok(found) => found,
+            Err(e) => {
+                tracing::warn!("reading LaunchBox's MAME names: {e:#}");
                 None
             }
         }
@@ -361,7 +385,7 @@ impl Index {
                 std::fs::remove_dir_all(&systems)
                     .with_context(|| format!("Could not delete {}", systems.display()))?;
             }
-            for name in ["state.json", "Metadata.zip", "Metadata.zip.part"] {
+            for name in ["state.json", MAME_FILE, "Metadata.zip", "Metadata.zip.part"] {
                 let path = dir.join(name);
                 match std::fs::remove_file(&path) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -403,6 +427,21 @@ fn build(
         .by_name(XML_NAME)
         .context("LaunchBox's games database holds no game list")?;
     let systems: BTreeMap<String, SystemIndex> = parse::read(xml.take(MAX_XML), platforms)?;
+    // The machines' names only name arcade sets: covers don't wait on them.
+    let mame = match archive.by_name(MAME_XML) {
+        Ok(xml) => mame::read(xml.take(MAX_XML))
+            .inspect_err(|e| tracing::warn!("reading LaunchBox's MAME list: {e:#}"))
+            .ok(),
+        Err(_) => None,
+    };
+    let mame_path = dir.join(MAME_FILE);
+    match mame {
+        Some(names) => json_store::write(&mame_path, &names)
+            .context("Could not save LaunchBox's MAME names")?,
+        None => {
+            let _ = std::fs::remove_file(&mame_path);
+        }
+    }
 
     let mut written = Vec::new();
     let mut games = 0;
@@ -450,6 +489,8 @@ mod tests {
             w.write_all(b"<LaunchBox />").unwrap();
             w.start_file(XML_NAME, opts).unwrap();
             w.write_all(xml.as_bytes()).unwrap();
+            w.start_file(MAME_XML, opts).unwrap();
+            w.write_all(mame::tests::FIXTURE.as_bytes()).unwrap();
             w.finish().unwrap();
         }
         buf.into_inner()
@@ -486,6 +527,8 @@ mod tests {
         assert_eq!(done, Refreshed::Updated { games: 2 });
         assert!(!dir.path().join("Metadata.zip").exists());
         assert!(!dir.path().join("systems/psx.json").exists());
+        let names = index.mame_names().unwrap();
+        assert_eq!(names["3countb"].name, "3 Count Bout");
         let state = index.state();
         assert!(state.has_index());
         assert_eq!(state.etag.as_deref(), Some("\"v1\""));

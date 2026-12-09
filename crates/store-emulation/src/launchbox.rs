@@ -7,6 +7,11 @@
 //! have keeps libretro's thumbnail; a cover the user chose wins over both,
 //! since the library lays the user's art over the store's.
 //!
+//! An arcade set is named after its MAME machine (`3countb.zip`); while the
+//! index is there, it takes its machine's game name from LaunchBox's MAME
+//! list ("3 Count Bout", with a clone's version as tags), and is looked up
+//! by that name. A title the game was given otherwise is kept.
+//!
 //! The database is downloaded on request ([`Covers::refresh`] with `force`,
 //! which the UI does after turning `iroriLaunchBox` on), or on its own while
 //! that setting is on, the library has games and the index is due (once a
@@ -19,11 +24,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
-use irori_extras::launchbox::{self, Index, Lookup};
+use irori_extras::launchbox::{self, Index, Lookup, MameName, MameNames};
 pub use irori_extras::launchbox::{BoxArt, LaunchBoxGame, Refreshed};
 use parking_lot::RwLock;
 
 use crate::RomEntry;
+use crate::names;
+
+/// Systems whose games are MAME machines named by their short name, as
+/// ES-DE names those of its `arcade` platform. `naomi` once Irori has it.
+const MACHINE_SYSTEMS: &[&str] = &["arcade", "naomi"];
 
 /// LaunchBox's platform names for Irori's systems; every system has at
 /// least one (a test checks).
@@ -123,6 +133,8 @@ pub(crate) struct Covers {
     /// Downloads are allowed (the app's store, or a test's own server).
     online: bool,
     checked: RwLock<HashMap<String, Checked>>,
+    /// The game of each MAME machine, read with the index.
+    machines: RwLock<Arc<MameNames>>,
     /// The index's `updated_at`: lookups made against another are redone.
     revision: RwLock<u64>,
     downloading: AtomicBool,
@@ -136,6 +148,7 @@ impl Covers {
             index: Index::with_url(dir, url.unwrap_or_default()),
             online,
             checked: RwLock::new(HashMap::new()),
+            machines: RwLock::new(Arc::default()),
             revision: RwLock::new(0),
             downloading: AtomicBool::new(false),
         }
@@ -149,6 +162,20 @@ impl Covers {
         } else {
             LaunchBoxStatus::Missing
         }
+    }
+
+    /// The MAME machine `entry` is, when it is an arcade set still titled
+    /// by its file name.
+    pub(crate) fn machine(&self, entry: &RomEntry) -> Option<MameName> {
+        if !MACHINE_SYSTEMS.contains(&entry.system.as_str())
+            || entry.title != names::parse(&entry.stem).title
+        {
+            return None;
+        }
+        self.machines
+            .read()
+            .get(&entry.stem.to_ascii_lowercase())
+            .cloned()
     }
 
     /// The game `entry` was matched to, if it was and its title still holds.
@@ -174,6 +201,12 @@ impl Covers {
         let revision = state.updated_at;
         let mut changed = false;
         if *self.revision.read() != revision {
+            let machines = if revision == 0 {
+                MameNames::default()
+            } else {
+                self.index.mame_names().unwrap_or_default()
+            };
+            *self.machines.write() = Arc::new(machines);
             *self.revision.write() = revision;
             changed = true;
         }
@@ -208,9 +241,12 @@ impl Covers {
                 .flatten();
             let lookup = index.as_ref().map(Lookup::new);
             for entry in entries {
+                let machine = self.machine(entry);
+                changed |= machine.is_some();
+                let title = machine.as_ref().map_or(entry.title.as_str(), |m| &m.name);
                 let game = lookup
                     .as_ref()
-                    .and_then(|l| l.find(&entry.title))
+                    .and_then(|l| l.find(title))
                     .map(|g| Arc::new(g.clone()));
                 found.push((
                     entry.app_name.clone(),

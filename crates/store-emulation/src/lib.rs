@@ -359,7 +359,11 @@ impl EmulationStore {
 
     fn publish_file(&self, file: LibraryFile, merge: bool) {
         library_file::apply(file, &mut self.state.write(), merge, |e| {
-            Arc::new(game_info(e, self.launchbox.cover(e)))
+            Arc::new(game_info(
+                e,
+                self.launchbox.cover(e),
+                self.launchbox.machine(e),
+            ))
         });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
@@ -618,8 +622,13 @@ impl EmulationStore {
 }
 
 /// What the library shows for an entry; `cover` is LaunchBox's box, when
-/// its database has the game.
-fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
+/// its database has the game, and `machine` the MAME machine an arcade set
+/// is, which names it.
+fn game_info(
+    e: &RomEntry,
+    cover: Option<String>,
+    machine: Option<irori_extras::launchbox::MameName>,
+) -> GameInfo {
     let native = HostPlatform::current().native();
     let exo = e.exo.as_ref();
     // ScummVM games are their folder; eXo games live in `exo.game_dir`;
@@ -659,7 +668,9 @@ fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
     GameInfo {
         runner: Some(Runner::Emulation),
         app_name: e.app_name.clone(),
-        title: e.title.clone(),
+        title: machine
+            .as_ref()
+            .map_or_else(|| e.title.clone(), |m| m.name.clone()),
         developer: exo.and_then(|x| x.developer.clone()),
         publisher: exo.and_then(|x| x.publisher.clone()),
         description: exo.and_then(|x| x.notes.clone()),
@@ -689,7 +700,12 @@ fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
         is_mac_native: native == InstallPlatform::Mac,
         platforms: vec![native],
         system: Some(e.system.clone()),
-        tags: e.tags.clone(),
+        tags: e
+            .tags
+            .iter()
+            .chain(machine.iter().flat_map(|m| &m.version))
+            .cloned()
+            .collect(),
         ..Default::default()
     }
     .finalize()

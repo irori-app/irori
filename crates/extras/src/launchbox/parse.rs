@@ -19,7 +19,7 @@ use quick_xml::events::Event;
 use super::{BoxArt, LaunchBoxGame, SystemIndex};
 
 /// The longest field value kept; longer names and file names are dropped.
-const MAX_FIELD: usize = 512;
+pub(super) const MAX_FIELD: usize = 512;
 /// The most games kept across every platform.
 const MAX_GAMES: usize = 400_000;
 /// The most boxes kept across every game.
@@ -220,7 +220,7 @@ fn wanted_field(kind: Kind, element: &str) -> Option<&'static str> {
     }
 }
 
-fn push_capped(value: &mut String, s: &str) {
+pub(super) fn push_capped(value: &mut String, s: &str) {
     if value.len() >= MAX_FIELD {
         return;
     }
@@ -328,13 +328,13 @@ fn finish(
 
 /// A reader that fails once more than [`MAX_TEXT_RUN`] bytes pass without a
 /// `<`, which bounds the size of any one event the XML reader buffers.
-struct BoundedRuns<R> {
+pub(super) struct BoundedRuns<R> {
     inner: R,
     run: usize,
 }
 
 impl<R> BoundedRuns<R> {
-    fn new(inner: R) -> Self {
+    pub(super) fn new(inner: R) -> Self {
         Self { inner, run: 0 }
     }
 }
