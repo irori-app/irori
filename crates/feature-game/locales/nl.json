@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Aantal keer gespeeld",
   "game.focus.hide_trailer": "Trailer verbergen",
   "game.focus.on_this_pc": "Op deze pc",
-  "game.focus.watch_trailer": "Trailer bekijken"
+  "game.focus.watch_trailer": "Trailer bekijken",
+  "game.menu.diagnostics": "Diagnostiek",
+  "game.diagnostics.title": "Diagnostiek — {title}",
+  "game.diagnostics.title_plain": "Diagnostiek"
 }

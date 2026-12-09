@@ -5,24 +5,14 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, Context, Window};
 use irori_core::crash::redact_home_paths;
 use irori_extras::logs as log_uploads;
-use irori_services::troubleshoot::{Fix, map_count_commands, ptrace_scope_commands};
 
 use super::LogViewer;
 use crate::backend;
-use crate::game_log::{LevelFilter, LogViewMode, build_issue_bundle};
+use crate::fix::{self, CardAction};
+use crate::game_log::build_issue_bundle;
 use crate::i18n::{t, t_args};
 
 impl LogViewer {
-    pub(super) fn toggle_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.follow = !self.follow;
-        if self.follow {
-            self.start(window, cx);
-        } else {
-            self.watch_task = None;
-        }
-        cx.notify();
-    }
-
     pub fn toggle_write_logs(&mut self, enable: bool, cx: &mut Context<Self>) {
         let disable = !enable;
         backend(cx)
@@ -36,14 +26,13 @@ impl LogViewer {
             .rows
             .iter()
             .filter_map(|r| self.lines.get(r.entry_idx))
-            .map(|l| self.maybe_redact(&l.raw))
+            .map(|l| self.redact(&l.raw))
             .collect::<Vec<_>>()
             .join("\n");
         if text.is_empty() {
             return;
         }
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.copied = true;
         window.push_notification(
             Notification::success(t_args(
                 "ui.logs.copied_lines",
@@ -51,26 +40,6 @@ impl LogViewer {
             )),
             cx,
         );
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let _ = this.update(cx, |this, cx| {
-                this.copied = false;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn copy_line(&self, row_idx: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.rows.get(row_idx) else {
-            return;
-        };
-        let Some(line) = self.lines.get(row.entry_idx) else {
-            return;
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(self.maybe_redact(&line.raw)));
-        window.push_notification(Notification::success(t("ui.logs.line_copied")), cx);
     }
 
     pub(super) fn copy_context_snippet(
@@ -86,7 +55,7 @@ impl LogViewer {
         let end = (row.entry_idx + 2).min(self.lines.len().saturating_sub(1));
         let body = self.lines[start..=end]
             .iter()
-            .map(|l| self.maybe_redact(&l.raw))
+            .map(|l| self.redact(&l.raw))
             .collect::<Vec<_>>()
             .join("\n");
         let fenced = format!("```text\n{body}\n```");
@@ -99,14 +68,6 @@ impl LogViewer {
             cx.open_with_system(&self.path);
         } else {
             window.push_notification(Notification::info(t("ui.logs.empty_title")), cx);
-        }
-    }
-
-    pub fn reveal_file(&self, cx: &mut App) {
-        if self.path.exists() {
-            cx.reveal_path(&self.path);
-        } else if let Some(dir) = self.path.parent() {
-            cx.open_with_system(dir);
         }
     }
 
@@ -146,17 +107,10 @@ impl LogViewer {
             return;
         }
         let weak = cx.entity().downgrade();
-        let desc = if self.redact_home {
-            t_args(
-                "ui.logs.upload_description_redacted",
-                &[("days", &log_uploads::EXPIRY_DAYS.to_string())],
-            )
-        } else {
-            t_args(
-                "ui.logs.upload_description_raw",
-                &[("days", &log_uploads::EXPIRY_DAYS.to_string())],
-            )
-        };
+        let desc = t_args(
+            "ui.logs.upload_description_redacted",
+            &[("days", &log_uploads::EXPIRY_DAYS.to_string())],
+        );
         window.open_alert_dialog(cx, move |alert, _, _| {
             let weak = weak.clone();
             alert
@@ -187,15 +141,10 @@ impl LogViewer {
         }
         self.uploading = true;
         let path = self.path.clone();
-        let redact = self.redact_home;
         let home = self.home_dir.clone();
         let task = crate::run(cx, async move {
             let raw = log_uploads::read_tail(&path, log_uploads::MAX_UPLOAD_BYTES).await?;
-            let content = if redact {
-                redact_home_paths(&raw, home.as_deref())
-            } else {
-                raw
-            };
+            let content = redact_home_paths(&raw, home.as_deref());
             log_uploads::upload_text(&content, name.as_ref()).await
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -254,49 +203,18 @@ impl LogViewer {
         .detach();
     }
 
-    pub(super) fn jump_error(&mut self, next: bool, cx: &mut Context<Self>) {
-        if self.error_rows.is_empty() {
-            return;
-        }
-        let len = self.error_rows.len();
-        let pos = match self.error_cursor {
-            Some(c) if next => (c + 1) % len,
-            Some(c) => (c + len - 1) % len,
-            None if next => 0,
-            None => len - 1,
-        };
-        self.error_cursor = Some(pos);
-        if let Some(&row_idx) = self.error_rows.get(pos) {
-            self.scroll_to_row(row_idx, cx);
-        }
-    }
-
-    pub(super) fn jump_match(&mut self, next: bool, cx: &mut Context<Self>) {
-        if self.rows.is_empty() {
-            return;
-        }
-        let len = self.rows.len();
-        self.match_cursor = if next {
-            (self.match_cursor + 1) % len
-        } else {
-            (self.match_cursor + len - 1) % len
-        };
-        self.scroll_to_row(self.match_cursor, cx);
-    }
-
     pub(super) fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.exclude = false;
-        self.level = LevelFilter::All;
-        self.selected_modules.clear();
-        self.selected_row = None;
-        self.error_cursor = None;
-        self.match_cursor = 0;
+        self.only_problems = false;
+        self.expanded_row = None;
         self.query.update(cx, |s, cx| s.set_value("", window, cx));
         self.refilter(cx);
     }
 
-    /// Copy a concise, redacted diagnostic report ready to paste in an issue.
+    /// Copy a sanitized, paste-ready diagnostic report (`Share` button).
     pub fn copy_bug_report(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_copy() {
+            return;
+        }
         let title = self
             .options
             .game_id
@@ -324,238 +242,73 @@ impl LogViewer {
             &self.lines,
             &self.rows,
             self.home_dir.as_deref(),
-            self.redact_home,
         );
         cx.write_to_clipboard(ClipboardItem::new_string(report));
+        self.copied_report = true;
         window.push_notification(Notification::success(t("ui.logs.report_copied")), cx);
-    }
-
-    pub(super) fn set_view_mode(&mut self, mode: LogViewMode, cx: &mut Context<Self>) {
-        if self.view_mode != mode || self.show_launch_header {
-            self.view_mode = mode;
-            self.show_launch_header = false;
-            self.selected_row = None;
-            self.error_cursor = None;
-            self.refilter(cx);
-        }
-    }
-
-    pub(super) fn jump_to_line(&mut self, target_idx: usize, cx: &mut Context<Self>) {
-        if let Some(pos) = self
-            .rows
-            .iter()
-            .position(|r| target_idx >= r.entry_idx && target_idx <= r.last_idx)
-        {
-            self.scroll_to_row(pos, cx);
-            return;
-        }
-        // Line was hidden by Easy mode or active level filter; reveal it cleanly.
-        self.view_mode = LogViewMode::Raw;
-        self.level = LevelFilter::All;
-        self.selected_modules.clear();
-        self.refilter(cx);
-        if let Some(pos) = self
-            .rows
-            .iter()
-            .position(|r| target_idx >= r.entry_idx && target_idx <= r.last_idx)
-        {
-            self.scroll_to_row(pos, cx);
-        }
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.copied_report = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn cancel_fix(&mut self, cx: &mut Context<Self>) {
         self.fix_task = None;
-        self.applying_fix = None;
+        self.applying_fix = false;
         cx.notify();
     }
 
-    /// Execute a 1-click diagnostic fix directly inside the log viewer.
-    pub(super) fn apply_fix(
+    pub(super) fn run_card_action(
         &mut self,
-        fix: Fix,
-        and_retry: bool,
+        action: CardAction,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(id) = self.options.game_id.clone() else {
             return;
         };
-        if self.applying_fix.is_some() {
+        if self.applying_fix || action.is_none() {
             return;
         }
-        let b = backend(cx);
-        b.mark_fix_tried(&id, &fix);
-        match &fix {
-            Fix::ClearTargetExe => {
-                b.settings.set_game_value(&id, "targetExe", None);
-                self.finish_sync_fix(&id, and_retry, window, cx);
-            }
-            Fix::AntiCheatRuntimes => {
-                for key in ["eacRuntime", "battlEyeRuntime"] {
-                    b.settings
-                        .set_game_value(&id, key, Some(serde_json::Value::Bool(true)));
-                }
-                self.finish_sync_fix(&id, and_retry, window, cx);
-            }
-            Fix::SteamRuntime => {
-                b.settings.set_game_value(
-                    &id,
-                    "steamRuntime",
-                    Some(serde_json::Value::String("umu-scout".into())),
-                );
-                self.finish_sync_fix(&id, and_retry, window, cx);
-            }
-            Fix::EnableDxvk | Fix::EnableVkd3d | Fix::UseFsync => {
-                let values: &[(&str, bool)] = match &fix {
-                    Fix::EnableDxvk => &[("autoInstallDxvk", true)],
-                    Fix::EnableVkd3d => &[("autoInstallVkd3d", true)],
-                    _ => &[("enableEsync", false), ("enableFsync", true)],
-                };
-                for (key, value) in values {
-                    b.settings
-                        .set_game_value(&id, key, Some(serde_json::Value::Bool(*value)));
-                }
-                self.finish_sync_fix(&id, and_retry, window, cx);
-            }
-            Fix::OpenRedistUrl { url, .. } => {
-                if let Some(valid) = crate::web_url(url) {
-                    cx.open_url(&valid);
-                }
-            }
-            Fix::InstallProtontricks(cmd)
-            | Fix::NativeLibraryCommand(cmd)
-            | Fix::VulkanDriver(cmd) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(cmd.clone()));
-                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
-            }
-            Fix::MapCount => {
-                cx.write_to_clipboard(ClipboardItem::new_string(map_count_commands().join("\n")));
-                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
-            }
-            Fix::PtraceScope(current) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(
-                    ptrace_scope_commands(*current).join("\n"),
-                ));
-                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
-            }
-            Fix::ProgramSettings => {
-                crate::navigate(crate::Route::GameSettings(id, "launch".into()), cx);
-            }
-            Fix::VerifyFiles => {
-                crate::hooks::open_troubleshooter(id, window, cx);
-            }
-            Fix::StopWineserver => {
-                self.applying_fix = Some(fix);
-                self.fix_succeeded = false;
-                cx.notify();
-                let gid = id.clone();
-                let task = crate::run(cx, async move { b.stop_prefix_wineserver(&gid).await });
-                self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.applying_fix = None;
-                        this.fix_task = None;
-                        match res {
-                            Ok(()) => this.finish_sync_fix(&id, and_retry, window, cx),
-                            Err(e) => {
-                                window.push_notification(
-                                    Notification::error(format!("{e:#}"))
-                                        .title(t("ui.logs.fix_failed")),
-                                    cx,
-                                );
-                                cx.notify();
-                            }
+        self.applying_fix = true;
+        cx.notify();
+        let task = fix::run_fix(id, action, window, cx);
+        self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.applying_fix = false;
+                this.fix_task = None;
+                match res {
+                    Ok(saved) => {
+                        if let Some(u) = saved
+                            && !u.is_empty()
+                        {
+                            this.last_undo = Some(u);
                         }
-                    });
-                }));
-            }
-            Fix::ApplyGamingProfile => {
-                self.applying_fix = Some(fix);
-                self.fix_succeeded = false;
-                cx.notify();
-                let gid = id.clone();
-                let task = crate::run(cx, async move {
-                    let report = b
-                        .apply_prefix_profile(
-                            &gid,
-                            irori_core::prefix_profiles::PROFILE_GAMING_ID,
-                            irori_core::process::CancellationToken::new(),
-                        )
-                        .await?;
-                    if report.has_failures() && report.installed_count() == 0 {
-                        anyhow::bail!(
-                            "Failed to install Gaming profile components: {}",
-                            report.failed_verbs().join(", ")
+                    }
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}")).title(t("ui.logs.fix_failed")),
+                            cx,
                         );
                     }
-                    Ok(())
-                });
-                self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.applying_fix = None;
-                        this.fix_task = None;
-                        match res {
-                            Ok(()) => this.finish_sync_fix(&id, and_retry, window, cx),
-                            Err(e) => {
-                                window.push_notification(
-                                    Notification::error(format!("{e:#}"))
-                                        .title(t("ui.logs.fix_failed")),
-                                    cx,
-                                );
-                                cx.notify();
-                            }
-                        }
-                    });
-                }));
-            }
-            Fix::Winetricks(verbs) => {
-                let verb_list: Vec<String> = verbs.iter().map(|v| (*v).to_string()).collect();
-                self.applying_fix = Some(fix);
-                self.fix_succeeded = false;
+                }
                 cx.notify();
-                let gid = id.clone();
-                let task = crate::run(
-                    cx,
-                    async move { b.install_prefix_verbs(&gid, verb_list).await },
-                );
-                self.fix_task = Some(cx.spawn_in(window, async move |this, cx| {
-                    let res = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.applying_fix = None;
-                        this.fix_task = None;
-                        match res {
-                            Ok(()) => this.finish_sync_fix(&id, and_retry, window, cx),
-                            Err(e) => {
-                                window.push_notification(
-                                    Notification::error(format!("{e:#}"))
-                                        .title(t("ui.logs.fix_failed")),
-                                    cx,
-                                );
-                                cx.notify();
-                            }
-                        }
-                    });
-                }));
-            }
-        }
+            });
+        }));
     }
 
-    fn finish_sync_fix(
-        &mut self,
-        id: &irori_core::GameId,
-        and_retry: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        backend(cx).clear_crash_diagnosis(id);
-        self.fix_succeeded = true;
-        if and_retry {
-            window.push_notification(Notification::success(t("ui.logs.fix_relaunching")), cx);
-            crate::hooks::play_game(id.clone(), window, cx);
-        } else {
-            window.push_notification(Notification::success(t("ui.logs.fix_done")), cx);
-        }
+    pub(super) fn undo_last_fix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(id), Some(saved)) = (self.options.game_id.clone(), self.last_undo.take()) else {
+            return;
+        };
+        fix::undo(&id, saved, cx);
+        window.push_notification(Notification::info(t("ui.diagnostics.undone_toast")), cx);
         cx.notify();
     }
 }

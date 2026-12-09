@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Запусков",
   "game.focus.hide_trailer": "Скрыть трейлер",
   "game.focus.on_this_pc": "На этом ПК",
-  "game.focus.watch_trailer": "Смотреть трейлер"
+  "game.focus.watch_trailer": "Смотреть трейлер",
+  "game.menu.diagnostics": "Диагностика",
+  "game.diagnostics.title": "Диагностика — {title}",
+  "game.diagnostics.title_plain": "Диагностика"
 }

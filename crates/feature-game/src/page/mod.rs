@@ -846,7 +846,7 @@ impl GamePage {
 
     fn on_open_log(&mut self, _: &OpenGameLog, window: &mut Window, cx: &mut Context<Self>) {
         if self.id.runner.manages_installs() {
-            crate::open_log_sheet(self.id.clone(), window, cx);
+            crate::open_diagnostics(self.id.clone(), window, cx);
         }
     }
 
@@ -863,7 +863,7 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) {
         if self.id.runner.manages_installs() {
-            crate::open_troubleshooter(self.id.clone(), window, cx);
+            crate::open_diagnostics(self.id.clone(), window, cx);
         }
     }
 

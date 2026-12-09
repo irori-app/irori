@@ -155,10 +155,8 @@ pub struct Hooks {
     /// Install one game (its copy): the install sheet, or the store's own
     /// client for games Irori doesn't install (the game feature).
     pub install: Option<GameFn>,
-    /// Open the launch troubleshooter for one game (the game feature).
-    pub troubleshoot: Option<GameFn>,
-    /// Open the game log sheet for one game (the game feature).
-    pub open_log_sheet: Option<GameFn>,
+    /// Open the unified Diagnostics sheet for one game (the game feature).
+    pub open_diagnostics: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
     /// Navigate directly to `Stores > Steam` (for example from a Windows-only
@@ -464,21 +462,11 @@ pub fn dismiss_steam_library_hint(cx: &mut App) {
     }
 }
 
-/// Open the launch troubleshooter for `id`, when the game feature hook is installed.
-pub fn open_troubleshooter(id: GameId, window: &mut Window, cx: &mut App) {
+/// Open the unified Diagnostics sheet for `id`, when the game feature hook is installed.
+pub fn open_diagnostics(id: GameId, window: &mut Window, cx: &mut App) {
     if let Some(open) = cx
         .try_global::<Hooks>()
-        .and_then(|h| h.troubleshoot.clone())
-    {
-        open(id, window, cx);
-    }
-}
-
-/// Open the game log sheet for `id`, when the game feature hook is installed.
-pub fn open_log_sheet(id: GameId, window: &mut Window, cx: &mut App) {
-    if let Some(open) = cx
-        .try_global::<Hooks>()
-        .and_then(|h| h.open_log_sheet.clone())
+        .and_then(|h| h.open_diagnostics.clone())
     {
         open(id, window, cx);
     }

@@ -375,7 +375,7 @@ impl GamePage {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hov))
                 .on_click(move |_, w, cx| {
-                    crate::logs::open_log_sheet(crash_id.clone(), w, cx);
+                    crate::open_diagnostics(crash_id.clone(), w, cx);
                 });
             out.push(el.into_any_element());
         }

@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Număr de sesiuni",
   "game.focus.hide_trailer": "Ascunde trailerul",
   "game.focus.on_this_pc": "Pe acest PC",
-  "game.focus.watch_trailer": "Urmărește trailerul"
+  "game.focus.watch_trailer": "Urmărește trailerul",
+  "game.menu.diagnostics": "Diagnosticare",
+  "game.diagnostics.title": "Diagnosticare — {title}",
+  "game.diagnostics.title_plain": "Diagnosticare"
 }
