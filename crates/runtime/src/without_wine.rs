@@ -76,7 +76,7 @@ pub async fn runs_without_wine(settings: &GameSettings, game: &GameInfo) -> Resu
 pub async fn decides(settings: &GameSettings, game: &GameInfo) -> Result<bool> {
     let program = launch_program(settings, game);
     let kind = match program.clone() {
-        Some(p) => tokio::task::spawn_blocking(move || program_kind::of_file(&p))
+        Some(p) => irori_core::task::spawn_blocking(move || program_kind::of_file(&p))
             .await
             .unwrap_or(ProgramKind::Unknown),
         None => ProgramKind::Unknown,

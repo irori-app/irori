@@ -157,7 +157,7 @@ impl Presence {
         };
         self.want.send_replace(top);
         if !self.worker.swap(true, Ordering::SeqCst) {
-            tokio::spawn(run(self.want.subscribe()));
+            irori_core::task::spawn(run(self.want.subscribe()));
         }
     }
 
@@ -179,7 +179,7 @@ async fn run(mut want: watch::Receiver<Option<Shown>>) {
     let mut connection: Connection = None;
     loop {
         let wanted = want.borrow_and_update().clone();
-        let (kept, done) = tokio::task::spawn_blocking(move || apply(connection, wanted))
+        let (kept, done) = irori_core::task::spawn_blocking(move || apply(connection, wanted))
             .await
             .unwrap_or((None, false));
         connection = kept;

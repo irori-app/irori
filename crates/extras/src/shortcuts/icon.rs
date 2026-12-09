@@ -80,7 +80,7 @@ async fn ensure_exe_icon(game: &GameInfo) -> Option<PathBuf> {
         return Some(target);
     }
     let exe = windows_program(game)?;
-    let png = tokio::task::spawn_blocking(move || {
+    let png = irori_core::task::spawn_blocking(move || {
         let ico = super::pe_icon::icon_of(&exe)?;
         square_png(&ico, ICON_SIZE).ok()
     })
@@ -115,14 +115,15 @@ pub async fn ensure_icon(game: &GameInfo, from_exe: bool) -> Result<Option<PathB
                 continue;
             }
         };
-        let png = match tokio::task::spawn_blocking(move || square_png(&bytes, ICON_SIZE)).await {
-            Ok(Ok(png)) => png,
-            Ok(Err(e)) => {
-                tracing::debug!("icon source for {} unusable: {e:#}", game.app_name);
-                continue;
-            }
-            Err(e) => return Err(anyhow!("icon conversion task failed: {e}")),
-        };
+        let png =
+            match irori_core::task::spawn_blocking(move || square_png(&bytes, ICON_SIZE)).await {
+                Ok(Ok(png)) => png,
+                Ok(Err(e)) => {
+                    tracing::debug!("icon source for {} unusable: {e:#}", game.app_name);
+                    continue;
+                }
+                Err(e) => return Err(anyhow!("icon conversion task failed: {e}")),
+            };
         util::write_atomic(&target, &png)
             .await
             .context("saving the game icon")?;

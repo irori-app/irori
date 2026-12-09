@@ -325,7 +325,7 @@ async fn run_tokio_worker_sweep(
     let _cancel_on_drop = CancelOnDrop(Arc::clone(&rendezvous));
 
     backend.spawn(async move {
-        let blocking = tokio::task::spawn_blocking(move || blocking_reclaim());
+        let blocking = irori_core::task::spawn_blocking(move || blocking_reclaim());
         let mut handles = Vec::with_capacity(count);
         for _ in 0..count {
             let r = Arc::clone(&sweep_rendezvous);

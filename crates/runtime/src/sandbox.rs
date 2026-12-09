@@ -738,7 +738,7 @@ pub async fn wrapper(id: &GameId, mut plan: SandboxPlan) -> Result<Vec<String>> 
             .await
             .with_context(|| format!("Could not create {}", plan.home.display()))?;
     }
-    let host = tokio::task::spawn_blocking(move || {
+    let host = irori_core::task::spawn_blocking(move || {
         let host = HostLayout::detect(version);
         prepare_plan(&host, &mut plan);
         (host, plan)

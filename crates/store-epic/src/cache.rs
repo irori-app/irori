@@ -70,7 +70,7 @@ impl TimedCache {
     pub async fn get<T: DeserializeOwned + Send + 'static>(&self, key: &str) -> Option<T> {
         let this = self.clone();
         let key = key.to_string();
-        tokio::task::spawn_blocking(move || this.get_blocking(&key))
+        irori_core::task::spawn_blocking(move || this.get_blocking(&key))
             .await
             .ok()
             .flatten()
@@ -83,13 +83,13 @@ impl TimedCache {
         };
         let this = self.clone();
         let key = key.to_string();
-        let _ = tokio::task::spawn_blocking(move || this.set_blocking(&key, value)).await;
+        let _ = irori_core::task::spawn_blocking(move || this.set_blocking(&key, value)).await;
     }
 
     /// Delete every entry.
     pub async fn clear(&self) {
         let this = self.clone();
-        let _ = tokio::task::spawn_blocking(move || {
+        let _ = irori_core::task::spawn_blocking(move || {
             let _g = this.inner.lock.lock();
             let _ = std::fs::remove_file(&this.inner.path);
         })

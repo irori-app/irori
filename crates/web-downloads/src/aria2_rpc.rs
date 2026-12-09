@@ -86,7 +86,7 @@ impl Aria2Client {
         let alive_pump = alive.clone();
         let token = format!("token:{secret}");
 
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             let mut pending: HashMap<String, oneshot::Sender<Result<Value>>> = HashMap::new();
             let mut seq: u64 = 0;
 

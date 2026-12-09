@@ -74,7 +74,7 @@ pub async fn take_unseen(
 ) -> LutrisPlan {
     let _guard = LOCK.lock().await;
     let path = seen_path();
-    let mut state: Seen = tokio::task::spawn_blocking({
+    let mut state: Seen = irori_core::task::spawn_blocking({
         let path = path.clone();
         move || json_store::read_or_default(&path)
     })
@@ -84,7 +84,8 @@ pub async fn take_unseen(
     let before = seen.clone();
     let plan = select(seen, plan, only_new, in_library);
     if *seen != before {
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &state)).await;
+        let result =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("recording {launcher}'s games: {e:#}");
         }
@@ -150,7 +151,7 @@ const HEROIC_ZOOM: &str = "Heroic/ZOOM Platform";
 
 async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     let custom = backend.settings.app().launcher_paths.heroic_path();
-    let Some(dir) = tokio::task::spawn_blocking(move || {
+    let Some(dir) = irori_core::task::spawn_blocking(move || {
         irori_core::paths::heroic_config_dir_with(custom.as_deref())
     })
     .await?
@@ -159,14 +160,14 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     };
     let _guard = LOCK.lock().await;
     let path = seen_path();
-    let mut state: Seen = tokio::task::spawn_blocking({
+    let mut state: Seen = irori_core::task::spawn_blocking({
         let path = path.clone();
         move || json_store::read_or_default(&path)
     })
     .await?;
     let before = state.games.clone();
 
-    let (sideloaded, sideload_seen) = tokio::task::spawn_blocking({
+    let (sideloaded, sideload_seen) = irori_core::task::spawn_blocking({
         let dir = dir.clone();
         let mut seen = state.games.remove(HEROIC).unwrap_or_default();
         move || {
@@ -217,7 +218,8 @@ async fn sync_heroic(backend: &Backend) -> anyhow::Result<usize> {
     }
 
     if state.games != before {
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &state)).await;
+        let result =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &state)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("recording {HEROIC}'s games: {e:#}");
         }

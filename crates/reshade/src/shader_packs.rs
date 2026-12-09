@@ -245,7 +245,7 @@ pub async fn install_pack(
         bytes
     };
     let dest = dest_reshade_shaders.to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<usize> {
+    irori_core::task::spawn_blocking(move || -> Result<usize> {
         let files = extract_pack_files(&archive)?;
         fs::create_dir_all(&dest)?;
         let count = files.len();

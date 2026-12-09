@@ -141,7 +141,7 @@ pub async fn locate_aurelia(settings: &AppSettings) -> Option<AureliaBinary> {
                 on_host: true,
             });
     }
-    tokio::task::spawn_blocking(|| {
+    irori_core::task::spawn_blocking(|| {
         which::which("aurelia")
             .ok()
             .filter(|p| is_executable(p))

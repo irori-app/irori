@@ -243,7 +243,7 @@ impl Backend {
             .filter(|a| !a.is_loopback())
             .cloned();
         let (install, program_installed) =
-            tokio::task::spawn_blocking(|| (detect::detect(), detect::program_installed()))
+            irori_core::task::spawn_blocking(|| (detect::detect(), detect::program_installed()))
                 .await
                 .unwrap_or_default();
         let login = self.sunshine_login().await.ok().flatten();
@@ -273,15 +273,17 @@ impl Backend {
 
     /// The saved login of Sunshine's web UI.
     pub async fn sunshine_login(&self) -> Result<Option<SunshineLogin>> {
-        tokio::task::spawn_blocking(|| irori_secrets::read_json::<SunshineLogin>(&login_file()))
-            .await
-            .context("Could not read Sunshine's login")?
+        irori_core::task::spawn_blocking(
+            || irori_secrets::read_json::<SunshineLogin>(&login_file()),
+        )
+        .await
+        .context("Could not read Sunshine's login")?
     }
 
     /// Save (or with `None` forget) the login of Sunshine's web UI, then
     /// sync with it.
     pub async fn set_sunshine_login(&self, login: Option<SunshineLogin>) -> Result<()> {
-        tokio::task::spawn_blocking(move || match login {
+        irori_core::task::spawn_blocking(move || match login {
             Some(login) => irori_secrets::write_json(&login_file(), &login),
             None => match std::fs::remove_file(login_file()) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
@@ -325,7 +327,7 @@ impl Backend {
             anyhow::bail!("Sunshine's certificate hasn't changed");
         }
         let saved = state.clone();
-        tokio::task::spawn_blocking(move || json_store::write(&state_file(), &saved))
+        irori_core::task::spawn_blocking(move || json_store::write(&state_file(), &saved))
             .await
             .context("Could not save Sunshine's certificate")??;
         self.bus.emit(Event::SunshineChanged);
@@ -366,7 +368,7 @@ impl Backend {
     /// settings file the first time.
     async fn sunshine_wanted_now(&self) -> Vec<Wanted> {
         let b = self.clone();
-        tokio::task::spawn_blocking(move || b.sunshine_wanted())
+        irori_core::task::spawn_blocking(move || b.sunshine_wanted())
             .await
             .unwrap_or_default()
     }
@@ -477,7 +479,7 @@ impl Backend {
             let base = match &address {
                 Some(a) => a.base(),
                 None => {
-                    let install = tokio::task::spawn_blocking(detect::detect)
+                    let install = irori_core::task::spawn_blocking(detect::detect)
                         .await
                         .unwrap_or_default();
                     format!("https://127.0.0.1:{}", port(&prefs, install.as_ref()))
@@ -527,7 +529,8 @@ impl Backend {
         };
         state.last = Some(report.clone());
         let saved = state.clone();
-        let _ = tokio::task::spawn_blocking(move || json_store::write(&state_file(), &saved)).await;
+        let _ = irori_core::task::spawn_blocking(move || json_store::write(&state_file(), &saved))
+            .await;
         set(false);
         match &report.error {
             Some(e) => Err(anyhow::anyhow!("{e}")),
@@ -554,7 +557,7 @@ fn is_remote(prefs: &irori_core::SunshinePrefs) -> bool {
 }
 
 async fn read_state() -> SunshineState {
-    tokio::task::spawn_blocking(|| json_store::read_or_default::<SunshineState>(&state_file()))
+    irori_core::task::spawn_blocking(|| json_store::read_or_default::<SunshineState>(&state_file()))
         .await
         .unwrap_or_default()
 }
@@ -666,7 +669,7 @@ async fn give_cover(
     }
     let made = async {
         let bytes = cover::fetch(&url).await?;
-        let png = tokio::task::spawn_blocking(move || cover::to_cover(&bytes))
+        let png = irori_core::task::spawn_blocking(move || cover::to_cover(&bytes))
             .await
             .context("Could not make the cover")??;
         client.upload_cover(&plan::cover_key(&w.id), &png).await

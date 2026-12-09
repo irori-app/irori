@@ -154,7 +154,7 @@ pub async fn install(manifest: &EngineManifest, app_id: &str, ctx: &OpContext) -
         let mut stdout = child.stdout.take();
         let mut stderr = child.stderr.take();
         let progress = ctx.progress.clone();
-        let stdout_task = tokio::spawn(async move {
+        let stdout_task = irori_core::task::spawn(async move {
             let mut buf = [0u8; 512];
             let mut captured = String::new();
             if let Some(out) = stdout.as_mut() {
@@ -176,7 +176,7 @@ pub async fn install(manifest: &EngineManifest, app_id: &str, ctx: &OpContext) -
             }
             captured
         });
-        let stderr_task = tokio::spawn(async move {
+        let stderr_task = irori_core::task::spawn(async move {
             let mut buf = Vec::new();
             if let Some(err) = stderr.as_mut() {
                 let mut tmp = [0u8; 512];
@@ -218,7 +218,7 @@ pub async fn install(manifest: &EngineManifest, app_id: &str, ctx: &OpContext) -
         }
 
         let app_id_owned = app_id.to_string();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             crate::state::update(|s| {
                 s.managed_flatpaks.insert(app_id_owned);
             })
@@ -265,7 +265,7 @@ pub async fn uninstall(engine: &str, app_id: &str) -> Result<()> {
         }
         let engine_owned = engine.to_string();
         let app_id_owned = app_id.to_string();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             crate::state::update(|s| {
                 s.managed_flatpaks.remove(&app_id_owned);
                 if s.preferred.get(&engine_owned).map(String::as_str) == Some("flatpak") {

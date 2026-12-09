@@ -146,7 +146,7 @@ async fn native_icon(png: &Path) -> Option<PathBuf> {
         ("icns", super::icon::icns)
     };
     let out = png.with_extension(ext);
-    let data = tokio::task::spawn_blocking(move || convert(&bytes))
+    let data = irori_core::task::spawn_blocking(move || convert(&bytes))
         .await
         .ok()?
         .map_err(|e| tracing::debug!("shortcut icon of {}: {e:#}", png.display()))

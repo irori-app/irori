@@ -174,7 +174,7 @@ async fn art_bytes(
                 return Ok(None);
             };
             let bytes = util::load_image_source(&src).await?;
-            let jpg = tokio::task::spawn_blocking(move || generate_hero(&bytes))
+            let jpg = irori_core::task::spawn_blocking(move || generate_hero(&bytes))
                 .await
                 .map_err(|e| anyhow!("hero generation task failed: {e}"))??;
             Ok(Some((jpg, "jpg")))

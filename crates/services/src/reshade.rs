@@ -132,7 +132,7 @@ pub(crate) async fn anticheat_of(game: &GameInfo) -> Vec<String> {
 
 pub(crate) async fn load(kind: GraphicsMod, id: &GameId) -> Result<Option<Manifest>> {
     let path = kind.journal_path(id);
-    tokio::task::spawn_blocking(move || journal::load(&path)).await?
+    irori_core::task::spawn_blocking(move || journal::load(&path)).await?
 }
 
 impl Backend {
@@ -168,7 +168,7 @@ impl Backend {
         let user_reg = pfx.join("user.reg");
         let add_owned: Vec<String> = add.to_vec();
         let remove_owned: Vec<String> = remove.to_vec();
-        let res = tokio::task::spawn_blocking(move || {
+        let res = irori_core::task::spawn_blocking(move || {
             let add_refs: Vec<&str> = add_owned.iter().map(String::as_str).collect();
             let rem_refs: Vec<&str> = remove_owned.iter().map(String::as_str).collect();
             irori_reshade::optiscaler::sync_wine_user_reg_overrides(&user_reg, &add_refs, &rem_refs)
@@ -223,7 +223,7 @@ impl Backend {
         let renodx = load(GraphicsMod::Renodx, id).await?;
         let (config, presets) = if let Some(m) = &manifest {
             let dir = m.dir.clone();
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 let cfg = match reshade_ini::read_config(&dir) {
                     Ok(c) => Some(c),
                     Err(e) => {
@@ -322,7 +322,7 @@ impl Backend {
     ) -> Result<RemoveReport> {
         let app = self.settings.app();
         let journal = journal.to_path_buf();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             journal::remove(&journal, &manifest, &|dir| {
                 fs_guard::ensure_deletable(dir, &app)
             })
@@ -350,8 +350,10 @@ impl Backend {
             .with_context(|| format!("{} is not installed", kind.name()))?;
         let overrides = manifest.overrides.clone();
         let journal = kind.journal_path(id);
-        tokio::task::spawn_blocking(move || journal::set_enabled(&journal, &mut manifest, enabled))
-            .await??;
+        irori_core::task::spawn_blocking(move || {
+            journal::set_enabled(&journal, &mut manifest, enabled)
+        })
+        .await??;
         if enabled {
             self.sync_steam_user_reg(id, &overrides, &[]).await;
         } else {
@@ -410,7 +412,7 @@ impl Backend {
             .await?
             .context("ReShade is not installed for this game")?;
         let dir = manifest.dir;
-        tokio::task::spawn_blocking(move || reshade_ini::update_config(&dir, &patch))
+        irori_core::task::spawn_blocking(move || reshade_ini::update_config(&dir, &patch))
             .await
             .map_err(anyhow::Error::from)?
     }
@@ -428,7 +430,7 @@ impl Backend {
             .await?
             .context("ReShade is not installed for this game")?;
         let dir = manifest.dir;
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let name = reshade_ini::import_preset(&dir, &source)?;
             let patch = ReshadeConfigPatch {
                 preset_path: Some(name.clone()),
@@ -459,7 +461,7 @@ impl Backend {
         };
         let missing = {
             let m = manifest.clone();
-            tokio::task::spawn_blocking(move || journal::missing(&m))
+            irori_core::task::spawn_blocking(move || journal::missing(&m))
                 .await
                 .unwrap_or_default()
         };
@@ -503,10 +505,11 @@ impl Backend {
                 Err(e) => tracing::info!("putting ReShade's shaders back into {id}: {e:#}"),
             }
         }
-        let restored = tokio::task::spawn_blocking(move || journal::restore(&manifest, &bytes))
-            .await
-            .map_err(anyhow::Error::from)
-            .and_then(|r| r);
+        let restored =
+            irori_core::task::spawn_blocking(move || journal::restore(&manifest, &bytes))
+                .await
+                .map_err(anyhow::Error::from)
+                .and_then(|r| r);
         match restored {
             Ok(0) => {}
             Ok(n) => tracing::info!("put {n} of ReShade's files back into {id}"),

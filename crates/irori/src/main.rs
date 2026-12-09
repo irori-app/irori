@@ -298,7 +298,7 @@ fn main() -> Result<()> {
         // Performance HUD settings shows real GPU/CPU names on the first frame.
         #[cfg(target_os = "linux")]
         backend.spawn(async {
-            let _ = tokio::task::spawn_blocking(
+            let _ = irori_core::task::spawn_blocking(
                 irori_runtime::hud::hardware_linux::detect_linux_hud_env,
             )
             .await;

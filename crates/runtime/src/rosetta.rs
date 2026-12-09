@@ -195,7 +195,7 @@ pub async fn for_launch(
         return Ok(command);
     }
     let (command, wrapped) =
-        tokio::task::spawn_blocking(move || wrap(command, folder.as_deref(), force))
+        irori_core::task::spawn_blocking(move || wrap(command, folder.as_deref(), force))
             .await
             .context("Could not read the game's program")?;
     if wrapped {

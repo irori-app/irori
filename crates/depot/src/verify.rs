@@ -54,8 +54,8 @@ pub async fn verify(
         .map(|(i, dest, size, hash)| {
             let (stats, cancel) = (stats.clone(), cancel.clone());
             async move {
-                let problem =
-                    tokio::task::spawn_blocking(move || -> std::io::Result<Option<Problem>> {
+                let problem = irori_core::task::spawn_blocking(
+                    move || -> std::io::Result<Option<Problem>> {
                         let meta = match std::fs::metadata(&dest) {
                             Ok(m) if m.is_file() => m,
                             _ => {
@@ -76,8 +76,9 @@ pub async fn verify(
                             !cancel.is_cancelled()
                         })?;
                         Ok((!ok).then_some(Problem::WrongHash))
-                    })
-                    .await?;
+                    },
+                )
+                .await?;
                 match problem {
                     Ok(p) => anyhow::Ok(p.map(|p| (i, p))),
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Ok(None),

@@ -177,7 +177,7 @@ impl Backend {
     /// Inspect Linux `vkBasalt` layer availability and installed shared shaders.
     pub async fn vkbasalt_status(&self) -> VkBasaltStatus {
         let shaders_dir = Paths::get().vkbasalt_shaders_dir();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let availability = detect_vkbasalt();
             let installed_packs = shader_packs::installed_packs(&shaders_dir);
             let fx_effects = shader_packs::list_fx_effects(&shaders_dir)
@@ -203,7 +203,7 @@ impl Backend {
     ) -> Result<PathBuf> {
         let scope = vkbasalt_scope_name(id);
         let paths = Paths::get().clone();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             write_vkbasalt_conf_for_paths(&paths, &scope, &settings)
         })
         .await?
@@ -230,7 +230,7 @@ impl Backend {
         let shaders_dir = m.dir.join("reshade-shaders");
         let dir_clone = shaders_dir.clone();
         let installed =
-            tokio::task::spawn_blocking(move || shader_packs::installed_packs(&dir_clone))
+            irori_core::task::spawn_blocking(move || shader_packs::installed_packs(&dir_clone))
                 .await
                 .unwrap_or_default();
         Ok((shaders_dir, installed))
@@ -268,7 +268,7 @@ impl Backend {
                 managed.extend(m.overrides);
             }
         }
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             irori_runtime::proxy_dlls::detect_local_proxy_dlls(&root, exe.as_deref(), &managed)
         })
         .await

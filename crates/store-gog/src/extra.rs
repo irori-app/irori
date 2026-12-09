@@ -318,7 +318,7 @@ impl GogStore {
             return Some(id);
         }
         let rec = self.record(app_name)?;
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             manifest::read_info_file(&rec.path(), &rec.app_name, rec.platform)
                 .map(|i| i.client_id)
                 .filter(|c| !c.is_empty())

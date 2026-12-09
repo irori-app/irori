@@ -48,7 +48,7 @@ pub(super) async fn disk_sizes(
             (f.path.clone(), f.size, f.is_stream(), cp_bytes)
         })
         .collect();
-    Ok(tokio::task::spawn_blocking(move || {
+    Ok(irori_core::task::spawn_blocking(move || {
         let mut on_disk = Vec::with_capacity(specs.len());
         let mut partial_credit = Vec::with_capacity(specs.len());
         for (rel, size, is_stream, cp_bytes) in specs {

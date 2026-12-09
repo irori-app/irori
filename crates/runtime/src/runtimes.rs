@@ -238,10 +238,11 @@ pub async fn download(name: RuntimeName, ctx: &OpContext) -> Result<()> {
     let _ = tokio::fs::remove_dir_all(&staging).await;
     let (a, s, cancel) = (downloaded.path.clone(), staging.clone(), ctx.cancel.clone());
     let progress = ctx.progress.clone();
-    let extracted =
-        tokio::task::spawn_blocking(move || download::extract_tar(&a, &s, 1, progress, &cancel))
-            .await
-            .context("extraction task failed")?;
+    let extracted = irori_core::task::spawn_blocking(move || {
+        download::extract_tar(&a, &s, 1, progress, &cancel)
+    })
+    .await
+    .context("extraction task failed")?;
     let _ = tokio::fs::remove_file(&downloaded.path).await;
     if let Err(e) = extracted {
         let _ = tokio::fs::remove_dir_all(&staging).await;

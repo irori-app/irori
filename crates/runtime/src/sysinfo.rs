@@ -134,7 +134,7 @@ pub async fn get(refresh: bool) -> Arc<SystemInfo> {
 
 async fn collect() -> SystemInfo {
     if !cfg!(target_os = "linux") {
-        return tokio::task::spawn_blocking(|| {
+        return irori_core::task::spawn_blocking(|| {
             let mut system = sysinfo::System::new();
             system.refresh_cpu_all();
             system.refresh_memory();
@@ -170,7 +170,7 @@ async fn collect() -> SystemInfo {
         .await
         .unwrap_or_default();
     }
-    let blocking = tokio::task::spawn_blocking(|| {
+    let blocking = irori_core::task::spawn_blocking(|| {
         let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
         let meminfo = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
         let os_release = ["/run/host/os-release", "/etc/os-release"]
@@ -598,7 +598,7 @@ async fn probe_umu_at(resolved: ResolvedUmu) -> UmuInfo {
 }
 
 async fn probe_umu() -> Option<UmuInfo> {
-    let resolved = tokio::task::spawn_blocking(crate::runtimes::resolve_umu)
+    let resolved = irori_core::task::spawn_blocking(crate::runtimes::resolve_umu)
         .await
         .ok()??;
     Some(probe_umu_at(resolved).await)

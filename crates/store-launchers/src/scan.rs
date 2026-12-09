@@ -28,7 +28,7 @@ impl LaunchersStore {
 
     pub(crate) async fn rescan_inner(&self, always_emit: bool) {
         let setups = self.state.read().setups.clone();
-        let report = tokio::task::spawn_blocking(move || Scan::run(&setups))
+        let report = irori_core::task::spawn_blocking(move || Scan::run(&setups))
             .await
             .unwrap_or_default();
         let (changed, missing_sizes) = {
@@ -77,11 +77,14 @@ impl LaunchersStore {
             return;
         };
         let me = self.me.clone();
-        rt.spawn(async move {
-            let _ = child.wait().await;
-            let Some(store) = me.upgrade() else { return };
-            store.rescan_if_changed().await;
-        });
+        irori_core::task::spawn_erased_on(
+            &rt,
+            Box::pin(async move {
+                let _ = child.wait().await;
+                let Some(store) = me.upgrade() else { return };
+                store.rescan_if_changed().await;
+            }),
+        );
     }
 
     /// Watch each configured launcher's local state files/folders non-recursively
@@ -118,22 +121,25 @@ impl LaunchersStore {
             }
         };
         let me = self.me.clone();
-        runtime.spawn(async move {
-            while rx.recv().await.is_some() {
-                loop {
-                    match tokio::time::timeout(watch::SETTLE, rx.recv()).await {
-                        Ok(Some(())) => continue,
-                        Ok(None) => return,
-                        Err(_) => break,
+        irori_core::task::spawn_erased_on(
+            &runtime,
+            Box::pin(async move {
+                while rx.recv().await.is_some() {
+                    loop {
+                        match tokio::time::timeout(watch::SETTLE, rx.recv()).await {
+                            Ok(Some(())) => continue,
+                            Ok(None) => return,
+                            Err(_) => break,
+                        }
                     }
+                    let Some(store) = me.upgrade() else { return };
+                    if !store.enabled() {
+                        return;
+                    }
+                    store.rescan_if_changed().await;
                 }
-                let Some(store) = me.upgrade() else { return };
-                if !store.enabled() {
-                    return;
-                }
-                store.rescan_if_changed().await;
-            }
-        });
+            }),
+        );
         *slot = Some((map, watcher));
     }
 
@@ -144,26 +150,29 @@ impl LaunchersStore {
             return;
         };
         let me = self.me.clone();
-        rt.spawn(async move {
-            let sizes = tokio::task::spawn_blocking(move || {
-                folders
-                    .into_iter()
-                    .map(|(dir, version)| {
-                        let size = xbox::game_size(&dir);
-                        ((dir, version), size)
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .await
-            .unwrap_or_default();
-            let Some(store) = me.upgrade() else { return };
-            {
-                let mut s = store.state.write();
-                s.sizes.extend(sizes);
-                s.games = library(&s);
-            }
-            store.bus.emit(Event::LibraryChanged(Runner::Launchers));
-        });
+        irori_core::task::spawn_erased_on(
+            &rt,
+            Box::pin(async move {
+                let sizes = irori_core::task::spawn_blocking(move || {
+                    folders
+                        .into_iter()
+                        .map(|(dir, version)| {
+                            let size = xbox::game_size(&dir);
+                            ((dir, version), size)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await
+                .unwrap_or_default();
+                let Some(store) = me.upgrade() else { return };
+                {
+                    let mut s = store.state.write();
+                    s.sizes.extend(sizes);
+                    s.games = library(&s);
+                }
+                store.bus.emit(Event::LibraryChanged(Runner::Launchers));
+            }),
+        );
     }
 }
 

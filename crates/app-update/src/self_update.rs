@@ -495,7 +495,7 @@ pub async fn stage(
         }
         let (layout, stage) = (layout.clone(), stage.clone());
         let (swaps, installer) =
-            tokio::task::spawn_blocking(move || unpack(&layout, &archive, &stage)).await??;
+            irori_core::task::spawn_blocking(move || unpack(&layout, &archive, &stage)).await??;
         Ok((swaps, installer))
     }
     .await;

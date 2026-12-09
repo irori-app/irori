@@ -180,15 +180,17 @@ pub async fn install(
             staging.clone(),
             ctx.cancel.clone(),
         );
-        tokio::task::spawn_blocking(move || crate::archive::unpack(&file, &name, &staging, &cancel))
-            .await
-            .context("unpacking stopped")?
+        irori_core::task::spawn_blocking(move || {
+            crate::archive::unpack(&file, &name, &staging, &cancel)
+        })
+        .await
+        .context("unpacking stopped")?
     };
     let unpacked = match unpacked {
         Ok(()) if !extras.is_empty() => {
             // Runtime files unpack beside the program.
             let (extras, staging, cancel) = (extras.clone(), staging.clone(), ctx.cancel.clone());
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 extras.iter().try_for_each(|(extra, name)| {
                     crate::archive::unpack(extra, name, &staging, &cancel)
                 })
@@ -238,7 +240,7 @@ pub async fn install(
     }
     let size = {
         let dir = dir.clone();
-        tokio::task::spawn_blocking(move || irori_runtime::download::dir_size(&dir))
+        irori_core::task::spawn_blocking(move || irori_runtime::download::dir_size(&dir))
             .await
             .unwrap_or(0)
     };
@@ -251,7 +253,7 @@ pub async fn install(
         url: release.url.clone(),
     };
     let (id, record) = (manifest.id.clone(), installed.clone());
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         state::update(|s| {
             let list = s.managed.entry(id.clone()).or_default();
             list.retain(|m| m.version != record.version);
@@ -293,7 +295,7 @@ pub async fn remove(engine: &str, version: &str, app: &AppSettings) -> Result<()
             .with_context(|| format!("Could not delete {}", m.dir.display()))?;
     }
     let (engine, version) = (engine.to_string(), version.to_string());
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         state::update(|s| {
             let list = s.managed.entry(engine.clone()).or_default();
             list.retain(|m| m.version != version);

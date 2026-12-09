@@ -174,8 +174,8 @@ impl Session {
         let key = random_key();
         let stop = CancellationToken::new();
         let context = context::SimpleContext::new(device, Arc::new(tokens));
-        tokio::spawn(serve(listener, context, stop.clone()));
-        tokio::spawn(bridge_loop(bridge, socket_path, key.clone(), stop.clone()));
+        irori_core::task::spawn(serve(listener, context, stop.clone()));
+        irori_core::task::spawn(bridge_loop(bridge, socket_path, key.clone(), stop.clone()));
         Ok(Self {
             stop,
             dir,
@@ -218,7 +218,7 @@ async fn serve(listener: UnixListener, context: context::SimpleContext, stop: Ca
         match accepted {
             Ok((socket, _)) => {
                 let (context, stop) = (context.clone(), stop.clone());
-                tokio::spawn(async move { router::route(socket, stop, context).await });
+                irori_core::task::spawn(async move { router::route(socket, stop, context).await });
             }
             Err(e) => {
                 tracing::warn!("account service: {e}");
@@ -239,7 +239,7 @@ async fn bridge_loop(listener: TcpListener, socket: PathBuf, key: String, stop: 
             continue;
         };
         let (socket, key, stop) = (socket.clone(), key.clone(), stop.clone());
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             tokio::select! {
                 _ = bridge(client, &socket, &key) => {}
                 _ = stop.cancelled() => {}

@@ -13,7 +13,7 @@ use super::{Display, DisplayReport, merge, parse};
 const TOOL_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) async fn probe() -> DisplayReport {
-    let kernel = tokio::task::spawn_blocking(|| connectors(Path::new("/sys/class/drm")))
+    let kernel = irori_core::task::spawn_blocking(|| connectors(Path::new("/sys/class/drm")))
         .await
         .unwrap_or_default();
     let (source, tool, kernel_names) = match compositor().await {

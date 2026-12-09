@@ -283,10 +283,10 @@ pub async fn reshade_dll(
     let setup = fetch_bytes(&url, progress, cancel)
         .await
         .with_context(|| format!("Could not download ReShade {version}"))?;
-    let (x86, x64) = tokio::task::spawn_blocking(move || extract_dlls(&setup)).await??;
+    let (x86, x64) = irori_core::task::spawn_blocking(move || extract_dlls(&setup)).await??;
     let save = dir.clone();
     let (a, b) = (x86.clone(), x64.clone());
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    irori_core::task::spawn_blocking(move || -> Result<()> {
         json_store::write_bytes(&save.join("ReShade32.dll"), &a)?;
         json_store::write_bytes(&save.join("ReShade64.dll"), &b)
     })
@@ -321,7 +321,7 @@ pub async fn d3dcompiler(
         bail!("The downloaded d3dcompiler_47.dll is not the expected file");
     }
     let save = bytes.clone();
-    tokio::task::spawn_blocking(move || json_store::write_bytes(&path, &save)).await??;
+    irori_core::task::spawn_blocking(move || json_store::write_bytes(&path, &save)).await??;
     Ok(bytes)
 }
 

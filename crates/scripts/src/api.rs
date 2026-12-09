@@ -172,7 +172,7 @@ impl LutrisClient {
                     fetched: now,
                     body: body.clone(),
                 };
-                let result = tokio::task::spawn_blocking(move || {
+                let result = irori_core::task::spawn_blocking(move || {
                     irori_core::json_store::write(&path, &entry)
                 })
                 .await;

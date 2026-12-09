@@ -180,7 +180,7 @@ async fn show(
         .take()
         .context("no output from the store window")?;
     // Only the last line says why the window stopped; the rest is the page's.
-    let last_error = tokio::spawn(async move {
+    let last_error = irori_core::task::spawn(async move {
         let mut lines = BufReader::new(err).lines();
         let mut last = None;
         while let Ok(Some(line)) = lines.next_line().await {

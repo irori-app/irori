@@ -287,10 +287,11 @@ impl irori_services::SideloadBridge for SideloadBridgeImpl {
         root: &std::path::Path,
     ) -> Option<irori_services::SideloadCandidate> {
         let root = root.to_path_buf();
-        let found =
-            tokio::task::spawn_blocking(move || irori_sideload::scan::scan_extracted_game(&root))
-                .await
-                .ok()??;
+        let found = irori_core::task::spawn_blocking(move || {
+            irori_sideload::scan::scan_extracted_game(&root)
+        })
+        .await
+        .ok()??;
         Some(irori_services::SideloadCandidate {
             title: found.title,
             executable: found.executable,
@@ -389,7 +390,7 @@ fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSumma
     let backend = irori_ui::backend(cx);
     irori_ui::run(cx, async move {
         let custom = backend.settings.app().launcher_paths.heroic_path();
-        let dir = tokio::task::spawn_blocking(move || {
+        let dir = irori_core::task::spawn_blocking(move || {
             irori_core::paths::heroic_config_dir_with(custom.as_deref())
         })
         .await?
@@ -399,7 +400,7 @@ fn import_from_heroic(cx: &mut App) -> gpui_kit::Task<anyhow::Result<ImportSumma
         let imports = HEROIC_IMPORTS;
         for (name, import) in imports {
             let d = dir.clone();
-            match tokio::task::spawn_blocking(move || import(&d)).await? {
+            match irori_core::task::spawn_blocking(move || import(&d)).await? {
                 Ok(()) => summary.stores.push(name.to_string()),
                 Err(e) => tracing::warn!("importing {name} from Heroic: {e:#}"),
             }

@@ -100,7 +100,7 @@ pub fn known_length(path: &Path) -> Option<Duration> {
 /// Fails when the computer has no ffmpeg or it can't read the clip.
 pub async fn poster(path: &Path) -> Result<PathBuf> {
     let clip = path.to_path_buf();
-    let (size, modified) = tokio::task::spawn_blocking({
+    let (size, modified) = irori_core::task::spawn_blocking({
         let clip = clip.clone();
         move || {
             // Reading the cache here keeps its first read off the caller.
@@ -167,7 +167,7 @@ pub async fn poster(path: &Path) -> Result<PathBuf> {
         let _ = tokio::fs::remove_file(poster_path(&clip, old.size, old.modified)).await;
     }
     let snapshot = cache().read().clone();
-    tokio::task::spawn_blocking(move || json_store::write(&cache_file(), &snapshot)).await??;
+    irori_core::task::spawn_blocking(move || json_store::write(&cache_file(), &snapshot)).await??;
     Ok(out)
 }
 

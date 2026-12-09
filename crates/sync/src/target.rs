@@ -154,7 +154,7 @@ impl Target {
             Target::Folder(root) => {
                 let dir = folder_dir(root)?;
                 let path = dir.join(name);
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     std::fs::create_dir_all(&dir)?;
                     irori_core::json_store::write_bytes(&path, &bytes)
                         .with_context(|| format!("Cannot write {}", path.display()))
@@ -269,7 +269,7 @@ impl Target {
             Target::Folder(root) => {
                 let to = folder_dir(root)?.join(rel);
                 let from = from.to_path_buf();
-                tokio::task::spawn_blocking(move || -> Result<()> {
+                irori_core::task::spawn_blocking(move || -> Result<()> {
                     if let Some(parent) = to.parent() {
                         std::fs::create_dir_all(parent)?;
                     }

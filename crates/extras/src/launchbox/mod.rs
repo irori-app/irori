@@ -214,9 +214,11 @@ impl Index {
         let _one = self.lock.lock().await;
         let state = {
             let path = self.state_file();
-            tokio::task::spawn_blocking(move || json_store::read_or_default::<IndexState>(&path))
-                .await
-                .context("reading LaunchBox's index stopped")?
+            irori_core::task::spawn_blocking(move || {
+                json_store::read_or_default::<IndexState>(&path)
+            })
+            .await
+            .context("reading LaunchBox's index stopped")?
         };
         let table = table_key(platforms);
         let started = now();
@@ -309,7 +311,7 @@ impl Index {
         }
 
         let (dir, archive, map) = (self.dir.clone(), zip.clone(), platforms.clone());
-        let built = tokio::task::spawn_blocking(move || build(&archive, &dir, &map))
+        let built = irori_core::task::spawn_blocking(move || build(&archive, &dir, &map))
             .await
             .context("reading LaunchBox's games database stopped");
         // The archive is only needed to build the index.
@@ -353,7 +355,7 @@ impl Index {
     pub async fn remove(&self) -> Result<()> {
         let _one = self.lock.lock().await;
         let dir = self.dir.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        irori_core::task::spawn_blocking(move || -> Result<()> {
             let systems = dir.join("systems");
             if systems.exists() {
                 std::fs::remove_dir_all(&systems)
@@ -377,7 +379,7 @@ impl Index {
 
     async fn save_state(&self, state: &IndexState) -> Result<()> {
         let (path, state) = (self.state_file(), state.clone());
-        tokio::task::spawn_blocking(move || json_store::write(&path, &state))
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &state))
             .await
             .context("saving LaunchBox's index stopped")?
             .context("Could not save LaunchBox's index")

@@ -17,10 +17,10 @@ impl<S: Store> Store for MultiAccountStore<S> {
         let _ops = self.ops.lock().await;
         let file = self.index_file();
         let index: Index =
-            tokio::task::spawn_blocking(move || json_store::read_or_default(&file)).await?;
+            irori_core::task::spawn_blocking(move || json_store::read_or_default(&file)).await?;
         *self.index.lock() = index;
         let dir = self.accounts_dir();
-        let ids = tokio::task::spawn_blocking(move || slot_ids_on_disk(&dir)).await?;
+        let ids = irori_core::task::spawn_blocking(move || slot_ids_on_disk(&dir)).await?;
         let current = self.slots();
         let mut slots = vec![current[0].clone()];
         for id in ids {

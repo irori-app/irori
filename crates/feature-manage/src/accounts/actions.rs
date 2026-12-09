@@ -119,7 +119,7 @@ impl AccountsView {
     pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(move || importers::probe_all(&paths))
+            irori_core::task::spawn_blocking(move || importers::probe_all(&paths))
                 .await
                 .map_err(anyhow::Error::from)
         });

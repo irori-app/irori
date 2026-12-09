@@ -263,7 +263,7 @@ async fn streaming_resume_repairs_old_encrypted_tail_with_actual_range_download(
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let body = ciphertext.clone();
-        let server = tokio::spawn(async move {
+        let server = irori_core::task::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = vec![];
             while !request.ends_with(b"\r\n\r\n") {

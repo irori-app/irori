@@ -263,7 +263,7 @@ async fn local_len(dest: &Path) -> u64 {
     }
     let d = dest.to_path_buf();
     if let Ok(Some(bytes)) =
-        tokio::task::spawn_blocking(move || irori_depot::partial_bytes(&d)).await
+        irori_core::task::spawn_blocking(move || irori_depot::partial_bytes(&d)).await
     {
         return bytes;
     }
@@ -442,7 +442,7 @@ impl ZoomStore {
 
         let size = {
             let root = install_path.to_path_buf();
-            tokio::task::spawn_blocking(move || detect::dir_size(&root))
+            irori_core::task::spawn_blocking(move || detect::dir_size(&root))
                 .await
                 .unwrap_or(0)
         };
@@ -539,7 +539,7 @@ impl ZoomStore {
         let (a, d) = (archive.to_path_buf(), dest.to_path_buf());
         let cancel = ctx.cancel.clone();
         let sink = ctx.progress.clone();
-        let ok = tokio::task::spawn_blocking(move || {
+        let ok = irori_core::task::spawn_blocking(move || {
             let mut last = 0f32;
             extract::extract(&a, kind, &d, &cancel, &mut |done, total| {
                 let pct = if total > 0 {
@@ -588,7 +588,7 @@ impl ZoomStore {
             .with_context(|| format!("creating {}", install_path.display()))?;
         for file in local {
             let f = file.clone();
-            let kind = tokio::task::spawn_blocking(move || extract::classify(&f))
+            let kind = irori_core::task::spawn_blocking(move || extract::classify(&f))
                 .await
                 .context("inspecting download")?;
             let phase = match kind {
@@ -633,7 +633,7 @@ impl ZoomStore {
         (ctx.step)("Finishing");
         let root = install_path.to_path_buf();
         let title = game.title.clone();
-        let detected = tokio::task::spawn_blocking(move || {
+        let detected = irori_core::task::spawn_blocking(move || {
             detect_installed(&root, &title, InstallPlatform::Linux, &[])
         })
         .await
@@ -671,7 +671,7 @@ impl ZoomStore {
                 .await?
             } else {
                 let f = file.clone();
-                let kind = tokio::task::spawn_blocking(move || extract::classify(&f))
+                let kind = irori_core::task::spawn_blocking(move || extract::classify(&f))
                     .await
                     .context("inspecting download")?;
                 match kind {
@@ -697,7 +697,7 @@ impl ZoomStore {
         (ctx.step)("Finishing");
         let root = install_path.to_path_buf();
         let title = game.title.clone();
-        let detected = tokio::task::spawn_blocking(move || {
+        let detected = irori_core::task::spawn_blocking(move || {
             detect_installed(&root, &title, InstallPlatform::Mac, &[])
         })
         .await
@@ -765,7 +765,7 @@ impl ZoomStore {
         ctx: &OpContext,
     ) -> Result<Phase<()>> {
         let root = mount.to_path_buf();
-        let items = tokio::task::spawn_blocking(move || crate::mac::disk_image_items(&root))
+        let items = irori_core::task::spawn_blocking(move || crate::mac::disk_image_items(&root))
             .await
             .context("reading the disk image")?;
         if items.is_empty() {

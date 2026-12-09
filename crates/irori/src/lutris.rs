@@ -64,7 +64,7 @@ async fn discover_blocking<T: Send + 'static>(
     label: &str,
     f: impl FnOnce(Option<&Path>) -> Vec<T> + Send + 'static,
 ) -> Result<Vec<T>> {
-    tokio::task::spawn_blocking(move || f(custom.as_deref()))
+    irori_core::task::spawn_blocking(move || f(custom.as_deref()))
         .await
         .with_context(|| format!("looking for {label} stopped"))
 }
@@ -134,7 +134,7 @@ async fn refresh_after(backend: &Backend, only_new: bool, summary: &LutrisSummar
 
 /// Record what a launcher keeps, as just read from it.
 async fn note_found(launcher: &'static str, folders: Vec<std::path::PathBuf>) {
-    let done = tokio::task::spawn_blocking(move || {
+    let done = irori_core::task::spawn_blocking(move || {
         irori_core::fs_guard::OtherLaunchers::set_found(launcher, folders)
     })
     .await;
@@ -145,7 +145,7 @@ async fn note_found(launcher: &'static str, folders: Vec<std::path::PathBuf>) {
 
 /// Record the folder and prefix of a game imported from `launcher`.
 async fn note_imported(launcher: String, folders: Vec<std::path::PathBuf>) {
-    let done = tokio::task::spawn_blocking(move || {
+    let done = irori_core::task::spawn_blocking(move || {
         irori_core::fs_guard::OtherLaunchers::note_imported(&launcher, folders)
     })
     .await;
@@ -185,7 +185,7 @@ pub(crate) async fn import_bottles_with(
     let mut folders = Vec::new();
     for dirs in installs {
         folders.push(dirs.runners_dir.clone());
-        let (plan, bottles) = tokio::task::spawn_blocking(move || {
+        let (plan, bottles) = irori_core::task::spawn_blocking(move || {
             let (mut plan, bottles) = bottles::plan(&dirs)?;
             plan.games.extend(start_menu_games(&bottles, &plan));
             anyhow::Ok((plan, bottles))
@@ -234,7 +234,7 @@ pub(crate) async fn import_faugus_with(
     };
     let mut folders = Vec::new();
     for file in files {
-        let plan = tokio::task::spawn_blocking(move || faugus::plan(&file))
+        let plan = irori_core::task::spawn_blocking(move || faugus::plan(&file))
             .await
             .context("reading Faugus Launcher stopped")??;
         folders.extend(plan.folders());

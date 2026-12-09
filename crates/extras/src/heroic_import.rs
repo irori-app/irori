@@ -53,7 +53,7 @@ pub async fn import<F>(dir: PathBuf, resolve: F) -> Result<HeroicImport>
 where
     F: Fn(&str) -> Option<Runner> + Send + 'static,
 {
-    tokio::task::spawn_blocking(move || import_blocking(&dir, &resolve))
+    irori_core::task::spawn_blocking(move || import_blocking(&dir, &resolve))
         .await
         .context("Heroic import task failed")?
 }

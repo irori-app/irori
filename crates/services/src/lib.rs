@@ -527,21 +527,39 @@ impl Backend {
     }
 
     /// Run a future on the backend runtime.
-    pub fn spawn<F>(&self, fut: F) -> tokio::task::JoinHandle<F::Output>
+    /// Spawn a type-erased `()` future on the backend runtime without
+    /// monomorphizing Tokio's task harness per call site.
+    pub fn spawn_erased(
+        &self,
+        fut: irori_core::task::BoxFuture<()>,
+    ) -> tokio::task::JoinHandle<()> {
+        irori_core::task::spawn_erased_on(self.rt.handle(), fut)
+    }
+
+    /// Spawn a type-erased `()` blocking closure on the backend runtime's
+    /// blocking pool without monomorphizing Tokio's blocking harness.
+    pub fn spawn_blocking_erased(
+        &self,
+        f: Box<dyn FnOnce() + Send + 'static>,
+    ) -> tokio::task::JoinHandle<()> {
+        irori_core::task::spawn_blocking_erased_on(self.rt.handle(), f)
+    }
+
+    pub fn spawn<F>(&self, fut: F) -> irori_core::task::TaskHandle<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        self.rt.spawn(fut)
+        irori_core::task::spawn_on(self.rt.handle(), fut)
     }
 
     /// Run blocking work (file scans, image decoding) on the blocking pool.
-    pub fn spawn_blocking<F, R>(&self, f: F) -> tokio::task::JoinHandle<R>
+    pub fn spawn_blocking<F, R>(&self, f: F) -> irori_core::task::TaskHandle<R>
     where
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
     {
-        self.rt.spawn_blocking(f)
+        irori_core::task::spawn_blocking_on(self.rt.handle(), f)
     }
 
     pub fn runtime(&self) -> &'static Runtime {

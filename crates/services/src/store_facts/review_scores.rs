@@ -63,7 +63,7 @@ async fn cached_steam_metacritic(app: u32, preferred_lang: &str) -> Option<u8> {
             dir.join(format!("{app}-english.json")),
         ]
     };
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         for path in candidates {
             if let Ok(Some(page)) = json_store::read::<CachedSteamScore>(&path)
                 && let Some(score) = page.metacritic.and_then(ReviewScores::normalize)

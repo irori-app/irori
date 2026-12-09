@@ -48,7 +48,7 @@ fn process_table() -> HashMap<u32, (u32, u32)> {
 
 async fn streams_of(game: u32) -> Result<Vec<SinkInput>> {
     let inputs = sink_inputs().await?;
-    let procs = tokio::task::spawn_blocking(process_table)
+    let procs = irori_core::task::spawn_blocking(process_table)
         .await
         .unwrap_or_default();
     Ok(game_streams(&inputs, game, &procs)

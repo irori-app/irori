@@ -54,7 +54,7 @@ pub(super) fn script(pids: &[u32]) -> String {
 }
 
 pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
-    let pids = tokio::task::spawn_blocking(move || game_pids(&game))
+    let pids = irori_core::task::spawn_blocking(move || game_pids(&game))
         .await
         .unwrap_or_default();
     if pids.is_empty() {

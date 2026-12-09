@@ -251,7 +251,7 @@ impl SideloadStore {
                 let presence = entry.app.presence_path().map(Path::to_path_buf);
                 let root_check = root.clone();
                 let prefix_check = old_prefix.clone();
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     if root_check.is_dir() {
                         has_wine_prefix(&prefix_check)
                     } else {
@@ -293,7 +293,7 @@ impl SideloadStore {
         let removed = apps.remove(index);
         self.commit(apps).await?;
         if let Some(dir) = to_delete {
-            tokio::task::spawn_blocking({
+            irori_core::task::spawn_blocking({
                 let dir = dir.clone();
                 move || std::fs::remove_dir_all(&dir)
             })
@@ -376,7 +376,7 @@ impl SideloadStore {
             apps,
         };
         let path = self.library_file.clone();
-        let file = tokio::task::spawn_blocking(move || {
+        let file = irori_core::task::spawn_blocking(move || {
             json_store::write(&path, &file)
                 .context("Could not save the list of apps added manually")
                 .map(|_| file)
@@ -513,8 +513,8 @@ impl SideloadStore {
     /// and reported instead of being silently replaced.
     async fn load(&self) -> Result<()> {
         let path = self.library_file.clone();
-        let loaded =
-            tokio::task::spawn_blocking(move || match json_store::read::<LibraryFile>(&path) {
+        let loaded = irori_core::task::spawn_blocking(move || {
+            match json_store::read::<LibraryFile>(&path) {
                 Ok(file) => Ok(file.unwrap_or_default()),
                 Err(e) => {
                     let backup = path.with_extension("json.corrupt");
@@ -525,8 +525,9 @@ impl SideloadStore {
                         backup.display()
                     )))
                 }
-            })
-            .await?;
+            }
+        })
+        .await?;
         match loaded {
             Ok(file) => {
                 self.publish(file.apps).await;
@@ -783,7 +784,7 @@ impl Store for SideloadStore {
                 Some(exe) => exe,
                 None => {
                     let dir = path.to_path_buf();
-                    tokio::task::spawn_blocking(move || {
+                    irori_core::task::spawn_blocking(move || {
                         files::find_single_executable(&dir, platform)
                     })
                     .await?

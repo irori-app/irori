@@ -99,7 +99,7 @@ pub async fn install_frame_gen_layer(tool: FrameGenTool) -> Result<String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
 
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         install_from_tar_xz(tool, &archive_bytes, &home, &data_home)
     })
     .await

@@ -113,7 +113,7 @@ pub(crate) async fn probe() -> Result<Probe> {
             .context("Couldn't tell whether Steam is running")?;
         return Ok(probe_from(processes.iter().map(|p| p.args())));
     }
-    tokio::task::spawn_blocking(|| {
+    irori_core::task::spawn_blocking(|| {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
         let mut sys = System::new();
         sys.refresh_processes_specifics(

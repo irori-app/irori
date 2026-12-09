@@ -22,7 +22,7 @@ pub(crate) fn spawn_heartbeat(store: Weak<GogStore>) {
         return;
     }
     drop(s);
-    tokio::spawn(async move {
+    irori_core::task::spawn(async move {
         loop {
             tokio::time::sleep(HEARTBEAT).await;
             let Some(s) = store.upgrade() else { return };

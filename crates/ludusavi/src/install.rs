@@ -236,7 +236,7 @@ async fn install_from_api(
                 let target_path = program.clone();
                 let bin_owned = target.bin_name.to_string();
                 let is_zip = target.suffix.ends_with(".zip");
-                tokio::task::spawn_blocking(move || -> Result<()> {
+                irori_core::task::spawn_blocking(move || -> Result<()> {
                     if is_zip {
                         extract_zip(&archive_path, &target_path, &bin_owned)
                     } else {

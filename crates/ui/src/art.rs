@@ -720,7 +720,7 @@ async fn produce(
 ) -> Result<PathBuf> {
     let key_digest = digest(url);
     if let Some(thumbs_dir) = thumb.parent().map(Path::to_path_buf) {
-        let bigger = tokio::task::spawn_blocking(move || {
+        let bigger = irori_core::task::spawn_blocking(move || {
             larger_cached_thumb(&thumbs_dir, &key_digest, width, keep_alpha)
         })
         .await
@@ -729,7 +729,7 @@ async fn produce(
         if let Some(bigger_src) = bigger {
             let _decode = DECODES.clone().acquire_owned().await?;
             let out = thumb.clone();
-            let resized = tokio::task::spawn_blocking(move || {
+            let resized = irori_core::task::spawn_blocking(move || {
                 resize(&bigger_src, width, keep_alpha, &out).map(|_| out)
             })
             .await?;
@@ -741,7 +741,7 @@ async fn produce(
     let source = original(url, &downloads).await?;
     let passthrough_src = source.clone();
     let passthrough_out = thumb.clone();
-    let reused = tokio::task::spawn_blocking(move || {
+    let reused = irori_core::task::spawn_blocking(move || {
         try_passthrough(&passthrough_src, width, keep_alpha, &passthrough_out)
     })
     .await??;
@@ -749,8 +749,10 @@ async fn produce(
         return Ok(thumb);
     }
     let _decode = DECODES.clone().acquire_owned().await?;
-    tokio::task::spawn_blocking(move || resize(&source, width, keep_alpha, &thumb).map(|_| thumb))
-        .await?
+    irori_core::task::spawn_blocking(move || {
+        resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
+    })
+    .await?
 }
 
 /// Download (or read) the original and write its blurred backdrop and colour.
@@ -763,7 +765,7 @@ async fn produce_ambient(
 ) -> Result<Ambient> {
     let source = original(url, &downloads).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
-    tokio::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
+    irori_core::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
 }
 
 /// Fast path for thumbnails that already match the target format and width:

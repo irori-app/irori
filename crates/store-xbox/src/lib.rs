@@ -264,7 +264,7 @@ impl XboxStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        tokio::task::spawn_blocking(f)
+        irori_core::task::spawn_blocking(f)
             .await
             .context("a background task failed")
     }

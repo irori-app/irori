@@ -383,7 +383,7 @@ impl DownloadsView {
 fn retry_web(id: WebDownloadId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     let task = irori_ui::run(cx, async move {
-        tokio::task::spawn_blocking(move || b.retry_web_download(&id)).await?
+        irori_core::task::spawn_blocking(move || b.retry_web_download(&id)).await?
     });
     window
         .spawn(cx, async move |cx| {

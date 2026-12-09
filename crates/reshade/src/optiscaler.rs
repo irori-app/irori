@@ -810,7 +810,7 @@ async fn fetch_cached_github_json(
     force_refresh: bool,
 ) -> Result<String> {
     let read_path = cache_path.clone();
-    let cached: Option<CachedResponse> = tokio::task::spawn_blocking(move || {
+    let cached: Option<CachedResponse> = irori_core::task::spawn_blocking(move || {
         json_store::read::<CachedResponse>(&read_path)
             .ok()
             .flatten()
@@ -948,7 +948,7 @@ async fn fetch_cached_github_json(
             let body = entry.body.clone();
             let save_path = cache_path;
             let what_owned = what.to_string();
-            let _ = tokio::task::spawn_blocking(move || {
+            let _ = irori_core::task::spawn_blocking(move || {
                 if let Err(e) = json_store::write(&save_path, &entry) {
                     tracing::warn!("caching {what_owned} metadata: {e:#}");
                 }
@@ -1100,7 +1100,7 @@ pub async fn download_verified_asset(
     // Reuse cached file when its SHA-256 still matches.
     let check_path = cached_path.clone();
     let expected = release.sha256.clone();
-    let hit = tokio::task::spawn_blocking(move || {
+    let hit = irori_core::task::spawn_blocking(move || {
         check_path.is_file()
             && sha256_file_with_size(&check_path)
                 .map(|(h, _)| h == expected)
@@ -1123,7 +1123,7 @@ pub async fn download_verified_asset(
         .with_context(|| format!("Could not download {}", release.asset_name))?;
 
     let verify_path = temp_path.clone();
-    let actual = tokio::task::spawn_blocking(move || sha256_file_with_size(&verify_path))
+    let actual = irori_core::task::spawn_blocking(move || sha256_file_with_size(&verify_path))
         .await
         .context("SHA-256 verification task failed")??
         .0;
@@ -1145,7 +1145,7 @@ pub async fn download_verified_asset(
         // Fallback if cache/downloads and cache/assets ever span filesystems.
         let src = temp_path.clone();
         let dst = cached_path.clone();
-        tokio::task::spawn_blocking(move || std::fs::copy(&src, &dst))
+        irori_core::task::spawn_blocking(move || std::fs::copy(&src, &dst))
             .await
             .context("Copying verified asset into cache failed")?
             .with_context(|| format!("Could not save cached asset ({rename_err})"))?;
@@ -1452,7 +1452,7 @@ pub async fn install(
         let root = req.game_root.clone();
         let configured = req.configured_exe.clone();
         let chosen = req.chosen_exe.clone();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             detect_target(&root, configured.as_deref(), chosen.as_deref())
         })
         .await??
@@ -1541,7 +1541,7 @@ pub async fn install(
 
     let pruned_fakenvapi = fakenvapi_rel.is_some();
     let pruned_optipatcher = optipatcher_rel.is_some();
-    let manifest = tokio::task::spawn_blocking(move || -> Result<Manifest> {
+    let manifest = irori_core::task::spawn_blocking(move || -> Result<Manifest> {
         let staging = StagingDir::new(&cache)?;
         let opti_stage = staging.path().join("optiscaler");
         extract_7z(&optiscaler_archive, &opti_stage, &cancel_bg)?;
@@ -1845,7 +1845,7 @@ pub async fn reconfigure_with(
 
     step(Step::Writing);
     let cancel_bg = cancel.clone();
-    tokio::task::spawn_blocking(move || -> Result<Manifest> {
+    irori_core::task::spawn_blocking(move || -> Result<Manifest> {
         let dir = manifest.dir.clone();
         if !dir.is_dir() {
             bail!("The game folder {} does not exist", dir.display());

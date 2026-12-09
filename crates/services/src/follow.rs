@@ -425,7 +425,7 @@ pub(crate) fn descendants(
 pub(crate) async fn wait_while_with(probe: Probe, wait: Option<WaitFn>) {
     loop {
         let p = probe.clone();
-        let running = tokio::task::spawn_blocking(move || p())
+        let running = irori_core::task::spawn_blocking(move || p())
             .await
             .unwrap_or(false);
         if !running {
@@ -433,7 +433,7 @@ pub(crate) async fn wait_while_with(probe: Probe, wait: Option<WaitFn>) {
         }
         if let Some(wait) = &wait {
             let w = wait.clone();
-            let waited = tokio::task::spawn_blocking(move || w(KERNEL_WAIT))
+            let waited = irori_core::task::spawn_blocking(move || w(KERNEL_WAIT))
                 .await
                 .unwrap_or(false);
             if waited {
@@ -458,7 +458,7 @@ pub(crate) async fn follow(
     loop {
         if seen && let Some(wait) = &wait {
             let w = wait.clone();
-            let waited = tokio::task::spawn_blocking(move || w(KERNEL_WAIT))
+            let waited = irori_core::task::spawn_blocking(move || w(KERNEL_WAIT))
                 .await
                 .unwrap_or(false);
             if launcher.is_none()
@@ -479,7 +479,7 @@ pub(crate) async fn follow(
             }
         }
         let p = probe.clone();
-        let running = tokio::task::spawn_blocking(move || p())
+        let running = irori_core::task::spawn_blocking(move || p())
             .await
             .unwrap_or(false);
         if running {

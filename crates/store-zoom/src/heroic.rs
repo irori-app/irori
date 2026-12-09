@@ -215,7 +215,7 @@ impl crate::ZoomStore {
         }
         let heroic = heroic_config_dir.to_path_buf();
         let mut local_seen = std::mem::take(seen);
-        let (local_seen, candidates) = tokio::task::spawn_blocking(move || {
+        let (local_seen, candidates) = irori_core::task::spawn_blocking(move || {
             let candidates = collect_unseen_installs(&heroic, &mut local_seen);
             (local_seen, candidates)
         })

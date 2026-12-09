@@ -308,15 +308,17 @@ type PrefixSetupFile = HashMap<String, PrefixSetup>;
 impl GogStore {
     async fn redist_record(&self) -> Option<RedistRecord> {
         let path = self.paths.redist_record();
-        tokio::task::spawn_blocking(move || serde_json::from_slice(&std::fs::read(path).ok()?).ok())
-            .await
-            .ok()
-            .flatten()
+        irori_core::task::spawn_blocking(move || {
+            serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     async fn required_redist(&self) -> Vec<String> {
         let dir = self.paths.builds_dir();
-        tokio::task::spawn_blocking(move || required_redist_list(&dir))
+        irori_core::task::spawn_blocking(move || required_redist_list(&dir))
             .await
             .unwrap_or_else(|_| vec![ISI.into()])
     }

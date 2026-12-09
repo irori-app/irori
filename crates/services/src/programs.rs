@@ -358,13 +358,13 @@ impl Programs {
 
     fn follow(&mut self, planned: Planned, started: Option<Option<tokio::process::Child>>) {
         let stops = stops_at_end(planned.stop_with_game);
-        let task = tokio::spawn(run(
+        let task = irori_core::task::spawn_erased(Box::pin(run(
             planned,
             self.log_file.clone(),
             self.end.clone(),
             self.in_prefix.clone(),
             started,
-        ));
+        )));
         if stops {
             self.stopping.push(task);
         }

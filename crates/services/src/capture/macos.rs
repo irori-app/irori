@@ -22,7 +22,7 @@ fn screen_access() -> bool {
 }
 
 pub(super) async fn capture(target: &Path) -> Result<PathBuf> {
-    let allowed = tokio::task::spawn_blocking(screen_access)
+    let allowed = irori_core::task::spawn_blocking(screen_access)
         .await
         .unwrap_or(false);
     if !allowed {

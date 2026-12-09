@@ -641,9 +641,11 @@ impl Backend {
 
         if delete_files {
             let app = self.settings.app();
-            tokio::task::spawn_blocking(move || post_process::delete_download_files(&item, &app))
-                .await
-                .context("delete task failed")??;
+            irori_core::task::spawn_blocking(move || {
+                post_process::delete_download_files(&item, &app)
+            })
+            .await
+            .context("delete task failed")??;
         }
         Ok(())
     }

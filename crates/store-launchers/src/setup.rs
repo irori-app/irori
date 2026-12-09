@@ -55,7 +55,7 @@ impl LaunchersStore {
             let app = (self.settings)();
             let default_prefix = self.default_prefix(launcher);
             let wine_for_check = wine.clone();
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 resolve_setup_prefix(&app, default_prefix, prefix, &wine_for_check)
             })
             .await
@@ -124,7 +124,7 @@ impl LaunchersStore {
             // Before the installer starts the launcher for the first time,
             // so it reads them from the start.
             let drive = irori_launchers_data::drive_c(&windows_root(setup));
-            match tokio::task::spawn_blocking(move || {
+            match irori_core::task::spawn_blocking(move || {
                 irori_launchers_data::wine_config::prepare(launcher, &drive)
             })
             .await
@@ -254,7 +254,7 @@ impl LaunchersStore {
             .filter(WineInstallation::is_set)
             .context("Choose a Wine build for the launcher")?;
         let _one = self.busy.lock().await;
-        let prefix = tokio::task::spawn_blocking(move || adoptable_prefix(launcher, &prefix))
+        let prefix = irori_core::task::spawn_blocking(move || adoptable_prefix(launcher, &prefix))
             .await
             .context("checking the prefix stopped")??;
         self.state.write().setups.insert(
@@ -280,7 +280,7 @@ impl LaunchersStore {
             let folder = launcher_program(launcher, setup.as_ref())
                 .and_then(|p| p.parent().map(Path::to_path_buf))
                 .context("unknown launcher folder")?;
-            tokio::task::spawn_blocking(move || stop_processes_in(&folder))
+            irori_core::task::spawn_blocking(move || stop_processes_in(&folder))
                 .await
                 .context("closing stopped")?;
         } else {

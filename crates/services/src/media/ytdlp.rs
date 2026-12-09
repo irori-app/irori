@@ -204,7 +204,7 @@ pub async fn install_from(
     let program = dest.join(program_name());
     let result = if download::checksum_matches(&expected, &got.digest) {
         let (staged, program) = (staged.clone(), program.clone());
-        tokio::task::spawn_blocking(move || finalize_binary(&staged, &program)).await?
+        irori_core::task::spawn_blocking(move || finalize_binary(&staged, &program)).await?
     } else {
         Err(anyhow::anyhow!(
             "Downloaded yt-dlp didn't match its SHA-256 checksum, so it wasn't kept"

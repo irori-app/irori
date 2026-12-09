@@ -301,11 +301,10 @@ pub async fn run_wine(
         let mut child = process::spawn(&spec, ctx.log_file.as_deref())?;
         // A program left running in the prefix writes its own output, like a
         // game; keep its log bounded the same way.
-        let bound = ctx
-            .log_file
-            .clone()
-            .map(|log| tokio::spawn(log_cap::bound_log(log, keep, log_cap::OPERATION_LOG_CAP)));
-        tokio::spawn(async move {
+        let bound = ctx.log_file.clone().map(|log| {
+            irori_core::task::spawn(log_cap::bound_log(log, keep, log_cap::OPERATION_LOG_CAP))
+        });
+        irori_core::task::spawn(async move {
             let _ = child.wait().await;
             if let Some(bound) = bound {
                 bound.abort();

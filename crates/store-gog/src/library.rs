@@ -399,7 +399,7 @@ async fn lookup_release(
     let file = gamesdb_cache_file(&cache_dir, &id);
     let cached: Option<CachedGamesDb> = {
         let f = file.clone();
-        tokio::task::spawn_blocking(move || json_store::read(&f).ok().flatten())
+        irori_core::task::spawn_blocking(move || json_store::read(&f).ok().flatten())
             .await
             .ok()
             .flatten()
@@ -427,7 +427,8 @@ async fn lookup_release(
                 if let Some(mut c) = cached {
                     c.fetched_at = now;
                     let mapped = gamesdb_to_game_info(&c.data);
-                    let _ = tokio::task::spawn_blocking(move || json_store::write(&file, &c)).await;
+                    let _ = irori_core::task::spawn_blocking(move || json_store::write(&file, &c))
+                        .await;
                     return mapped;
                 }
                 break;
@@ -440,7 +441,8 @@ async fn lookup_release(
                     fetched_at: now,
                     data: json,
                 };
-                let _ = tokio::task::spawn_blocking(move || json_store::write(&file, &c)).await;
+                let _ =
+                    irori_core::task::spawn_blocking(move || json_store::write(&file, &c)).await;
                 if mapped.is_some() {
                     return mapped;
                 }
@@ -668,7 +670,7 @@ impl GogStore {
         let mut list: Vec<Arc<GameInfo>> = catalogue.values().cloned().collect();
         list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
         let path = self.paths.library_cache();
-        tokio::task::spawn_blocking(move || json_store::write(&path, &list))
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &list))
             .await
             .context("saving the GOG library")??;
         Ok(())

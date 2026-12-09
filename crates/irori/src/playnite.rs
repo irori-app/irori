@@ -27,10 +27,11 @@ pub async fn import(
         "Playnite runs on Windows; there is no Playnite library to import here"
     );
     let custom = backend.settings.app().launcher_paths.playnite_path();
-    let dirs = tokio::task::spawn_blocking(move || PlayniteDirs::discover_with(custom.as_deref()))
-        .await
-        .context("looking for Playnite stopped")?
-        .context("No Playnite library was found on this computer")?;
+    let dirs =
+        irori_core::task::spawn_blocking(move || PlayniteDirs::discover_with(custom.as_deref()))
+            .await
+            .context("looking for Playnite stopped")?
+            .context("No Playnite library was found on this computer")?;
     let plan = playnite::plan_async(dirs).await?;
     let mut summary = LutrisSummary {
         launcher: Some("Playnite".into()),

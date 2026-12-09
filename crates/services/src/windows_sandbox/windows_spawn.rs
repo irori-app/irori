@@ -63,7 +63,7 @@ impl SandboxedChild {
         let process = self.process.take()?;
         let iocp = self.iocp.take();
         let job = Arc::clone(&self._job);
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             // SAFETY: `process` (`OwnedHandle: Send`) is moved into this
             // closure as a whole via `as_raw(&self)`, so the handle stays open
             // until this blocking wait returns.

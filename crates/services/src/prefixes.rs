@@ -154,7 +154,7 @@ impl Backend {
         let launchers_state = Paths::get()
             .store_config_dir(Runner::Launchers)
             .join("launchers.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut sources = Sources {
                 default: default_prefix,
                 ..Sources::default()

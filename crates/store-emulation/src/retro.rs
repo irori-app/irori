@@ -138,10 +138,11 @@ impl Retro {
     /// Read the saved account (disk only).
     pub async fn load(&self) {
         let path = self.account_file.clone();
-        let account = tokio::task::spawn_blocking(move || irori_secrets::load::<Account>(&path))
-            .await
-            .ok()
-            .flatten();
+        let account =
+            irori_core::task::spawn_blocking(move || irori_secrets::load::<Account>(&path))
+                .await
+                .ok()
+                .flatten();
         *self.account.write() = account;
     }
 
@@ -162,7 +163,7 @@ impl Retro {
         };
         let path = self.account_file.clone();
         let saved = account.clone();
-        tokio::task::spawn_blocking(move || irori_secrets::write_json(&path, &saved))
+        irori_core::task::spawn_blocking(move || irori_secrets::write_json(&path, &saved))
             .await
             .context("saving the sign-in stopped")?
             .context("Could not save the RetroAchievements sign-in")?;
@@ -177,7 +178,7 @@ impl Retro {
     pub async fn logout(&self) -> Result<()> {
         *self.account.write() = None;
         let path = self.account_file.clone();
-        tokio::task::spawn_blocking(move || match std::fs::remove_file(&path) {
+        irori_core::task::spawn_blocking(move || match std::fs::remove_file(&path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         })
@@ -201,7 +202,7 @@ impl Retro {
         };
         let cache = self.cache_dir.join("hashes.json");
         let file = file.to_path_buf();
-        tokio::task::spawn_blocking(move || -> Result<Option<String>> {
+        irori_core::task::spawn_blocking(move || -> Result<Option<String>> {
             let meta = std::fs::metadata(&file)
                 .with_context(|| format!("could not read {}", file.display()))?;
             let modified = meta
@@ -245,7 +246,7 @@ impl Retro {
     async fn game_id(&self, account: &Account, console: u32, hash: &str) -> Result<Option<u64>> {
         let path = self.cache_dir.join(format!("games-{console}.json"));
         let read = path.clone();
-        let cached: Option<GameIndex> = tokio::task::spawn_blocking(move || {
+        let cached: Option<GameIndex> = irori_core::task::spawn_blocking(move || {
             json_store::read::<GameIndex>(&read).ok().flatten()
         })
         .await
@@ -275,7 +276,7 @@ impl Retro {
             games: hash_index(&list),
         };
         let found = index.games.get(hash).copied();
-        let _ = tokio::task::spawn_blocking(move || json_store::write(&path, &index)).await;
+        let _ = irori_core::task::spawn_blocking(move || json_store::write(&path, &index)).await;
         Ok(found)
     }
 
@@ -387,7 +388,7 @@ pub(crate) async fn sign_in_emulators_at(
         token: login.token,
         hardcore,
     };
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         let state = irori_engines::state::load();
         let roots = cheevos::Roots::current();
         cheevos::SUPPORTED

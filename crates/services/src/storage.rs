@@ -737,7 +737,7 @@ impl Backend {
     pub async fn storage_report(&self, rescan: bool) -> Result<Arc<StorageReport>> {
         let plan = self.storage_plan();
         let file = Paths::get().cache.join("storage.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut measurer = Measurer::open(file, rescan);
             let report = build(&plan, &mut measurer, read_drives());
             measurer.save();
@@ -754,7 +754,7 @@ impl Backend {
     pub async fn install_folder_size(&self, id: &GameId) -> Option<u64> {
         let path = self.game(id)?.install_path()?;
         let file = Paths::get().cache.join("storage.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut measurer = Measurer::open(file, false);
             let size = measurer.measure(&path).map(|c| c.bytes);
             measurer.save();
@@ -781,7 +781,7 @@ impl Backend {
         let plan = self.storage_plan();
         let file = Paths::get().cache.join("storage.json");
         let (done, touched_wine_builds) =
-            tokio::task::spawn_blocking(move || -> Result<(CleanedUp, bool)> {
+            irori_core::task::spawn_blocking(move || -> Result<(CleanedUp, bool)> {
                 let mut measurer = Measurer::open(file, false);
                 let report = build(&plan, &mut measurer, read_drives());
                 let mut done = CleanedUp::default();

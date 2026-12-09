@@ -330,7 +330,7 @@ pub async fn collect(backend: &Backend, options: CollectOptions) -> Export {
         .cloned()
         .collect();
     let paths = Paths::get().clone();
-    let media_list = tokio::task::spawn_blocking({
+    let media_list = irori_core::task::spawn_blocking({
         let games = candidates.clone();
         move || {
             games

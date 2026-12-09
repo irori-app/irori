@@ -236,7 +236,7 @@ impl EpicStore {
     }
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        Ok(tokio::task::spawn_blocking(f).await?)
+        Ok(irori_core::task::spawn_blocking(f).await?)
     }
 
     // ---- clients and sessions -----------------------------------------

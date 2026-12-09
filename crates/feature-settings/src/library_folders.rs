@@ -132,7 +132,7 @@ impl LibraryFoldersPanel {
         self.free_bytes = vec![None; paths.len()];
         let query_paths = paths.clone();
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::task::spawn_blocking(move || {
+            Ok(irori_core::task::spawn_blocking(move || {
                 query_paths
                     .into_iter()
                     .map(|p| {

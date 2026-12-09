@@ -327,7 +327,7 @@ impl crate::GogStore {
         let heroic = heroic_config_dir.to_path_buf();
         let paths = self.paths.clone();
         let mut local_seen = std::mem::take(seen);
-        let (local_seen, result, reloaded) = tokio::task::spawn_blocking(move || {
+        let (local_seen, result, reloaded) = irori_core::task::spawn_blocking(move || {
             let result = import_unseen_installs(&heroic, &paths, &mut local_seen);
             let reloaded = matches!(result, Ok(n) if n > 0)
                 .then(|| json_store::read_or_default::<InstalledFile>(&paths.installed_file()));

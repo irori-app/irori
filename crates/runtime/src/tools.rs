@@ -371,7 +371,7 @@ async fn download_build(
         ctx.cancel.clone(),
         ctx.progress.clone(),
     );
-    let res = tokio::task::spawn_blocking(move || {
+    let res = irori_core::task::spawn_blocking(move || {
         download::extract_tar(&a, &s, strip, progress, &cancel)
     })
     .await
@@ -762,9 +762,11 @@ pub async fn ensure_winetricks(refresh: bool) -> Result<PathBuf> {
         Ok(script) if script.starts_with("#!") => {
             let bytes = script.into_bytes();
             let p = path.clone();
-            tokio::task::spawn_blocking(move || irori_core::json_store::write_bytes(&p, &bytes))
-                .await
-                .context("saving winetricks")??;
+            irori_core::task::spawn_blocking(move || {
+                irori_core::json_store::write_bytes(&p, &bytes)
+            })
+            .await
+            .context("saving winetricks")??;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt as _;

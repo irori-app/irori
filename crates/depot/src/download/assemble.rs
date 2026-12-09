@@ -158,7 +158,7 @@ impl Ctx {
         };
         let dest = dest.to_path_buf();
         let cancel = self.cancel.clone();
-        let res = tokio::task::spawn_blocking(move || {
+        let res = irori_core::task::spawn_blocking(move || {
             hash_file(&dest, &hash, |_| !cancel.is_cancelled())
         })
         .await
@@ -418,7 +418,7 @@ impl Ctx {
         if use_local && let Some(reuse) = &p.reuse {
             let src = path::join(&self.root, &reuse.path);
             let (offset, size) = (reuse.offset, p.size);
-            let read = tokio::task::spawn_blocking(move || read_at(&src, offset, size))
+            let read = irori_core::task::spawn_blocking(move || read_at(&src, offset, size))
                 .await
                 .map_err(|e| Error::Other(e.into()))?;
             match read {
@@ -567,7 +567,7 @@ impl Ctx {
         };
         // Decoding and hashing are CPU-bound: keep them off the async workers.
         let (codec, size, hash) = (chunk.codec.clone(), chunk.size, chunk.hash.clone());
-        let decoded = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let decoded = irori_core::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
             let data = decode(&codec, raw).map_err(|e| format!("{e:#}"))?;
             if data.len() as u64 != size {
                 return Err(format!("{} bytes instead of {size}", data.len()));
@@ -684,7 +684,7 @@ async fn validate_checkpoint(
     }
     let part_path = part.to_path_buf();
     let bytes_done = cp.bytes_done;
-    let tail = tokio::task::spawn_blocking(move || hash_file_tail(&part_path, bytes_done))
+    let tail = irori_core::task::spawn_blocking(move || hash_file_tail(&part_path, bytes_done))
         .await
         .ok()?
         .ok()?;
@@ -710,9 +710,10 @@ async fn save_part_checkpoint(
     out.flush().await?;
     out.get_ref().sync_data().await?;
     let part_path = part.to_path_buf();
-    let tail_sha256 = tokio::task::spawn_blocking(move || hash_file_tail(&part_path, bytes_done))
-        .await
-        .map_err(|e| Error::Other(e.into()))??;
+    let tail_sha256 =
+        irori_core::task::spawn_blocking(move || hash_file_tail(&part_path, bytes_done))
+            .await
+            .map_err(|e| Error::Other(e.into()))??;
     journal
         .save_checkpoint(PartCheckpoint {
             path: f.path.clone(),

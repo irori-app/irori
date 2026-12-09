@@ -67,7 +67,7 @@ impl Backend {
     async fn igdb_client(&self) -> Option<Arc<Client>> {
         let mut held = self.igdb.client.lock().await;
         if held.is_none() {
-            let saved = tokio::task::spawn_blocking(|| {
+            let saved = irori_core::task::spawn_blocking(|| {
                 irori_secrets::load::<Credentials>(&credentials_file())
             })
             .await
@@ -103,7 +103,7 @@ impl Backend {
             Some(c) => {
                 let client = self.new_igdb_client(c.clone());
                 client.verify().await?;
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     irori_secrets::write_json(&credentials_file(), &c)
                 })
                 .await
@@ -112,9 +112,11 @@ impl Backend {
                 Some(client)
             }
             None => {
-                tokio::task::spawn_blocking(|| match std::fs::remove_file(credentials_file()) {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                    _ => Ok(()),
+                irori_core::task::spawn_blocking(|| {
+                    match std::fs::remove_file(credentials_file()) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                        _ => Ok(()),
+                    }
                 })
                 .await
                 .context("forgetting the IGDB application stopped")?

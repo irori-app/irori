@@ -123,7 +123,7 @@ pub async fn is_running(steam: &Path) -> bool {
     if std::env::var("XDG_CURRENT_DESKTOP").as_deref() == Ok("gamescope") {
         return true;
     }
-    let system = tokio::task::spawn_blocking(|| {
+    let system = irori_core::task::spawn_blocking(|| {
         sysinfo::System::new_with_specifics(
             sysinfo::RefreshKind::nothing().with_processes(sysinfo::ProcessRefreshKind::nothing()),
         )

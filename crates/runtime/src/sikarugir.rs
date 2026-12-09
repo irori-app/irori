@@ -220,7 +220,11 @@ pub(crate) async fn ensure_for_wine(wine: &WineInstallation, ctx: &OpContext) ->
         let own = dxmt::wine_root(&w).is_some_and(|r| r.join("lib").join(LIBINOTIFY).is_file());
         is_sikarugir(&w) && !own && cached_frameworks().is_none()
     };
-    if cfg!(target_os = "macos") && tokio::task::spawn_blocking(check).await.unwrap_or(false) {
+    if cfg!(target_os = "macos")
+        && irori_core::task::spawn_blocking(check)
+            .await
+            .unwrap_or(false)
+    {
         ensure_template_frameworks(ctx).await?;
     }
     Ok(())
@@ -375,7 +379,7 @@ pub async fn prepare_macos_runtime_dir(dir: &Path) {
             .collect()
     }
     let dir = dir.to_path_buf();
-    let _ = tokio::task::spawn_blocking(move || {
+    let _ = irori_core::task::spawn_blocking(move || {
         let _ = Command::new("/usr/bin/xattr")
             .args(["-dr", "com.apple.quarantine"])
             .arg(&dir)

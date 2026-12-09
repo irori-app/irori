@@ -30,7 +30,7 @@ fn can_sleep() -> bool {
 }
 
 pub(super) async fn permissions() -> Vec<(PowerAction, Permission)> {
-    let sleep = tokio::task::spawn_blocking(can_sleep)
+    let sleep = irori_core::task::spawn_blocking(can_sleep)
         .await
         .unwrap_or(false);
     vec![
@@ -127,7 +127,7 @@ fn perform_blocking(action: PowerAction) -> Result<()> {
 }
 
 pub(super) async fn perform(action: PowerAction) -> Result<()> {
-    tokio::task::spawn_blocking(move || perform_blocking(action)).await?
+    irori_core::task::spawn_blocking(move || perform_blocking(action)).await?
 }
 
 pub(super) async fn activate_window() {}

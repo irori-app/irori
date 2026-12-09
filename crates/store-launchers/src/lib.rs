@@ -356,7 +356,7 @@ impl LaunchersStore {
             setups: self.state.read().setups.clone(),
         };
         let path = self.state_file.clone();
-        tokio::task::spawn_blocking(move || json_store::write(&path, &file))
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &file))
             .await
             .context("saving stopped")?
             .context("Could not save the launchers")

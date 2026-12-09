@@ -121,7 +121,7 @@ impl Backend {
         let previous = load(GraphicsMod::Optiscaler, id).await.ok().flatten();
         let chosen = chosen_exe.or_else(|| previous.as_ref().map(|m| m.exe.clone()));
         let proxy = proxy_name.to_string();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let dir = optiscaler::detect_target(&root, configured.as_deref(), chosen.as_deref())
                 .map(|found| found.dir)
                 .or_else(|_| {
@@ -146,7 +146,7 @@ impl Backend {
         let root = GraphicsMod::Optiscaler.journals_root();
         let running: std::collections::HashSet<String> =
             self.running.lock().keys().map(GameId::key).collect();
-        tokio::task::spawn_blocking(move || -> Result<usize> {
+        irori_core::task::spawn_blocking(move || -> Result<usize> {
             let Ok(runners) = std::fs::read_dir(&root) else {
                 return Ok(0);
             };
@@ -244,7 +244,7 @@ impl Backend {
             }
             let root = game.install_path()?;
             let configured = self.configured_exe(id, &game);
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 optiscaler::detect_target(&root, configured.as_deref(), None).ok()
             })
             .await
@@ -294,7 +294,7 @@ impl Backend {
             Some(prev_det)
         } else if let Some(root) = game.install_path() {
             let configured = self.configured_exe(id, &game);
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 optiscaler::detect_target(&root, configured.as_deref(), None).ok()
             })
             .await
@@ -446,7 +446,7 @@ impl Backend {
             let root = root.clone();
             let configured = configured.clone();
             let chosen = chosen.clone();
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 optiscaler::detect_target(&root, configured.as_deref(), chosen.as_deref())
             })
             .await??
@@ -549,7 +549,7 @@ impl Backend {
             let global_shortcut = self.global_optiscaler_shortcut();
             let journal_path = GraphicsMod::Optiscaler.journal_path(id);
             let mut m_clone = manifest.clone();
-            if let Ok(Ok(true)) = tokio::task::spawn_blocking(move || {
+            if let Ok(Ok(true)) = irori_core::task::spawn_blocking(move || {
                 optiscaler::sync_global_shortcut_in_manifest(
                     &journal_path,
                     &mut m_clone,

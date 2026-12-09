@@ -143,7 +143,7 @@ pub fn check_wine_compatibility(wine: &WineInstallation) -> Compatibility {
 
 async fn wine_compat(wine: &WineInstallation) -> Result<Compatibility> {
     let w = wine.clone();
-    tokio::task::spawn_blocking(move || check_wine_compatibility(&w))
+    irori_core::task::spawn_blocking(move || check_wine_compatibility(&w))
         .await
         .context("DXMT compatibility check stopped")
 }
@@ -243,7 +243,7 @@ pub(crate) async fn install_tarball_asset(
     let _ = fs::remove_dir_all(&stg).await;
     let (a, s) = (arc.clone(), stg.clone());
     let (c, p) = (ctx.cancel.clone(), ctx.progress.clone());
-    let res = tokio::task::spawn_blocking(move || {
+    let res = irori_core::task::spawn_blocking(move || {
         download::extract_tar(&a, &s, 0, p, &c).and_then(|()| locate(&s))
     })
     .await

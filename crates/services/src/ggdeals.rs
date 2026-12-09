@@ -36,15 +36,14 @@ impl Backend {
     pub async fn ggdeals_api_key(&self) -> Option<String> {
         let mut guard = self.ggdeals.api_key.lock().await;
         if guard.is_none() {
-            let loaded =
-                tokio::task::spawn_blocking(
-                    || irori_secrets::load::<GgDealsSecret>(&secret_file()),
-                )
-                .await
-                .ok()
-                .flatten()
-                .map(|s| s.api_key.trim().to_string())
-                .filter(|k| !k.is_empty());
+            let loaded = irori_core::task::spawn_blocking(|| {
+                irori_secrets::load::<GgDealsSecret>(&secret_file())
+            })
+            .await
+            .ok()
+            .flatten()
+            .map(|s| s.api_key.trim().to_string())
+            .filter(|k| !k.is_empty());
             *guard = Some(loaded);
         }
         guard.clone().flatten()
@@ -63,7 +62,7 @@ impl Backend {
                 let to_save = GgDealsSecret {
                     api_key: api_key.clone(),
                 };
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     irori_secrets::write_json(&secret_file(), &to_save)
                 })
                 .await
@@ -72,7 +71,7 @@ impl Backend {
                 Some(api_key)
             }
             None => {
-                tokio::task::spawn_blocking(|| match std::fs::remove_file(secret_file()) {
+                irori_core::task::spawn_blocking(|| match std::fs::remove_file(secret_file()) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                     _ => Ok(()),
                 })

@@ -115,7 +115,7 @@ impl Backend {
             .filter(|g| opens_windows_files(g))
             .cloned()
             .collect();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut by_path: BTreeMap<PathBuf, PrefixEntry> = existing
                 .into_iter()
                 .map(|entry| (entry.path.clone(), entry))
@@ -223,7 +223,7 @@ impl Backend {
         let launchers_state = Paths::get()
             .store_config_dir(Runner::Launchers)
             .join("launchers.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let target = resolve(&requested);
             let recent_rank = |id: &GameId| {
                 let key = id.key();

@@ -508,7 +508,7 @@ async fn run_helper(
         .stderr
         .take()
         .context("no output from Nexus Mods window")?;
-    let last_error = tokio::spawn(async move {
+    let last_error = irori_core::task::spawn(async move {
         let mut lines = BufReader::new(err).lines();
         let mut last = None;
         while let Ok(Some(line)) = lines.next_line().await {

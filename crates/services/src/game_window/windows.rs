@@ -101,7 +101,7 @@ fn raise_now(game: &GameProcess) -> Raised {
 }
 
 pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
-    tokio::task::spawn_blocking(move || raise_now(&game))
+    irori_core::task::spawn_blocking(move || raise_now(&game))
         .await
         .context("The game's window couldn't be looked for")
 }

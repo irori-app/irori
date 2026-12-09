@@ -31,7 +31,7 @@ async fn kwin_active_screen(target: &Path) -> Result<PathBuf> {
     use zbus::zvariant::{Fd, OwnedValue, Value};
 
     let (reader, writer) = std::io::pipe().context("creating screenshot pipe")?;
-    let read_task = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+    let read_task = irori_core::task::spawn_blocking(move || -> Result<Vec<u8>> {
         let mut buf = Vec::new();
         reader
             .take(MAX_RAW_SCREENSHOT_BYTES + 1)
@@ -78,7 +78,7 @@ async fn kwin_active_screen(target: &Path) -> Result<PathBuf> {
     let format = metadata_u32(&meta, "format")?;
 
     let target = target.to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<PathBuf> {
+    irori_core::task::spawn_blocking(move || -> Result<PathBuf> {
         let rgba = kwin_qimage_to_rgba(&raw, width, height, stride, format)?;
         let img = image::RgbaImage::from_raw(width, height, rgba)
             .context("invalid KWin screenshot dimensions")?;
@@ -115,7 +115,7 @@ pub(super) async fn capture(target: &Path) -> Result<PathBuf> {
     let portal_error = match portal().await {
         Ok(path) => {
             let target = target.to_path_buf();
-            return tokio::task::spawn_blocking(move || settle(&path, &target))
+            return irori_core::task::spawn_blocking(move || settle(&path, &target))
                 .await
                 .context("Could not save the screenshot");
         }

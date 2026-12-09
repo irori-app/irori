@@ -167,7 +167,7 @@ pub async fn write_prefix_profile_marker_async(
     marker: PrefixProfileMarker,
 ) -> Result<()> {
     let prefix = prefix.to_path_buf();
-    tokio::task::spawn_blocking(move || write_prefix_profile_marker(&prefix, &marker))
+    irori_core::task::spawn_blocking(move || write_prefix_profile_marker(&prefix, &marker))
         .await
         .context("writing prefix profile marker")?
 }

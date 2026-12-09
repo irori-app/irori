@@ -50,7 +50,7 @@ impl AchievementCache {
 
     async fn load(&self) -> HashMap<String, Entry> {
         let path = self.path.clone();
-        tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
+        crate::task::spawn_blocking(move || json_store::read_or_default(&path))
             .await
             .unwrap_or_default()
     }
@@ -95,7 +95,7 @@ impl AchievementCache {
 
     async fn save(&self, all: HashMap<String, Entry>) {
         let path = self.path.clone();
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &all)).await;
+        let result = crate::task::spawn_blocking(move || json_store::write(&path, &all)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("saving achievements: {e:#}");
         }

@@ -166,7 +166,7 @@ impl Backend {
         let backup_dir = backup_dir_for(id);
         let ac_future = anticheat_of(&game);
         let root_clone = game_root.clone();
-        let disk_task = tokio::task::spawn_blocking(move || -> Result<_> {
+        let disk_task = irori_core::task::spawn_blocking(move || -> Result<_> {
             let candidates = discover_candidates(&root_clone, configured.as_deref());
             let manifest = load_manifest(&backup_dir)?;
             let entries = manifest
@@ -194,7 +194,7 @@ impl Backend {
         find: String,
     ) -> Result<HexScanResult> {
         let (_, game_root) = self.hex_patch_game_root(id)?;
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let (canon, _) = validate_target_inside_root(&game_root, &target)?;
             let pat = parse_hex_pattern(&find)?;
             pattern::scan_file(&canon, &pat)
@@ -211,7 +211,7 @@ impl Backend {
         replace: String,
     ) -> Result<HexMatch> {
         let (_, game_root) = self.hex_patch_game_root(id)?;
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let (canon, _) = validate_target_inside_root(&game_root, &target)?;
             let offset = parse_offset(&offset_hex)?;
             let rep = parse_hex_pattern(&replace)?;
@@ -230,7 +230,8 @@ impl Backend {
         let _busy = Busy::take(id)?;
         let (_, game_root) = self.hex_patch_game_root(id)?;
         let backup_dir = backup_dir_for(id);
-        tokio::task::spawn_blocking(move || apply_patch_in(&backup_dir, &game_root, &req)).await?
+        irori_core::task::spawn_blocking(move || apply_patch_in(&backup_dir, &game_root, &req))
+            .await?
     }
 
     /// Restore a single patched file from its SHA-256 verified backup.
@@ -239,7 +240,7 @@ impl Backend {
         let _busy = Busy::take(id)?;
         let (_, game_root) = self.hex_patch_game_root(id)?;
         let backup_dir = backup_dir_for(id);
-        tokio::task::spawn_blocking(move || restore_file_in(&backup_dir, &game_root, &target))
+        irori_core::task::spawn_blocking(move || restore_file_in(&backup_dir, &game_root, &target))
             .await?
     }
 
@@ -249,7 +250,7 @@ impl Backend {
         let _busy = Busy::take(id)?;
         let (_, game_root) = self.hex_patch_game_root(id)?;
         let backup_dir = backup_dir_for(id);
-        tokio::task::spawn_blocking(move || -> Result<usize> {
+        irori_core::task::spawn_blocking(move || -> Result<usize> {
             let manifest = load_manifest(&backup_dir)?;
             let targets: Vec<PathBuf> = manifest.entries.into_iter().map(|e| e.abs_path).collect();
             let mut restored = 0usize;
@@ -272,7 +273,7 @@ impl Backend {
         let _busy = Busy::take(id)?;
         let (_, game_root) = self.hex_patch_game_root(id)?;
         let backup_dir = backup_dir_for(id);
-        tokio::task::spawn_blocking(move || reapply_file_in(&backup_dir, &game_root, &target))
+        irori_core::task::spawn_blocking(move || reapply_file_in(&backup_dir, &game_root, &target))
             .await?
     }
 
@@ -282,7 +283,7 @@ impl Backend {
         let _busy = Busy::take(id)?;
         let (_, game_root) = self.hex_patch_game_root(id)?;
         let backup_dir = backup_dir_for(id);
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        irori_core::task::spawn_blocking(move || -> Result<()> {
             let (canon, rel) = validate_target_inside_root(&game_root, &target)?;
             let mut manifest = load_manifest(&backup_dir)?;
             if let Some(ix) = manifest

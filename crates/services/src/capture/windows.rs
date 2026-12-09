@@ -295,7 +295,7 @@ fn grab() -> Result<(u32, u32, Vec<u8>)> {
 
 pub(super) async fn capture(target: &Path) -> Result<PathBuf> {
     let target = target.to_path_buf();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         let (width, height, pixels) = grab()?;
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;

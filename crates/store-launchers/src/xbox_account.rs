@@ -325,7 +325,7 @@ impl XboxAccount {
             return;
         }
         let (account, titles) = (self.account_file.clone(), self.titles_file.clone());
-        let (saved, file) = tokio::task::spawn_blocking(move || {
+        let (saved, file) = irori_core::task::spawn_blocking(move || {
             let saved = irori_secrets::load::<Saved>(&account);
             let file: TitlesFile = json_store::read_or_default(&titles);
             (saved, file)
@@ -433,7 +433,7 @@ impl XboxAccount {
     async fn save(&self, saved: &Saved) -> Result<()> {
         let path = self.account_file.clone();
         let saved = saved.clone();
-        tokio::task::spawn_blocking(move || irori_secrets::write_json(&path, &saved))
+        irori_core::task::spawn_blocking(move || irori_secrets::write_json(&path, &saved))
             .await
             .context("saving the sign-in stopped")?
             .context("Could not save the Xbox sign-in")
@@ -451,7 +451,7 @@ impl XboxAccount {
             self.titles_file.clone(),
             self.achievements.path().to_path_buf(),
         ];
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             for file in files {
                 match std::fs::remove_file(&file) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
@@ -616,7 +616,7 @@ impl XboxAccount {
         let path = self.titles_file.clone();
         let written = file.clone();
         if let Ok(Err(e)) =
-            tokio::task::spawn_blocking(move || json_store::write(&path, &written)).await
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &written)).await
         {
             tracing::warn!("saving the Xbox titles: {e:#}");
         }

@@ -117,7 +117,7 @@ impl SteamStore {
             .map(|id| id.saturating_sub(STEAMID64_BASE) as u32);
         let steam_dir = self.steam_dir();
         let app = app_name.to_string();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let found = stats_file::player_path(&steam_dir, &app, account);
             let named = account.map(|account| {
                 steam_dir
@@ -151,7 +151,7 @@ impl SteamStore {
             .map(|id| id.saturating_sub(STEAMID64_BASE) as u32);
         let steam_dir = self.steam_dir();
         let app = app_name.to_string();
-        let local = tokio::task::spawn_blocking(move || {
+        let local = irori_core::task::spawn_blocking(move || {
             stats_file::local_achievements(&steam_dir, &app, account, steam_language)
         })
         .await

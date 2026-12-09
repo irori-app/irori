@@ -330,7 +330,7 @@ impl crate::EpicStore {
             return;
         }
         let layout = self.layout.clone();
-        let res = tokio::task::spawn_blocking(move || -> Result<Imported> {
+        let res = irori_core::task::spawn_blocking(move || -> Result<Imported> {
             let imported = import_legendary_dir(&layout.config, &layout)?;
             let backup = layout.config.join("legendary-backup");
             std::fs::create_dir_all(&backup)?;

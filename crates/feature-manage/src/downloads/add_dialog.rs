@@ -24,8 +24,7 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
     Subscription, Task, Window, div, relative,
 };
-use irori_core::process::CancellationToken;
-use irori_core::util::format_bytes;
+use irori_core::{process::CancellationToken, task::spawn_blocking, util::format_bytes};
 use irori_services::web_downloads::torrent_meta::classify_source;
 use irori_services::{Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest};
 use irori_ui::i18n::{t, t_args};
@@ -216,7 +215,7 @@ impl AddDownloadDialog {
         self.error = None;
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(move || b.open_aria2_install_in_terminal(&command)).await?
+            spawn_blocking(move || b.open_aria2_install_in_terminal(&command)).await?
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Err(err) = task.await {
@@ -505,7 +504,7 @@ impl AddDownloadDialog {
         let expected = dest.clone();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::task::spawn_blocking(move || b.space_at(&dest)).await?)
+            Ok(spawn_blocking(move || b.space_at(&dest)).await?)
         });
         self.free_space_task = Some(cx.spawn(async move |this, cx| {
             if let Ok(space) = task.await {
@@ -574,7 +573,7 @@ impl AddDownloadDialog {
         cx.notify();
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(move || b.enqueue_web_download(req)).await?
+            spawn_blocking(move || b.enqueue_web_download(req)).await?
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;

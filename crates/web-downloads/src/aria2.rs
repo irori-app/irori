@@ -497,7 +497,7 @@ impl Aria2Supervisor {
             prev.cancel();
         }
         let sup = self.clone();
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             tokio::select! {
                 () = cancel.cancelled() => {}
                 () = tokio::time::sleep(IDLE_SHUTDOWN) => {

@@ -50,7 +50,7 @@ pub(crate) async fn move_dir_across_fs(src: &Path, dst: &Path) -> Result<()> {
         Ok(()) => Ok(()),
         Err(_) => {
             let (s, d) = (src.to_path_buf(), dst.to_path_buf());
-            tokio::task::spawn_blocking(move || -> Result<()> {
+            irori_core::task::spawn_blocking(move || -> Result<()> {
                 copy_dir_recursive(&s, &d)?;
                 std::fs::remove_dir_all(&s)?;
                 Ok(())
@@ -109,7 +109,7 @@ pub(crate) async fn run_setup_installer(
         .unwrap_or_default();
     let installer_buf = installer.to_path_buf();
     let name_clone = name.clone();
-    let kind = tokio::task::spawn_blocking(move || setup::detect(&installer_buf, &name_clone))
+    let kind = irori_core::task::spawn_blocking(move || setup::detect(&installer_buf, &name_clone))
         .await?
         .context("This file is no longer a supported Inno Setup, NSIS, or MSI installer")?;
 

@@ -126,7 +126,7 @@ async fn run_elevated_windows(
     let cancel_event = Arc::new(OwnedHandle(raw_event));
     let watcher_event = Arc::clone(&cancel_event);
     let watcher_cancel = cancel.clone();
-    let cancel_watcher = tokio::spawn(async move {
+    let cancel_watcher = irori_core::task::spawn(async move {
         watcher_cancel.cancelled().await;
         // SAFETY: `watcher_event` keeps the event handle open for the lifetime of the task.
         unsafe { SetEvent(watcher_event.0) };
@@ -136,7 +136,7 @@ async fn run_elevated_windows(
     let parameters = format_shell_execute_parameters(spec);
     let cwd = spec.cwd.clone();
     let wait_event = Arc::clone(&cancel_event);
-    let result = tokio::task::spawn_blocking(move || -> Result<ExecResult> {
+    let result = irori_core::task::spawn_blocking(move || -> Result<ExecResult> {
         if cancel.is_cancelled() {
             return Ok(ExecResult {
                 aborted: true,

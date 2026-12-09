@@ -457,7 +457,7 @@ impl Backend {
         let task = {
             let (b, id, cancel, stopping) =
                 (self.clone(), id.clone(), cancel.clone(), stopping.clone());
-            self.spawn(async move {
+            self.spawn_erased(Box::pin(async move {
                 let mut attempt = 0;
                 let reason = loop {
                     let on_line = on_line.clone();
@@ -506,7 +506,7 @@ impl Backend {
                         .keys("shell.notice.replay_stopped", None, &[])
                         .game(id),
                 );
-            })
+            }))
         };
         tracing::info!("replay buffer of {id} records into {}", dir.display());
         *active = Some(Active {

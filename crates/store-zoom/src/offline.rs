@@ -152,7 +152,7 @@ impl ZoomStore {
 
         let size = {
             let root = install_path.to_path_buf();
-            tokio::task::spawn_blocking(move || detect::dir_size(&root))
+            irori_core::task::spawn_blocking(move || detect::dir_size(&root))
                 .await
                 .unwrap_or(0)
         };

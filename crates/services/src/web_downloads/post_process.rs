@@ -402,7 +402,7 @@ pub(crate) async fn run_post_process(
         }
 
         let stage_scan = staging.clone();
-        let found_setup = tokio::task::spawn_blocking(move || find_setup(&stage_scan))
+        let found_setup = irori_core::task::spawn_blocking(move || find_setup(&stage_scan))
             .await
             .ok()
             .flatten();
@@ -464,7 +464,7 @@ pub(crate) async fn run_post_process(
     }
 
     let probe = output_path.clone();
-    if let Some((installer, kind)) = tokio::task::spawn_blocking(move || find_setup(&probe))
+    if let Some((installer, kind)) = irori_core::task::spawn_blocking(move || find_setup(&probe))
         .await
         .ok()
         .flatten()
@@ -534,7 +534,7 @@ async fn extract_to_dir(
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let cancel = cancel.clone();
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 engine_archive::unpack(&archive_buf, &name, &dest_buf, &cancel)
             })
             .await

@@ -51,12 +51,13 @@ impl Backend {
             return loaded;
         }
 
-        let from_vault =
-            tokio::task::spawn_blocking(|| irori_secrets::load::<SteamGridSecret>(&secret_file()))
-                .await
-                .ok()
-                .flatten()
-                .and_then(|s| ApiKey::new(&s.api_key));
+        let from_vault = irori_core::task::spawn_blocking(|| {
+            irori_secrets::load::<SteamGridSecret>(&secret_file())
+        })
+        .await
+        .ok()
+        .flatten()
+        .and_then(|s| ApiKey::new(&s.api_key));
 
         let resolved = if let Some(key) = from_vault {
             // Clear any leftover legacy copy from settings.json.
@@ -76,7 +77,7 @@ impl Backend {
                 let to_save = SteamGridSecret {
                     api_key: legacy_raw,
                 };
-                match tokio::task::spawn_blocking(move || {
+                match irori_core::task::spawn_blocking(move || {
                     irori_secrets::write_json(&secret_file(), &to_save)
                 })
                 .await
@@ -112,7 +113,7 @@ impl Backend {
             .legacy_steam_grid_db_api_key
             .trim()
             .is_empty();
-        let has_file = tokio::task::spawn_blocking(|| secret_file().exists())
+        let has_file = irori_core::task::spawn_blocking(|| secret_file().exists())
             .await
             .unwrap_or(false);
         if has_legacy || has_file {
@@ -148,7 +149,7 @@ impl Backend {
                     );
                 };
                 let to_save = SteamGridSecret { api_key: raw };
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     irori_secrets::write_json(&secret_file(), &to_save)
                 })
                 .await
@@ -157,7 +158,7 @@ impl Backend {
                 Some(validated)
             }
             None => {
-                tokio::task::spawn_blocking(|| match std::fs::remove_file(secret_file()) {
+                irori_core::task::spawn_blocking(|| match std::fs::remove_file(secret_file()) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                     _ => Ok(()),
                 })

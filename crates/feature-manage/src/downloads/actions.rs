@@ -26,7 +26,7 @@ impl DownloadsView {
     pub(super) fn read_disks(&mut self, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::task::spawn_blocking(move || b.download_disks()).await?)
+            Ok(irori_core::task::spawn_blocking(move || b.download_disks()).await?)
         });
         cx.spawn(async move |this, cx| {
             // Unreadable disks leave the line out; the queue still runs.
@@ -65,7 +65,7 @@ impl DownloadsView {
         self.install_disks_loaded = true;
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            Ok(tokio::task::spawn_blocking(move || b.install_disks()).await?)
+            Ok(irori_core::task::spawn_blocking(move || b.install_disks()).await?)
         });
         cx.spawn(async move |this, cx| {
             if let Ok(disks) = task.await {

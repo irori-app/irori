@@ -695,7 +695,7 @@ async fn open_detached_within(spec: &CommandSpec, wait: std::time::Duration) -> 
         Err(_) => {
             // Still running: it is the program the link opened, or holds
             // it. Reap it whenever it ends.
-            tokio::spawn(async move {
+            crate::task::spawn(async move {
                 let _ = child.wait().await;
             });
         }
@@ -1054,7 +1054,7 @@ fn pump<R: AsyncRead + Unpin + Send + 'static>(
     stream: Stream,
     tx: mpsc::Sender<(Stream, String)>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    crate::task::spawn_erased(Box::pin(async move {
         let mut reader = BufReader::with_capacity(16 * 1024, reader);
         let mut buf = Vec::with_capacity(512);
         loop {
@@ -1073,7 +1073,7 @@ fn pump<R: AsyncRead + Unpin + Send + 'static>(
                 }
             }
         }
-    })
+    }))
 }
 
 /// Bounded capture that keeps the tail of the output.

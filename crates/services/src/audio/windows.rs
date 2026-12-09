@@ -238,7 +238,7 @@ fn apply(game: Option<&GameProcess>, target: VolumeTarget, change: Change) -> Re
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(f)
+    irori_core::task::spawn_blocking(f)
         .await
         .context("The volume couldn't be read")?
 }

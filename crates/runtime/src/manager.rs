@@ -1087,7 +1087,7 @@ fn should_rewrite_compat_tool_vdf(kind: ReleaseKind, version: &str) -> bool {
 async fn rewrite_latest_compat_tool_vdf(dir: &Path, version: &str) {
     let dir = dir.to_path_buf();
     let version = version.to_string();
-    let _ = tokio::task::spawn_blocking(move || {
+    let _ = irori_core::task::spawn_blocking(move || {
         crate::vdf::rewrite_compat_tool_file(&dir, &version);
     })
     .await;
@@ -1195,10 +1195,11 @@ pub async fn install(release: &Release, app: &AppSettings, ctx: &OpContext) -> R
         ctx.cancel.clone(),
         ctx.progress.clone(),
     );
-    let extracted =
-        tokio::task::spawn_blocking(move || download::extract_tar(&a, &s, 1, progress, &cancel))
-            .await
-            .context("extraction task failed");
+    let extracted = irori_core::task::spawn_blocking(move || {
+        download::extract_tar(&a, &s, 1, progress, &cancel)
+    })
+    .await
+    .context("extraction task failed");
     let _ = tokio::fs::remove_file(&archive).await;
     if let Err(e) = extracted.and_then(|r| r) {
         let _ = tokio::fs::remove_dir_all(&staging).await;
@@ -1351,7 +1352,7 @@ pub async fn rollback(release: &Release) -> Result<Release> {
 
 async fn dir_size(path: &Path) -> u64 {
     let p = path.to_path_buf();
-    tokio::task::spawn_blocking(move || download::dir_size(&p))
+    irori_core::task::spawn_blocking(move || download::dir_size(&p))
         .await
         .unwrap_or(0)
 }

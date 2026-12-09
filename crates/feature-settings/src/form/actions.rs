@@ -118,7 +118,7 @@ impl SettingsForm {
         let task = irori_ui::run(cx, async move {
             // Both calls write files synchronously.
             let b_sync = b.clone();
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 b_sync.settings.replace_app(AppSettings::default());
                 b_sync.settings.reset_all_games();
             })

@@ -256,7 +256,7 @@ impl AchievementStore {
         }
         let path = self.path.clone();
         let loaded: AchievementIndex =
-            tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
+            irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
                 .await
                 .unwrap_or_default();
         let loaded = Arc::new(loaded);
@@ -290,7 +290,8 @@ impl AchievementStore {
         let index = Arc::new(index);
         *self.index.write() = Some(index.clone());
         let path = self.path.clone();
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
+        let result =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("saving achievement totals: {e:#}");
         }
@@ -311,7 +312,8 @@ impl AchievementStore {
         let index = Arc::new(index);
         *self.index.write() = Some(index.clone());
         let path = self.path.clone();
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
+        let result =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("saving achievement totals: {e:#}");
         }

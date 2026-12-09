@@ -311,7 +311,7 @@ impl GogStore {
         } else {
             map.insert(app_name.to_string(), password.to_string());
         }
-        tokio::task::spawn_blocking(move || irori_secrets::write_json(&path, &map))
+        irori_core::task::spawn_blocking(move || irori_secrets::write_json(&path, &map))
             .await
             .context("background write failed")??;
         self.clear_install_info_cache(app_name).await;
@@ -320,7 +320,7 @@ impl GogStore {
 
     async fn private_branches(&self) -> HashMap<String, String> {
         let path = self.paths.private_branches_file();
-        tokio::task::spawn_blocking(move || irori_secrets::load(&path))
+        irori_core::task::spawn_blocking(move || irori_secrets::load(&path))
             .await
             .ok()
             .flatten()
@@ -329,7 +329,7 @@ impl GogStore {
 
     async fn load_state(&self) {
         let paths = self.paths.clone();
-        let loaded = tokio::task::spawn_blocking(move || {
+        let loaded = irori_core::task::spawn_blocking(move || {
             let installed: InstalledFile = json_store::read_or_default(&paths.installed_file());
             let pending: HashMap<String, PendingInstall> =
                 json_store::read_or_default(&paths.pending_file());
@@ -384,7 +384,7 @@ impl GogStore {
 pub(crate) async fn load_json<T: DeserializeOwned + Default + Send + 'static>(
     path: std::path::PathBuf,
 ) -> T {
-    tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
+    irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
         .await
         .unwrap_or_default()
 }
@@ -394,7 +394,7 @@ pub(crate) async fn save_json<T: Serialize + Send + 'static>(
     path: std::path::PathBuf,
     value: T,
 ) -> Result<()> {
-    tokio::task::spawn_blocking(move || json_store::write(&path, &value))
+    irori_core::task::spawn_blocking(move || json_store::write(&path, &value))
         .await
         .context("background write failed")?
 }
@@ -417,14 +417,14 @@ impl Store for GogStore {
     async fn init(&self) -> Result<()> {
         let paths = self.paths.clone();
         if let Err(e) =
-            tokio::task::spawn_blocking(move || migrate::migrate_gogdl_state(&paths)).await?
+            irori_core::task::spawn_blocking(move || migrate::migrate_gogdl_state(&paths)).await?
         {
             tracing::warn!("migrating GOG install data: {e:#}");
         }
         self.load_state().await;
         self.rebuild_view();
         if let Some(me) = self.arc() {
-            tokio::spawn(me.startup());
+            irori_core::task::spawn(me.startup());
         }
         Ok(())
     }
@@ -470,7 +470,7 @@ impl Store for GogStore {
         self.state.write().user = Some(user);
         self.bus.emit(Event::AccountChanged(Runner::Gog));
         if let Some(me) = self.arc() {
-            tokio::spawn(async move {
+            irori_core::task::spawn(async move {
                 me.flush_playtime().await;
                 me.presence_tick().await;
                 presence::spawn_heartbeat(Arc::downgrade(&me));
@@ -485,7 +485,7 @@ impl Store for GogStore {
         let _ = tokio::fs::remove_file(self.paths.user_file()).await;
         let _ = tokio::fs::remove_file(self.paths.private_branches_file()).await;
         let cache = self.paths.cache.clone();
-        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(cache)).await;
+        let _ = irori_core::task::spawn_blocking(move || std::fs::remove_dir_all(cache)).await;
         {
             let mut st = self.state.write();
             st.user = None;
@@ -505,7 +505,7 @@ impl Store for GogStore {
             self.import_galaxy_installs().await;
         }
         if let Some(me) = self.arc() {
-            tokio::spawn(async move { me.flush_playtime().await });
+            irori_core::task::spawn(async move { me.flush_playtime().await });
         }
         Ok(())
     }

@@ -581,7 +581,7 @@ pub async fn download(
     check_addon(&bytes, build.machine)?;
     let save = bytes.clone();
     if let Err(e) =
-        tokio::task::spawn_blocking(move || json_store::write_bytes(&path, &save)).await?
+        irori_core::task::spawn_blocking(move || json_store::write_bytes(&path, &save)).await?
     {
         tracing::warn!("caching {}: {e:#}", build.name);
     }
@@ -678,7 +678,7 @@ pub async fn install(
         AddonChoice::File(path) => {
             step(Step::Checking);
             let (name, bytes) =
-                tokio::task::spawn_blocking(move || read_local(&path, machine)).await??;
+                irori_core::task::spawn_blocking(move || read_local(&path, machine)).await??;
             (name, bytes, String::new(), None)
         }
     };
@@ -704,7 +704,7 @@ pub async fn install(
         optiscaler: None,
     };
     let journal = req.journal.clone();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         if let Some(other) = other_addon(&base.dir, &name) {
             bail!(ReshadeError::AddonTaken { name: other });
         }

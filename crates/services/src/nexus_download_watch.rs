@@ -246,7 +246,7 @@ impl Backend {
             .is_ok()
         {
             let backend = self.clone();
-            tokio::spawn(async move {
+            irori_core::task::spawn(async move {
                 run_watcher(backend, download_dir).await;
             });
         }

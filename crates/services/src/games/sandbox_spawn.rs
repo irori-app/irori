@@ -239,7 +239,7 @@ pub(super) async fn spawn_game(
 /// Explicitly release an active Windows sandbox firewall guard after session exit.
 pub(super) async fn cleanup_firewall(firewall: Option<SandboxFirewallGuard>, log_file: &Path) {
     if let Some(fw) = firewall {
-        let ended = tokio::task::spawn_blocking(move || fw.end()).await;
+        let ended = irori_core::task::spawn_blocking(move || fw.end()).await;
         if let Ok(Err(e)) = ended {
             tracing::warn!("sandbox firewall cleanup: {e:#}");
             super::log::append_log(log_file, &format!("\n{e:#}\n"));

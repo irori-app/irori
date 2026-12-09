@@ -299,7 +299,7 @@ pub async fn refresh(latest_md5: Option<&str>) -> Result<bool> {
 
 async fn persist_refreshed(path: &Path, bytes: Vec<u8>) -> Result<()> {
     let parse_bytes = bytes.clone();
-    let db = tokio::task::spawn_blocking(move || AntiCheatDb::parse(&parse_bytes))
+    let db = irori_core::task::spawn_blocking(move || AntiCheatDb::parse(&parse_bytes))
         .await
         .context("parsing AreWeAntiCheatYet data")??;
     util::write_atomic(path, &bytes).await?;
@@ -321,7 +321,7 @@ async fn database_from(path: &Path) -> Option<Arc<AntiCheatDb>> {
         return Some(db);
     }
     let bytes = tokio::fs::read(path).await.ok()?;
-    let db = match tokio::task::spawn_blocking(move || AntiCheatDb::parse(&bytes)).await {
+    let db = match irori_core::task::spawn_blocking(move || AntiCheatDb::parse(&bytes)).await {
         Ok(Ok(db)) => Arc::new(db),
         Ok(Err(e)) => {
             tracing::warn!("{e:#}");
