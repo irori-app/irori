@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "데스크톱 항목 · {program}",
   "library.folder.from_shortcut": "바로 가기 · {program}",
   "library.folder.none_found": "{folder}에서 게임을 찾지 못했습니다.",
+  "library.folder.unrecognized_roms_hint": "디스크 이미지(.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso)는 여러 콘솔에서 공용으로 사용됩니다. 콘솔 이름 폴더(예: PS2 또는 PS1)에 넣거나 게임 추가로 개별 파일을 추가하세요.",
   "library.folder.found_one": "{folder}에서 게임 1개를 찾았습니다.",
   "library.folder.found_other": "{folder}에서 게임 {count}개를 찾았습니다.",
   "library.folder.select_all": "모두 선택",

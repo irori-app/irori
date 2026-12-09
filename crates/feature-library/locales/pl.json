@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Wpis pulpitu · {program}",
   "library.folder.from_shortcut": "Skrót · {program}",
   "library.folder.none_found": "Nie znaleziono gier w {folder}.",
+  "library.folder.unrecognized_roms_hint": "Obrazy płyt (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) są wspólne dla wielu konsol. Umieść je w folderze o nazwie konsoli (np. PS2 lub PS1) albo dodaj pojedynczy plik opcją Dodaj grę.",
   "library.folder.found_one": "Znaleziono 1 grę w {folder}.",
   "library.folder.found_other": "Znalezione gry w {folder}: {count}",
   "library.folder.select_all": "Zaznacz wszystko",

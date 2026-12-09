@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Iscrizione annullata per {name}.",
   "manage.mod_store.workshop.unsubscribe_failed": "Impossibile annullare l'iscrizione all'elemento del Workshop",
   "manage.stores.blurb.psn": "Libreria PlayStation 4 e 5 in sola lettura e monitoraggio del tempo di gioco.",
-  "manage.accounts.psn_notice": "API non ufficiale. Limite di 300 richieste/15 min. Consigliato uso occasionale."
+  "manage.accounts.psn_notice": "API non ufficiale. Limite di 300 richieste/15 min. Consigliato uso occasionale.",
+  "manage.setup.folders.system_auto": "Automatico",
+  "manage.setup.folders.system_auto_detected": "Automatico ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 file non riconosciuto: nessun sistema per questa cartella.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} file non riconosciuti: nessun sistema per questa cartella.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 file non riconosciuto: impossibile determinare il sistema.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} file non riconosciuti: impossibile determinare il sistema.",
+  "manage.setup.folders.unrecognized_mixed": "{count} file non riconosciuti ({no_folder} senza sistema di cartella, {ambiguous} con sistema non identificabile)."
 }

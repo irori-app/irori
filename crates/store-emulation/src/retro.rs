@@ -217,7 +217,7 @@ impl Retro {
             {
                 return Ok(Some(e.hash.clone()));
             }
-            let hash = match hash::hash_file(console.method, &file) {
+            let hash = match hash_game_file(console.method, &file) {
                 Ok(h) => h,
                 Err(e) => {
                     tracing::debug!("no RetroAchievements hash for {}: {e:#}", file.display());
@@ -409,6 +409,47 @@ pub(crate) async fn sign_in_emulators_at(
     .context("signing emulators in stopped")
 }
 
+/// Compute a RetroAchievements hash for `file`, using Irori's CHD v5 reader
+/// for `.chd` (or `.m3u` playlists whose first disc is a `.chd`) and falling
+/// back to [`hash::hash_file`] for uncompressed ROMs and disc images.
+fn hash_game_file(method: hash::Method, file: &Path) -> Result<String> {
+    if method.is_disc()
+        && let Some(chd_path) = resolve_chd_disc(file)
+    {
+        struct ChdSource(irori_engines::chd::ChdDisc);
+        impl hash::SectorSource for ChdSource {
+            fn sector(&mut self, lba: u32) -> Result<[u8; hash::SECTOR]> {
+                self.0.sector(lba)
+            }
+        }
+        let disc = irori_engines::chd::ChdDisc::open(&chd_path)?;
+        let mut track = hash::Track::from_source(Box::new(ChdSource(disc)));
+        return hash::hash_disc(method, &mut track);
+    }
+    hash::hash_file(method, file)
+}
+
+fn resolve_chd_disc(path: &Path) -> Option<PathBuf> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "chd" => Some(path.to_path_buf()),
+        "m3u" => {
+            let text = std::fs::read_to_string(path).ok()?;
+            let first = text
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('#'))?;
+            let target = path.parent().unwrap_or(Path::new("")).join(first);
+            target
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("chd"))
+                .then_some(target)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,6 +544,28 @@ mod tests {
         assert!(again.user().is_none());
         again.load().await;
         assert!(again.user().is_none());
+    }
+
+    #[test]
+    fn hashes_chd_discs_for_retroachievements() {
+        use irori_engines::chd::{SECTOR, TrackKind, builder};
+        let dir = tempfile::tempdir().unwrap();
+        let mut sectors = vec![[0u8; SECTOR]; 4];
+        sectors[0][..16].copy_from_slice(b"SEGA SEGASATURN ");
+        sectors[0][16..32].copy_from_slice(b"SATURN TEST DISC");
+        let meta = b"TRACK:1 TYPE:MODE1_RAW SUBTYPE:NONE FRAMES:4 PAD:0 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0\0";
+        let chd_path = dir.path().join("nights.chd");
+        std::fs::write(
+            &chd_path,
+            builder::build_cd_chd(&sectors, TrackKind::Mode1Raw, *b"cdzl", &[(*b"CHT2", meta)]),
+        )
+        .unwrap();
+
+        let raw_head = dir.path().join("head.bin");
+        std::fs::write(&raw_head, &sectors[0][..512]).unwrap();
+        let expected_hash = hash::hash_file(hash::Method::Whole, &raw_head).unwrap();
+        let got = hash_game_file(hash::Method::SegaCd, &chd_path).unwrap();
+        assert_eq!(got, expected_hash);
     }
 
     #[tokio::test]

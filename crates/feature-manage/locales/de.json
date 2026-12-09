@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "{name} wurde abbestellt.",
   "manage.mod_store.workshop.unsubscribe_failed": "Workshop-Objekt konnte nicht abbestellt werden",
   "manage.stores.blurb.psn": "Nur lesbare PlayStation-4-&-5-Bibliothek und Spielzeitverfolgung.",
-  "manage.accounts.psn_notice": "Inoffizielle API. Begrenzt auf 300 Anfragen/15 Min. Gelegentliche Nutzung empfohlen."
+  "manage.accounts.psn_notice": "Inoffizielle API. Begrenzt auf 300 Anfragen/15 Min. Gelegentliche Nutzung empfohlen.",
+  "manage.setup.folders.system_auto": "Automatisch",
+  "manage.setup.folders.system_auto_detected": "Automatisch ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 Datei nicht erkannt: kein System für diesen Ordner.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} Dateien nicht erkannt: kein System für diesen Ordner.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 Datei nicht erkannt: System konnte nicht bestimmt werden.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} Dateien nicht erkannt: System konnte nicht bestimmt werden.",
+  "manage.setup.folders.unrecognized_mixed": "{count} Dateien nicht erkannt ({no_folder} ohne Ordnersystem, {ambiguous} mit unklarem System)."
 }

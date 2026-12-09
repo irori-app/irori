@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Masaüstü girdisi · {program}",
   "library.folder.from_shortcut": "Kısayol · {program}",
   "library.folder.none_found": "{folder} içinde oyun bulunamadı.",
+  "library.folder.unrecognized_roms_hint": "Disk kalıpları (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) birden fazla konsol tarafından paylaşılır. Bunları konsol adıyla adlandırılmış bir klasöre (örneğin PS2 veya PS1) koyun ya da Oyun ekle ile tek dosya ekleyin.",
   "library.folder.found_one": "{folder} içinde 1 oyun bulundu.",
   "library.folder.found_other": "{folder} içinde {count} oyun bulundu.",
   "library.folder.select_all": "Tümünü seç",

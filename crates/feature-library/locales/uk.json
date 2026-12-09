@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Ярлик робочого столу · {program}",
   "library.folder.from_shortcut": "Ярлик · {program}",
   "library.folder.none_found": "У {folder} ігор не знайдено.",
+  "library.folder.unrecognized_roms_hint": "Образи дисків (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) спільні для кількох консолей. Помістіть їх у теку з назвою консолі (наприклад, PS2 або PS1) або додайте окремий файл через «Додати гру».",
   "library.folder.found_one": "У {folder} знайдено 1 гру.",
   "library.folder.found_other": "Знайдено ігор у {folder}: {count}",
   "library.folder.select_all": "Вибрати все",

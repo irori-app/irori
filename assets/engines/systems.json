@@ -74,6 +74,7 @@
         "snes",
         "sfc",
         "super nintendo",
+        "super nintendo entertainment system",
         "super famicom"
       ],
       "engines": [
@@ -269,6 +270,7 @@
         "gcm",
         "gcz",
         "rvz",
+        "wia",
         "ciso",
         "dol",
         "iso"
@@ -305,6 +307,7 @@
         "wbfs",
         "wad",
         "rvz",
+        "wia",
         "gcz",
         "iso"
       ],
@@ -373,7 +376,7 @@
         "md",
         "gen",
         "smd",
-        "sg"
+        "bin"
       ],
       "folders": [
         "genesis",
@@ -384,6 +387,10 @@
       "headers": [
         {
           "offset": 256,
+          "ascii": "SEGA"
+        },
+        {
+          "offset": 257,
           "ascii": "SEGA"
         }
       ],
@@ -438,7 +445,8 @@
         "sega cd",
         "megacd",
         "mega cd",
-        "mega-cd"
+        "mega-cd",
+        "mega cd & sega cd"
       ],
       "bios": {
         "rule": "anyOf",
@@ -764,7 +772,11 @@
         "arcade",
         "mame",
         "fbneo",
-        "fba"
+        "fba",
+        "neogeo",
+        "cps1",
+        "cps2",
+        "cps3"
       ],
       "folderOnly": true,
       "engines": [
@@ -1211,6 +1223,541 @@
       ],
       "engines": [
         "gargoyle"
+      ]
+    },
+    {
+      "id": "saturn",
+      "name": "Sega Saturn",
+      "short": "SAT",
+      "maker": "Sega",
+      "year": 1994,
+      "libretro": "Sega - Saturn",
+      "colors": [
+        "#1b2a4a",
+        "#d9a520"
+      ],
+      "extensions": [
+        "chd",
+        "cue",
+        "iso",
+        "m3u"
+      ],
+      "discImages": true,
+      "multiDisc": true,
+      "folders": [
+        "saturn",
+        "sega saturn"
+      ],
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "mpr-17933.bin",
+            "region": "US/EU",
+            "md5": [
+              "3240872c70984b6cbfda1586cab68dbe"
+            ]
+          },
+          {
+            "name": "sega_101.bin",
+            "region": "JP",
+            "md5": [
+              "85ec9ca47d8f6807718151cbcca8b964"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:mednafen_saturn",
+        "retroarch:yabasanshiro"
+      ]
+    },
+    {
+      "id": "pcecd",
+      "name": "PC Engine CD / TurboGrafx-CD",
+      "short": "PCECD",
+      "maker": "NEC",
+      "year": 1988,
+      "libretro": "NEC - PC Engine CD - TurboGrafx-CD",
+      "colors": [
+        "#e6e6e6",
+        "#c82828"
+      ],
+      "extensions": [
+        "chd",
+        "cue",
+        "ccd",
+        "m3u"
+      ],
+      "discImages": true,
+      "multiDisc": true,
+      "folders": [
+        "pcecd",
+        "pce-cd",
+        "pc engine cd",
+        "turbografx cd",
+        "turbografx-cd",
+        "tgcd",
+        "pc engine cd & turbografx cd"
+      ],
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "syscard3.pce"
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:mednafen_pce",
+        "retroarch:mednafen_pce_fast"
+      ]
+    },
+    {
+      "id": "3do",
+      "name": "3DO Interactive Multiplayer",
+      "short": "3DO",
+      "maker": "Panasonic",
+      "year": 1993,
+      "libretro": "The 3DO Company - 3DO",
+      "colors": [
+        "#222222",
+        "#e0b020"
+      ],
+      "extensions": [
+        "chd",
+        "cue",
+        "iso",
+        "m3u"
+      ],
+      "discImages": true,
+      "multiDisc": true,
+      "folders": [
+        "3do",
+        "3do interactive multiplayer"
+      ],
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "panafz10.bin",
+            "md5": [
+              "51f2f43ae2f3508a14d9f56597e2d3ce"
+            ]
+          },
+          {
+            "name": "panafz1.bin",
+            "md5": [
+              "f47264dd47fe30f73ab3c010015c155b"
+            ]
+          },
+          {
+            "name": "goldstar.bin",
+            "md5": [
+              "8639fd5e549bd6238cfee79e3e749114"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:opera"
+      ]
+    },
+    {
+      "id": "cdi",
+      "name": "Philips CD-i",
+      "short": "CD-i",
+      "maker": "Philips",
+      "year": 1991,
+      "libretro": "Philips - CD-i",
+      "colors": [
+        "#0b5ed7",
+        "#f0f0f0"
+      ],
+      "extensions": [
+        "chd",
+        "cue",
+        "iso"
+      ],
+      "discImages": true,
+      "multiDisc": true,
+      "folders": [
+        "cdi",
+        "cd-i",
+        "philips cdi",
+        "philips cd-i"
+      ],
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "cdimono1.zip",
+            "subdir": "same_cdi/bios"
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:same_cdi"
+      ]
+    },
+    {
+      "id": "neogeocd",
+      "name": "Neo Geo CD",
+      "short": "NGCD",
+      "maker": "SNK",
+      "year": 1994,
+      "libretro": "SNK - Neo Geo CD",
+      "colors": [
+        "#1a1a1a",
+        "#d4a017"
+      ],
+      "extensions": [
+        "chd",
+        "cue",
+        "iso",
+        "m3u"
+      ],
+      "discImages": true,
+      "folders": [
+        "neogeocd",
+        "neogeo cd",
+        "neo geo cd",
+        "ngcd"
+      ],
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "neocd_z.rom",
+            "subdir": "neocd",
+            "md5": [
+              "11526d58d4c524daef7d5d677dc6b004"
+            ]
+          },
+          {
+            "name": "neocd_sz.rom",
+            "subdir": "neocd",
+            "md5": [
+              "971ee8a36fb72da57aed01758f0a37f5"
+            ]
+          },
+          {
+            "name": "neocd_f.rom",
+            "subdir": "neocd",
+            "md5": [
+              "8834880c33164ccbe6476b559f3e37de"
+            ]
+          },
+          {
+            "name": "neocd.bin",
+            "subdir": "neocd",
+            "md5": [
+              "f39572af7584cb5b3f70ae8cc848aba2"
+            ]
+          },
+          {
+            "name": "uni-bioscd.rom",
+            "subdir": "neocd",
+            "md5": [
+              "08ca8b2dba6662e8024f9e789711c6fc"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:neocd",
+        "retroarch:fbneo"
+      ]
+    },
+    {
+      "id": "32x",
+      "name": "Sega 32X",
+      "short": "32X",
+      "maker": "Sega",
+      "year": 1994,
+      "libretro": "Sega - 32X",
+      "colors": [
+        "#1b1b1b",
+        "#e0b800"
+      ],
+      "extensions": [
+        "32x"
+      ],
+      "folders": [
+        "32x",
+        "sega32x",
+        "sega 32x"
+      ],
+      "headers": [
+        {
+          "offset": 256,
+          "ascii": "SEGA 32X"
+        }
+      ],
+      "engines": [
+        "retroarch:picodrive"
+      ]
+    },
+    {
+      "id": "sg1000",
+      "name": "Sega SG-1000",
+      "short": "SG1000",
+      "maker": "Sega",
+      "year": 1983,
+      "libretro": "Sega - SG-1000",
+      "colors": [
+        "#2a2a2a",
+        "#e63946"
+      ],
+      "extensions": [
+        "sg"
+      ],
+      "folders": [
+        "sg1000",
+        "sg-1000",
+        "sg 1000"
+      ],
+      "engines": [
+        "retroarch:genesis_plus_gx"
+      ]
+    },
+    {
+      "id": "atari2600",
+      "name": "Atari 2600",
+      "short": "2600",
+      "maker": "Atari",
+      "year": 1977,
+      "libretro": "Atari - 2600",
+      "colors": [
+        "#4a2c1a",
+        "#e07a22"
+      ],
+      "extensions": [
+        "a26",
+        "bin"
+      ],
+      "folders": [
+        "atari2600",
+        "atari 2600",
+        "a2600",
+        "vcs"
+      ],
+      "engines": [
+        "retroarch:stella"
+      ]
+    },
+    {
+      "id": "atari7800",
+      "name": "Atari 7800",
+      "short": "7800",
+      "maker": "Atari",
+      "year": 1986,
+      "libretro": "Atari - 7800",
+      "colors": [
+        "#222222",
+        "#b8b8b8"
+      ],
+      "extensions": [
+        "a78"
+      ],
+      "folders": [
+        "atari7800",
+        "atari 7800",
+        "a7800"
+      ],
+      "headers": [
+        {
+          "offset": 1,
+          "ascii": "ATARI7800"
+        }
+      ],
+      "engines": [
+        "retroarch:prosystem"
+      ]
+    },
+    {
+      "id": "lynx",
+      "name": "Atari Lynx",
+      "short": "Lynx",
+      "maker": "Atari",
+      "year": 1989,
+      "libretro": "Atari - Lynx",
+      "colors": [
+        "#2b2b2b",
+        "#e86a17"
+      ],
+      "extensions": [
+        "lnx",
+        "lyx"
+      ],
+      "folders": [
+        "lynx",
+        "atari lynx",
+        "atarilynx"
+      ],
+      "headers": [
+        {
+          "offset": 0,
+          "hex": "4c594e5800"
+        }
+      ],
+      "engines": [
+        "retroarch:handy",
+        "retroarch:mednafen_lynx"
+      ]
+    },
+    {
+      "id": "jaguar",
+      "name": "Atari Jaguar",
+      "short": "Jaguar",
+      "maker": "Atari",
+      "year": 1993,
+      "libretro": "Atari - Jaguar",
+      "colors": [
+        "#1f1f1f",
+        "#c92a2a"
+      ],
+      "extensions": [
+        "j64",
+        "jag"
+      ],
+      "folders": [
+        "jaguar",
+        "atari jaguar",
+        "atarijaguar"
+      ],
+      "engines": [
+        "retroarch:virtualjaguar"
+      ]
+    },
+    {
+      "id": "virtualboy",
+      "name": "Virtual Boy",
+      "short": "VB",
+      "maker": "Nintendo",
+      "year": 1995,
+      "libretro": "Nintendo - Virtual Boy",
+      "colors": [
+        "#121212",
+        "#e01b24"
+      ],
+      "extensions": [
+        "vb",
+        "vboy"
+      ],
+      "folders": [
+        "virtualboy",
+        "virtual boy",
+        "vb"
+      ],
+      "engines": [
+        "retroarch:mednafen_vb"
+      ]
+    },
+    {
+      "id": "wonderswan",
+      "name": "WonderSwan / Color",
+      "short": "WS",
+      "maker": "Bandai",
+      "year": 1999,
+      "libretro": "Bandai - WonderSwan Color",
+      "colors": [
+        "#2d3a4b",
+        "#4ea8de"
+      ],
+      "extensions": [
+        "ws",
+        "wsc",
+        "pc2"
+      ],
+      "folders": [
+        "wonderswan",
+        "wonderswan color",
+        "wswan",
+        "ws",
+        "wsc"
+      ],
+      "engines": [
+        "retroarch:mednafen_wswan"
+      ]
+    },
+    {
+      "id": "ngp",
+      "name": "Neo Geo Pocket / Color",
+      "short": "NGP",
+      "maker": "SNK",
+      "year": 1998,
+      "libretro": "SNK - Neo Geo Pocket Color",
+      "colors": [
+        "#1d3557",
+        "#f4a261"
+      ],
+      "extensions": [
+        "ngp",
+        "ngc",
+        "ngpc"
+      ],
+      "folders": [
+        "ngp",
+        "ngpc",
+        "neo geo pocket",
+        "neo geo pocket color",
+        "neogeo pocket",
+        "neogeo pocket color"
+      ],
+      "engines": [
+        "retroarch:mednafen_ngp"
+      ]
+    },
+    {
+      "id": "msx",
+      "name": "MSX / MSX2",
+      "short": "MSX",
+      "maker": "Microsoft",
+      "year": 1983,
+      "libretro": "Microsoft - MSX",
+      "colors": [
+        "#264653",
+        "#e9c46a"
+      ],
+      "extensions": [
+        "mx1",
+        "mx2",
+        "rom",
+        "cas"
+      ],
+      "folders": [
+        "msx",
+        "msx1",
+        "msx2",
+        "microsoft msx",
+        "microsoft msx2"
+      ],
+      "engines": [
+        "retroarch:bluemsx"
+      ]
+    },
+    {
+      "id": "coleco",
+      "name": "ColecoVision",
+      "short": "Coleco",
+      "maker": "Coleco",
+      "year": 1982,
+      "libretro": "Coleco - ColecoVision",
+      "colors": [
+        "#1c1c1c",
+        "#f77f00"
+      ],
+      "extensions": [
+        "col"
+      ],
+      "folders": [
+        "coleco",
+        "colecovision"
+      ],
+      "engines": [
+        "retroarch:bluemsx",
+        "retroarch:gearcoleco"
       ]
     }
   ]

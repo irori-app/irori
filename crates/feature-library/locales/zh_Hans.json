@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "桌面项 · {program}",
   "library.folder.from_shortcut": "快捷方式 · {program}",
   "library.folder.none_found": "在 {folder} 中未找到游戏。",
+  "library.folder.unrecognized_roms_hint": "光盘镜像 (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) 为多个主机共用。请将它们放入以主机命名的文件夹（如 PS2 或 PS1），或使用“添加游戏”添加单个文件。",
   "library.folder.found_one": "在 {folder} 中找到 1 款游戏。",
   "library.folder.found_other": "在 {folder} 中找到 {count} 款游戏。",
   "library.folder.select_all": "全选",

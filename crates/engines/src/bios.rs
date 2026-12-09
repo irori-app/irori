@@ -204,6 +204,9 @@ pub struct FileStatus {
     /// Found by a name pattern rather than one exact name.
     #[serde(default)]
     pub pattern: bool,
+    /// Optional relative subdirectory inside the engine's system directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subdir: Option<String>,
     pub region: Option<String>,
     pub state: FileState,
     /// The user's file that provides it.
@@ -285,6 +288,7 @@ pub fn status_with_root(
             FileStatus {
                 name: want.name.clone(),
                 pattern: want.pattern.is_some(),
+                subdir: want.subdir.clone(),
                 region: want.region.clone(),
                 state,
                 found,
@@ -515,8 +519,24 @@ pub fn link_into(system: &System, index: &BiosIndex, target: &Path) -> Result<us
     let mut linked = 0;
     for file in status(system, index).files {
         let Some(found) = file.found else { continue };
-        std::fs::create_dir_all(target)
-            .with_context(|| format!("creating {}", target.display()))?;
+        let dest_dir = match file.subdir.as_deref() {
+            Some(sub)
+                if !sub.is_empty()
+                    && !Path::new(sub).is_absolute()
+                    && Path::new(sub)
+                        .components()
+                        .all(|c| matches!(c, std::path::Component::Normal(_))) =>
+            {
+                let d = target.join(sub);
+                std::fs::create_dir_all(&d).with_context(|| format!("creating {}", d.display()))?;
+                d
+            }
+            _ => {
+                std::fs::create_dir_all(target)
+                    .with_context(|| format!("creating {}", target.display()))?;
+                target.to_path_buf()
+            }
+        };
         // Files found by a pattern keep their own name.
         let name = if file.pattern {
             found
@@ -526,7 +546,7 @@ pub fn link_into(system: &System, index: &BiosIndex, target: &Path) -> Result<us
         } else {
             file.name.clone()
         };
-        let dest = target.join(&name);
+        let dest = dest_dir.join(&name);
         if dest == found {
             continue;
         }
@@ -719,5 +739,19 @@ mod tests {
             std::fs::read(dest.join("SCPH-70012_BIOS_V12.bin")).unwrap(),
             b"ps2-dump"
         );
+    }
+
+    #[test]
+    fn links_subdir_bios_files_into_expected_subfolders() {
+        let dir = tempfile::tempdir().unwrap();
+        let src_root = dir.path().join("bios");
+        let sys_dir = dir.path().join("system");
+        std::fs::create_dir_all(&src_root).unwrap();
+        std::fs::write(src_root.join("cdimono1.zip"), b"PKcdi").unwrap();
+        let index = scan_roots_in_memory(std::slice::from_ref(&src_root), &BiosIndex::default());
+        let cdi = systems::get("cdi").unwrap();
+        assert_eq!(status(cdi, &index).state, SystemState::Ready);
+        assert_eq!(link_into(cdi, &index, &sys_dir).unwrap(), 1);
+        assert!(sys_dir.join("same_cdi/bios/cdimono1.zip").exists());
     }
 }

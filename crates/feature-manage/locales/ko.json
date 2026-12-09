@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "{name} 구독이 취소되었습니다.",
   "manage.mod_store.workshop.unsubscribe_failed": "창작마당 항목 구독을 취소할 수 없습니다",
   "manage.stores.blurb.psn": "읽기 전용 PlayStation 4 및 5 라이브러리와 플레이 시간 추적.",
-  "manage.accounts.psn_notice": "비공식 API입니다. 15분당 300회 요청으로 제한됩니다. 가끔 사용하는 것을 권장합니다."
+  "manage.accounts.psn_notice": "비공식 API입니다. 15분당 300회 요청으로 제한됩니다. 가끔 사용하는 것을 권장합니다.",
+  "manage.setup.folders.system_auto": "자동",
+  "manage.setup.folders.system_auto_detected": "자동 ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "파일 1개를 인식하지 못했습니다: 이 폴더에 해당하는 시스템이 없습니다.",
+  "manage.setup.folders.unrecognized_no_folder_other": "파일 {count}개를 인식하지 못했습니다: 이 폴더에 해당하는 시스템이 없습니다.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "파일 1개를 인식하지 못했습니다: 시스템을 판별할 수 없습니다.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "파일 {count}개를 인식하지 못했습니다: 시스템을 판별할 수 없습니다.",
+  "manage.setup.folders.unrecognized_mixed": "파일 {count}개를 인식하지 못했습니다 (폴더 시스템 없음: {no_folder}, 시스템 불명확: {ambiguous})."
 }

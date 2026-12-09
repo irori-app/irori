@@ -35,10 +35,16 @@ pub(crate) fn apply(
         .filter(keep)
         .map(build)
         .collect();
+    let folders = if merge && f.folders.is_empty() {
+        cur.folders.clone()
+    } else {
+        f.folders
+    };
     *cur = State {
         entries: f.entries,
         added: f.added,
         removed: f.removed,
+        folders,
         games,
     };
 }

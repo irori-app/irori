@@ -5301,11 +5301,13 @@ dependencies = [
  "anyhow",
  "crc32fast",
  "dirs 6.0.0",
+ "flate2",
  "hex",
  "irori-core",
  "irori-depot",
  "irori-runtime",
  "junction",
+ "lzma-rs",
  "md-5",
  "once_cell",
  "parking_lot",
@@ -5321,6 +5323,7 @@ dependencies = [
  "url",
  "which 8.0.6",
  "zip",
+ "zstd",
 ]
 
 [[package]]

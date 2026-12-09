@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Désabonné de {name}.",
   "manage.mod_store.workshop.unsubscribe_failed": "Impossible de se désabonner de l'élément du Workshop",
   "manage.stores.blurb.psn": "Bibliothèque PlayStation 4 et 5 en lecture seule et suivi du temps de jeu.",
-  "manage.accounts.psn_notice": "API non officielle. Limitée à 300 requêtes/15 min. Utilisation occasionnelle recommandée."
+  "manage.accounts.psn_notice": "API non officielle. Limitée à 300 requêtes/15 min. Utilisation occasionnelle recommandée.",
+  "manage.setup.folders.system_auto": "Automatique",
+  "manage.setup.folders.system_auto_detected": "Automatique ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 fichier non reconnu : aucun système pour ce dossier.",
+  "manage.setup.folders.unrecognized_no_folder_other": "{count} fichiers non reconnus : aucun système pour ce dossier.",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 fichier non reconnu : impossible d'identifier le système.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "{count} fichiers non reconnus : impossible d'identifier le système.",
+  "manage.setup.folders.unrecognized_mixed": "{count} fichiers non reconnus ({no_folder} sans système de dossier, {ambiguous} au système indéterminé)."
 }

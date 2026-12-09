@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Ярлык рабочего стола · {program}",
   "library.folder.from_shortcut": "Ярлык · {program}",
   "library.folder.none_found": "В {folder} игры не найдены.",
+  "library.folder.unrecognized_roms_hint": "Образы дисков (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) используются несколькими консолями. Поместите их в папку с названием консоли (например, PS2 или PS1) или добавьте один файл через «Добавить игру».",
   "library.folder.found_one": "В {folder} найдена 1 игра.",
   "library.folder.found_other": "Найдено игр в {folder}: {count}",
   "library.folder.select_all": "Выбрать все",

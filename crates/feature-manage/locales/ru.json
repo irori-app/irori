@@ -1473,5 +1473,12 @@
   "manage.mod_store.workshop.unsubscribed_notice": "Подписка на {name} отменена.",
   "manage.mod_store.workshop.unsubscribe_failed": "Не удалось отписаться от объекта мастерской",
   "manage.stores.blurb.psn": "Библиотека PlayStation 4 и 5 только для чтения и учёт времени игры.",
-  "manage.accounts.psn_notice": "Неофициальный API. Ограничение: 300 запросов за 15 мин. Рекомендуется редкое использование."
+  "manage.accounts.psn_notice": "Неофициальный API. Ограничение: 300 запросов за 15 мин. Рекомендуется редкое использование.",
+  "manage.setup.folders.system_auto": "Авто",
+  "manage.setup.folders.system_auto_detected": "Авто ({system})",
+  "manage.setup.folders.unrecognized_no_folder_one": "1 файл не распознан: для этой папки не определена система.",
+  "manage.setup.folders.unrecognized_no_folder_other": "Не распознано файлов: {count} (для этой папки не определена система).",
+  "manage.setup.folders.unrecognized_ambiguous_one": "1 файл не распознан: не удалось определить систему.",
+  "manage.setup.folders.unrecognized_ambiguous_other": "Не распознано файлов: {count} (не удалось определить систему).",
+  "manage.setup.folders.unrecognized_mixed": "Не распознано файлов: {count} (без системы папки: {no_folder}, система не определена: {ambiguous})."
 }

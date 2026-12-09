@@ -4,7 +4,12 @@
   "license": "GPL-3.0-or-later",
   "homepage": "https://www.retroarch.com",
   "kind": "retroarch",
-  "systems": ["nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis", "gamegear", "segacd", "pce", "psx", "psp", "dreamcast", "arcade"],
+  "systems": [
+    "nes", "snes", "n64", "gb", "gbc", "gba", "nds", "sms", "genesis",
+    "gamegear", "segacd", "pce", "pcecd", "psx", "psp", "dreamcast", "arcade",
+    "saturn", "3do", "cdi", "neogeocd", "32x", "sg1000", "atari2600",
+    "atari7800", "lynx", "jaguar", "virtualboy", "wonderswan", "ngp", "msx", "coleco"
+  ],
   "sources": [
     {
       "type": "buildbot",
@@ -61,13 +66,30 @@
       "id": "genesis_plus_gx",
       "name": "Genesis Plus GX",
       "license": "Genesis Plus GX (non-commercial)",
-      "systems": ["sms", "genesis", "gamegear", "segacd"]
+      "systems": ["sms", "genesis", "gamegear", "segacd", "sg1000"]
     },
-    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce"] },
+    { "id": "picodrive", "name": "PicoDrive", "license": "MAME-like (non-commercial)", "systems": ["32x"] },
+    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
+    { "id": "mednafen_pce", "name": "Beetle PCE", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
+    { "id": "mednafen_saturn", "name": "Beetle Saturn", "license": "GPL-2.0", "systems": ["saturn"] },
+    { "id": "yabasanshiro", "name": "YabaSanshiro", "license": "GPL-2.0", "systems": ["saturn"] },
+    { "id": "opera", "name": "Opera", "license": "LGPL-2.1", "systems": ["3do"] },
+    { "id": "same_cdi", "name": "SAME CDi", "license": "GPL-2.0-or-later", "systems": ["cdi"] },
+    { "id": "neocd", "name": "NeoCD", "license": "GPL-3.0", "systems": ["neogeocd"] },
     { "id": "swanstation", "name": "SwanStation", "license": "GPL-3.0", "systems": ["psx"] },
     { "id": "ppsspp", "name": "PPSSPP", "license": "GPL-2.0-or-later", "systems": ["psp"] },
     { "id": "flycast", "name": "Flycast", "license": "GPL-2.0", "systems": ["dreamcast"] },
-    { "id": "fbneo", "name": "FinalBurn Neo", "license": "FBNeo (non-commercial)", "systems": ["arcade"] },
-    { "id": "mame", "name": "MAME", "license": "GPL-2.0-or-later", "systems": ["arcade"] }
+    { "id": "fbneo", "name": "FinalBurn Neo", "license": "FBNeo (non-commercial)", "systems": ["arcade", "neogeocd"] },
+    { "id": "mame", "name": "MAME", "license": "GPL-2.0-or-later", "systems": ["arcade"] },
+    { "id": "stella", "name": "Stella", "license": "GPL-2.0", "systems": ["atari2600"] },
+    { "id": "prosystem", "name": "ProSystem", "license": "GPL-2.0", "systems": ["atari7800"] },
+    { "id": "handy", "name": "Handy", "license": "Zlib", "systems": ["lynx"] },
+    { "id": "mednafen_lynx", "name": "Beetle Lynx", "license": "GPL-2.0", "systems": ["lynx"] },
+    { "id": "virtualjaguar", "name": "Virtual Jaguar", "license": "GPL-3.0", "systems": ["jaguar"] },
+    { "id": "mednafen_vb", "name": "Beetle VB", "license": "GPL-2.0", "systems": ["virtualboy"] },
+    { "id": "mednafen_wswan", "name": "Beetle WonderSwan", "license": "GPL-2.0", "systems": ["wonderswan"] },
+    { "id": "mednafen_ngp", "name": "Beetle NeoPop", "license": "GPL-2.0", "systems": ["ngp"] },
+    { "id": "bluemsx", "name": "blueMSX", "license": "GPL-2.0", "systems": ["msx", "coleco"] },
+    { "id": "gearcoleco", "name": "Gearcoleco", "license": "GPL-3.0", "systems": ["coleco"] }
   ]
 }

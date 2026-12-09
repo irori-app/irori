@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Bureaubladitem · {program}",
   "library.folder.from_shortcut": "Snelkoppeling · {program}",
   "library.folder.none_found": "Geen games gevonden in {folder}.",
+  "library.folder.unrecognized_roms_hint": "Schijfimages (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) worden door meerdere consoles gedeeld. Plaats ze in een map met de naam van de console (zoals PS2 of PS1), of voeg een los bestand toe via Game toevoegen.",
   "library.folder.found_one": "1 game gevonden in {folder}.",
   "library.folder.found_other": "{count} games gevonden in {folder}.",
   "library.folder.select_all": "Alles selecteren",

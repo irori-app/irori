@@ -18,8 +18,14 @@ const SYNC: [u8; 12] = [
 /// Directory depth followed before a path is given up on.
 const MAX_DEPTH: usize = 8;
 
-/// The data track of a disc image.
-pub struct Track {
+/// A readable 2048-byte-sector source for disc hashing (plain files, raw CD
+/// tracks, or compressed containers such as CHD).
+pub trait SectorSource {
+    /// Read the 2048-byte user data of sector `lba`.
+    fn sector(&mut self, lba: u32) -> Result<[u8; SECTOR]>;
+}
+
+struct FileSource {
     file: File,
     /// Bytes per sector in the file.
     stride: u64,
@@ -27,7 +33,29 @@ pub struct Track {
     data_offset: u64,
 }
 
+impl SectorSource for FileSource {
+    fn sector(&mut self, lba: u32) -> Result<[u8; SECTOR]> {
+        let mut buf = [0u8; SECTOR];
+        self.file
+            .seek(SeekFrom::Start(lba as u64 * self.stride + self.data_offset))?;
+        self.file
+            .read_exact(&mut buf)
+            .with_context(|| format!("could not read sector {lba} of the disc"))?;
+        Ok(buf)
+    }
+}
+
+/// The data track of a disc image.
+pub struct Track {
+    source: Box<dyn SectorSource>,
+}
+
 impl Track {
+    /// Wrap any custom [`SectorSource`] (such as a CHD disc reader).
+    pub fn from_source(source: Box<dyn SectorSource>) -> Self {
+        Self { source }
+    }
+
     /// Open the first data track of `path`: a `.cue`, `.m3u` (its first
     /// disc), `.bin`/`.img` or `.iso`.
     pub fn open(path: &Path) -> Result<Self> {
@@ -46,11 +74,11 @@ impl Track {
                 if len % 2352 == 0 && len % 2048 != 0 {
                     return Self::raw(path, None);
                 }
-                Ok(Self {
+                Ok(Self::from_source(Box::new(FileSource {
                     file,
                     stride: SECTOR as u64,
                     data_offset: 0,
-                })
+                })))
             }
             _ => Self::raw(path, None),
         }
@@ -82,22 +110,16 @@ impl Track {
             TrackMode::Mode2Raw => (2352, 24),
             TrackMode::Cooked => (2048, 0),
         };
-        Ok(Self {
+        Ok(Self::from_source(Box::new(FileSource {
             file,
             stride,
             data_offset,
-        })
+        })))
     }
 
     /// The user data of sector `lba`.
     pub fn sector(&mut self, lba: u32) -> Result<[u8; SECTOR]> {
-        let mut buf = [0u8; SECTOR];
-        self.file
-            .seek(SeekFrom::Start(lba as u64 * self.stride + self.data_offset))?;
-        self.file
-            .read_exact(&mut buf)
-            .with_context(|| format!("could not read sector {lba} of the disc"))?;
-        Ok(buf)
+        self.source.sector(lba)
     }
 
     /// The first `size` bytes of the file starting at sector `lba`.

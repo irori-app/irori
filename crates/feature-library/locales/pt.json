@@ -1004,6 +1004,7 @@
   "library.folder.from_desktop_entry": "Entrada do ambiente de trabalho · {program}",
   "library.folder.from_shortcut": "Atalho · {program}",
   "library.folder.none_found": "Não foram encontrados jogos em {folder}.",
+  "library.folder.unrecognized_roms_hint": "As imagens de disco (.bin, .cue, .iso, .chd, .rvz, .gcz, .wbfs, .cso) são partilhadas por várias consolas. Coloque-as numa pasta com o nome da consola (como PS2 ou PS1) ou adicione um único ficheiro com Adicionar jogo.",
   "library.folder.found_one": "Foi encontrado 1 jogo em {folder}.",
   "library.folder.found_other": "Foram encontrados {count} jogos em {folder}.",
   "library.folder.select_all": "Selecionar tudo",
