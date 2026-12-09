@@ -28,6 +28,8 @@ use irori_extras::launchbox::{self, Index, Lookup, MameName, MameNames};
 pub use irori_extras::launchbox::{BoxArt, LaunchBoxGame, Refreshed};
 use parking_lot::RwLock;
 
+use irori_core::GameInfo;
+
 use crate::RomEntry;
 use crate::names;
 
@@ -176,6 +178,20 @@ impl Covers {
             .read()
             .get(&entry.stem.to_ascii_lowercase())
             .cloned()
+    }
+
+    /// What the library shows for `entry`: its LaunchBox box, and when it
+    /// is a MAME machine ([`Self::machine`]), the machine's name, with its
+    /// version as tags.
+    pub(crate) fn game_info(&self, entry: &RomEntry) -> GameInfo {
+        let mut info = crate::game_info(entry, self.cover(entry));
+        let Some(machine) = self.machine(entry) else {
+            return info;
+        };
+        info.title = machine.name;
+        info.tags.extend(machine.version);
+        // The sort key follows the name.
+        info.finalize()
     }
 
     /// The game `entry` was matched to, if it was and its title still holds.

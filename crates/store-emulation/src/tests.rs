@@ -481,6 +481,7 @@ async fn arcade_sets_take_their_machines_game_name_and_box() {
     )
     .await;
     assert!(bout.tags.is_empty(), "{:?}", bout.tags);
+    assert_eq!(bout.sort_title, irori_core::sort_key("3 Count Bout"));
     // A clone shares the name and says what sets it apart.
     let clone = s
         .games()
