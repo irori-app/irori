@@ -1,91 +1,13 @@
 //! Translation catalogs of the settings feature (`settings.` keys) and the
 //! helpers its views use to follow language changes.
 
-use std::collections::HashMap;
 use std::sync::Once;
 
-use irori_ui::i18n::{Catalogs, decode_catalog, language};
+use irori_ui::i18n::{Catalogs, CompactCatalog, language};
 use once_cell::sync::Lazy;
 
-/// `(language code, catalog bytes)` of every language Irori ships.
-pub static CATALOGS: Catalogs = &[
-    (
-        "en",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.json.zst")),
-    ),
-    (
-        "cs",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.json.zst")),
-    ),
-    (
-        "de",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.json.zst")),
-    ),
-    (
-        "es",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.json.zst")),
-    ),
-    (
-        "fr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.json.zst")),
-    ),
-    (
-        "it",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.json.zst")),
-    ),
-    (
-        "nl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.json.zst")),
-    ),
-    (
-        "pl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.json.zst")),
-    ),
-    (
-        "pt",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.json.zst")),
-    ),
-    (
-        "pt_BR",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.json.zst")),
-    ),
-    (
-        "ro",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.json.zst")),
-    ),
-    (
-        "sv",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.json.zst")),
-    ),
-    (
-        "tr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.json.zst")),
-    ),
-    (
-        "ru",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.json.zst")),
-    ),
-    (
-        "uk",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.json.zst")),
-    ),
-    (
-        "ja",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.json.zst")),
-    ),
-    (
-        "ko",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.json.zst")),
-    ),
-    (
-        "zh_Hans",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.json.zst")),
-    ),
-    (
-        "zh_Hant",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.json.zst")),
-    ),
-];
+/// Key-split catalogs of every language Irori ships.
+pub static CATALOGS: Catalogs = irori_ui::include_locales!();
 
 /// Hand the catalogs to `irori_ui::i18n` (once per process).
 pub(crate) fn register() {
@@ -93,17 +15,12 @@ pub(crate) fn register() {
     REGISTER.call_once(|| irori_ui::i18n::register(CATALOGS));
 }
 
-static ENGLISH: Lazy<HashMap<String, String>> = Lazy::new(|| {
-    decode_catalog(CATALOGS[0].1).unwrap_or_else(|e| {
-        tracing::error!("invalid English settings catalog: {e}");
-        HashMap::new()
-    })
-});
+static ENGLISH: Lazy<CompactCatalog> = Lazy::new(|| CATALOGS.decode_compact("en"));
 
 /// English text of `key` whatever the interface language (the settings
 /// search also matches it); empty for an unknown key.
 pub(crate) fn english(key: &str) -> &'static str {
-    ENGLISH.get(key).map(String::as_str).unwrap_or("")
+    ENGLISH.get(key).unwrap_or("")
 }
 
 /// The language retained text (input placeholders, select items) was last
@@ -137,12 +54,9 @@ mod tests {
     use super::*;
 
     fn catalog(code: &str) -> HashMap<String, String> {
-        let raw = CATALOGS
-            .iter()
-            .find(|(c, _)| *c == code)
-            .unwrap_or_else(|| panic!("no catalog for {code}"))
-            .1;
-        decode_catalog(raw).unwrap_or_else(|e| panic!("{code}.json: {e}"))
+        CATALOGS
+            .decode(code)
+            .unwrap_or_else(|e| panic!("{code}.json: {e}"))
     }
 
     fn placeholders(text: &str) -> BTreeSet<String> {
@@ -156,7 +70,7 @@ mod tests {
             let c = catalog(lang.code);
             assert!(!c.is_empty(), "{} is empty", lang.code);
         }
-        assert_eq!(CATALOGS.len(), LANGUAGES.len());
+        assert_eq!(CATALOGS.locales.len(), LANGUAGES.len());
     }
 
     #[test]

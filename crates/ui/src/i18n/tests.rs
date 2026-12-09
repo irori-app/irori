@@ -1,0 +1,238 @@
+use std::collections::{BTreeSet, HashMap};
+
+use super::*;
+
+static TEST: Catalogs = Catalogs::json(&[
+    (
+        "en",
+        br#"{"i18n.test.hello": "Hello {name}", "i18n.test.only_en": "Only", "i18n.test.only_en_args": "Play {title}"}"#,
+    ),
+    ("de", br#"{"i18n.test.hello": "Hallo {name}"}"#),
+]);
+
+fn placeholders(text: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('{') {
+        rest = &rest[start + 1..];
+        if let Some(end) = rest.find('}') {
+            let name = &rest[..end];
+            if !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                out.insert(name.to_string());
+            }
+            rest = &rest[end + 1..];
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn validate_catalogs(catalogs: Catalogs, namespace: &str) -> Result<(), String> {
+    let en: HashMap<String, String> = catalogs
+        .decode("en")
+        .map_err(|e| format!("en.json does not parse: {e}"))?;
+    if en.is_empty() {
+        return Err("en.json is empty".to_string());
+    }
+    for (key, value) in &en {
+        if !key.starts_with(namespace) {
+            return Err(format!("{key} is outside {namespace}"));
+        }
+        if value.trim().is_empty() {
+            return Err(format!("en: {key} is empty"));
+        }
+    }
+    for &(code, raw) in catalogs.locales {
+        let catalog = catalogs
+            .decode_locale(raw)
+            .map_err(|e| format!("{code}.json does not parse: {e}"))?;
+        let mut extra: Vec<&String> = catalog.keys().filter(|k| !en.contains_key(*k)).collect();
+        extra.sort();
+        if !extra.is_empty() {
+            return Err(format!("{code} has orphan keys: {extra:?}"));
+        }
+        for (key, value) in &catalog {
+            if value.trim().is_empty() {
+                return Err(format!("{code}: {key} is empty"));
+            }
+            if placeholders(value) != placeholders(&en[key]) {
+                return Err(format!("{code}: placeholders of {key} differ from English"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn own_catalogs_parse_and_match_english() {
+    let codes: Vec<&str> = CATALOGS.locales.iter().map(|(c, _)| *c).collect();
+    let expected: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
+    assert_eq!(codes, expected);
+    assert!(
+        CATALOGS
+            .keys
+            .is_some_and(|raw| raw.starts_with(&catalog::ZSTD_MAGIC)),
+        "embedded key table must be zstd-compressed"
+    );
+    assert!(
+        CATALOGS
+            .locales
+            .iter()
+            .all(|(_, raw)| raw.starts_with(&catalog::ZSTD_MAGIC)),
+        "embedded value tables must be zstd-compressed"
+    );
+    assert_eq!(validate_catalogs(CATALOGS, "ui."), Ok(()));
+}
+
+// Uses its own state: switching the global language would race with
+// every test that compares translated text.
+#[test]
+fn registers_falls_back_and_fills_placeholders() {
+    let mut state = State::new();
+    state.register(TEST);
+    // Registration is lazy: nothing decoded until the first lookup.
+    assert!(state.dirty_english);
+    assert!(state.english.is_empty());
+
+    state.set_language("de_AT");
+    assert_eq!(state.code, "de");
+    state.rebuild_if_dirty();
+    assert!(!state.is_dirty());
+
+    assert_eq!(
+        state.t_args("i18n.test.hello", &[("name", "Ana")]),
+        "Hallo Ana"
+    );
+    assert_eq!(state.t("i18n.test.only_en"), "Only");
+    assert_eq!(
+        state.t_args("i18n.test.only_en_args", &[("title", "Celeste")]),
+        "Play Celeste"
+    );
+    assert_eq!(state.t("i18n.test.missing"), "i18n.test.missing");
+    assert_eq!(
+        missing_keys(TEST, "de"),
+        vec![
+            "i18n.test.only_en".to_string(),
+            "i18n.test.only_en_args".to_string()
+        ]
+    );
+    assert_eq!(validate_catalogs(TEST, "i18n.test."), Ok(()));
+    state.set_language("xx");
+    assert_eq!(state.code, "en");
+    assert!(state.current.is_empty());
+}
+
+#[test]
+fn duplicate_register_is_noop_and_split_catalog_lookup_matches_hashmap() {
+    let mut state = State::new();
+    state.register(CATALOGS);
+    state.rebuild_if_dirty();
+    assert!(!state.is_dirty());
+
+    // Re-registering the same static bundle must not mark dirty or duplicate sources.
+    state.register(CATALOGS);
+    assert_eq!(state.sources.len(), 1);
+    assert!(!state.is_dirty());
+
+    let en_map = CATALOGS.decode("en").expect("decode en");
+    let en_compact = CATALOGS.decode_compact("en");
+    assert_eq!(en_compact.len(), en_map.len());
+    for (k, v) in &en_map {
+        assert_eq!(en_compact.get(k), Some(v.as_str()));
+        assert_eq!(state.t(k).as_ref(), v.as_str());
+    }
+    assert_eq!(en_compact.get("ui.nonexistent"), None);
+
+    // Switching to another shipped language populates current and falls back cleanly.
+    state.set_language("de");
+    state.rebuild_if_dirty();
+    let de_map = CATALOGS.decode("de").expect("decode de");
+    for (k, v) in &de_map {
+        assert_eq!(state.t(k).as_ref(), v.as_str());
+    }
+}
+
+#[test]
+fn key_split_absent_sentinel_and_empty_value_are_distinguished() {
+    static SPLIT: Catalogs = Catalogs {
+        keys: Some(b"IRK1a.key\0b.empty\0c.only_en"),
+        locales: &[
+            ("en", b"IRV1Alpha\0\0English only\0"),
+            ("de", b"IRV1Alpha DE\0\x01\0\x01\0"),
+        ],
+    };
+    let en = SPLIT.decode("en").expect("en");
+    assert_eq!(en.get("a.key").map(String::as_str), Some("Alpha"));
+    assert_eq!(en.get("b.empty").map(String::as_str), Some(""));
+    assert_eq!(
+        en.get("c.only_en").map(String::as_str),
+        Some("English only")
+    );
+
+    let de = SPLIT.decode("de").expect("de");
+    assert_eq!(de.len(), 1);
+    assert_eq!(de.get("a.key").map(String::as_str), Some("Alpha DE"));
+    assert!(!de.contains_key("b.empty"));
+    assert!(!de.contains_key("c.only_en"));
+
+    let mut state = State::new();
+    state.register(SPLIT);
+    state.set_language("de");
+    state.rebuild_if_dirty();
+    assert_eq!(state.t("a.key"), "Alpha DE");
+    assert_eq!(state.t("c.only_en"), "English only");
+}
+
+#[test]
+fn validation_allows_missing_non_english_keys_but_rejects_defects() {
+    static ORPHAN: Catalogs = Catalogs::json(&[
+        ("en", br#"{"ui.ok": "OK"}"#),
+        ("de", br#"{"ui.ok": "OK", "ui.orphan": "Orphan"}"#),
+    ]);
+    static BLANK: Catalogs = Catalogs::json(&[
+        ("en", br#"{"ui.ok": "OK"}"#),
+        ("de", br#"{"ui.ok": "   "}"#),
+    ]);
+    static BAD_PLACEHOLDER: Catalogs = Catalogs::json(&[
+        ("en", br#"{"ui.hi": "Hi {name}"}"#),
+        ("de", br#"{"ui.hi": "Hallo {user}"}"#),
+    ]);
+    assert!(validate_catalogs(ORPHAN, "ui.").is_err());
+    assert!(validate_catalogs(BLANK, "ui.").is_err());
+    assert!(validate_catalogs(BAD_PLACEHOLDER, "ui.").is_err());
+}
+
+#[test]
+fn resolves_os_locales_to_shipped_languages() {
+    assert_eq!(resolve_locale("pt-BR"), "pt_BR");
+    assert_eq!(resolve_locale("pt_BR.UTF-8"), "pt_BR");
+    assert_eq!(resolve_locale("pt-Latn-BR"), "pt_BR");
+    assert_eq!(resolve_locale("pt-PT"), "pt");
+    assert_eq!(resolve_locale("zh-CN"), "zh_Hans");
+    assert_eq!(resolve_locale("zh-Hans-CN"), "zh_Hans");
+    assert_eq!(resolve_locale("zh-TW"), "zh_Hant");
+    assert_eq!(resolve_locale("zh-HK"), "zh_Hant");
+    assert_eq!(resolve_locale("zh"), "zh_Hans");
+    assert_eq!(resolve_locale("de_AT@euro"), "de");
+    assert_eq!(resolve_locale("es-419"), "es");
+    assert_eq!(resolve_locale("en-US"), "en");
+    assert_eq!(resolve_locale("xx"), "en");
+    assert_eq!(resolve_locale(""), "en");
+}
+
+#[test]
+fn thousands_separator_matches_language_conventions() {
+    assert_eq!(thousands_separator("en"), ",");
+    assert_eq!(thousands_separator("de"), ".");
+    assert_eq!(thousands_separator("fr"), "\u{202f}");
+    assert_eq!(thousands_separator("pl"), "\u{a0}");
+    assert_eq!(
+        irori_core::util::format_grouped(1_234, thousands_separator("en")),
+        "1,234"
+    );
+    assert_eq!(
+        irori_core::util::format_grouped(1_234, thousands_separator("de")),
+        "1.234"
+    );
+}

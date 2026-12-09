@@ -125,7 +125,10 @@ pub async fn refresh(latest_md5: Option<&str>) -> Result<bool> {
         .context("downloading known fixes")?;
     let parsed = KnownFixesFile::parse(text.as_bytes())?;
     util::write_atomic(&path, text.as_bytes()).await?;
-    *DATA.write() = Some(Arc::new(parsed));
+    let mut guard = DATA.write();
+    if guard.is_some() {
+        *guard = Some(Arc::new(parsed));
+    }
     Ok(true)
 }
 

@@ -49,84 +49,7 @@ actions!(
 
 /// Big Picture's interface translations (`bigpicture.*` keys), one catalog
 /// per language in [`irori_ui::i18n::LANGUAGES`].
-pub static CATALOGS: irori_ui::i18n::Catalogs = &[
-    (
-        "en",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.json.zst")),
-    ),
-    (
-        "cs",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.json.zst")),
-    ),
-    (
-        "de",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.json.zst")),
-    ),
-    (
-        "es",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.json.zst")),
-    ),
-    (
-        "fr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.json.zst")),
-    ),
-    (
-        "it",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.json.zst")),
-    ),
-    (
-        "nl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.json.zst")),
-    ),
-    (
-        "pl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.json.zst")),
-    ),
-    (
-        "pt",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.json.zst")),
-    ),
-    (
-        "pt_BR",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.json.zst")),
-    ),
-    (
-        "ro",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.json.zst")),
-    ),
-    (
-        "sv",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.json.zst")),
-    ),
-    (
-        "tr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.json.zst")),
-    ),
-    (
-        "ru",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.json.zst")),
-    ),
-    (
-        "uk",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.json.zst")),
-    ),
-    (
-        "ja",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.json.zst")),
-    ),
-    (
-        "ko",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.json.zst")),
-    ),
-    (
-        "zh_Hans",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.json.zst")),
-    ),
-    (
-        "zh_Hant",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.json.zst")),
-    ),
-];
+pub static CATALOGS: irori_ui::i18n::Catalogs = irori_ui::include_locales!();
 
 /// Register [`CATALOGS`] with `irori_ui::i18n`. Runs once; later calls do
 /// nothing. Public helpers that return text (such as
@@ -243,7 +166,8 @@ mod catalog_tests {
     use super::CATALOGS;
 
     fn parse(code: &str, raw: &[u8]) -> HashMap<String, String> {
-        irori_ui::i18n::decode_catalog(raw)
+        CATALOGS
+            .decode_locale(raw)
             .unwrap_or_else(|e| panic!("{code}.json does not parse: {e}"))
     }
 
@@ -253,17 +177,16 @@ mod catalog_tests {
     }
 
     fn english() -> HashMap<String, String> {
-        let (_, json) = CATALOGS.iter().find(|(c, _)| *c == "en").unwrap();
-        parse("en", json)
+        CATALOGS.decode("en").expect("en catalog")
     }
 
     #[test]
     fn every_language_has_a_catalog_that_parses() {
-        let codes: Vec<&str> = CATALOGS.iter().map(|(c, _)| *c).collect();
+        let codes: Vec<&str> = CATALOGS.locales.iter().map(|(c, _)| *c).collect();
         let expected: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
         assert_eq!(codes, expected);
-        for (code, json) in CATALOGS {
-            let catalog = parse(code, json);
+        for &(code, raw) in CATALOGS.locales {
+            let catalog = parse(code, raw);
             assert!(!catalog.is_empty(), "{code}.json is empty");
             for (key, value) in &catalog {
                 assert!(
@@ -278,8 +201,8 @@ mod catalog_tests {
     #[test]
     fn catalogs_match_english_keys_and_placeholders() {
         let en = english();
-        for (code, json) in CATALOGS {
-            let catalog = parse(code, json);
+        for &(code, raw) in CATALOGS.locales {
+            let catalog = parse(code, raw);
             let mut extra: Vec<&String> = catalog.keys().filter(|k| !en.contains_key(*k)).collect();
             extra.sort();
             assert!(extra.is_empty(), "{code} has keys English lacks: {extra:?}");

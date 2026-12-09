@@ -6,7 +6,7 @@
 //! [`KNOWN`] says so: the lookup marks the entry [`AntiCheatInfo::online_only`]
 //! and the install gate lets it through.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -281,6 +281,10 @@ pub fn clear_cache() {
 /// Download the data when the cache is missing or `latest_md5` (from
 /// [`releases::ReleasesInfo::anticheat_files`]) differs. Returns whether a new
 /// file was written.
+///
+/// The parsed database is only retained in memory if [`DB`] is already loaded;
+/// otherwise it is dropped after validation so startup refreshes do not hold
+/// the full dataset on the Grid before a Game Page or Deals query needs it.
 pub async fn refresh(latest_md5: Option<&str>) -> Result<bool> {
     let path = data_file();
     if !releases::needs_download(&path, latest_md5).await {
@@ -289,19 +293,34 @@ pub async fn refresh(latest_md5: Option<&str>) -> Result<bool> {
     let text = util::get_text(DATA_URL, Duration::from_secs(30))
         .await
         .context("downloading AreWeAntiCheatYet data")?;
-    let db = AntiCheatDb::parse(text.as_bytes())?;
-    util::write_atomic(&path, text.as_bytes()).await?;
-    *DB.write() = Some(Arc::new(db));
+    persist_refreshed(&path, text.into_bytes()).await?;
     Ok(true)
+}
+
+async fn persist_refreshed(path: &Path, bytes: Vec<u8>) -> Result<()> {
+    let parse_bytes = bytes.clone();
+    let db = tokio::task::spawn_blocking(move || AntiCheatDb::parse(&parse_bytes))
+        .await
+        .context("parsing AreWeAntiCheatYet data")??;
+    util::write_atomic(path, &bytes).await?;
+    let mut guard = DB.write();
+    if guard.is_some() {
+        *guard = Some(Arc::new(db));
+    }
+    Ok(())
 }
 
 /// The cached data set, loaded from disk once. `None` before the first
 /// successful [`refresh`].
 pub async fn database() -> Option<Arc<AntiCheatDb>> {
+    database_from(&data_file()).await
+}
+
+async fn database_from(path: &Path) -> Option<Arc<AntiCheatDb>> {
     if let Some(db) = DB.read().clone() {
         return Some(db);
     }
-    let bytes = tokio::fs::read(data_file()).await.ok()?;
+    let bytes = tokio::fs::read(path).await.ok()?;
     let db = match tokio::task::spawn_blocking(move || AntiCheatDb::parse(&bytes)).await {
         Ok(Ok(db)) => Arc::new(db),
         Ok(Err(e)) => {
@@ -568,11 +587,46 @@ mod known_tests {
         assert_eq!(info.online_only, None);
     }
 
+    static DB_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[test]
     fn clear_cache_drops_in_memory_database() {
+        let _lock = DB_TEST_LOCK.blocking_lock();
         let db = Arc::new(AntiCheatDb::parse(GTA.as_bytes()).unwrap());
         *DB.write() = Some(db);
         assert!(DB.read().is_some());
+        clear_cache();
+        assert!(DB.read().is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_stays_lazy_until_queried_and_updates_when_loaded() {
+        let _lock = DB_TEST_LOCK.lock().await;
+        clear_cache();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("areweanticheatyet.json");
+
+        // Refresh validates and persists to disk without populating `DB` while cold.
+        persist_refreshed(&path, GTA.as_bytes().to_vec())
+            .await
+            .expect("persist cold refresh");
+        assert!(path.exists());
+        assert!(DB.read().is_none(), "cold refresh must not pin AntiCheatDb");
+
+        // First lazy query loads from disk into `DB`.
+        let loaded = database_from(&path).await.expect("lazy load");
+        assert_eq!(loaded.entries.len(), 2);
+        assert_eq!(loaded.entries[0].status, AntiCheatStatus::Denied);
+        assert!(DB.read().is_some());
+
+        // Subsequent refresh while `DB` is already loaded updates it in-place.
+        let updated = GTA.replace(r#""Denied""#, r#""Running""#);
+        persist_refreshed(&path, updated.into_bytes())
+            .await
+            .expect("persist warm refresh");
+        let refreshed = DB.read().clone().expect("warm DB updated");
+        assert_eq!(refreshed.entries[0].status, AntiCheatStatus::Running);
+
         clear_cache();
         assert!(DB.read().is_none());
     }
