@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use irori_core::age_rating;
-use irori_core::{AgeRating, DlcInfo, ExtraInfo, GameInfo, InstallPlatform, RatingSystem, Runner};
+use irori_core::{AgeRating, DlcInfo, GameInfo, InstallPlatform, RatingSystem, Runner};
 use irori_epic_api::library::{AgeGating, GameRecord, ReleaseInfo};
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -183,7 +183,6 @@ pub(crate) fn compose_record(
         m.title.clone()
     };
     let url = store_url(&title);
-    let short = m.short_description.clone().unwrap_or_default();
     let info = installed.get(&rec.app_name);
     let on_mac = info.is_some_and(|i| i.platform == "Mac");
     let save_folder = if on_mac {
@@ -217,7 +216,7 @@ pub(crate) fn compose_record(
             developer: m.developer.clone().filter(|d| !d.is_empty()),
             description: Some(m.description.clone()).filter(|d| !d.is_empty()),
             namespace: Some(m.namespace.clone()).filter(|n| !n.is_empty()),
-            store_url: Some(url.clone()),
+            store_url: Some(url),
             art_cover: tall.clone().or(tall_front).or(wide.clone()),
             art_square: wide.clone().or(tall),
             art_logo: image(&["DieselGameBoxLogo"]),
@@ -236,12 +235,6 @@ pub(crate) fn compose_record(
             dlcs,
             is_dlc: m.main_game_item.is_some(),
             age_ratings: age_ratings(&m.age_gatings),
-            extra: Some(ExtraInfo {
-                description: Some(m.description.clone()),
-                short_description: Some(short),
-                store_url: Some(url),
-                ..Default::default()
-            }),
             cloud_save_enabled: save_folder.is_some(),
             save_folder,
             is_installed: info.is_some(),
@@ -492,6 +485,18 @@ mod tests {
         assert_eq!(
             store_url("Game (Beta)"),
             "https://www.epicgames.com/store/product/game-beta"
+        );
+    }
+
+    #[test]
+    fn compose_record_does_not_duplicate_metadata_into_extra() {
+        let json = r#"{"app_name":"dup","metadata":{"title":"Example","description":"Full text","shortDescription":"Short","releaseInfo":[{"appId":"dup"}]}}"#;
+        let g = game(json).unwrap();
+        assert_eq!(g.description.as_deref(), Some("Full text"));
+        assert!(g.store_url.is_some());
+        assert!(
+            g.extra.is_none(),
+            "top-level description/store_url must not be duplicated into GameInfo.extra"
         );
     }
 }

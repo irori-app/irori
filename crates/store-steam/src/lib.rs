@@ -146,7 +146,7 @@ pub struct SteamStore {
     /// Signed-in Steam accounts (`MAIN_ACCOUNT` first when present).
     account_slots: RwLock<Vec<AccountSlot>>,
     /// Store-page remote art shared across accounts and local-only installs.
-    remote_art: RwLock<HashMap<String, RemoteArt>>,
+    remote_art: RwLock<Arc<HashMap<String, RemoteArt>>>,
     /// Cached `config/loginusers.vdf` entries so UI queries stay off disk.
     local_users: RwLock<HashMap<String, LocalSteamUser>>,
     /// Bounded cache of single-pass `localconfig.vdf` parses shared by
@@ -246,7 +246,7 @@ impl SteamStore {
             client,
             library: RwLock::new(Arc::default()),
             account_slots: RwLock::new(Vec::new()),
-            remote_art: RwLock::new(HashMap::new()),
+            remote_art: RwLock::new(Arc::new(HashMap::new())),
             local_users: RwLock::new(HashMap::new()),
             local_config_cache: Arc::new(Mutex::new(scan::LocalConfigCache::default())),
             account_ops: tokio::sync::Mutex::new(()),
@@ -787,12 +787,13 @@ impl SteamStore {
         let changed = cache.games != games || cache.steamid != steamid;
         cache.steamid = steamid;
         cache.games = games;
-        if slot_id == MAIN_ACCOUNT {
-            cache.art = self.remote_art.read().clone();
-        }
+        cache.art = HashMap::new();
         if changed {
             let files = self.files.for_slot(slot_id);
-            let to_write = cache.clone();
+            let mut to_write = cache.clone();
+            if slot_id == MAIN_ACCOUNT {
+                to_write.art = (**self.remote_art.read()).clone();
+            }
             tokio::task::spawn_blocking(move || files.write_library(&to_write)).await??;
         }
         if let Some(s) = self
@@ -830,7 +831,7 @@ impl SteamStore {
                 return Ok(false);
             }
         };
-        let mut updated_art = self.remote_art.read().clone();
+        let mut updated_art = (**self.remote_art.read()).clone();
         let mut changed = false;
         for id in missing {
             let key = id.to_string();
@@ -850,7 +851,7 @@ impl SteamStore {
         if !changed {
             return Ok(false);
         }
-        *self.remote_art.write() = updated_art.clone();
+        *self.remote_art.write() = Arc::new(updated_art.clone());
         let main_cache = {
             let slots = self.account_slots.read();
             if let Some(main) = slots.iter().find(|s| s.id == MAIN_ACCOUNT) {
@@ -1030,8 +1031,8 @@ impl Store for SteamStore {
             let mut slots = Vec::new();
             let main_files = files.for_slot(MAIN_ACCOUNT);
             let main_session = main_files.read_session();
-            let main_cache = main_files.read_library();
-            let art = main_cache.art.clone();
+            let mut main_cache = main_files.read_library();
+            let art = std::mem::take(&mut main_cache.art);
             if let Some(session) = main_session {
                 let library = if session.steamid == main_cache.steamid {
                     main_cache
@@ -1054,7 +1055,8 @@ impl Store for SteamStore {
                 let Some(session) = slot_files.read_session() else {
                     continue;
                 };
-                let cache = slot_files.read_library();
+                let mut cache = slot_files.read_library();
+                cache.art = HashMap::new();
                 let library = if session.steamid == cache.steamid {
                     cache
                 } else {
@@ -1076,7 +1078,7 @@ impl Store for SteamStore {
         .await?;
         self.load_client_library().await?;
         *self.local_users.write() = local_users;
-        *self.remote_art.write() = art;
+        *self.remote_art.write() = Arc::new(art);
         *self.account_slots.write() = slots;
         if self.scans_local() {
             self.scan().await?;
@@ -1232,13 +1234,13 @@ impl Store for SteamStore {
         let cache = LibraryCache {
             steamid: session.steamid.clone(),
             games,
-            art: if target_slot == MAIN_ACCOUNT {
-                self.remote_art.read().clone()
-            } else {
-                HashMap::new()
-            },
+            art: HashMap::new(),
         };
-        let (to_save, cache_to_save) = (session.clone(), cache.clone());
+        let mut cache_to_save = cache.clone();
+        if target_slot == MAIN_ACCOUNT {
+            cache_to_save.art = (**self.remote_art.read()).clone();
+        }
+        let to_save = session.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
             files.write_session(&to_save)?;
             files.write_library(&cache_to_save)
@@ -1295,7 +1297,7 @@ impl Store for SteamStore {
         let _ops = self.account_ops.lock().await;
         let files = self.files.for_slot(slot);
         let root_files = self.files.clone();
-        let art = self.remote_art.read().clone();
+        let art = (**self.remote_art.read()).clone();
         let slot_owned = slot.to_string();
         tokio::task::spawn_blocking(move || -> Result<()> {
             if slot_owned == MAIN_ACCOUNT {

@@ -144,11 +144,16 @@ impl StoreFactsService {
             .iter()
             .any(|r| !game.age_ratings.iter().any(|e| e.system == r.system));
         let adds_score = game.rating.is_none() && learned.score.is_some();
+        let adds_scores = {
+            let mut probe = game.scores;
+            probe.fill_missing(learned.scores);
+            probe != game.scores
+        };
         let adds_controller = game.controller_support.is_none()
             && learned.controller.or(learned.wiki_controller).is_some();
         let adds_modes = game.game_modes.is_empty()
             && (!learned.game_modes.is_empty() || !learned.wiki_modes.is_empty());
-        adds_rating || adds_score || adds_controller || adds_modes
+        adds_rating || adds_score || adds_scores || adds_controller || adds_modes
     }
 
     /// Add what was learned to a library entry: ratings of boards its own

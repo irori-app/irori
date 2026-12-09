@@ -572,6 +572,14 @@ impl Backend {
     }
 
     pub(crate) fn rebuild_library(&self) {
+        self.rebuild_library_inner(false);
+    }
+
+    pub(crate) fn finish_startup_library(&self) {
+        self.rebuild_library_inner(true);
+    }
+
+    fn rebuild_library_inner(&self, mark_stores_ready: bool) {
         let user = self.userdata.snapshot();
         let tag_language =
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
@@ -746,7 +754,12 @@ impl Backend {
         let mut snapshot = LibrarySnapshot::new(revision, grouped, owners);
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
-        if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
+        if mark_stores_ready {
+            self.stores_ready.store(true, Ordering::Release);
+            self.stores_ready_tx.send_replace(true);
+            self.last_refresh_rev.store(revision, Ordering::Release);
+            self.init_in_progress.store(false, Ordering::SeqCst);
+        } else if self.refresh_in_progress.load(Ordering::SeqCst) > 0 {
             self.last_refresh_rev.store(revision, Ordering::Release);
         }
         self.bus.emit(Event::LibraryUpdated(revision));

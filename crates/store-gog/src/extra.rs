@@ -232,7 +232,16 @@ impl GogStore {
         let product = product.ok().flatten();
         let base = game
             .as_ref()
-            .and_then(|g| g.extra.clone())
+            .map(|g| {
+                let mut info = g.extra.clone().unwrap_or_default();
+                if info.description.is_none() {
+                    info.description = g.description.clone();
+                }
+                if info.genres.is_empty() {
+                    info.genres = g.genres.clone();
+                }
+                info
+            })
             .unwrap_or_default();
         let info = ExtraInfo {
             description: base.description.or_else(|| {

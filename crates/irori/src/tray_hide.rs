@@ -184,6 +184,9 @@ fn clear_caches_for_tray(cx: &mut App) {
     if let Some(steam) = crate::stores::STEAM.get() {
         steam.clear_details_cache();
     }
+    if let Some(recomp) = crate::stores::RECOMP.get() {
+        recomp.clear_catalog_cache();
+    }
 }
 
 /// Delay before running the deferred tray-hide memory reclaim pass.

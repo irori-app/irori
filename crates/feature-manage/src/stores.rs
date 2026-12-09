@@ -400,6 +400,9 @@ impl StoresView {
     fn sync_recomps(&mut self, cx: &mut Context<Self>) {
         if !recomps_shown(cx) {
             let changed = self.recomps.take().is_some() || self.tab == StoresTab::Recomp;
+            if let Some(store) = crate::recomps::recomp_store(cx) {
+                store.clear_catalog_cache();
+            }
             if self.tab == StoresTab::Recomp {
                 self.tab = StoresTab::Stores;
             }

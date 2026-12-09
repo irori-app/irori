@@ -689,3 +689,55 @@ async fn insufficient_free_space_leaves_no_staging_dir() {
         "refused install must not leave .recomp-download behind"
     );
 }
+
+#[tokio::test]
+async fn init_skips_catalog_when_empty_and_clear_catalog_cache_preserves_installed() {
+    let zip = make_zip(&[("SoH-9.3.1/soh.elf", b"\x7fELFbinary")]);
+    let f = start_fixture(zip, true);
+    let layout = f.store.layout.clone();
+
+    // Populate the on-disk catalog cache, leaving zero installed recomps.
+    f.store.init().await.unwrap();
+    assert!(f.store.catalog_snapshot().is_none());
+    f.store.refresh_catalog(true).await.unwrap();
+    assert!(f.store.catalog_snapshot().is_some());
+
+    // A fresh store with a warm catalog cache on disk but zero installed ports
+    // must keep `catalog_snapshot()` empty at startup.
+    let settings = Arc::new(|| Arc::new(AppSettings::default()));
+    let cold = RecompStore::with_layout(EventBus::new(), settings, layout);
+    cold.init().await.unwrap();
+    assert!(
+        cold.catalog_snapshot().is_none(),
+        "init must skip loading the storefront catalog when nothing is installed"
+    );
+
+    // Opening the Recomp tab loads the cached catalog on demand; leaving it
+    // releases the in-memory catalog.
+    cold.refresh_catalog(false).await.unwrap();
+    assert!(cold.catalog_snapshot().is_some());
+    cold.clear_catalog_cache();
+    assert!(cold.catalog_snapshot().is_none());
+
+    // After installing a port, clearing the storefront catalog must preserve
+    // the installed Library entry.
+    let outcome = f
+        .store
+        .install(
+            "shipwright",
+            &InstallRequest {
+                path: f.games_dir.clone(),
+                platform: InstallPlatform::Linux,
+                ..Default::default()
+            },
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert!(outcome.is_done());
+    assert_eq!(f.store.games().len(), 1);
+    f.store.clear_catalog_cache();
+    assert!(f.store.catalog_snapshot().is_none());
+    assert_eq!(f.store.games().len(), 1);
+    assert!(f.store.game("shipwright").is_some());
+}

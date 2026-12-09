@@ -340,6 +340,9 @@ pub struct Inner {
     vndb: vndb::VndbState,
     /// Optional personal API keys (`irori_secrets`: GG.deals, GitHub, SteamGridDB).
     ggdeals: ggdeals::GgDealsState,
+    /// True while startup `Store::init` tasks are running; suppresses premature
+    /// event-loop `rebuild_library` storms until the single initial snapshot is built.
+    init_in_progress: AtomicBool,
     /// Number of active `refresh_all` calls; suppresses redundant event-loop
     /// `rebuild_library` calls until `refresh_all` performs a single rebuild.
     refresh_in_progress: std::sync::atomic::AtomicUsize,
@@ -494,6 +497,7 @@ impl Backend {
             igdb: Default::default(),
             vndb: Default::default(),
             ggdeals: Default::default(),
+            init_in_progress: AtomicBool::new(false),
             refresh_in_progress: std::sync::atomic::AtomicUsize::new(0),
             refresh_dirty: AtomicBool::new(false),
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),

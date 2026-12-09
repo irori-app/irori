@@ -72,6 +72,7 @@ enum LoadState {
 pub(crate) struct RecompsSection {
     load: LoadState,
     reloading: bool,
+    catalog_evicted: bool,
     groups: Vec<DisplayGroup>,
     origin_names: HashMap<String, String>,
     origin_counts: Vec<(String, String, usize)>,
@@ -217,6 +218,7 @@ impl RecompsSection {
         let mut this = Self {
             load: initial_load,
             reloading: false,
+            catalog_evicted: false,
             groups: Vec::new(),
             origin_names: HashMap::new(),
             origin_counts: Vec::new(),
@@ -256,6 +258,14 @@ impl RecompsSection {
     pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.groups = Vec::new();
+        self.origin_names = HashMap::new();
+        self.origin_counts = Vec::new();
+        if let Some(store) = recomp_store(cx) {
+            store.clear_catalog_cache();
+            self.load = LoadState::Loading;
+            self.catalog_evicted = true;
+        }
     }
 
     fn schedule_search(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -557,6 +567,9 @@ impl RecompsSection {
 
 impl Render for RecompsSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.catalog_evicted) {
+            self.fetch_catalog(false, window, cx);
+        }
         if self.language.changed() {
             self.search_input.update(cx, |s, cx| {
                 s.set_placeholder(t("manage.recomps.search_placeholder"), window, cx);
