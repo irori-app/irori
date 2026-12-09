@@ -67,6 +67,8 @@ mod evdev;
 pub(crate) mod grab;
 mod hint;
 mod input;
+#[cfg(any(target_os = "linux", test))]
+mod lazy_linux;
 pub(crate) mod pointer;
 mod reader;
 pub mod telemetry;
@@ -459,13 +461,16 @@ pub fn install(cx: &mut App) {
 
     #[cfg(windows)]
     watch_back_start(tx.clone(), cx);
-    let thread_shared = shared.clone();
-    if let Err(e) = std::thread::Builder::new()
-        .name("irori-gamepad".into())
-        .spawn(move || reader::run(thread_shared, tx))
+    #[cfg(not(target_os = "linux"))]
     {
-        tracing::warn!("starting the controller reader: {e}");
-        return;
+        let thread_shared = shared.clone();
+        if let Err(e) = std::thread::Builder::new()
+            .name("irori-gamepad".into())
+            .spawn(move || reader::run(thread_shared, tx))
+        {
+            tracing::warn!("starting the controller reader: {e}");
+            return;
+        }
     }
     let echoes = Rc::new(RefCell::new(EchoFilter::default()));
     {
@@ -491,6 +496,13 @@ pub fn install(cx: &mut App) {
     }
     let watch = RefCell::new(ConnectWatch::default());
     cx.spawn(async move |cx| {
+        #[cfg(target_os = "linux")]
+        let _lazy_watch = {
+            let thread_shared = shared.clone();
+            cx.background_executor()
+                .spawn(async move { lazy_linux::start_or_watch(thread_shared, tx) })
+                .await
+        };
         while let Some(message) = rx.next().await {
             let disabled = shared.disabled.load(Ordering::Relaxed);
             cx.update(|cx| on_message(message, disabled, &watch, &model, &echoes, cx));

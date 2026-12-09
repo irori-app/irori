@@ -20,7 +20,6 @@ use vec_map::VecMap;
 use inotify::{EventMask, Inotify, WatchMask};
 use nix::errno::Errno;
 use nix::sys::epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout};
-use nix::sys::eventfd::{EfdFlags, EventFd};
 use std::collections::VecDeque;
 use std::error;
 use std::ffi::OsStr;
@@ -34,22 +33,26 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::io::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::str;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const HOTPLUG_DATA: u64 = u64::MAX;
 
 #[derive(Debug)]
+enum HotplugSource {
+    Udev { _udev: Udev, monitor: Monitor },
+    Inotify(Inotify),
+}
+
+#[derive(Debug)]
 pub struct Gilrs {
     gamepads: Vec<Gamepad>,
+    // Irori patch: `epoll` is declared before `hotplug_source` so the epoll fd
+    // closes before the monitored udev/inotify fd.
     epoll: Epoll,
-    hotplug_rx: Receiver<HotplugEvent>,
+    hotplug_source: HotplugSource,
+    hotplug_queue: VecDeque<HotplugEvent>,
     to_check: VecDeque<usize>,
     discovery_backend: DiscoveryBackend,
-    hotplug_stop: Arc<EventFd>,
-    hotplug_thread: Option<JoinHandle<()>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -63,29 +66,14 @@ const INPUT_DIR_PATH: &str = "/dev/input";
 impl Gilrs {
     pub(crate) fn new() -> Result<Self, PlatformError> {
         let mut gamepads = Vec::new();
-        // Irori patch: set CLOEXEC on epoll and eventfd descriptors so child
-        // processes (launched games) never inherit gilrs file descriptors.
+        // Irori patch: set CLOEXEC on epoll and fold the udev/inotify hotplug
+        // fd directly into `epoll` instead of spawning a second OS thread.
         let epoll = Epoll::new(EpollCreateFlags::EPOLL_CLOEXEC)
             .map_err(|e| errno_to_platform_error(e, "creating epoll fd"))?;
 
-        let mut hotplug_event =
-            EventFd::from_value_and_flags(1, EfdFlags::EFD_NONBLOCK | EfdFlags::EFD_CLOEXEC)
-                .map_err(|e| errno_to_platform_error(e, "creating eventfd"))?;
-        let hotplug_stop = Arc::new(
-            EventFd::from_value_and_flags(0, EfdFlags::EFD_NONBLOCK | EfdFlags::EFD_CLOEXEC)
-                .map_err(|e| errno_to_platform_error(e, "creating stop eventfd"))?,
-        );
-        epoll
-            .add(
-                &hotplug_event,
-                EpollEvent::new(EpollFlags::EPOLLIN | EpollFlags::EPOLLET, HOTPLUG_DATA),
-            )
-            .map_err(|e| errno_to_platform_error(e, "adding evevntfd do epoll"))?;
-
         if Path::new("/.flatpak-info").exists() || std::env::var("GILRS_DISABLE_UDEV").is_ok() {
             log::debug!("Looks like we're in an environment without udev. Falling back to inotify");
-            let (hotplug_tx, hotplug_rx) = mpsc::channel();
-            let mut inotify = Inotify::init().map_err(|err| PlatformError::Other(Box::new(err)))?;
+            let inotify = Inotify::init().map_err(|err| PlatformError::Other(Box::new(err)))?;
             let input_dir = Path::new(INPUT_DIR_PATH);
             inotify
                 .watches()
@@ -94,6 +82,14 @@ impl Gilrs {
                     WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVE | WatchMask::ATTRIB,
                 )
                 .map_err(|err| PlatformError::Other(Box::new(err)))?;
+            // SAFETY: `inotify` stays owned by `Gilrs` and outlives `epoll`.
+            let inotify_fd = unsafe { BorrowedFd::borrow_raw(inotify.as_raw_fd()) };
+            epoll
+                .add(
+                    inotify_fd,
+                    EpollEvent::new(EpollFlags::EPOLLIN, HOTPLUG_DATA),
+                )
+                .map_err(|e| errno_to_platform_error(e, "adding inotify fd to epoll"))?;
 
             for entry in input_dir
                 .read_dir()
@@ -122,69 +118,39 @@ impl Gilrs {
                 }
             }
 
-            let thread_stop = hotplug_stop.clone();
-            let hotplug_thread = std::thread::Builder::new()
-                .name("gilrs".to_owned())
-                .spawn(move || {
-                    let mut buffer = [0u8; 1024];
-                    debug!("Started gilrs inotify thread");
-                    loop {
-                        let mut fds = [
-                            c::pollfd {
-                                fd: inotify.as_raw_fd(),
-                                events: c::POLLIN,
-                                revents: 0,
-                            },
-                            c::pollfd {
-                                fd: thread_stop.as_raw_fd(),
-                                events: c::POLLIN,
-                                revents: 0,
-                            },
-                        ];
-                        // SAFETY: `fds` points to a valid 2-element `pollfd` array.
-                        let ret =
-                            unsafe { c::poll(fds.as_mut_ptr(), fds.len() as c::nfds_t, -1) };
-                        if ret < 0 {
-                            continue;
-                        }
-                        if fds[1].revents & (c::POLLIN | c::POLLHUP | c::POLLERR) != 0 {
-                            return;
-                        }
-                        if fds[0].revents & c::POLLIN == 0 {
-                            continue;
-                        }
-                        let events = match inotify.read_events(&mut buffer) {
-                            Ok(events) => events,
-                            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => continue,
-                            Err(err) => {
-                                error!("Failed to check for changes to joysticks: {err}");
-                                return;
-                            }
-                        };
-                        for event in events {
-                            if !handle_inotify(&hotplug_tx, event, &mut hotplug_event) {
-                                return;
-                            }
-                        }
-                    }
-                })
-                .map_err(|err| PlatformError::Other(Box::new(err)))?;
             return Ok(Gilrs {
                 gamepads,
                 epoll,
-                hotplug_rx,
+                hotplug_source: HotplugSource::Inotify(inotify),
+                hotplug_queue: VecDeque::new(),
                 to_check: VecDeque::new(),
                 discovery_backend: DiscoveryBackend::Inotify,
-                hotplug_stop,
-                hotplug_thread: Some(hotplug_thread),
             });
         }
+
         let udev = match Udev::new() {
             Some(udev) => udev,
             None => {
                 return Err(PlatformError::Other(Box::new(Error::UdevCtx)));
             }
         };
+        // Irori patch: arm the udev monitor before enumerating existing devices
+        // so a controller that finishes udev rules mid-startup is never missed.
+        let monitor = match Monitor::new(&udev) {
+            Some(m) => m,
+            None => {
+                return Err(PlatformError::Other(Box::new(Error::UdevCtx)));
+            }
+        };
+        // SAFETY: `monitor` stays owned by `Gilrs` and outlives `epoll`.
+        let monitor_fd = unsafe { BorrowedFd::borrow_raw(monitor.as_raw_fd()) };
+        epoll
+            .add(
+                monitor_fd,
+                EpollEvent::new(EpollFlags::EPOLLIN, HOTPLUG_DATA),
+            )
+            .map_err(|e| errno_to_platform_error(e, "adding udev monitor fd to epoll"))?;
+
         let en = match udev.enumerate() {
             Some(en) => en,
             None => {
@@ -217,39 +183,16 @@ impl Gilrs {
             }
         }
 
-        let (hotplug_tx, hotplug_rx) = mpsc::channel();
-        let thread_stop = hotplug_stop.clone();
-        let hotplug_thread = std::thread::Builder::new()
-            .name("gilrs".to_owned())
-            .spawn(move || {
-                let udev = match Udev::new() {
-                    Some(udev) => udev,
-                    None => {
-                        error!("Failed to create udev for hot plug thread!");
-                        return;
-                    }
-                };
-
-                let monitor = match Monitor::new(&udev) {
-                    Some(m) => m,
-                    None => {
-                        error!("Failed to create udev monitor for hot plug thread!");
-                        return;
-                    }
-                };
-
-                handle_hotplug(hotplug_tx, monitor, hotplug_event, thread_stop)
-            })
-            .map_err(|err| PlatformError::Other(Box::new(err)))?;
-
         Ok(Gilrs {
             gamepads,
             epoll,
-            hotplug_rx,
+            hotplug_source: HotplugSource::Udev {
+                _udev: udev,
+                monitor,
+            },
+            hotplug_queue: VecDeque::new(),
             to_check: VecDeque::new(),
             discovery_backend: DiscoveryBackend::Udev,
-            hotplug_stop,
-            hotplug_thread: Some(hotplug_thread),
         })
     }
 
@@ -262,7 +205,9 @@ impl Gilrs {
     }
 
     fn next_event_impl(&mut self, timeout: Option<Duration>) -> Option<Event> {
-        let mut check_hotplug = false;
+        if let Some(event) = self.handle_hotplug() {
+            return Some(event);
+        }
 
         if self.to_check.is_empty() {
             let mut events = [EpollEvent::new(EpollFlags::empty(), 0); 16];
@@ -284,7 +229,8 @@ impl Gilrs {
                 return None;
             }
 
-            for event in events {
+            let mut check_hotplug = false;
+            for event in &events[..n] {
                 if event.events().contains(EpollFlags::EPOLLIN) {
                     if event.data() == HOTPLUG_DATA {
                         check_hotplug = true;
@@ -293,12 +239,14 @@ impl Gilrs {
                     }
                 }
             }
+
+            if check_hotplug {
+                self.drain_hotplug_source();
+            }
         }
 
-        if check_hotplug {
-            if let Some(event) = self.handle_hotplug() {
-                return Some(event);
-            }
+        if let Some(event) = self.handle_hotplug() {
+            return Some(event);
         }
 
         while let Some(idx) = self.to_check.front().copied() {
@@ -342,8 +290,47 @@ impl Gilrs {
         self.gamepads.len()
     }
 
+    fn drain_hotplug_source(&mut self) {
+        match &mut self.hotplug_source {
+            HotplugSource::Inotify(inotify) => {
+                let mut buffer = [0u8; 1024];
+                loop {
+                    match inotify.read_events(&mut buffer) {
+                        Ok(events) => {
+                            let mut any = false;
+                            for event in events {
+                                any = true;
+                                if let Some(hotplug) = parse_inotify_event(event) {
+                                    self.hotplug_queue.push_back(hotplug);
+                                }
+                            }
+                            if !any {
+                                break;
+                            }
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
+                        Err(err) => {
+                            error!("Failed to check for changes to joysticks: {err}");
+                            break;
+                        }
+                    }
+                }
+            }
+            HotplugSource::Udev { monitor, .. } => {
+                while monitor.has_pending() {
+                    let Some(dev) = monitor.device() else {
+                        break;
+                    };
+                    if let Some(hotplug) = parse_udev_device(&dev) {
+                        self.hotplug_queue.push_back(hotplug);
+                    }
+                }
+            }
+        }
+    }
+
     fn handle_hotplug(&mut self) -> Option<Event> {
-        while let Ok(event) = self.hotplug_rx.try_recv() {
+        while let Some(event) = self.hotplug_queue.pop_front() {
             match event {
                 HotplugEvent::New { devpath, syspath } => {
                     // We already know this gamepad, ignore it:
@@ -402,76 +389,26 @@ impl Gilrs {
     }
 }
 
-// Irori patch: signal and join the udev/inotify hotplug thread on drop so
-// it never leaks across `Gilrs` restarts.
-impl Drop for Gilrs {
-    fn drop(&mut self) {
-        if let Err(err) = self.hotplug_stop.write(1) {
-            warn!("Failed to signal Linux gilrs hotplug thread to stop: {err}");
-        }
-        if let Some(handle) = self.hotplug_thread.take() {
-            if let Err(err) = handle.join() {
-                warn!("Failed to join Linux gilrs hotplug thread: {err:?}");
-            }
-        }
-    }
-}
-
+#[derive(Debug, PartialEq, Eq)]
 enum HotplugEvent {
     New { devpath: CString, syspath: PathBuf },
     Removed(String),
 }
 
-fn handle_inotify(
-    sender: &Sender<HotplugEvent>,
-    event: inotify::Event<&std::ffi::OsStr>,
-    event_fd: &mut EventFd,
-) -> bool {
-    let name = match event.name.and_then(|name| name.to_str()) {
-        Some(name) => name,
-        None => return true,
-    };
-    let (gamepad_path, syspath) = match get_gamepad_path(name) {
-        Some((gamepad_path, syspath)) => (gamepad_path, syspath),
-        None => return true,
-    };
-
-    let mut sent = false;
+fn parse_inotify_event(event: inotify::Event<&std::ffi::OsStr>) -> Option<HotplugEvent> {
+    let name = event.name.and_then(|name| name.to_str())?;
+    let (gamepad_path, syspath) = get_gamepad_path(name)?;
 
     if !(event.mask & (EventMask::CREATE | EventMask::MOVED_TO | EventMask::ATTRIB)).is_empty() {
-        let devpath = match CString::new(gamepad_path.as_os_str().as_bytes()) {
-            Ok(devpath) => devpath,
-            Err(_) => return true,
-        };
-        if sender
-            .send(HotplugEvent::New { devpath, syspath })
-            .is_err()
-        {
-            debug!("All receivers dropped, ending hot plug loop.");
-            return false;
-        }
-        sent = true;
+        let devpath = CString::new(gamepad_path.as_os_str().as_bytes()).ok()?;
+        Some(HotplugEvent::New { devpath, syspath })
     } else if !(event.mask & (EventMask::DELETE | EventMask::MOVED_FROM)).is_empty() {
-        if sender
-            .send(HotplugEvent::Removed(
-                gamepad_path.to_string_lossy().to_string(),
-            ))
-            .is_err()
-        {
-            debug!("All receivers dropped, ending hot plug loop.");
-            return false;
-        }
-        sent = true;
+        Some(HotplugEvent::Removed(
+            gamepad_path.to_string_lossy().to_string(),
+        ))
+    } else {
+        None
     }
-    if sent {
-        if let Err(e) = event_fd.write(0u64) {
-            error!(
-                "Failed to notify other thread about new hotplug events: {}",
-                e
-            );
-        }
-    }
-    true
 }
 
 fn get_gamepad_path(name: &str) -> Option<(PathBuf, PathBuf)> {
@@ -490,76 +427,31 @@ fn get_gamepad_path(name: &str) -> Option<(PathBuf, PathBuf)> {
     Some((gamepad_path, syspath))
 }
 
-fn handle_hotplug(
-    sender: Sender<HotplugEvent>,
-    monitor: Monitor,
-    event: EventFd,
-    stop_fd: Arc<EventFd>,
-) {
-    loop {
-        match monitor.wait_hotplug_available(stop_fd.as_raw_fd()) {
-            HotplugWait::Stop => break,
-            HotplugWait::Retry => continue,
-            HotplugWait::Ready => {}
+fn parse_udev_device(dev: &Device) -> Option<HotplugEvent> {
+    unsafe {
+        let val = dev.property_value(cstr_new(b"ID_INPUT_JOYSTICK\0"))?;
+        if val != cstr_new(b"1\0") {
+            return None;
         }
-
-        let Some(dev) = monitor.device() else {
-            continue;
-        };
-
-        unsafe {
-            if let Some(val) = dev.property_value(cstr_new(b"ID_INPUT_JOYSTICK\0")) {
-                if val != cstr_new(b"1\0") {
-                    continue;
-                }
-            } else {
-                continue;
-            }
-
-            let action = match dev.action() {
-                Some(a) => a,
-                None => continue,
-            };
-
-            let mut sent = false;
-
-            if action == cstr_new(b"add\0") {
-                if let Some((devpath, syspath)) = dev.devnode().zip(dev.syspath()) {
-                    let syspath = Path::new(OsStr::from_bytes(syspath.to_bytes()));
-                    if sender
-                        .send(HotplugEvent::New {
-                            devpath: devpath.into(),
-                            syspath: syspath.to_path_buf(),
-                        })
-                        .is_err()
-                    {
-                        debug!("All receivers dropped, ending hot plug loop.");
-                        break;
-                    }
-                    sent = true;
-                }
-            } else if action == cstr_new(b"remove\0") {
-                if let Some(devnode) = dev.devnode() {
-                    if let Ok(str) = devnode.to_str() {
-                        if sender.send(HotplugEvent::Removed(str.to_owned())).is_err() {
-                            debug!("All receivers dropped, ending hot plug loop.");
-                            break;
-                        }
-                        sent = true;
-                    } else {
-                        warn!("Received event with devnode that is not valid utf8: {devnode:?}")
-                    }
+        let action = dev.action()?;
+        if action == cstr_new(b"add\0") {
+            let (devpath, syspath) = dev.devnode().zip(dev.syspath())?;
+            let syspath = Path::new(OsStr::from_bytes(syspath.to_bytes()));
+            Some(HotplugEvent::New {
+                devpath: devpath.into(),
+                syspath: syspath.to_path_buf(),
+            })
+        } else if action == cstr_new(b"remove\0") {
+            let devnode = dev.devnode()?;
+            match devnode.to_str() {
+                Ok(str) => Some(HotplugEvent::Removed(str.to_owned())),
+                Err(_) => {
+                    warn!("Received event with devnode that is not valid utf8: {devnode:?}");
+                    None
                 }
             }
-
-            if sent {
-                if let Err(e) = event.write(0) {
-                    error!(
-                        "Failed to notify other thread about new hotplug events: {}",
-                        e
-                    );
-                }
-            }
+        } else {
+            None
         }
     }
 }
@@ -1449,5 +1341,69 @@ mod tests {
             version: 0x2020,
         });
         assert_eq!(x, y);
+    }
+
+    #[test]
+    fn folded_inotify_epoll_delivers_hotplug_events_without_helper_thread() {
+        use super::{
+            parse_inotify_event, Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout,
+            HotplugEvent, Inotify, WatchMask, HOTPLUG_DATA,
+        };
+        use std::ffi::CString;
+        use std::os::unix::io::{AsRawFd, BorrowedFd};
+        use std::path::PathBuf;
+
+        let dir = std::env::temp_dir().join(format!(
+            "gilrs-core-epoll-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let epoll = Epoll::new(EpollCreateFlags::EPOLL_CLOEXEC).unwrap();
+        let mut inotify = Inotify::init().unwrap();
+        inotify
+            .watches()
+            .add(
+                &dir,
+                WatchMask::CREATE | WatchMask::DELETE | WatchMask::MOVE | WatchMask::ATTRIB,
+            )
+            .unwrap();
+        // SAFETY: `inotify` outlives `epoll` in this test scope.
+        let fd = unsafe { BorrowedFd::borrow_raw(inotify.as_raw_fd()) };
+        epoll
+            .add(fd, EpollEvent::new(EpollFlags::EPOLLIN, HOTPLUG_DATA))
+            .unwrap();
+
+        std::fs::write(dir.join("mouse0"), b"").unwrap();
+        std::fs::write(dir.join("event99"), b"").unwrap();
+        std::fs::remove_file(dir.join("event99")).unwrap();
+
+        let mut ep_events = [EpollEvent::new(EpollFlags::empty(), 0); 8];
+        let n = epoll
+            .wait(&mut ep_events, EpollTimeout::from(500u16))
+            .unwrap();
+        assert!(n >= 1);
+        assert!(ep_events[..n].iter().any(|e| e.data() == HOTPLUG_DATA));
+
+        let mut buf = [0u8; 1024];
+        let mut parsed = Vec::new();
+        for ev in inotify.read_events(&mut buf).unwrap() {
+            if let Some(hp) = parse_inotify_event(ev) {
+                parsed.push(hp);
+            }
+        }
+        assert!(parsed.contains(&HotplugEvent::New {
+            devpath: CString::new("/dev/input/event99").unwrap(),
+            syspath: PathBuf::from("/sys/class/input/event99"),
+        }));
+        assert!(parsed.contains(&HotplugEvent::Removed("/dev/input/event99".to_string())));
+
+        drop(epoll);
+        drop(inotify);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

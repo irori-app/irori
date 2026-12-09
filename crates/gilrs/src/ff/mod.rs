@@ -330,6 +330,7 @@ impl EffectBuilder {
             self.gain,
         );
         let id = gilrs.next_ff_id();
+        gilrs.ensure_ff_server();
         let tx = gilrs.ff_sender();
         tx.send(Message::Create {
             id,

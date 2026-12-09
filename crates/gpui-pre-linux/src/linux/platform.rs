@@ -157,7 +157,14 @@ impl LinuxCommon {
     }
 
     pub(crate) fn start_power_listener(&mut self) {
-        if !self.power_listener_started {
+        // Irori patch: `gpui-pre` registers `on_system_sleep`/`on_system_wake`
+        // unconditionally on startup even when the app attaches zero observers.
+        // Opening `zbus::Connection::system()` spawns a permanent system D-Bus
+        // executor thread solely for `PrepareForSleep`, so skip it unless
+        // explicitly opted in via `GPUI_ENABLE_SYSTEM_POWER_LISTENER=1`.
+        if !self.power_listener_started
+            && std::env::var_os("GPUI_ENABLE_SYSTEM_POWER_LISTENER").is_some()
+        {
             #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
             self.background_executor
                 .spawn({

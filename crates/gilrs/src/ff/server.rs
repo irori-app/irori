@@ -339,25 +339,81 @@ fn run_loop(tx: Sender<FfMessage>, rx: Receiver<Message>, mut on_tick: impl FnMu
     }
 }
 
-pub(crate) fn init(enable: bool) -> (Sender<Message>, Receiver<FfMessage>) {
-    let (tx, _rx) = mpsc::channel();
-    let (_tx2, rx2) = mpsc::channel();
+/// Irori patch: defer spawning the force-feedback server thread until the first
+/// [`crate::ff::EffectBuilder::finish`] call so apps that never play rumble do
+/// not keep an idle `"gilrs-ff"` thread alive.
+#[derive(Debug)]
+pub(crate) struct LazyServer {
+    pending: Option<(Sender<FfMessage>, Receiver<Message>)>,
+    started: bool,
+}
+
+impl LazyServer {
+    pub(crate) fn is_started(&self) -> bool {
+        self.started
+    }
+
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(crate) fn start_with_devices(
+        &mut self,
+        tx: &Sender<Message>,
+        open_devices: Vec<(usize, FfDevice)>,
+    ) {
+        let Some((ff_tx, msg_rx)) = self.pending.take() else {
+            return;
+        };
+        // Preserve any messages queued before first rumble (e.g.
+        // `SetListenerPosition`) so they arrive after `Message::Open`.
+        let mut queued = Vec::new();
+        while let Ok(msg) = msg_rx.try_recv() {
+            queued.push(msg);
+        }
+        for (id, device) in open_devices {
+            let _ = tx.send(Message::Open { id, device });
+        }
+        for msg in queued {
+            let _ = tx.send(msg);
+        }
+        self.started = true;
+
+        // Wasm doesn't support threads and force feedback.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(err) = std::thread::Builder::new()
+            .name("gilrs-ff".to_owned())
+            .spawn(move || run(ff_tx, msg_rx))
+        {
+            error!("Failed to spawn gilrs ff thread: {}", err);
+        }
+    }
+}
+
+pub(crate) fn init(enable: bool) -> (Sender<Message>, Receiver<FfMessage>, LazyServer) {
+    let (tx, rx) = mpsc::channel();
+    let (tx2, rx2) = mpsc::channel();
 
     // Skip setup if not enabled
     if !enable {
-        return (tx, rx2);
+        return (
+            tx,
+            rx2,
+            LazyServer {
+                pending: None,
+                started: false,
+            },
+        );
     }
 
-    // Wasm doesn't support threads and force feedback
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Err(err) = std::thread::Builder::new()
-        .name("gilrs".to_owned())
-        .spawn(move || run(_tx2, _rx))
-    {
-        error!("Failed to spawn gilrs ff thread: {}", err);
-    }
-
-    (tx, rx2)
+    (
+        tx,
+        rx2,
+        LazyServer {
+            pending: Some((tx2, rx)),
+            started: false,
+        },
+    )
 }
 
 fn combine_and_play(
@@ -525,5 +581,37 @@ mod tests {
             .recv_timeout(Duration::from_secs(2))
             .expect("active server thread should exit promptly on disconnect");
         handle.join().expect("server thread panicked");
+    }
+
+    #[test]
+    fn lazy_init_defers_thread_spawn_until_first_effect() {
+        let (tx, _rx, mut server) = init(true);
+        assert!(!server.is_started());
+        assert!(server.is_pending());
+
+        // Sending before start succeeds because the receiver is held inside `LazyServer`.
+        tx.send(Message::SetListenerPosition {
+            id: 0,
+            position: [1.0, 2.0, 3.0],
+        })
+        .expect("queue before start");
+
+        server.start_with_devices(&tx, Vec::new());
+        assert!(server.is_started());
+        assert!(!server.is_pending());
+
+        // Subsequent start calls are no-ops; dropping `tx` lets the server thread exit.
+        server.start_with_devices(&tx, Vec::new());
+        drop(tx);
+    }
+
+    #[test]
+    fn disabled_init_never_starts_server() {
+        let (tx, _rx, mut server) = init(false);
+        assert!(!server.is_started());
+        assert!(!server.is_pending());
+        server.start_with_devices(&tx, Vec::new());
+        assert!(!server.is_started());
+        assert!(tx.send(Message::Close { id: 0 }).is_err());
     }
 }

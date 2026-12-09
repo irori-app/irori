@@ -126,7 +126,11 @@ Now:
   worker pool to `available_parallelism().clamp(2, 4)`.
 - `LinuxCommon::start_power_listener` (`src/linux/platform.rs`) spawns
   `listen_for_system_power_events` on `self.background_executor` (matching
-  `XDPEventSource`), eliminating the extra `smol-1` thread.
+  `XDPEventSource`), eliminating the extra `smol-1` thread, and skips opening
+  `zbus::Connection::system()` unless `GPUI_ENABLE_SYSTEM_POWER_LISTENER` is
+  set (since `gpui-pre` calls `on_system_sleep`/`on_system_wake`
+  unconditionally even when no observers are registered, avoiding an unused
+  permanent system-bus `zbus::Connection` thread).
 
 ### Demand-driven X11 frame scheduling via `schedule_frame` (`src/linux/x11/client.rs`, `src/linux/x11/window.rs`)
 

@@ -30,3 +30,20 @@ Now:
   cleanly instead of looping forever.
 - `server::init` logs a thread-spawn failure instead of panicking under
   `panic = "abort"`.
+
+### Lazy force-feedback server thread (`src/ff/server.rs`, `src/gamepad.rs`, `src/ff/mod.rs`)
+
+Upstream `server::init(true)` spawned the force-feedback worker thread eagerly
+inside `GilrsBuilder::build()` and opened FF write descriptors for every
+connected controller even when the application never created a rumble effect.
+
+Now:
+
+- `server::init` returns a `LazyServer` holding `(ff_tx, msg_rx)` without
+  spawning a thread.
+- `GamepadData::new` only opens `gamepad.ff_device()` once the FF server has
+  started.
+- `EffectBuilder::finish` calls `Gilrs::ensure_ff_server()`, which opens FF
+  devices for all currently-connected FF-capable controllers, replays any
+  queued pre-start messages (such as `SetListenerPosition`) after `Message::Open`,
+  and spawns the `"gilrs-ff"` worker thread on first rumble use.
