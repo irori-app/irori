@@ -82,7 +82,7 @@ fn of_genres(app: &str, title: &str, genres: &[&str]) -> Arc<GameInfo> {
 fn filters_by_steam_tags_and_offers_the_common_ones() {
     let tagged = |app: &str, title: &str, tags: &[&str]| {
         let mut g = (*of_genres(app, title, &[])).clone();
-        g.store_tags = tags.iter().map(|t| t.to_string()).collect();
+        g.store_tags = tags.iter().map(|t| Arc::from(*t)).collect();
         Arc::new(g)
     };
     let library = snapshot(vec![

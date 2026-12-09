@@ -366,9 +366,9 @@ pub(crate) fn pick_by_year(year: Option<u32>, candidates: &[(u32, Option<u32>)])
     }
 }
 
-fn release_year(game: &GameInfo) -> Option<u32> {
-    game.release_date
-        .as_deref()
+pub(crate) fn release_year(library: &crate::LibrarySnapshot, game: &GameInfo) -> Option<u32> {
+    library
+        .release_date(game)
         .and_then(|d| d.get(..4))
         .and_then(|y| y.parse().ok())
 }
@@ -673,7 +673,8 @@ impl Backend {
             if i > 0 {
                 tokio::time::sleep(TITLE_SPACING).await;
             }
-            match Self::find_by_title(&client, &game.title, release_year(game)).await {
+            let year = release_year(&self.library(), game);
+            match Self::find_by_title(&client, &game.title, year).await {
                 Ok(app) => {
                     self.steam_links.note_title(
                         &game.id().key(),

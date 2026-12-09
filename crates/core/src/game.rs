@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -125,7 +126,7 @@ pub struct GameInfo {
     /// The store's user tags ("Puzzle", "Co-op"), strongest first, in the
     /// interface language: Steam's, for Steam games.
     #[serde(default)]
-    pub store_tags: Vec<String>,
+    pub store_tags: Vec<Arc<str>>,
     /// Whether the game supports Steam Workshop (from Steam library or store categories).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_workshop: bool,

@@ -128,6 +128,7 @@ pub fn platform_section(game: &GameInfo, host: InstallPlatform) -> InstallPlatfo
 }
 
 /// The year a game came out, from its `YYYY-…` release date.
+#[cfg(test)]
 pub fn release_year(game: &GameInfo) -> Option<i32> {
     game.release_date
         .as_deref()
@@ -184,12 +185,31 @@ pub fn group_by_company(games: &mut [Arc<GameInfo>], company: Company) -> Vec<St
 }
 
 /// Sections by release year, newest first; games of no known date last.
+#[cfg(test)]
 pub fn group_by_year(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
     irori_core::util::sort_by_cached_key(games, |g| match release_year(g) {
         Some(year) => (0, std::cmp::Reverse(year)),
         None => (1, std::cmp::Reverse(0)),
     });
     sections(games, |g| GroupKind::Year(release_year(g)))
+}
+
+/// Sections by release year, newest first, reading enriched release dates from
+/// `library`; games of no known date last.
+pub fn group_by_year_in(
+    games: &mut [Arc<GameInfo>],
+    library: &irori_services::LibrarySnapshot,
+) -> Vec<StatusGroup> {
+    let year_of = |g: &GameInfo| {
+        library
+            .release_date(g)
+            .and_then(|d| d.get(..4)?.parse::<i32>().ok())
+    };
+    irori_core::util::sort_by_cached_key(games, |g| match year_of(g) {
+        Some(year) => (0, std::cmp::Reverse(year)),
+        None => (1, std::cmp::Reverse(0)),
+    });
+    sections(games, |g| GroupKind::Year(year_of(g)))
 }
 
 /// Sections by [`PlaytimeBand`], most played first.

@@ -237,7 +237,10 @@ pub(super) fn render_more_filters(
 
 /// Whether the library has any game carrying controller support metadata.
 pub(super) fn library_has_controller_data(library: &LibrarySnapshot) -> bool {
-    library.games.iter().any(|g| g.controller_support.is_some())
+    library
+        .games
+        .iter()
+        .any(|g| library.controller_support(g).is_some())
 }
 
 /// Distinct game modes present in the library, in canonical order.
@@ -251,7 +254,12 @@ pub(super) fn library_present_modes(library: &LibrarySnapshot) -> Vec<GameMode> 
     ];
     ORDER
         .into_iter()
-        .filter(|mode| library.games.iter().any(|g| g.game_modes.contains(mode)))
+        .filter(|mode| {
+            library
+                .games
+                .iter()
+                .any(|g| library.game_modes(g).contains(mode))
+        })
         .collect()
 }
 

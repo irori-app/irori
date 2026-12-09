@@ -338,8 +338,8 @@ impl<'a, Tz: TimeZone> Facts<'a, Tz> {
 const GIB: u64 = 1 << 30;
 
 /// The year a release date names ("2017-03-03", "2017").
-fn release_year(game: &GameInfo) -> Option<i32> {
-    game.release_date.as_deref()?.trim().get(..4)?.parse().ok()
+fn release_year(library: &LibrarySnapshot, game: &GameInfo) -> Option<i32> {
+    library.release_date(game)?.trim().get(..4)?.parse().ok()
 }
 
 /// Whether `company` holds any of the `wanted` keys ([`tag_key`]).
@@ -479,17 +479,21 @@ impl<'a> Test<'a> {
         Truth::from_bool(match self {
             Test::Unknown => return Truth::Unknown,
             Test::Store(stores) => stores.contains(&game.runner()),
-            Test::Tags(wanted) => game.store_tags.iter().any(|t| wanted.contains(&tag_key(t))),
-            Test::Mode(modes) => game.game_modes.iter().any(|m| modes.contains(m)),
+            Test::Tags(wanted) => f
+                .library
+                .store_tags(game)
+                .iter()
+                .any(|t| wanted.contains(&tag_key(t))),
+            Test::Mode(modes) => f.library.game_modes(game).iter().any(|m| modes.contains(m)),
             Test::Status(statuses) => statuses.contains(&f.user.effective_status(&key())),
             Test::Age(limit, unrated) => {
-                match irori_core::age_rating::strictest_age(&game.age_ratings) {
+                match irori_core::age_rating::strictest_age(f.library.age_ratings(game)) {
                     Some(age) => age <= *limit,
                     None => *unrated,
                 }
             }
             Test::Installed(installed) => game.is_installed == *installed,
-            Test::Controller(full) => game.controller_support.is_some_and(|c| {
+            Test::Controller(full) => f.library.controller_support(game).is_some_and(|c| {
                 c.meets(if *full {
                     irori_core::ControllerSupport::Full
                 } else {
@@ -523,8 +527,8 @@ impl<'a> Test<'a> {
                 if !parsed.smart.is_empty() {
                     return Truth::Unknown;
                 }
-                parsed.modes_match(&game.game_modes)
-                    && parsed.tags_match(&game.store_tags)
+                parsed.modes_match(f.library.game_modes(game))
+                    && parsed.tags_match(f.library.store_tags(game))
                     && parsed.categories_match(f.user, &[key()])
                     && text.as_ref().is_none_or(|text| {
                         // The search index holds entries: score the entry.
@@ -543,14 +547,17 @@ impl<'a> Test<'a> {
                 f.days_within(added, *min, *max)
             }
             Test::ReleaseYear(min, max) => {
-                release_year(game).is_some_and(|y| within(y, *min, *max))
+                release_year(f.library, game).is_some_and(|y| within(y, *min, *max))
             }
             Test::Rating(min, max) => f
                 .user
                 .ratings
                 .get(&key())
                 .is_some_and(|stars| within(*stars, *min, *max)),
-            Test::Score(min, max) => game.rating.is_some_and(|s| within(s, *min, *max)),
+            Test::Score(min, max) => f
+                .library
+                .rating(game)
+                .is_some_and(|s| within(s, *min, *max)),
             Test::Size(min, max) => game
                 .install
                 .as_ref()

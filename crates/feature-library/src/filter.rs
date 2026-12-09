@@ -49,7 +49,7 @@ pub fn present_release_years(library: &LibrarySnapshot) -> Vec<i32> {
     let mut years: BTreeSet<i32> = library
         .games
         .iter()
-        .filter_map(|g| g.release_date.as_deref().and_then(release_year_of))
+        .filter_map(|g| library.release_date(g).and_then(release_year_of))
         .collect();
     let mut out: Vec<i32> = std::mem::take(&mut years).into_iter().collect();
     out.reverse();
@@ -305,7 +305,11 @@ pub const SHOWN_TAGS: usize = 60;
 pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
     let mut counts: std::collections::HashMap<String, (usize, String)> =
         std::collections::HashMap::new();
-    for tag in library.games.iter().flat_map(|g| g.store_tags.iter()) {
+    for tag in library
+        .games
+        .iter()
+        .flat_map(|g| library.store_tags(g).iter())
+    {
         let key = irori_services::search::tag_key(tag);
         if key.is_empty() {
             continue;
@@ -421,17 +425,23 @@ pub(crate) fn sections(
 }
 
 /// Reorder `games` into game-mode sections (stable, so the chosen order
-/// holds within each) and return the non-empty sections.
-pub fn group_by_mode(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
+/// holds within each) and return the non-empty sections, reading enriched game
+/// modes from `library`.
+pub fn group_by_mode_in(
+    games: &mut [Arc<GameInfo>],
+    library: &LibrarySnapshot,
+) -> Vec<StatusGroup> {
     let rank = |g: &Arc<GameInfo>| {
-        let section = mode_section(&g.game_modes);
+        let section = mode_section(library.game_modes(g));
         MODE_GROUP_ORDER
             .iter()
             .position(|s| *s == section)
             .unwrap_or(MODE_GROUP_ORDER.len())
     };
     irori_core::util::sort_by_cached_key(games, rank);
-    sections(games, |g| GroupKind::Mode(mode_section(&g.game_modes)))
+    sections(games, |g| {
+        GroupKind::Mode(mode_section(library.game_modes(g)))
+    })
 }
 
 /// Reorder `games` into play-status sections (stable, so the chosen order
@@ -563,7 +573,7 @@ pub struct ViewFilter {
     /// without one is played or not played); empty shows every game.
     pub statuses: BTreeSet<EffectiveStatus>,
     /// Only games every board's rating allows at this age (see
-    /// [`passes_age_limit`]); `None` shows every game.
+    /// `passes_age_ratings`); `None` shows every game.
     pub max_age: Option<u8>,
     /// With an age limit, also show games no board rated.
     pub include_unrated: bool,
@@ -1152,8 +1162,8 @@ pub const AGE_LIMITS: [u8; 4] = [3, 7, 12, 16];
 /// Whether a game passes an age limit: every board that rated it allows
 /// `limit`, so the strictest rating decides. A game no board rated (or
 /// whose only rating is pending) passes only with `include_unrated`.
-pub fn passes_age_limit(game: &GameInfo, limit: u8, include_unrated: bool) -> bool {
-    match irori_core::age_rating::strictest_age(&game.age_ratings) {
+fn passes_age_ratings(ratings: &[irori_core::AgeRating], limit: u8, include_unrated: bool) -> bool {
+    match irori_core::age_rating::strictest_age(ratings) {
         Some(age) => age <= limit,
         None => include_unrated,
     }
@@ -1257,13 +1267,22 @@ pub fn apply_in(
         games.retain(|g| !missing.contains(&g.id()));
     }
     if let Some(limit) = filter.max_age {
-        games.retain(|g| passes_age_limit(g, limit, filter.include_unrated));
+        games.retain(|g| passes_age_ratings(library.age_ratings(g), limit, filter.include_unrated));
     }
     if !filter.modes.is_empty() {
-        games.retain(|g| g.game_modes.iter().any(|m| filter.modes.contains(m)));
+        games.retain(|g| {
+            library
+                .game_modes(g)
+                .iter()
+                .any(|m| filter.modes.contains(m))
+        });
     }
     if let Some(level) = filter.controller {
-        games.retain(|g| g.controller_support.is_some_and(|c| c.meets(level)));
+        games.retain(|g| {
+            library
+                .controller_support(g)
+                .is_some_and(|c| c.meets(level))
+        });
     }
     if !filter.genres.is_empty() {
         let wanted: HashSet<String> = filter.genres.iter().map(|g| genre_key(g)).collect();
@@ -1272,7 +1291,12 @@ pub fn apply_in(
     if !filter.tags.is_empty() {
         use irori_services::search::tag_key;
         let wanted: HashSet<String> = filter.tags.iter().map(|t| tag_key(t)).collect();
-        games.retain(|g| g.store_tags.iter().any(|x| wanted.contains(&tag_key(x))));
+        games.retain(|g| {
+            library
+                .store_tags(g)
+                .iter()
+                .any(|x| wanted.contains(&tag_key(x)))
+        });
     }
     for (picked, company) in [
         (&filter.developers, Company::Developer),
@@ -1289,12 +1313,12 @@ pub fn apply_in(
     }
     if filter.released != ReleaseWindow::Any {
         let year = chrono::Datelike::year(&chrono::Local::now());
-        games.retain(|g| filter.released.contains(g.release_date.as_deref(), year));
+        games.retain(|g| filter.released.contains(library.release_date(g), year));
     }
     if !filter.release_years.is_empty() {
         games.retain(|g| {
-            g.release_date
-                .as_deref()
+            library
+                .release_date(g)
                 .and_then(release_year_of)
                 .is_some_and(|y| filter.release_years.contains(&y))
         });
@@ -1375,7 +1399,7 @@ impl FilteredGames {
             self.groups = match filter.group {
                 Grouping::None => Arc::from(Vec::new()),
                 Grouping::Status => group_by_status(&mut games, user).into(),
-                Grouping::Mode => group_by_mode(&mut games).into(),
+                Grouping::Mode => group_by_mode_in(&mut games, library).into(),
                 Grouping::Genre => group_by_genre(&mut games).into(),
                 Grouping::Category => {
                     crate::categories::group_by_category(&mut games, user, categories).into()
@@ -1391,7 +1415,7 @@ impl FilteredGames {
                 Grouping::Publisher => {
                     groups::group_by_company(&mut games, Company::Publisher).into()
                 }
-                Grouping::Year => groups::group_by_year(&mut games).into(),
+                Grouping::Year => groups::group_by_year_in(&mut games, library).into(),
                 Grouping::Playtime => groups::group_by_playtime(&mut games, user).into(),
                 Grouping::Size => groups::group_by_size(&mut games).into(),
             };

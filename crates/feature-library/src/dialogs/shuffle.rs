@@ -270,8 +270,13 @@ pub(crate) fn matching_theme_keys(game: &GameInfo, extra: Option<&ExtraInfo>) ->
     let terms: Vec<String> = game
         .store_tags
         .iter()
-        .chain(&game.genres)
-        .chain(extra.into_iter().flat_map(|e| &e.genres))
+        .map(Arc::as_ref)
+        .chain(game.genres.iter().map(String::as_str))
+        .chain(
+            extra
+                .into_iter()
+                .flat_map(|e| e.genres.iter().map(String::as_str)),
+        )
         .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty())
         .collect();
@@ -358,8 +363,13 @@ pub(crate) fn collect_tag_pills(game: &GameInfo, extra: Option<&ExtraInfo>) -> V
     for raw in game
         .store_tags
         .iter()
-        .chain(&game.genres)
-        .chain(extra.into_iter().flat_map(|e| &e.genres))
+        .map(Arc::as_ref)
+        .chain(game.genres.iter().map(String::as_str))
+        .chain(
+            extra
+                .into_iter()
+                .flat_map(|e| e.genres.iter().map(String::as_str)),
+        )
     {
         let label = raw.trim();
         if label.is_empty() {
@@ -472,6 +482,7 @@ impl Drop for ShuffleDialog {
 
 impl ShuffleDialog {
     fn new(pool: Vec<Arc<GameInfo>>, winner: Arc<GameInfo>, cx: &mut Context<Self>) -> Self {
+        let winner = models(cx).library.read(cx).snapshot.materialize(&winner);
         let images = LruImageCache::new(24, cx);
         let muted = !models(cx).settings.read(cx).app.ui.shuffle_sounds;
         let seed = (irori_core::util::unix_now() as usize)
@@ -688,7 +699,7 @@ impl ShuffleDialog {
             return;
         };
         self.pool = pool;
-        self.winner = winner;
+        self.winner = models(cx).library.read(cx).snapshot.materialize(&winner);
         self.spin_count = self.spin_count.wrapping_add(1);
         self.start_spin(cx);
     }

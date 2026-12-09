@@ -507,8 +507,11 @@ impl Backend {
                     favourite: user.favourites.contains(&key),
                     hidden: user.hidden.contains(&key),
                     categories,
-                    release_date: g.release_date.clone().unwrap_or_default(),
-                    score: g.rating,
+                    release_date: library
+                        .release_date(g)
+                        .map(str::to_owned)
+                        .unwrap_or_default(),
+                    score: library.rating(g),
                     date_added: g
                         .date_added
                         .clone()

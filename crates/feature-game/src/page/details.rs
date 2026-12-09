@@ -101,7 +101,11 @@ const TAG_CHIPS: usize = 6;
 /// The Steam tags worth a chip: those that no genre or game mode the page
 /// already shows names (in the interface language or as Steam spells the
 /// mode in English).
-pub(super) fn tag_chips(tags: &[String], genres: &[String], modes: &[GameMode]) -> Vec<String> {
+pub(super) fn tag_chips<S: AsRef<str>>(
+    tags: &[S],
+    genres: &[String],
+    modes: &[GameMode],
+) -> Vec<String> {
     use irori_services::search::tag_key;
     let shown: std::collections::HashSet<String> = genres
         .iter()
@@ -113,11 +117,12 @@ pub(super) fn tag_chips(tags: &[String], genres: &[String], modes: &[GameMode]) 
         )
         .collect();
     tags.iter()
+        .map(AsRef::as_ref)
         .filter(|tag| !shown.contains(&tag_key(tag)))
         .filter(|tag| {
             GameMode::from_search(tag).is_none_or(|named| !named.iter().all(|m| modes.contains(m)))
         })
-        .cloned()
+        .map(str::to_owned)
         .collect()
 }
 

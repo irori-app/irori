@@ -521,12 +521,13 @@ impl LibraryView {
                 .when(tabular, |el| el.font_family(mono_font))
                 .child(text)
         };
+        let snapshot = models(cx).library.read(cx).snapshot.clone();
         let row_size = self.list_row_size;
         let thumb_rem = grid::list_thumb_rem_at(row_size, self.density);
         let subtitle = (row_size != ListRowSize::Compact && !state.hidden)
             .then(|| {
                 let mut parts: Vec<String> = game.genres.iter().take(2).cloned().collect();
-                if let Some(year) = game.release_date.as_deref().and_then(|d| d.get(..4))
+                if let Some(year) = snapshot.release_date(&game).and_then(|d| d.get(..4))
                     && year.bytes().all(|b| b.is_ascii_digit())
                 {
                     parts.push(year.to_string());
@@ -670,7 +671,8 @@ impl LibraryView {
                             grid::LIST_COLUMNS[grid::COL_SCORE],
                             true,
                             true,
-                            crate::format::format_score(&game, score_provider).unwrap_or_else(dash),
+                            crate::format::format_score_in(&snapshot, &game, score_provider)
+                                .unwrap_or_else(dash),
                         ))
                     })
                     .child(

@@ -87,12 +87,15 @@ impl Backend {
     /// skip games already harvested in this session.
     pub async fn harvest_cached_scores(&self) -> usize {
         let library = self.library();
-        let candidates: Vec<Arc<GameInfo>> = {
+        let candidates: Vec<(Arc<GameInfo>, ReviewScores)> = {
             let harvested = self.store_facts.harvested.read();
             library
                 .all_games()
-                .filter(|g| !g.scores.is_complete() && !harvested.contains(&g.id().key()))
-                .cloned()
+                .filter_map(|g| {
+                    let existing = library.scores(g);
+                    (!existing.is_complete() && !harvested.contains(&g.id().key()))
+                        .then(|| (Arc::clone(g), existing))
+                })
                 .collect()
         };
         if candidates.is_empty() {
@@ -105,10 +108,12 @@ impl Backend {
         let mut updates = Vec::new();
         let mut inspected = Vec::with_capacity(candidates.len());
 
-        for game in &candidates {
+        for (game, existing) in &candidates {
             let key = game.id().key();
             inspected.push(key.clone());
-            let found = self.harvest_one_game(game, &igdb_dir, steam_lang).await;
+            let found = self
+                .harvest_one_game(game, *existing, &igdb_dir, steam_lang)
+                .await;
             if !found.is_empty() {
                 updates.push((key, found));
             }
@@ -129,6 +134,7 @@ impl Backend {
     async fn harvest_one_game(
         &self,
         game: &GameInfo,
+        existing: ReviewScores,
         igdb_dir: &std::path::Path,
         steam_lang: &str,
     ) -> ReviewScores {
@@ -141,7 +147,7 @@ impl Backend {
                 scores.update_from(scores_from_pcgamingwiki(pcgw));
             }
         }
-        if scores.igdb.is_none() && game.scores.igdb.is_none() {
+        if scores.igdb.is_none() && existing.igdb.is_none() {
             let lookup = self.igdb_lookup(game);
             if let Some(Some(record)) = igdb::cached(igdb_dir, &lookup).await
                 && let Some(rating) = record.critic_rating.and_then(ReviewScores::normalize)
@@ -149,7 +155,7 @@ impl Backend {
                 scores.igdb = Some(rating);
             }
         }
-        if scores.metacritic.is_none() && game.scores.metacritic.is_none() {
+        if scores.metacritic.is_none() && existing.metacritic.is_none() {
             let steam_app = if game.runner() == Runner::Steam {
                 game.app_name.parse::<u32>().ok()
             } else {
@@ -195,8 +201,9 @@ impl Backend {
         }
         let steam_lang =
             irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
+        let existing = self.library().scores(&game);
         let mut scores = self
-            .harvest_one_game(&game, &igdb::cache_dir(), steam_lang)
+            .harvest_one_game(&game, existing, &igdb::cache_dir(), steam_lang)
             .await;
         if provider_present(provider, scores) {
             return scores;

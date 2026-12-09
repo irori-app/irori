@@ -178,8 +178,8 @@ pub fn related_games(
         genres.to_vec()
     };
     let own_genre_keys: BTreeSet<String> = own_genres.iter().map(|g| fold(g)).collect();
-    let own_tags: Vec<(String, String, f32)> = game
-        .store_tags
+    let own_tags: Vec<(String, String, f32)> = library
+        .store_tags(game)
         .iter()
         .take(10)
         .enumerate()
@@ -195,7 +195,7 @@ pub fn related_games(
             } else {
                 0.5
             };
-            Some((key, raw.clone(), rank_w))
+            Some((key, raw.to_string(), rank_w))
         })
         .collect();
     let own_edition = edition_key(&game.title);
@@ -209,7 +209,7 @@ pub fn related_games(
         }
         doc_count += 1;
         let mut seen: BTreeSet<String> = BTreeSet::new();
-        for tag in entry.store_tags.iter().take(10) {
+        for tag in library.store_tags(entry).iter().take(10) {
             let k = fold(tag);
             if !k.is_empty() && seen.insert(k.clone()) {
                 *df.entry(k).or_insert(0) += 1;
@@ -262,9 +262,9 @@ pub fn related_games(
 
             // Specific store_tags overlap (IDF + rank weighted).
             let mut shared_tags: Vec<(f32, String)> = Vec::new();
-            if !own_tags.is_empty() && !other.store_tags.is_empty() {
-                let other_tag_ranks: HashMap<String, f32> = other
-                    .store_tags
+            let other_tags = library.store_tags(other);
+            if !own_tags.is_empty() && !other_tags.is_empty() {
+                let other_tag_ranks: HashMap<String, f32> = other_tags
                     .iter()
                     .take(10)
                     .enumerate()
@@ -368,7 +368,7 @@ pub fn related_games(
                 specific_hits: shared_tags.len() + specific_genres,
                 installed: other.is_installed,
                 playtime,
-                rating: other.rating.unwrap_or(0),
+                rating: library.rating(other).unwrap_or(0),
                 canonical,
                 related: Related {
                     game: other.clone(),

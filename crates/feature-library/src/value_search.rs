@@ -152,7 +152,7 @@ pub fn candidates(
         }
         *statuses.entry(user.effective_status(&key)).or_default() += 1;
         count_names(&mut genres, &g.genres, genre_key);
-        count_names(&mut tags, &g.store_tags, tag_key);
+        count_names(&mut tags, library.store_tags(g), tag_key);
     }
     let mut out: Vec<Candidate> =
         Vec::with_capacity(systems.len() + statuses.len() + genres.len() + tags.len());
@@ -190,13 +190,14 @@ pub fn candidates(
 }
 
 /// Count each of a game's names once by `key`.
-fn count_names(
+fn count_names<S: AsRef<str>>(
     counts: &mut HashMap<String, (String, usize)>,
-    names: &[String],
+    names: &[S],
     key: impl Fn(&str) -> String,
 ) {
     let mut seen: Vec<String> = Vec::with_capacity(names.len());
     for name in names {
+        let name = name.as_ref();
         let k = key(name);
         if k.is_empty() || seen.contains(&k) {
             continue;
@@ -294,7 +295,7 @@ mod tests {
                 app_name: app.into(),
                 title: app.into(),
                 genres: genres.iter().map(|s| s.to_string()).collect(),
-                store_tags: tags.iter().map(|s| s.to_string()).collect(),
+                store_tags: tags.iter().map(|s| Arc::from(*s)).collect(),
                 game_modes: modes.to_vec(),
                 developer: Some("Valve".into()),
                 publisher: Some("Devolver".into()),
