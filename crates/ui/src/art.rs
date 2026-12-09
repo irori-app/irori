@@ -689,9 +689,28 @@ async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
     Ok(orig)
 }
 
-/// Download (or read) the original and write a resized thumbnail, bypassing
-/// full pixel decode/re-encode when the source already matches the target
-/// format and fits within `width`.
+/// Return the smallest already-cached thumbnail in `thumbs_dir` wider than
+/// `width` with matching alpha format (e.g. `1280.jpg` when producing `960.jpg`),
+/// so downscaling avoids decoding a multi-megabyte full-resolution original.
+fn larger_cached_thumb(
+    thumbs_dir: &Path,
+    key_digest: &str,
+    width: u32,
+    keep_alpha: bool,
+) -> Option<PathBuf> {
+    let ext = if keep_alpha { "png" } else { "jpg" };
+    BUCKETS
+        .iter()
+        .copied()
+        .filter(|&b| b > width)
+        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.{ext}")))
+        .find(|p| p.is_file())
+}
+
+/// Download (or read) the original and write a resized thumbnail, preferring
+/// to downsample from an already-cached larger thumbnail when present and
+/// bypassing full pixel decode/re-encode when the source already matches the
+/// target format and fits within `width`.
 async fn produce(
     url: &str,
     width: u32,
@@ -699,6 +718,26 @@ async fn produce(
     thumb: PathBuf,
     downloads: Arc<Semaphore>,
 ) -> Result<PathBuf> {
+    let key_digest = digest(url);
+    if let Some(thumbs_dir) = thumb.parent().map(Path::to_path_buf) {
+        let bigger = tokio::task::spawn_blocking(move || {
+            larger_cached_thumb(&thumbs_dir, &key_digest, width, keep_alpha)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(bigger_src) = bigger {
+            let _decode = DECODES.clone().acquire_owned().await?;
+            let out = thumb.clone();
+            let resized = tokio::task::spawn_blocking(move || {
+                resize(&bigger_src, width, keep_alpha, &out).map(|_| out)
+            })
+            .await?;
+            if let Ok(done) = resized {
+                return Ok(done);
+            }
+        }
+    }
     let source = original(url, &downloads).await?;
     let passthrough_src = source.clone();
     let passthrough_out = thumb.clone();

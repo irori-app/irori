@@ -207,7 +207,10 @@ impl AppShell {
                 this.pages.evict_idle_downloads(cx);
                 cx.notify();
             }),
-            cx.observe(&m.library, |_, _, cx| cx.notify()),
+            cx.observe(&m.library, |this, _, cx| {
+                this.settle_start(cx);
+                cx.notify();
+            }),
             cx.observe(&m.accounts, |this, _, cx| {
                 this.settle_start(cx);
                 cx.notify();
@@ -354,13 +357,9 @@ impl AppShell {
         }
     }
 
-    /// The window opens before the stores have read their state, when
-    /// nothing looks logged in and the library looks empty. Correct the first
-    /// route once they have, but only then: logging in during onboarding
-    /// must not end it.
+    /// Correct the first route and sweep startup allocations once stores finish loading.
     fn settle_start(&mut self, cx: &mut Context<Self>) {
         let backend = irori_ui::backend(cx);
-        // The models follow the backend a moment later, and this reads them.
         let caught_up = models(cx).library.read(cx).snapshot.revision == backend.library().revision;
         if self.start_settled || !backend.stores_ready() || !caught_up {
             return;
@@ -370,6 +369,7 @@ impl AppShell {
         if let Some(route) = route_once_loaded(nav.read(cx).current(), wants_onboarding(cx)) {
             nav.update(cx, |nav, cx| nav.replace(route, cx));
         }
+        cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "startup_settled"));
     }
 
     fn show_last_crash(&mut self, window: &mut Window, cx: &mut Context<Self>) {

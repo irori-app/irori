@@ -496,3 +496,38 @@ fn passthrough_copies_matching_small_jpeg_and_rejects_oversized_or_other_formats
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn larger_cached_thumb_downscales_without_touching_orig() {
+    let dir = std::env::temp_dir().join(format!("irori-art-downscale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let key = "deadbeef";
+    let thumb_1280 = dir.join(format!("{key}-1280.jpg"));
+    let thumb_1920 = dir.join(format!("{key}-1920.jpg"));
+    image::RgbImage::from_pixel(1280, 720, image::Rgb([30, 90, 180]))
+        .save_with_format(&thumb_1280, image::ImageFormat::Jpeg)
+        .unwrap();
+    image::RgbImage::from_pixel(1920, 1080, image::Rgb([200, 50, 50]))
+        .save_with_format(&thumb_1920, image::ImageFormat::Jpeg)
+        .unwrap();
+
+    // Picks the smallest larger bucket (`1280.jpg`, not `1920.jpg`) without needing `orig/`.
+    let picked = larger_cached_thumb(&dir, key, 960, false).expect("should find 1280.jpg");
+    assert_eq!(picked, thumb_1280);
+
+    // Alpha requests never reuse opaque `.jpg` thumbnails.
+    assert_eq!(larger_cached_thumb(&dir, key, 960, true), None);
+
+    // At the top bucket (1920), no larger bucket exists.
+    assert_eq!(larger_cached_thumb(&dir, key, 1920, false), None);
+
+    // Downscaling from the cached `1280.jpg` produces a valid `960x540` thumbnail.
+    let out_960 = dir.join(format!("{key}-960.jpg"));
+    resize(&picked, 960, false, &out_960).unwrap();
+    let decoded = image::open(&out_960).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (960, 540));
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

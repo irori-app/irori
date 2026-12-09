@@ -980,6 +980,11 @@ impl Store for EpicStore {
 
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
         let game = self.require_game(app_name)?;
+        if let Some(namespace) = game.namespace.as_deref()
+            && let Some(cached) = self.extra_info.get::<ExtraInfo>(namespace).await
+        {
+            return Ok(cached);
+        }
         let fallback = match game.extra.clone() {
             Some(extra) => extra,
             None => ExtraInfo {
@@ -996,9 +1001,6 @@ impl Store for EpicStore {
         let Some(namespace) = game.namespace.clone() else {
             return Ok(fallback);
         };
-        if let Some(cached) = self.extra_info.get::<ExtraInfo>(&namespace).await {
-            return Ok(cached);
-        }
         let language = (self.settings)().ui_language.clone();
         match extra::fetch_extra_info(&namespace, &game.title, &language).await {
             Some(mut info) => {
