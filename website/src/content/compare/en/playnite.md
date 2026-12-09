@@ -39,7 +39,7 @@ rows:
     irori: Split Studio live preview, presets, frame pacing and one-click install (Linux)
     rival: No (Windows only)
   - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
-    irori: Bento UI with upscaler swap, LSFG-VK/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
+    irori: Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs

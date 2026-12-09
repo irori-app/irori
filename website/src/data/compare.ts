@@ -174,7 +174,7 @@ export const ROWS: Row[] = [
     feature: 'OptiScaler, ReShade and RenoDX HDR',
     home: true,
     cells: {
-      irori: { v: 'yes', note: 'Bento UI with upscaler swap, LSFG-VK/AFMF/Smooth Motion, surgical ReShade.ini, Hex Patcher and 1-click RenoDX' },
+      irori: { v: 'yes', note: 'Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, Hex Patcher and 1-click RenoDX' },
       heroic: { v: 'no' },
       playnite: { v: 'no' },
       lutris: { v: 'no' },

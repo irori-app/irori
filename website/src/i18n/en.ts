@@ -215,7 +215,7 @@ export const en = {
           id: 'game-settings' as const,
           tab: 'Game Settings',
           title: 'Bento settings, Hex Patcher, Frame Gen and Winetricks profiles',
-          caption: 'Tune games in a grouped full-width Bento layout with a 1-click Hex Patcher, surgical ReShade.ini controls, RenoDX HDR auto-detection, LSFG-VK/AFMF/Smooth Motion and reusable Winetricks prefix presets.',
+          caption: 'Tune games in a grouped full-width Bento layout with a 1-click Hex Patcher, surgical ReShade.ini controls, RenoDX HDR auto-detection, LSFG-VK/MAKO/AFMF/Smooth Motion and reusable Winetricks prefix presets.',
           href: '/features/playing/',
         },
         {

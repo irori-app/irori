@@ -1,9 +1,9 @@
 ---
 title: MangoHud, OptiScaler, Frame Gen, ReShade, Hex Patcher and saves
-seoTitle: 'Built-in MangoHud, OptiScaler, LSFG-VK/AFMF, ReShade, RenoDX HDR and Hex Patcher'
-description: 'Tune MangoHud live, configure OptiScaler and LSFG-VK/AFMF/Smooth Motion frame gen, surgical ReShade.ini, 1-click RenoDX HDR, Hex Patcher and Ludusavi backups.'
+seoTitle: 'Built-in MangoHud, OptiScaler, LSFG-VK/MAKO/AFMF, ReShade, RenoDX and Hex Patcher'
+description: 'Tune MangoHud live, configure OptiScaler and LSFG-VK/MAKO/AFMF/Smooth Motion frame gen, surgical ReShade.ini, 1-click RenoDX HDR, Hex Patcher and Ludusavi.'
 tag: Built-in tools
-summary: Split Studio MangoHud, Bento OptiScaler, LSFG-VK/AFMF/Smooth Motion, ReShade, RenoDX HDR, Hex Patcher and Ludusavi.
+summary: Split Studio MangoHud, Bento OptiScaler, LSFG-VK/MAKO/AFMF/Smooth Motion, ReShade, RenoDX HDR, Hex Patcher and Ludusavi.
 icon: sliders
 screen: mangohud
 flow: game-settings
@@ -14,7 +14,7 @@ highlights:
   - title: Split Studio MangoHud
     body: Pinned live preview beside Metrics, Layout & shortcuts and Colors & hardware, staying expanded under per-game Inherit global.
   - title: Unified Frame Generation
-    body: Pick LSFG-VK, AFMF (afmf-linux on AMD) or Smooth Motion (NVIDIA) with project logos and 1-click Linux install.
+    body: Pick LSFG-VK, MAKO Renderer, AFMF (afmf-linux on AMD) or Smooth Motion (NVIDIA) with project logos and 1-click Linux install.
   - title: Bento OptiScaler UI
     body: Swap DX12 and DX11/Vulkan upscalers, enable FSR 4 upgrades, toggle frame generation, FakeNVAPI and OptiPatcher per game.
   - title: Surgical ReShade and 1-click RenoDX
@@ -38,6 +38,7 @@ If MangoHud is not installed yet on Linux, click the one-click install button ri
 Inside **Game Settings › Graphics & overlay**, pick your Linux frame interpolation backend from a single visual selector featuring full-color project logos:
 
 - **LSFG-VK** (Lossless Scaling Frame Generation on Linux) with 1-click install.
+- **MAKO Renderer** (`lsfg-vk` successor) with Fixed multiplier and adaptive Target FPS modes, GPU headroom reserve, Ultra performance optical flow, FP16, live in-game toggle and spatial scaling (`NIS`, `FSR`, `SGSM`).
 - **AFMF (`afmf-linux`)** shown automatically on AMD GPUs with 1-click install.
 - **NVIDIA Smooth Motion** shown automatically on NVIDIA GPUs.
 - **vkBasalt** post-processing and **Gamescope HDR** controls alongside proxy DLL management.
