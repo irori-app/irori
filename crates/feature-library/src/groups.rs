@@ -194,7 +194,8 @@ pub fn group_by_year(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
     sections(games, |g| GroupKind::Year(release_year(g)))
 }
 
-/// [`group_by_year`] reading enriched release dates from `library`.
+/// Sections by release year, newest first, reading enriched release dates from
+/// `library`; games of no known date last.
 pub fn group_by_year_in(
     games: &mut [Arc<GameInfo>],
     library: &irori_services::LibrarySnapshot,

@@ -573,7 +573,7 @@ pub struct ViewFilter {
     /// without one is played or not played); empty shows every game.
     pub statuses: BTreeSet<EffectiveStatus>,
     /// Only games every board's rating allows at this age (see
-    /// [`passes_age_limit`]); `None` shows every game.
+    /// `passes_age_ratings`); `None` shows every game.
     pub max_age: Option<u8>,
     /// With an age limit, also show games no board rated.
     pub include_unrated: bool,
