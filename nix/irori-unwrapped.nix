@@ -18,6 +18,7 @@
   libarchive,
   libxcb,
   libxkbcommon,
+  llvmPackages,
   ludusavi,
   makeBinaryWrapper,
   p7zip,
@@ -65,10 +66,15 @@ rustPlatform.buildRustPackage {
   };
 
   nativeBuildInputs = [
+    llvmPackages.bintools
     makeBinaryWrapper
     pkg-config
   ]
   ++ lib.optionals withWebLogin [ wrapGAppsHook3 ];
+
+  # nixpkgs-unstable ships glibc >= 2.39 (DT_RELR safe); use Nix-wrapped lld
+  # with --icf=safe and pack-relative-relocs to shrink .text and .rela.dyn.
+  RUSTFLAGS = "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs";
 
   buildInputs = [
     fontconfig

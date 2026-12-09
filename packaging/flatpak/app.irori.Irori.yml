@@ -134,7 +134,19 @@ modules:
         CARGO_HOME: /run/build/irori/cargo
         CARGO_NET_OFFLINE: 'true'
     build-commands:
-      - cargo --offline build --release --locked -p irori -p irori-sign-in
+      # org.gnome.Platform//50 ships glibc >= 2.40 (DT_RELR safe); enable
+      # --icf=safe + pack-relative-relocs using rustc's bundled rust-lld (or
+      # system ld.lld) to trim .text and .rela.dyn size and startup RssFile.
+      - |
+        LD_DIR="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/gcc-ld"
+        if [ -x "$LD_DIR/ld.lld" ]; then
+          export RUSTFLAGS="-C link-arg=-B$LD_DIR -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs"
+        elif command -v ld.lld >/dev/null 2>&1; then
+          export RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,-z,pack-relative-relocs"
+        else
+          export RUSTFLAGS="-C link-arg=-Wl,-z,pack-relative-relocs"
+        fi
+        cargo --offline build --release --locked -p irori -p irori-sign-in
       - install -Dm755 target/release/irori /app/bin/irori
       - install -Dm755 target/release/irori-sign-in /app/bin/irori-sign-in
       - install -Dm644 packaging/irori.desktop /app/share/applications/irori.desktop
