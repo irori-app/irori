@@ -199,6 +199,9 @@ fn main() -> Result<()> {
         irori_ui::i18n::register(strings::CATALOGS);
         irori_ui::hooks::install(stores::hooks(), cx);
         irori_ui::art_picker::install(irori_library::open_art_picker_dialog, cx);
+        irori_ui::art::set_burst_drain_hook(|cx| {
+            cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "art_burst_done"));
+        });
         irori_bigpicture::init(cx);
         irori_library::init(cx);
         irori_manage::init(cx);

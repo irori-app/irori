@@ -35,9 +35,10 @@ use irori_core::Paths;
 use tokio::sync::Semaphore;
 
 mod cache;
+use cache::BurstGuard;
 pub use cache::{
     DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
-    LruImageCache, STORES_IMAGE_BUDGET_BYTES,
+    LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
 
 use crate::state::backend;
@@ -372,14 +373,12 @@ impl ArtStore {
         let url = key.url.to_string();
         let width = key.width;
         let job = b.spawn(async move { produce(&url, width, keep_alpha, thumb, permits).await });
+        let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.pending.remove(&key);
                 let flush_now = store.pending.is_empty();
-                if flush_now {
-                    release_freed_memory(cx);
-                }
                 let stood_in = store.stood_in.remove(&key);
                 match result {
                     Ok(path) => {
@@ -396,6 +395,7 @@ impl ArtStore {
                     }
                 }
                 store.notify_batched(flush_now, cx);
+                burst.finish(cx);
             });
         })
         .detach();
@@ -537,19 +537,18 @@ impl ArtStore {
         let source = key.url.to_string();
         let job = backend(cx)
             .spawn(async move { produce_ambient(&source, blur, image, rgb, permits).await });
+        let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.ambient_pending.remove(&key);
                 let flush_now = store.ambient_pending.is_empty();
-                if flush_now && store.pending.is_empty() {
-                    release_freed_memory(cx);
-                }
                 let ambient = result
                     .inspect_err(|e| tracing::debug!("ambient art {}: {e:#}", key.url))
                     .ok();
                 store.ambient.insert(key, ambient);
                 store.notify_batched(flush_now, cx);
+                burst.finish(cx);
             });
         })
         .detach();
@@ -651,12 +650,6 @@ impl ArtStore {
 /// one.
 fn aspect_of(width: u32, height: u32) -> Option<f32> {
     (width > 0 && height > 0).then(|| height as f32 / width as f32)
-}
-
-/// Hand memory freed by a batch of decodes back to the system. Runs off the UI
-/// thread so allocator collection and glibc trimming stay off the render path.
-fn release_freed_memory(cx: &App) {
-    backend(cx).spawn_blocking(irori_core::util::release_freed_memory);
 }
 
 /// The original of `url` on disk, downloading it on first use. A local

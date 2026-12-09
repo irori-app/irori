@@ -531,3 +531,190 @@ fn larger_cached_thumb_downscales_without_touching_orig() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[gpui_kit::test]
+fn byte_budget_evicts_immediately_on_async_decode_completion_without_second_paint(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Entity, IntoElement, ParentElement as _, Render, Styled as _, div, img};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths: Vec<Arc<Path>> = Vec::new();
+    for i in 0..4u8 {
+        let p = dir.path().join(format!("async-{i}.png"));
+        image::RgbaImage::from_pixel(256, 256, image::Rgba([i * 40, 100, 180, 255]))
+            .save(&p)
+            .unwrap();
+        paths.push(Arc::from(p));
+    }
+
+    struct View {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for View {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let budget = 2 * 256 * 256 * 4;
+    let (view, vcx) = cx.add_window_view(|_, cx| View {
+        cache: LruImageCache::with_budget(16, budget, cx),
+        paths: paths[..2].to_vec(),
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 2);
+        assert_eq!(cache.read(cx).total_bytes(), budget);
+    });
+
+    // Switch to 2 new images and perform only a single draw; byte eviction must
+    // fire automatically when their async decodes resolve with no extra draw.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = paths[2..4].to_vec();
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 2);
+        assert_eq!(cache.read(cx).total_bytes(), budget);
+    });
+}
+
+#[gpui_kit::test]
+fn superseded_width_bucket_is_evicted_on_newer_width_decode(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{Entity, IntoElement, ParentElement as _, Render, Styled as _, div, img};
+
+    let dir = tempfile::tempdir().unwrap();
+    let p240 = dir.path().join("deadbeef0123-240.jpg");
+    let p320 = dir.path().join("deadbeef0123-320.jpg");
+    image::RgbImage::from_pixel(240, 360, image::Rgb([50, 100, 150]))
+        .save_with_format(&p240, image::ImageFormat::Jpeg)
+        .unwrap();
+    image::RgbImage::from_pixel(320, 480, image::Rgb([80, 140, 200]))
+        .save_with_format(&p320, image::ImageFormat::Jpeg)
+        .unwrap();
+    let p240: Arc<Path> = Arc::from(p240);
+    let p320: Arc<Path> = Arc::from(p320);
+
+    struct View {
+        cache: Entity<LruImageCache>,
+        path: Arc<Path>,
+    }
+    impl Render for View {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            div()
+                .size_full()
+                .image_cache(self.cache.clone())
+                .child(img(self.path.clone()).size(gpui_kit::px(64.)))
+        }
+    }
+
+    let (view, vcx) = cx.add_window_view(|_, cx| View {
+        cache: LruImageCache::with_budget(16, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+        path: p240.clone(),
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 1);
+        assert_eq!(cache.read(cx).total_bytes(), 240 * 360 * 4);
+    });
+
+    // Switch to the wider bucket (simulating a Wayland scale change). Even with
+    // plenty of byte/item headroom, the superseded 240px entry must be evicted.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.path = p320.clone();
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(
+            cache.read(cx).len(),
+            1,
+            "superseded 240px bucket must be evicted once 320px finishes decoding"
+        );
+        assert_eq!(cache.read(cx).total_bytes(), 320 * 480 * 4);
+    });
+}
+
+#[gpui_kit::test]
+fn burst_drain_hook_fires_once_on_one_to_zero_edge_and_zero_when_idle(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static TEST_TRACKER: cache::BurstTracker = cache::BurstTracker::new();
+    static HOOK_CALLS: AtomicUsize = AtomicUsize::new(0);
+    fn count_hook(_: &mut gpui_kit::App) {
+        HOOK_CALLS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    HOOK_CALLS.store(0, Ordering::SeqCst);
+    TEST_TRACKER.set_hook(count_hook);
+
+    // Idle state must never fire the hook.
+    cx.run_until_parked();
+    assert_eq!(HOOK_CALLS.load(Ordering::SeqCst), 0);
+    assert_eq!(TEST_TRACKER.in_flight(), 0);
+
+    cx.update(|cx| {
+        let g1 = TEST_TRACKER.enter();
+        let g2 = TEST_TRACKER.enter();
+        assert_eq!(TEST_TRACKER.in_flight(), 2);
+        g1.finish(cx);
+        assert_eq!(
+            HOOK_CALLS.load(Ordering::SeqCst),
+            0,
+            "hook must not fire while another job is still in flight"
+        );
+        g2.finish(cx);
+        assert_eq!(
+            HOOK_CALLS.load(Ordering::SeqCst),
+            1,
+            "hook must fire once on the 1 -> 0 burst-drain edge"
+        );
+        assert_eq!(TEST_TRACKER.in_flight(), 0);
+
+        // Dropping a cancelled guard decrements cleanly without leaking.
+        let cancelled = TEST_TRACKER.enter();
+        drop(cancelled);
+        assert_eq!(TEST_TRACKER.in_flight(), 0);
+        assert_eq!(HOOK_CALLS.load(Ordering::SeqCst), 1);
+    });
+
+    cx.run_until_parked();
+    assert_eq!(HOOK_CALLS.load(Ordering::SeqCst), 1);
+}
