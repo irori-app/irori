@@ -88,6 +88,13 @@ impl WgpuAtlas {
         })
     }
 
+    /// Returns the pixel dimensions `(width, height)` of the backing texture for `id`, if present.
+    pub fn texture_dimensions(&self, id: AtlasTextureId) -> Option<(u32, u32)> {
+        let lock = self.0.lock();
+        let texture = lock.backend.storage.get(id)?;
+        Some((texture.texture.width(), texture.texture.height()))
+    }
+
     /// Clears all cached textures and tiles, forcing them to be recreated.
     /// Use this for incremental recovery when the device is still valid.
     pub fn clear(&self) {
@@ -158,25 +165,33 @@ impl AtlasBackend for WgpuAtlasTextures {
     }
 }
 
+const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
+    width: DevicePixels(1024),
+    height: DevicePixels(1024),
+};
+
 impl WgpuAtlasTextures {
     fn allocate(
         &mut self,
         size: Size<DevicePixels>,
         texture_kind: AtlasTextureKind,
     ) -> Option<AtlasTile> {
-        {
+        let oversized =
+            size.width > DEFAULT_ATLAS_SIZE.width || size.height > DEFAULT_ATLAS_SIZE.height;
+        if !oversized {
             let textures = &mut self.storage[texture_kind];
 
             if let Some(tile) = textures
                 .iter_mut()
                 .rev()
+                .filter(|texture| !texture.oversized)
                 .find_map(|texture| texture.allocate(size))
             {
                 return Some(tile);
             }
         }
 
-        let texture = self.push_texture(size, texture_kind);
+        let texture = self.push_texture(size, texture_kind, oversized);
         texture.allocate(size)
     }
 
@@ -184,18 +199,19 @@ impl WgpuAtlasTextures {
         &mut self,
         min_size: Size<DevicePixels>,
         kind: AtlasTextureKind,
+        oversized: bool,
     ) -> &mut WgpuAtlasTexture {
-        const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
-            width: DevicePixels(1024),
-            height: DevicePixels(1024),
-        };
         let max_texture_size = self.max_texture_size as i32;
         let max_atlas_size = Size {
             width: DevicePixels(max_texture_size),
             height: DevicePixels(max_texture_size),
         };
 
-        let size = min_size.min(&max_atlas_size).max(&DEFAULT_ATLAS_SIZE);
+        let size = if oversized {
+            min_size.min(&max_atlas_size)
+        } else {
+            min_size.min(&max_atlas_size).max(&DEFAULT_ATLAS_SIZE)
+        };
         let format = match kind {
             AtlasTextureKind::Monochrome => wgpu::TextureFormat::R8Unorm,
             AtlasTextureKind::Subpixel | AtlasTextureKind::Polychrome => self.color_texture_format,
@@ -234,6 +250,7 @@ impl WgpuAtlasTextures {
             texture,
             view,
             live_atlas_keys: 0,
+            oversized,
         };
 
         if let Some(ix) = index {
@@ -343,6 +360,7 @@ struct WgpuAtlasTexture {
     view: wgpu::TextureView,
     format: wgpu::TextureFormat,
     live_atlas_keys: u32,
+    oversized: bool,
 }
 
 impl WgpuAtlasTexture {
@@ -562,5 +580,58 @@ mod tests {
             swizzle_upload_data(&input, wgpu::TextureFormat::Rgba8Unorm),
             vec![0x30, 0x20, 0x10, 0x40, 0xCC, 0xBB, 0xAA, 0xDD]
         );
+    }
+
+    #[test]
+    fn oversized_tiles_stay_isolated_and_free_immediately_on_remove() -> anyhow::Result<()> {
+        let (device, queue) = test_device_and_queue()?;
+        let atlas = WgpuAtlas::new(device, queue, wgpu::TextureFormat::Bgra8Unorm);
+
+        let make_key = |image_id: usize| {
+            AtlasKey::Image(RenderImageParams {
+                image_id: ImageId(image_id),
+                frame_index: 0,
+            })
+        };
+        let insert = |key: AtlasKey, width: i32, height: i32| {
+            let size = Size {
+                width: DevicePixels(width),
+                height: DevicePixels(height),
+            };
+            let byte_count = (width as usize) * (height as usize) * 4;
+            atlas
+                .get_or_insert_with(key, &mut || {
+                    Ok(Some((size, Cow::Owned(vec![0u8; byte_count]))))
+                })
+                .expect("allocation should succeed")
+                .expect("callback returns Some")
+        };
+
+        let hero_key = make_key(1);
+        let small_key = make_key(2);
+        let hero_tile = insert(hero_key.clone(), 1280, 413);
+        let small_tile = insert(small_key, 64, 64);
+
+        // Small tiles must not pack into the oversized hero page and pin it.
+        assert_ne!(hero_tile.texture_id, small_tile.texture_id);
+
+        // The oversized texture is sized tightly to the hero rather than padded to 1024px tall.
+        {
+            let lock = atlas.0.lock();
+            let hero_tex = lock
+                .backend
+                .storage
+                .get(hero_tile.texture_id)
+                .expect("hero texture should exist");
+            assert_eq!(hero_tex.texture.width(), 1280);
+            assert_eq!(hero_tex.texture.height(), 413);
+            assert!(hero_tex.oversized);
+        }
+
+        // Removing the hero immediately drops its dedicated texture while keeping the small tile.
+        atlas.remove(&hero_key);
+        assert!(atlas.get_texture_info(hero_tile.texture_id).is_none());
+        assert!(atlas.get_texture_info(small_tile.texture_id).is_some());
+        Ok(())
     }
 }

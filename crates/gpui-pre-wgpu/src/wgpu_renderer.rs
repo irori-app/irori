@@ -453,7 +453,7 @@ impl WgpuRenderer {
                 .preferred_present_mode
                 .filter(|mode| surface_caps.present_modes.contains(mode))
                 .unwrap_or(wgpu::PresentMode::Fifo),
-            desired_maximum_frame_latency: 2,
+            desired_maximum_frame_latency: 1,
             alpha_mode,
             view_formats: vec![],
         };
@@ -480,6 +480,12 @@ impl WgpuRenderer {
             needs_redraw: false,
         })
     }
+}
+
+/// Returns whether `scene` contains at least one path with vertices that requires
+/// the offscreen path intermediate and MSAA render targets.
+pub fn scene_has_drawable_paths(scene: &Scene) -> bool {
+    scene.paths.iter().any(|path| !path.vertices.is_empty())
 }
 
 impl WgpuRendererCore {
@@ -1434,7 +1440,13 @@ impl WgpuRendererCore {
         );
 
         self.atlas.before_frame();
-        self.ensure_intermediate_textures(size);
+        if scene_has_drawable_paths(scene) {
+            self.ensure_intermediate_textures(size);
+        } else if self.resources.path_intermediate_texture.is_some()
+            || self.resources.path_msaa_texture.is_some()
+        {
+            self.resources.invalidate_intermediate_textures();
+        }
 
         let gamma_params = GammaParams {
             gamma_ratios: self.rendering_params.gamma_ratios,
@@ -2113,6 +2125,14 @@ impl WgpuRenderer {
     /// (e.g. Android `TerminateWindow`) but you intend to re-create the
     /// surface later without losing cached atlas textures.
     pub fn unconfigure_surface(&mut self) {
+        if let Some(core) = self.core_mut() {
+            if let Err(e) = core.resources.device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            }) {
+                warn!("Failed to poll device during surface unconfigure: {e:?}");
+            }
+        }
         self.state = match std::mem::replace(&mut self.state, RendererState::Released) {
             RendererState::Ready { core, surface } => {
                 drop(surface);
@@ -2120,9 +2140,20 @@ impl WgpuRenderer {
             }
             state @ (RendererState::Unconfigured { .. } | RendererState::Released) => state,
         };
-        // Drop intermediate textures since they reference the old surface size.
+        // Release intermediate textures, cached atlas bind groups, and atlas pages so
+        // Vulkan memory blocks can return to the OS while the window is hidden.
+        // Callers force a full redraw on restore (`force_render`) to repopulate the atlas.
         if let Some(core) = self.core_mut() {
+            if let Some(ref texture) = core.resources.path_intermediate_texture {
+                texture.destroy();
+            }
+            if let Some(ref texture) = core.resources.path_msaa_texture {
+                texture.destroy();
+            }
             core.resources.invalidate_intermediate_textures();
+            core.resources.atlas_texture_bind_groups.clear();
+            core.atlas.clear();
+            let _ = core.resources.device.poll(wgpu::PollType::Poll);
         }
     }
 
@@ -2715,6 +2746,56 @@ mod tests {
         let image = renderer.render_scene_to_image(&Scene::default(), device_size(13, 7))?;
         assert_eq!(image.dimensions(), (13, 7));
         assert!(image.pixels().all(|pixel| pixel.0 == BLACK));
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn headless_renderer_allocates_path_intermediates_lazily_and_releases_when_unused()
+    -> anyhow::Result<()> {
+        let mut renderer = WgpuHeadlessRenderer::new()?;
+
+        // Path-free scene must never allocate path_intermediate or path_msaa.
+        let mut quad_scene = Scene::default();
+        quad_scene.insert_primitive(solid_quad(0.0, 0.0, 32.0, 32.0, gpui::red()));
+        quad_scene.finish();
+        let _ = renderer.render_scene_to_image(&quad_scene, device_size(32, 32))?;
+        assert!(renderer.core.resources.path_intermediate_texture.is_none());
+        assert!(renderer.core.resources.path_msaa_texture.is_none());
+
+        // A scene with a non-empty path allocates path intermediates on demand and renders it.
+        let mut builder = gpui::PathBuilder::fill();
+        builder.move_to(gpui::point(gpui::px(0.0), gpui::px(0.0)));
+        builder.line_to(gpui::point(gpui::px(32.0), gpui::px(0.0)));
+        builder.line_to(gpui::point(gpui::px(32.0), gpui::px(32.0)));
+        builder.line_to(gpui::point(gpui::px(0.0), gpui::px(32.0)));
+        builder.close();
+        let path = builder.build().expect("path build should succeed");
+        let mut scaled_path = path.scale(1.0);
+        scaled_path.color = gpui::blue().into();
+        scaled_path.content_mask = ContentMask {
+            bounds: Bounds {
+                origin: Point {
+                    x: 0.0.into(),
+                    y: 0.0.into(),
+                },
+                size: Size {
+                    width: 32.0.into(),
+                    height: 32.0.into(),
+                },
+            },
+        };
+        let mut path_scene = Scene::default();
+        path_scene.insert_primitive(scaled_path);
+        path_scene.finish();
+        let image = renderer.render_scene_to_image(&path_scene, device_size(32, 32))?;
+        assert!(renderer.core.resources.path_intermediate_texture.is_some());
+        assert_pixel(&image, 16, 16, BLUE);
+
+        // Returning to a path-free scene releases path intermediates again.
+        let _ = renderer.render_scene_to_image(&quad_scene, device_size(32, 32))?;
+        assert!(renderer.core.resources.path_intermediate_texture.is_none());
+        assert!(renderer.core.resources.path_msaa_texture.is_none());
         Ok(())
     }
 

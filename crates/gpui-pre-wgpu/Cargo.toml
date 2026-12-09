@@ -53,6 +53,10 @@ name = "layout_line"
 path = "benches/layout_line.rs"
 harness = false
 
+[[test]]
+name = "vram_patches"
+path = "tests/vram_patches.rs"
+
 [dependencies.anyhow]
 version = "1.0.86"
 

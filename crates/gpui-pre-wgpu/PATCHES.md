@@ -1,0 +1,78 @@
+# gpui-pre-wgpu, patched
+
+GPUI's cross-platform `wgpu` renderer, copied unchanged from crates.io's `gpui-pre-wgpu` 0.3.9
+(a snapshot of Zed's `gpui_wgpu` at `93d745668805029476e6d7fbb19652116fed51de`,
+Apache-2.0, `LICENSE-APACHE`) and used through `[patch.crates-io]` in the root
+`Cargo.toml`. The commit that added it holds the crate as published, so `git log`
+on this folder shows only Irori's changes. It stays out of the workspace, so Irori's
+fmt and clippy settings don't apply to it.
+
+When `gpui-pre` moves to a new version, copy that version's crate here and apply the
+patches below again, or drop this folder once upstream has the fix.
+
+## Patches
+
+### Lazy `path_intermediate` and 4x `path_msaa` allocation (`src/wgpu_renderer.rs`)
+
+Upstream `WgpuRendererCore::render_frame` called `ensure_intermediate_textures(size)`
+unconditionally on every frame even when `scene.paths` was empty. On 4x MSAA adapters,
+that kept five full-screen RGBA8 render targets resident in VRAM (about 21 MiB at
+1280x800, 42 MiB at 1920x1080, 75 MiB at 2560x1440, and 165+ MiB at 4K/HiDPI) across
+views that draw zero vector paths.
+
+Now:
+
+- `WgpuRendererCore::render_frame` calls `ensure_intermediate_textures(size)` only
+  when `scene.paths` contains at least one path with non-empty vertices.
+- Rendering a path-free frame calls `resources.invalidate_intermediate_textures()`,
+  releasing `path_intermediate` and `path_msaa` back to `wgpu` once in-flight GPU work
+  completes (matching `crates/gpui-pre-windows/src/directx_renderer.rs`).
+
+### Tighter `wgpu::MemoryHints::Manual` slab cap (`src/wgpu_context.rs`)
+
+Upstream `WgpuContext::create_device` passed `wgpu::MemoryHints::MemoryUsage`, which
+configures `gpu-allocator` device blocks to escalate `8 -> 16 -> 32 -> 64 MiB`. A
+single pinned atlas texture inside a 64 MiB slab prevented `vkFreeMemory` and caused
++64 MiB VRAM jumps across window resizes.
+
+Now:
+
+- `WgpuContext::create_device` passes `wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: (4 * 1024 * 1024)..(16 * 1024 * 1024) }`,
+  capping suballocated Vulkan device blocks at 16 MiB so freed textures return memory
+  to the OS more granularly.
+
+### Clear atlas textures and bind groups on `unconfigure_surface` (`src/wgpu_renderer.rs`)
+
+Upstream `WgpuRenderer::unconfigure_surface` dropped the swapchain and path
+intermediates but left `WgpuAtlas` textures and `atlas_texture_bind_groups` alive,
+pinning `gpu-allocator` device blocks while the window was minimized or suspended.
+
+Now:
+
+- `WgpuRenderer::unconfigure_surface` waits for in-flight device work, drops the
+  surface, explicitly destroys and invalidates path intermediate/MSAA textures, clears
+  `atlas_texture_bind_groups`, clears `self.atlas`, and polls the device so memory
+  blocks can be freed immediately while hidden.
+- Linux X11 and Wayland restore paths already trigger a forced full redraw
+  (`force_render` -> `window.refresh()`) after `replace_surface`, repopulating the
+  atlas on the first restored frame.
+
+### Isolate oversized (`> 1024 px`) atlas tiles (`src/wgpu_atlas.rs`)
+
+Upstream `WgpuAtlasTextures::allocate` padded oversized tiles (`> 1024 px`) to at
+least `1024 px` on both axes and scanned `textures.iter_mut().rev()` for subsequent
+small tiles, packing long-lived icons, covers, or emojis into 5 to 8 MiB pages and
+pinning them after a large hero or screenshot was evicted.
+
+Now:
+
+- Tiles larger than `DEFAULT_ATLAS_SIZE` (`1024x1024`) allocate a dedicated
+  `oversized` texture sized tightly to `min_size.min(&max_atlas_size)` and are skipped
+  when packing standard-sized tiles, so dropping the oversized image frees its GPU
+  texture immediately.
+
+### Request double-buffered swapchain latency (`src/wgpu_renderer.rs`)
+
+Upstream `WgpuRenderer::new_internal` requested `desired_maximum_frame_latency: 2`
+(`min_image_count = 3`). It now requests `1` (`min_image_count = 2` where the surface
+capabilities allow, safely clamped by `wgpu-core` to the driver's supported range).
