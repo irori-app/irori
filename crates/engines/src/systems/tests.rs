@@ -243,6 +243,44 @@ fn new_systems_resolve_from_es_de_folders_and_extensions() {
 }
 
 #[test]
+fn amstrad_cpc_disks_are_told_from_apple_iigs_disks() {
+    for folder in ["amstradcpc", "Amstrad - CPC", "gx4000"] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some("amstradcpc"),
+            "folder {folder}"
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        let mut data = bytes.to_vec();
+        data.resize(512, 0);
+        std::fs::write(&path, data).unwrap();
+        path
+    };
+    let extended = file(
+        "Gryzor (1987).dsk",
+        b"EXTENDED CPC DSK File\r\nDisk-Info\r\n",
+    );
+    let standard = file(
+        "Head over Heels.dsk",
+        b"MV - CPCEMU Disk-File\r\nDisk-Info\r\n",
+    );
+    let tape = file("Batman.cdt", b"ZXTape!\x1a");
+    let raw = file("Prince of Persia.dsk", &[0x01, 0x38, 0xb0]);
+    let id = |path: &Path, hint| detect(path, hint).map(|s| s.id.as_str());
+    assert_eq!(id(&extended, None), Some("amstradcpc"));
+    assert_eq!(id(&standard, None), Some("amstradcpc"));
+    assert_eq!(id(&tape, None), Some("amstradcpc"));
+    // A headerless disk is Apple IIGS only in its own folder.
+    assert_eq!(id(&raw, by_folder("apple2gs")), Some("apple2gs"));
+    assert_eq!(id(&raw, None), None);
+    // An Amstrad disk in an Apple IIGS folder is not an Apple IIGS game.
+    assert_eq!(id(&extended, by_folder("apple2gs")), None);
+}
+
+#[test]
 fn es_de_folder_names_name_their_systems() {
     for (folder, system) in [
         ("pcenginecd", "pcecd"),

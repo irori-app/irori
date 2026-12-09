@@ -1158,6 +1158,16 @@
         "exoappleiigs",
         "iigs"
       ],
+      "notHeaders": [
+        {
+          "offset": 0,
+          "ascii": "MV - CPC"
+        },
+        {
+          "offset": 0,
+          "ascii": "EXTENDED CPC DSK"
+        }
+      ],
       "engines": [
         "gsplus"
       ]
@@ -1977,6 +1987,47 @@
       "engines": [
         "xenia-canary",
         "xenia-edge"
+      ]
+    },
+    {
+      "id": "amstradcpc",
+      "name": "Amstrad CPC",
+      "short": "CPC",
+      "maker": "Amstrad",
+      "year": 1984,
+      "libretro": "Amstrad - CPC",
+      "colors": [
+        "#1a1a1a",
+        "#2fa84f"
+      ],
+      "extensions": [
+        "dsk",
+        "cdt",
+        "cpr"
+      ],
+      "folders": [
+        "amstradcpc",
+        "amstrad cpc",
+        "cpc",
+        "gx4000",
+        "amstrad gx4000"
+      ],
+      "headers": [
+        {
+          "offset": 0,
+          "ascii": "MV - CPC"
+        },
+        {
+          "offset": 0,
+          "ascii": "EXTENDED CPC DSK"
+        },
+        {
+          "offset": 8,
+          "ascii": "AMS!"
+        }
+      ],
+      "engines": [
+        "retroarch:cap32"
       ]
     }
   ]

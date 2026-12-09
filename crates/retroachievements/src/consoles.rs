@@ -38,6 +38,7 @@ pub fn console_for(system: &str) -> Option<Console> {
         "virtualboy" => (28, Method::Whole),
         "msx" => (29, Method::Whole),
         "sg1000" => (33, Method::Whole),
+        "amstradcpc" => (37, Method::Whole),
         "saturn" => (39, Method::SegaCd),
         "psp" => (41, Method::Psp),
         "coleco" => (44, Method::Whole),

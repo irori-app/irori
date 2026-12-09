@@ -9,7 +9,7 @@
     "gamegear", "segacd", "pce", "pcecd", "psx", "psp", "dreamcast", "arcade",
     "saturn", "3do", "cdi", "neogeocd", "32x", "sg1000", "atari2600",
     "atari7800", "lynx", "jaguar", "virtualboy", "wonderswan", "ngp", "msx", "coleco",
-    "zxspectrum", "atari5200", "vectrex", "x68000", "naomi"
+    "zxspectrum", "atari5200", "vectrex", "x68000", "naomi", "amstradcpc"
   ],
   "sources": [
     {
@@ -96,6 +96,7 @@
     { "id": "a5200", "name": "a5200", "license": "GPL-2.0", "systems": ["atari5200"] },
     { "id": "atari800", "name": "Atari800", "license": "GPL-2.0", "systems": ["atari5200"] },
     { "id": "vecx", "name": "vecx", "license": "GPL-3.0", "systems": ["vectrex"] },
-    { "id": "px68k", "name": "PX68k", "license": "PX68k (non-commercial)", "systems": ["x68000"] }
+    { "id": "px68k", "name": "PX68k", "license": "PX68k (non-commercial)", "systems": ["x68000"] },
+    { "id": "cap32", "name": "Caprice32", "license": "GPL-2.0", "systems": ["amstradcpc"] }
   ]
 }
