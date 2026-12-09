@@ -96,7 +96,7 @@ pub(crate) fn owned_dlcs<'a>(
             owned: true,
         })
         .collect();
-    out.sort_by_key(|d| d.title.to_lowercase());
+    irori_core::util::sort_by_key(&mut out, |d| d.title.to_lowercase());
     out
 }
 
@@ -134,7 +134,7 @@ struct SdlEntry {
 /// `__required` entry comes first and is mandatory; others are optional and
 /// unselected, as in Heroic.
 pub(crate) fn parse_sdl(text: &str) -> Vec<SdlOption> {
-    let Ok(Ordered(entries)) = serde_json::from_str::<Ordered<SdlEntry>>(text) else {
+    let Ok(Ordered(entries)) = irori_core::json_store::from_str::<Ordered<SdlEntry>>(text) else {
         return Vec::new();
     };
     let mut out = Vec::with_capacity(entries.len());

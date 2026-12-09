@@ -478,7 +478,7 @@ pub fn windows_command_line(spec: &CommandSpec) -> String {
 /// (`KEY=VALUE\0...\0\0`), sorted case-insensitively as required by Win32.
 pub fn encode_environment_block(env: &BTreeMap<String, String>) -> Vec<u16> {
     let mut entries: Vec<(&String, &String)> = env.iter().collect();
-    entries.sort_by_key(|(a, _)| a.to_ascii_uppercase());
+    irori_core::util::sort_by_key(&mut entries, |(a, _)| a.to_ascii_uppercase());
     let mut block = Vec::new();
     for (k, v) in entries {
         if k.is_empty() || k.contains('=') || k.contains('\0') || v.contains('\0') {

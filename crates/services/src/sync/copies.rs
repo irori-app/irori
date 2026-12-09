@@ -199,7 +199,7 @@ pub fn walk(root: &Path) -> Vec<LocalFile> {
     }
     let mut out = Vec::new();
     go(root, "", &mut out);
-    out.sort_by(|a, b| a.rel.cmp(&b.rel));
+    irori_core::util::sort_by(&mut out, |a, b| a.rel.cmp(&b.rel));
     out
 }
 
@@ -507,7 +507,7 @@ impl Backend {
                 _ => tracing::info!("cloud copies: skipping devices/{}", entry.name),
             }
         }
-        out.sort_by(|a, b| b.updated.cmp(&a.updated));
+        irori_core::util::sort_by(&mut out, |a, b| b.updated.cmp(&a.updated));
         Ok(out)
     }
 

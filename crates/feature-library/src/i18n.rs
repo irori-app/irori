@@ -7,85 +7,8 @@ use irori_core::StatusKind;
 use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::i18n::{Catalogs, t, t_args};
 
-/// One flat JSON catalog per interface language, English first.
-pub static CATALOGS: Catalogs = &[
-    (
-        "en",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.json.zst")),
-    ),
-    (
-        "cs",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.json.zst")),
-    ),
-    (
-        "de",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.json.zst")),
-    ),
-    (
-        "es",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.json.zst")),
-    ),
-    (
-        "fr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.json.zst")),
-    ),
-    (
-        "it",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.json.zst")),
-    ),
-    (
-        "nl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.json.zst")),
-    ),
-    (
-        "pl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.json.zst")),
-    ),
-    (
-        "pt",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.json.zst")),
-    ),
-    (
-        "pt_BR",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.json.zst")),
-    ),
-    (
-        "ro",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.json.zst")),
-    ),
-    (
-        "sv",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.json.zst")),
-    ),
-    (
-        "tr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.json.zst")),
-    ),
-    (
-        "ru",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.json.zst")),
-    ),
-    (
-        "uk",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.json.zst")),
-    ),
-    (
-        "ja",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.json.zst")),
-    ),
-    (
-        "ko",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.json.zst")),
-    ),
-    (
-        "zh_Hans",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.json.zst")),
-    ),
-    (
-        "zh_Hant",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.json.zst")),
-    ),
-];
+/// One key-split catalog per interface language, English first.
+pub static CATALOGS: Catalogs = irori_ui::include_locales!();
 
 /// Hand [`CATALOGS`] to the translation registry, once per process.
 pub(crate) fn register() {
@@ -186,7 +109,8 @@ mod tests {
     use super::CATALOGS;
 
     fn parse(code: &str, raw: &[u8]) -> HashMap<String, String> {
-        irori_ui::i18n::decode_catalog(raw)
+        CATALOGS
+            .decode_locale(raw)
             .unwrap_or_else(|e| panic!("{code}.json is invalid: {e}"))
     }
 
@@ -197,8 +121,8 @@ mod tests {
 
     #[test]
     fn every_catalog_parses() {
-        for (code, json) in CATALOGS {
-            let catalog = parse(code, json);
+        for &(code, raw) in CATALOGS.locales {
+            let catalog = parse(code, raw);
             assert!(!catalog.is_empty(), "{code}.json is empty");
             for (key, value) in &catalog {
                 assert!(
@@ -212,12 +136,12 @@ mod tests {
 
     #[test]
     fn every_language_matches_english() {
-        let en = parse("en", CATALOGS[0].1);
+        let en = CATALOGS.decode("en").expect("en catalog");
         for lang in LANGUAGES {
-            let Some((_, json)) = CATALOGS.iter().find(|(c, _)| *c == lang.code) else {
+            let Some(&(_, raw)) = CATALOGS.locales.iter().find(|(c, _)| *c == lang.code) else {
                 panic!("no library catalog for {}", lang.code);
             };
-            let catalog = parse(lang.code, json);
+            let catalog = parse(lang.code, raw);
             let extra: Vec<_> = catalog.keys().filter(|k| !en.contains_key(*k)).collect();
             assert!(extra.is_empty(), "{}: extra keys {extra:?}", lang.code);
             for (key, text) in &catalog {
@@ -229,7 +153,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(CATALOGS.len(), LANGUAGES.len());
+        assert_eq!(CATALOGS.locales.len(), LANGUAGES.len());
     }
 
     fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
@@ -245,7 +169,7 @@ mod tests {
 
     #[test]
     fn every_used_key_exists() {
-        let en = parse("en", CATALOGS[0].1);
+        let en = CATALOGS.decode("en").expect("en catalog");
         // Every `library.` literal: arguments of `t`/`t_args` and keys chosen
         // in a `match` before being translated.
         let re = regex::Regex::new(r#""(library\.[a-z0-9_.]+)""#).unwrap();

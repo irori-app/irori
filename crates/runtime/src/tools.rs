@@ -157,7 +157,7 @@ async fn fetch_tool_release(tool: DxTool, url: &str, check: CheckKind) -> Result
             )
         }),
         GuardedFetch::Updated(body) => {
-            let release: GhRelease = serde_json::from_str(&body)
+            let release: GhRelease = irori_core::json_store::from_str(&body)
                 .with_context(|| format!("unexpected answer for {} release", tool.label()))?;
             let entry = CachedToolRelease {
                 url: url.to_string(),
@@ -259,7 +259,7 @@ pub async fn tool_versions(tool: DxTool) -> Result<Vec<String>> {
         GuardedFetch::NotFound => bail!("no {} versions found on GitHub", tool.label()),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    let releases: Vec<GhRelease> = serde_json::from_str(&body)
+    let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
         .with_context(|| format!("could not list {} versions", tool.label()))?;
     let tags = installable_tags(&releases);
     CACHE.lock().insert(tool, tags.clone());
@@ -306,7 +306,7 @@ async fn chosen_source(tool: DxTool, tag: &str, ctx: &OpContext) -> Result<(Stri
         GuardedFetch::NotFound => bail!("could not find {} {tag}", tool.label()),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    let release: GhRelease = serde_json::from_str(&body)
+    let release: GhRelease = irori_core::json_store::from_str(&body)
         .with_context(|| format!("could not find {} {tag}", tool.label()))?;
     let asset = release.archive(tool)?;
     let version = strip_archive_ext(&asset.name).to_string();
@@ -371,7 +371,7 @@ async fn download_build(
         ctx.cancel.clone(),
         ctx.progress.clone(),
     );
-    let res = tokio::task::spawn_blocking(move || {
+    let res = irori_core::task::spawn_blocking(move || {
         download::extract_tar(&a, &s, strip, progress, &cancel)
     })
     .await
@@ -762,9 +762,11 @@ pub async fn ensure_winetricks(refresh: bool) -> Result<PathBuf> {
         Ok(script) if script.starts_with("#!") => {
             let bytes = script.into_bytes();
             let p = path.clone();
-            tokio::task::spawn_blocking(move || irori_core::json_store::write_bytes(&p, &bytes))
-                .await
-                .context("saving winetricks")??;
+            irori_core::task::spawn_blocking(move || {
+                irori_core::json_store::write_bytes(&p, &bytes)
+            })
+            .await
+            .context("saving winetricks")??;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt as _;

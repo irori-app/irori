@@ -33,8 +33,9 @@ pub struct LibrarySnapshot {
     /// Account ids owning each game, for stores with several signed-in
     /// accounts (see [`irori_core::Store::game_owners`]).
     pub owners: HashMap<GameId, Vec<String>>,
-    /// Folded search fields, built on the first search of this revision.
-    search: std::sync::OnceLock<SearchIndex>,
+    /// Folded search fields, built on the first search of this revision and
+    /// cleared on minimize, game launch, or tray hide.
+    search: parking_lot::RwLock<Option<Arc<SearchIndex>>>,
     /// Hidden games are behind a PIN not entered yet: nothing may show
     /// them (`crate::hidden_lock`).
     pub hidden_locked: bool,
@@ -105,8 +106,18 @@ impl LibrarySnapshot {
     }
 
     /// The search index of these games, built on first use.
-    pub fn search(&self) -> &SearchIndex {
-        self.search.get_or_init(|| SearchIndex::build(&self.games))
+    pub fn search(&self) -> Arc<SearchIndex> {
+        if let Some(index) = self.search.read().as_ref() {
+            return Arc::clone(index);
+        }
+        let built = Arc::new(SearchIndex::build(&self.games));
+        let mut guard = self.search.write();
+        Arc::clone(guard.get_or_insert(built))
+    }
+
+    /// Drop the cached search index; the next search rebuilds it on demand.
+    pub fn clear_search_index(&self) {
+        *self.search.write() = None;
     }
 
     /// Any game of the library, a copy an entry stands for too.
@@ -384,7 +395,7 @@ impl LibraryFilter {
                     continue;
                 }
             }
-            let score = match (&query, index) {
+            let score = match (&query, &index) {
                 (Some(q), Some(index)) => match index.score(ix, q, g) {
                     Some(s) => s,
                     None => continue,
@@ -395,7 +406,7 @@ impl LibraryFilter {
         }
 
         if query.is_some() {
-            out.sort_by(|a, b| {
+            irori_core::util::sort_by(&mut out, |a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| a.1.sort_title.cmp(&b.1.sort_title))
             });
@@ -511,9 +522,9 @@ fn known_first<K: Ord>(
         .map(|g| (key(&g), g))
         .partition(|(k, _)| k.is_some());
     if ascending {
-        known.sort_by(|a, b| a.0.cmp(&b.0));
+        irori_core::util::sort_by(&mut known, |a, b| a.0.cmp(&b.0));
     } else {
-        known.sort_by(|a, b| b.0.cmp(&a.0));
+        irori_core::util::sort_by(&mut known, |a, b| b.0.cmp(&a.0));
     }
     known.into_iter().chain(unknown).map(|(_, g)| g).collect()
 }
@@ -594,32 +605,34 @@ impl Backend {
             .map(|g| {
                 let key = g.id().key();
                 let override_entry = user.overrides.get(&key);
-                let mut owned: Option<GameInfo> = override_entry.map(|o| {
-                    let mut cloned = (*g).clone();
-                    if let Some(t) = &o.title
-                        && *t != cloned.title
-                    {
+                let mut owned: Option<GameInfo> = override_entry
+                    .filter(|o| o.would_change_display(g.as_ref()))
+                    .map(|o| {
+                        let mut cloned = (*g).clone();
+                        if let Some(t) = &o.title
+                            && *t != cloned.title
+                        {
+                            cloned
+                                .alt_titles
+                                .push(std::mem::replace(&mut cloned.title, t.clone()));
+                        }
+                        if let Some(c) = &o.art_cover {
+                            cloned.art_cover = Some(c.clone());
+                        }
+                        if let Some(s) = &o.art_square {
+                            cloned.art_square = Some(s.clone());
+                        }
+                        if let Some(w) = &o.art_wide {
+                            cloned.art_wide = Some(w.clone());
+                        }
+                        if let Some(b) = &o.art_background {
+                            cloned.art_background = Some(b.clone());
+                        }
+                        if let Some(l) = &o.art_logo {
+                            cloned.art_logo = Some(l.clone());
+                        }
                         cloned
-                            .alt_titles
-                            .push(std::mem::replace(&mut cloned.title, t.clone()));
-                    }
-                    if let Some(c) = &o.art_cover {
-                        cloned.art_cover = Some(c.clone());
-                    }
-                    if let Some(s) = &o.art_square {
-                        cloned.art_square = Some(s.clone());
-                    }
-                    if let Some(w) = &o.art_wide {
-                        cloned.art_wide = Some(w.clone());
-                    }
-                    if let Some(b) = &o.art_background {
-                        cloned.art_background = Some(b.clone());
-                    }
-                    if let Some(l) = &o.art_logo {
-                        cloned.art_logo = Some(l.clone());
-                    }
-                    cloned
-                });
+                    });
 
                 let current = owned.as_ref().unwrap_or(g.as_ref());
                 if self.facts.would_complete(&key, current) {
@@ -631,11 +644,14 @@ impl Backend {
                     self.store_facts
                         .complete(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                if has_field_rules {
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if has_field_rules && user.field_rules.would_apply(current) {
                     user.field_rules
                         .apply(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                if let Some(o) = override_entry {
+                if let Some(o) = override_entry
+                    && o.would_change_metadata(owned.as_ref().unwrap_or(g.as_ref()))
+                {
                     // After what was learned elsewhere: the user's details win.
                     o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
                 }
@@ -656,8 +672,10 @@ impl Backend {
                     );
                 }
                 if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
-                    owned.get_or_insert_with(|| (*g).clone()).game_modes =
-                        irori_core::game_mode::normalized(modes.clone());
+                    let normalized = irori_core::game_mode::normalized(modes.clone());
+                    if normalized != owned.as_ref().unwrap_or(g.as_ref()).game_modes {
+                        owned.get_or_insert_with(|| (*g).clone()).game_modes = normalized;
+                    }
                 }
                 if program_icons {
                     let current = owned.as_ref().unwrap_or(g.as_ref());
@@ -728,7 +746,7 @@ impl Backend {
         let mut grouped = crate::copies::group(games, &user, ui.group_copies, &store_priority);
         // Edits of a favourite, status or rating reach every copy.
         self.userdata.set_copy_groups(&grouped.groups);
-        grouped.entries.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut grouped.entries, |a, b| {
             a.sort_title
                 .cmp(&b.sort_title)
                 .then(a.runner().cmp(&b.runner()))

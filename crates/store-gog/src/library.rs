@@ -288,7 +288,7 @@ pub fn link_dlcs(entries: &mut [MappedRelease]) {
     }
     for e in entries.iter_mut() {
         if e.info.dlcs.len() > 1 {
-            e.info.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(&mut e.info.dlcs, |a, b| a.app_name.cmp(&b.app_name));
         }
     }
 }
@@ -312,7 +312,7 @@ fn keep_failed(
         tracing::warn!("keeping the last known GOG metadata of {id}");
         let kept = if old.dlcs.len() > 1 && !old.dlcs.is_sorted_by_key(|d| d.app_name.as_str()) {
             let mut canonical = (**old).clone();
-            canonical.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(&mut canonical.dlcs, |a, b| a.app_name.cmp(&b.app_name));
             Arc::new(canonical)
         } else {
             old.clone()
@@ -333,7 +333,7 @@ fn keep_failed(
         {
             let dlcs = &mut Arc::make_mut(new_base).dlcs;
             dlcs.push(dlc.clone());
-            dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(dlcs, |a, b| a.app_name.cmp(&b.app_name));
         }
     }
 }
@@ -399,7 +399,7 @@ async fn lookup_release(
     let file = gamesdb_cache_file(&cache_dir, &id);
     let cached: Option<CachedGamesDb> = {
         let f = file.clone();
-        tokio::task::spawn_blocking(move || json_store::read(&f).ok().flatten())
+        irori_core::task::spawn_blocking(move || json_store::read(&f).ok().flatten())
             .await
             .ok()
             .flatten()
@@ -427,7 +427,8 @@ async fn lookup_release(
                 if let Some(mut c) = cached {
                     c.fetched_at = now;
                     let mapped = gamesdb_to_game_info(&c.data);
-                    let _ = tokio::task::spawn_blocking(move || json_store::write(&file, &c)).await;
+                    let _ = irori_core::task::spawn_blocking(move || json_store::write(&file, &c))
+                        .await;
                     return mapped;
                 }
                 break;
@@ -440,7 +441,8 @@ async fn lookup_release(
                     fetched_at: now,
                     data: json,
                 };
-                let _ = tokio::task::spawn_blocking(move || json_store::write(&file, &c)).await;
+                let _ =
+                    irori_core::task::spawn_blocking(move || json_store::write(&file, &c)).await;
                 if mapped.is_some() {
                     return mapped;
                 }
@@ -567,7 +569,7 @@ impl GogStore {
         }
         link_dlcs(&mut entries);
 
-        let previous = self.state.read().catalogue.clone();
+        let previous = self.state.read().owned_catalogue_snapshot();
         let mut seen = HashSet::new();
         let mut catalogue: HashMap<String, Arc<GameInfo>> = HashMap::new();
         for e in entries {
@@ -609,10 +611,12 @@ impl GogStore {
         if changed {
             {
                 let mut st = self.state.write();
-                st.catalogue = catalogue;
+                let (view, synthetic) =
+                    super::compose_view(&catalogue, &HashSet::new(), &st.installed, &self.paths);
+                st.view = view;
+                st.synthetic_installed = synthetic;
                 st.catalogue_hash = new_hash;
             }
-            self.rebuild_view();
             self.bus.emit(Event::LibraryChanged(Runner::Gog));
         } else {
             self.state.write().catalogue_hash = new_hash;
@@ -664,9 +668,9 @@ impl GogStore {
 
     async fn save_catalogue(&self, catalogue: &HashMap<String, Arc<GameInfo>>) -> Result<()> {
         let mut list: Vec<Arc<GameInfo>> = catalogue.values().cloned().collect();
-        list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         let path = self.paths.library_cache();
-        tokio::task::spawn_blocking(move || json_store::write(&path, &list))
+        irori_core::task::spawn_blocking(move || json_store::write(&path, &list))
             .await
             .context("saving the GOG library")??;
         Ok(())
@@ -680,16 +684,19 @@ impl GogStore {
     ) {
         let catalogue = {
             let mut st = self.state.write();
-            let Some(entry) = st.catalogue.get(app_name) else {
+            if !st.is_owned_in_catalogue(app_name) {
+                return;
+            }
+            let Some(entry) = st.view.get(app_name) else {
                 return;
             };
             let mut info = (**entry).clone();
             f(&mut info);
-            st.catalogue.insert(app_name.to_string(), Arc::new(info));
-            st.catalogue_hash = catalogue_digest(&st.catalogue);
-            st.catalogue.clone()
+            st.view.insert(app_name.to_string(), Arc::new(info));
+            let snapshot = st.owned_catalogue_snapshot();
+            st.catalogue_hash = catalogue_digest(&snapshot);
+            snapshot
         };
-        self.rebuild_view();
         if let Err(e) = self.save_catalogue(&catalogue).await {
             tracing::warn!("{e:#}");
         }
@@ -715,7 +722,7 @@ pub(crate) fn catalogue_digest(catalogue: &HashMap<String, Arc<GameInfo>>) -> Op
     }
 
     let mut list: Vec<&GameInfo> = catalogue.values().map(Arc::as_ref).collect();
-    list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+    irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
     let mut writer = HashWriter(Sha256::new());
     serde_json::to_writer(&mut writer, &list).ok()?;
     Some(writer.0.finalize().into())

@@ -175,7 +175,7 @@ pub fn play(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest) -> Result<Trailer> {
 fn start(ffmpeg: Arc<Ffmpeg>, request: TrailerRequest, protocols: &'static str) -> Trailer {
     let (tx, rx) = mpsc::channel(QUEUE);
     let stop = CancellationToken::new();
-    tokio::spawn(run(ffmpeg, request, protocols, tx, stop.clone()));
+    irori_core::task::spawn(run(ffmpeg, request, protocols, tx, stop.clone()));
     Trailer {
         events: rx,
         stop: TrailerStop(stop),
@@ -241,7 +241,7 @@ async fn run_once(
     };
     // The last thing ffmpeg complained about, for the page to say.
     let stderr = child.stderr.take().map(|err| {
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             let mut last = String::new();
             let mut lines = BufReader::new(err).lines();
             while let Ok(Some(line)) = lines.next_line().await {

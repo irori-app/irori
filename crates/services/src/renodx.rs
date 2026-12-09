@@ -120,7 +120,7 @@ impl Backend {
         let detected_engine: Option<DetectedEngine> = if catalog.is_some() {
             if let Some(root) = game.install_path() {
                 let exe_for_probe = exe_path.clone();
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     renodx::detect_engine(&root, exe_for_probe.as_deref())
                 })
                 .await
@@ -197,7 +197,7 @@ impl Backend {
             }
             None => {
                 let (root, configured, compat) = (root.clone(), configured.clone(), compat.clone());
-                let (found, _, _) = tokio::task::spawn_blocking(move || {
+                let (found, _, _) = irori_core::task::spawn_blocking(move || {
                     irori_reshade::install::check(&root, configured.as_deref(), None, &compat)
                 })
                 .await??;

@@ -99,7 +99,7 @@ pub async fn install_frame_gen_layer(tool: FrameGenTool) -> Result<String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
 
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         install_from_tar_xz(tool, &archive_bytes, &home, &data_home)
     })
     .await
@@ -112,7 +112,7 @@ async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
     match tool {
         FrameGenTool::Afmf => {
             let body = fetch_release_body(AFMF_RELEASE_URL, "framegen:afmf-linux", "AFMF").await?;
-            let release: GhRelease = serde_json::from_str(&body)
+            let release: GhRelease = irori_core::json_store::from_str(&body)
                 .context("Invalid GitHub release JSON for afmf-linux")?;
             let asset = release
                 .assets
@@ -127,8 +127,8 @@ async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
         }
         FrameGenTool::LsfgVk => {
             let body = fetch_release_body(LSFG_RELEASES_URL, "framegen:lsfg-vk", "LSFG-VK").await?;
-            let releases: Vec<GhRelease> =
-                serde_json::from_str(&body).context("Invalid GitHub releases JSON for lsfg-vk")?;
+            let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+                .context("Invalid GitHub releases JSON for lsfg-vk")?;
             for release in releases {
                 if let Some(asset) = release
                     .assets

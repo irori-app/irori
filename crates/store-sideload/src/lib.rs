@@ -26,7 +26,7 @@ mod heroic;
 mod launch;
 pub mod scan;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -40,7 +40,7 @@ use irori_core::{
 };
 use parking_lot::{Mutex, RwLock};
 
-use app::{LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
+use app::{AppExtras, LIBRARY_VERSION, LibraryFile, StoredApp, generate_app_name};
 pub use app::{SideloadApp, SideloadPlatform};
 
 /// How long availability checks wait for a slow or unresponsive filesystem
@@ -81,10 +81,69 @@ fn library_file(config_dir: &Path) -> PathBuf {
 
 #[derive(Default)]
 struct State {
-    apps: Vec<StoredApp>,
+    /// Single in-memory representation of sideloaded games; [`StoredApp`] is
+    /// reconstructed on demand from `games` + `extras` instead of keeping two
+    /// copies of every title, description, genre list, and artwork path.
+    games: Vec<Arc<GameInfo>>,
+    extras: HashMap<String, AppExtras>,
     /// Apps whose program was not found.
     missing: HashSet<String>,
-    games: Vec<Arc<GameInfo>>,
+}
+
+impl State {
+    fn stored(&self, app_name: &str) -> Option<StoredApp> {
+        let game = self.games.iter().find(|g| g.app_name == app_name)?;
+        Some(StoredApp::from_game_info(game, self.extras.get(app_name)))
+    }
+
+    fn all_stored(&self) -> Vec<StoredApp> {
+        self.games
+            .iter()
+            .map(|g| StoredApp::from_game_info(g, self.extras.get(&g.app_name)))
+            .collect()
+    }
+
+    /// `(app_name, presence_path)` for every non-browser app without cloning
+    /// full [`StoredApp`] descriptions or artwork strings.
+    fn presence_entries(&self) -> Vec<(String, Option<PathBuf>)> {
+        self.games
+            .iter()
+            .filter_map(|g| {
+                let install = g.install.as_ref();
+                let platform = install
+                    .map(|i| i.platform)
+                    .or_else(|| g.platforms.first().copied());
+                if platform == Some(InstallPlatform::Browser) {
+                    return None;
+                }
+                let extras = self.extras.get(&g.app_name);
+                let install_folder = extras.and_then(|e| {
+                    if let Some(dir) = &e.install_folder {
+                        Some(dir.clone())
+                    } else if e.explicit_install_folder {
+                        install
+                            .map(|i| i.install_path.as_str())
+                            .filter(|s| !s.is_empty())
+                            .map(PathBuf::from)
+                    } else {
+                        None
+                    }
+                });
+                let exe = install
+                    .map(|i| i.executable.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from);
+                let path = if extras.is_some_and(|e| e.launch_link.is_some()) {
+                    install_folder
+                } else if extras.is_some_and(|e| e.command.is_some()) {
+                    exe.or(install_folder)
+                } else {
+                    exe
+                };
+                Some((g.app_name.clone(), path))
+            })
+            .collect()
+    }
 }
 
 /// The sideloaded-apps store. Owns `library.json` and the per-host browser
@@ -101,7 +160,7 @@ pub struct SideloadStore {
     /// The runtime `init` ran on, for the folder watcher's rechecks.
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// Folders holding the programs, and their watcher.
-    watcher: Mutex<Option<(BTreeSet<PathBuf>, notify::RecommendedWatcher)>>,
+    watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
 }
 
 impl SideloadStore {
@@ -140,7 +199,7 @@ impl SideloadStore {
             ensure_file(exe).await?;
         }
         let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().apps.clone();
+        let mut apps = self.state.read().all_stored();
         let app_name = loop {
             let id = generate_app_name();
             if !apps.iter().any(|a| a.app_name == id) {
@@ -160,7 +219,7 @@ impl SideloadStore {
     pub async fn edit_app(&self, app_name: &str, app: SideloadApp) -> Result<()> {
         let app = app.normalized()?;
         let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().apps.clone();
+        let mut apps = self.state.read().all_stored();
         let entry = apps
             .iter_mut()
             .find(|a| a.app_name == app_name)
@@ -192,7 +251,7 @@ impl SideloadStore {
                 let presence = entry.app.presence_path().map(Path::to_path_buf);
                 let root_check = root.clone();
                 let prefix_check = old_prefix.clone();
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     if root_check.is_dir() {
                         has_wine_prefix(&prefix_check)
                     } else {
@@ -220,7 +279,7 @@ impl SideloadStore {
     /// launcher's to remove and is always kept.
     pub async fn remove_app(&self, app_name: &str, delete_files: bool) -> Result<()> {
         let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().apps.clone();
+        let mut apps = self.state.read().all_stored();
         let index = apps
             .iter()
             .position(|a| a.app_name == app_name)
@@ -234,7 +293,7 @@ impl SideloadStore {
         let removed = apps.remove(index);
         self.commit(apps).await?;
         if let Some(dir) = to_delete {
-            tokio::task::spawn_blocking({
+            irori_core::task::spawn_blocking({
                 let dir = dir.clone();
                 move || std::fs::remove_dir_all(&dir)
             })
@@ -307,12 +366,7 @@ impl SideloadStore {
     }
 
     fn stored(&self, app_name: &str) -> Option<StoredApp> {
-        self.state
-            .read()
-            .apps
-            .iter()
-            .find(|a| a.app_name == app_name)
-            .cloned()
+        self.state.read().stored(app_name)
     }
 
     /// Persist `apps`, publish them and notify. Callers hold `write_lock`.
@@ -322,7 +376,7 @@ impl SideloadStore {
             apps,
         };
         let path = self.library_file.clone();
-        let file = tokio::task::spawn_blocking(move || {
+        let file = irori_core::task::spawn_blocking(move || {
             json_store::write(&path, &file)
                 .context("Could not save the list of apps added manually")
                 .map(|_| file)
@@ -341,30 +395,58 @@ impl SideloadStore {
     }
 
     fn show(&self, apps: Vec<StoredApp>, missing: HashSet<String>) {
-        let games = apps
-            .iter()
-            .map(|a| Arc::new(a.to_game_info(!missing.contains(&a.app_name))))
-            .collect();
+        let mut games = Vec::with_capacity(apps.len());
+        let mut extras = HashMap::new();
+        for stored in apps {
+            let present = !missing.contains(&stored.app_name);
+            let (game, extra) = stored.into_game_info_and_extras(present);
+            if let Some(extra) = extra {
+                extras.insert(game.app_name.clone(), extra);
+            }
+            games.push(Arc::new(game));
+        }
         *self.state.write() = State {
-            apps,
-            missing,
             games,
+            extras,
+            missing,
         };
     }
 
     /// Look for every program again; republish and announce when one came
     /// or went.
     async fn recheck(&self) {
-        let apps = self.state.read().apps.clone();
-        let missing = missing_programs(&apps).await;
+        let entries = self.state.read().presence_entries();
+        let missing = missing_paths(entries).await;
         if missing == self.state.read().missing {
             return;
         }
         let _write = self.write_lock.lock().await;
         // The list may have changed while looking; look at the current one.
-        let apps = self.state.read().apps.clone();
-        let missing = missing_programs(&apps).await;
-        self.show(apps, missing);
+        let entries = self.state.read().presence_entries();
+        let missing = missing_paths(entries).await;
+        {
+            let mut state = self.state.write();
+            let updated: Vec<Arc<GameInfo>> = state
+                .games
+                .iter()
+                .map(|g| {
+                    let is_browser = g
+                        .install
+                        .as_ref()
+                        .is_some_and(|i| i.platform == InstallPlatform::Browser);
+                    let want_installed = is_browser || !missing.contains(&g.app_name);
+                    if g.is_installed == want_installed {
+                        Arc::clone(g)
+                    } else {
+                        let mut cloned = (**g).clone();
+                        cloned.is_installed = want_installed;
+                        Arc::new(cloned)
+                    }
+                })
+                .collect();
+            state.games = updated;
+            state.missing = missing;
+        }
         self.watch();
         self.bus.emit(Event::LibraryChanged(Runner::Sideload));
     }
@@ -373,14 +455,13 @@ impl SideloadStore {
     /// gone, the nearest one still there) and recheck after changes
     /// settle. Re-armed when the folders change.
     fn watch(&self) {
-        use notify::{RecursiveMode, Watcher as _};
+        use irori_core::fs_watch::{self, RecursiveMode};
         let folders: BTreeSet<PathBuf> = self
             .state
             .read()
-            .apps
-            .iter()
-            .filter(|a| a.app.platform != SideloadPlatform::Browser)
-            .filter_map(|a| a.app.presence_path()?.parent().map(nearest_existing))
+            .presence_entries()
+            .into_iter()
+            .filter_map(|(_, p)| p?.parent().map(nearest_existing))
             .flatten()
             .collect();
         let mut slot = self.watcher.lock();
@@ -395,18 +476,17 @@ impl SideloadStore {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let mut watcher =
-            match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if event.is_ok_and(|e| !e.kind.is_access()) {
-                    let _ = tx.send(());
-                }
-            }) {
-                Ok(w) => w,
-                Err(e) => {
-                    tracing::warn!("watching added apps' folders: {e}");
-                    return;
-                }
-            };
+        let mut watcher = match fs_watch::subscribe(move |event| {
+            if !event.kind.is_access() {
+                let _ = tx.send(());
+            }
+        }) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!("watching added apps' folders: {e}");
+                return;
+            }
+        };
         for folder in &folders {
             if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
                 tracing::debug!("watching {}: {e}", folder.display());
@@ -433,8 +513,8 @@ impl SideloadStore {
     /// and reported instead of being silently replaced.
     async fn load(&self) -> Result<()> {
         let path = self.library_file.clone();
-        let loaded =
-            tokio::task::spawn_blocking(move || match json_store::read::<LibraryFile>(&path) {
+        let loaded = irori_core::task::spawn_blocking(move || {
+            match json_store::read::<LibraryFile>(&path) {
                 Ok(file) => Ok(file.unwrap_or_default()),
                 Err(e) => {
                     let backup = path.with_extension("json.corrupt");
@@ -445,8 +525,9 @@ impl SideloadStore {
                         backup.display()
                     )))
                 }
-            })
-            .await?;
+            }
+        })
+        .await?;
         match loaded {
             Ok(file) => {
                 self.publish(file.apps).await;
@@ -490,15 +571,22 @@ impl SideloadStore {
 /// Apps (other than web apps) whose program is not there, or did not answer
 /// in time. Checked side by side, so one hung drive costs one timeout.
 async fn missing_programs(apps: &[StoredApp]) -> HashSet<String> {
+    let entries: Vec<(String, Option<PathBuf>)> = apps
+        .iter()
+        .filter(|s| s.app.platform != SideloadPlatform::Browser)
+        .map(|s| {
+            (
+                s.app_name.clone(),
+                s.app.presence_path().map(Path::to_path_buf),
+            )
+        })
+        .collect();
+    missing_paths(entries).await
+}
+
+async fn missing_paths(entries: Vec<(String, Option<PathBuf>)>) -> HashSet<String> {
     let mut checks = tokio::task::JoinSet::new();
-    for stored in apps {
-        if stored.app.platform == SideloadPlatform::Browser {
-            continue;
-        }
-        let (name, exe) = (
-            stored.app_name.clone(),
-            stored.app.presence_path().map(Path::to_path_buf),
-        );
+    for (name, exe) in entries {
         checks.spawn(async move {
             let present = match exe {
                 Some(exe) => matches!(
@@ -696,7 +784,7 @@ impl Store for SideloadStore {
                 Some(exe) => exe,
                 None => {
                     let dir = path.to_path_buf();
-                    tokio::task::spawn_blocking(move || {
+                    irori_core::task::spawn_blocking(move || {
                         files::find_single_executable(&dir, platform)
                     })
                     .await?
@@ -736,7 +824,7 @@ impl Store for SideloadStore {
         .normalized()?;
 
         let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().apps.clone();
+        let mut apps = self.state.read().all_stored();
         match apps.iter_mut().find(|a| a.app_name == app_name) {
             Some(entry) => entry.app = app,
             None => apps.push(StoredApp {
@@ -756,7 +844,7 @@ impl Store for SideloadStore {
     /// keeps its relative location.
     async fn set_install_path(&self, app_name: &str, path: &Path) -> Result<()> {
         let _write = self.write_lock.lock().await;
-        let mut apps = self.state.read().apps.clone();
+        let mut apps = self.state.read().all_stored();
         let entry = apps
             .iter_mut()
             .find(|a| a.app_name == app_name)

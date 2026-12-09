@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use gpui_kit::{Image, ImageFormat, IntoElement, Styled as _, img, rems};
+use gpui_kit::{App, Image, ImageFormat, IntoElement, Styled as _, Window, img, rems};
 
 /// LSFG-VK golden pixel-art rubber duck logo.
 const SVG_LSFG: &[u8] =
@@ -52,24 +52,36 @@ fn cached(slot: &'static OnceLock<Arc<Image>>, svg: &'static [u8]) -> Arc<Image>
         .clone()
 }
 
+static LSFG_IMG: OnceLock<Arc<Image>> = OnceLock::new();
+static MAKO_IMG: OnceLock<Arc<Image>> = OnceLock::new();
+static AFMF_IMG: OnceLock<Arc<Image>> = OnceLock::new();
+static NVIDIA_IMG: OnceLock<Arc<Image>> = OnceLock::new();
+
 pub(super) fn lsfg_logo() -> Arc<Image> {
-    static IMG: OnceLock<Arc<Image>> = OnceLock::new();
-    cached(&IMG, SVG_LSFG)
+    cached(&LSFG_IMG, SVG_LSFG)
 }
 
 pub(super) fn mako_logo() -> Arc<Image> {
-    static IMG: OnceLock<Arc<Image>> = OnceLock::new();
-    cached(&IMG, SVG_MAKO)
+    cached(&MAKO_IMG, SVG_MAKO)
 }
 
 pub(super) fn afmf_logo() -> Arc<Image> {
-    static IMG: OnceLock<Arc<Image>> = OnceLock::new();
-    cached(&IMG, SVG_AFMF)
+    cached(&AFMF_IMG, SVG_AFMF)
 }
 
 pub(super) fn nvidia_logo() -> Arc<Image> {
-    static IMG: OnceLock<Arc<Image>> = OnceLock::new();
-    cached(&IMG, SVG_NVIDIA)
+    cached(&NVIDIA_IMG, SVG_NVIDIA)
+}
+
+/// Drop decoded frame-generation SVG logos from GPUI's global asset cache and
+/// window sprite atlas when leaving Settings so small static assets do not pin
+/// a polychrome GPU atlas page while inactive.
+pub(crate) fn drop_cached_logos(window: &mut Window, cx: &mut App) {
+    for slot in [&LSFG_IMG, &MAKO_IMG, &AFMF_IMG, &NVIDIA_IMG] {
+        if let Some(image) = slot.get() {
+            irori_ui::art::drop_image_asset(Arc::clone(image), Some(window), cx);
+        }
+    }
 }
 
 pub(super) fn logo_img(image: Arc<Image>) -> impl IntoElement {

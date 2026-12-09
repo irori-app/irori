@@ -415,7 +415,7 @@ impl Catalog {
         if mods.is_empty() {
             bail!("RenoDX's catalog offers no mods");
         }
-        mods.sort_by_cached_key(|m| (fold(&m.label()), m.id.clone()));
+        irori_core::util::sort_by_cached_key(&mut mods, |m| (fold(&m.label()), m.id.clone()));
         Ok(Self { mods })
     }
 
@@ -436,7 +436,7 @@ impl Catalog {
                         .is_some_and(|exe| m.exes.iter().any(|e| e.eq_ignore_ascii_case(exe)))
             })
             .collect();
-        found.sort_by_key(|m| m.status.as_deref() != Some("stable"));
+        irori_core::util::sort_by_key(&mut found, |m| m.status.as_deref() != Some("stable"));
         found
     }
 
@@ -460,7 +460,7 @@ impl Catalog {
             .iter()
             .filter(|m| mod_matches_engine(m, engine))
             .collect();
-        generic.sort_by_key(|m| m.status.as_deref() != Some("stable"));
+        irori_core::util::sort_by_key(&mut generic, |m| m.status.as_deref() != Some("stable"));
         if generic.is_empty() {
             (Vec::new(), None)
         } else {
@@ -581,7 +581,7 @@ pub async fn download(
     check_addon(&bytes, build.machine)?;
     let save = bytes.clone();
     if let Err(e) =
-        tokio::task::spawn_blocking(move || json_store::write_bytes(&path, &save)).await?
+        irori_core::task::spawn_blocking(move || json_store::write_bytes(&path, &save)).await?
     {
         tracing::warn!("caching {}: {e:#}", build.name);
     }
@@ -678,7 +678,7 @@ pub async fn install(
         AddonChoice::File(path) => {
             step(Step::Checking);
             let (name, bytes) =
-                tokio::task::spawn_blocking(move || read_local(&path, machine)).await??;
+                irori_core::task::spawn_blocking(move || read_local(&path, machine)).await??;
             (name, bytes, String::new(), None)
         }
     };
@@ -704,7 +704,7 @@ pub async fn install(
         optiscaler: None,
     };
     let journal = req.journal.clone();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         if let Some(other) = other_addon(&base.dir, &name) {
             bail!(ReshadeError::AddonTaken { name: other });
         }

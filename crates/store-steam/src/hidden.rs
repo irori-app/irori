@@ -122,7 +122,7 @@ pub(crate) fn hidden_apps(user_dir: &Path) -> Option<HashSet<String>> {
 
 /// The entries of a namespace file by key; `None` when it isn't one.
 pub(crate) fn parse_namespace(text: &str) -> Option<HashMap<String, Value>> {
-    let list: Vec<Value> = serde_json::from_str(text).ok()?;
+    let list: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
     Some(
         list.into_iter()
             .filter_map(|pair| {
@@ -147,7 +147,7 @@ pub(crate) fn collection_apps(entry: &Value) -> HashSet<String> {
     let Some(collection) = entry
         .get("value")
         .and_then(Value::as_str)
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|text| irori_core::json_store::from_str::<Value>(text).ok())
     else {
         return HashSet::new();
     };

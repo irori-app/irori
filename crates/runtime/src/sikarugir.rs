@@ -99,7 +99,7 @@ pub(crate) fn releases_from_release(release: GhRelease, engine_list: Option<&str
             u8::from(!v.starts_with("WS12WineSikarugir")),
         )
     };
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         key(&a.version)
             .cmp(&key(&b.version))
             .then_with(|| discovery::version_cmp(&b.version, &a.version))
@@ -144,7 +144,8 @@ pub(crate) async fn check_source(
         GuardedFetch::Unchanged => return Ok(None),
         GuardedFetch::NotFound => bail!("could not find {ty} releases"),
     };
-    let gh: GhRelease = serde_json::from_str(&body).context("parsing Sikarugir releases")?;
+    let gh: GhRelease =
+        irori_core::json_store::from_str(&body).context("parsing Sikarugir releases")?;
     match fp {
         Some(f) => state.feeds.insert(ty.into(), f),
         None => state.feeds.remove(ty),
@@ -220,7 +221,11 @@ pub(crate) async fn ensure_for_wine(wine: &WineInstallation, ctx: &OpContext) ->
         let own = dxmt::wine_root(&w).is_some_and(|r| r.join("lib").join(LIBINOTIFY).is_file());
         is_sikarugir(&w) && !own && cached_frameworks().is_none()
     };
-    if cfg!(target_os = "macos") && tokio::task::spawn_blocking(check).await.unwrap_or(false) {
+    if cfg!(target_os = "macos")
+        && irori_core::task::spawn_blocking(check)
+            .await
+            .unwrap_or(false)
+    {
         ensure_template_frameworks(ctx).await?;
     }
     Ok(())
@@ -375,7 +380,7 @@ pub async fn prepare_macos_runtime_dir(dir: &Path) {
             .collect()
     }
     let dir = dir.to_path_buf();
-    let _ = tokio::task::spawn_blocking(move || {
+    let _ = irori_core::task::spawn_blocking(move || {
         let _ = Command::new("/usr/bin/xattr")
             .args(["-dr", "com.apple.quarantine"])
             .arg(&dir)

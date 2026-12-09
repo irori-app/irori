@@ -103,7 +103,7 @@ impl BigPictureView {
             }
         }
         // Covers further round are drawn first, so nearer ones overlap them.
-        covers.sort_by_key(|(distance, _)| std::cmp::Reverse(*distance));
+        irori_core::util::sort_by_key(&mut covers, |(distance, _)| std::cmp::Reverse(*distance));
         let shelf_id = self
             .rows
             .get(row_ix)

@@ -145,7 +145,7 @@ pub(super) fn system_choices(auto_system: Option<&'static System>) -> Vec<Folder
         title: auto_title,
     });
     let mut all_sys: Vec<&'static System> = systems::all().iter().collect();
-    all_sys.sort_by_key(|s| s.name.to_lowercase());
+    irori_core::util::sort_by_key(&mut all_sys, |s| s.name.to_lowercase());
     for sys in all_sys {
         items.push(FolderSystemChoice {
             value: SharedString::from(sys.id.clone()),

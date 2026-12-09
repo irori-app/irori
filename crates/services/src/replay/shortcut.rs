@@ -171,7 +171,8 @@ impl Backend {
             }
             let (tx, rx) = tokio::sync::oneshot::channel();
             let b = self.clone();
-            let task = self.spawn(async move { b.silent_shortcut_session(tx).await });
+            let task =
+                self.spawn_erased(Box::pin(async move { b.silent_shortcut_session(tx).await }));
             *slot = Some(ActiveListener {
                 task,
                 interactive: false,
@@ -202,7 +203,7 @@ impl Backend {
             }
             let (tx, rx) = tokio::sync::oneshot::channel();
             let b = self.clone();
-            let task = self.spawn(async move { b.shortcut_session(tx).await });
+            let task = self.spawn_erased(Box::pin(async move { b.shortcut_session(tx).await }));
             *slot = Some(ActiveListener {
                 task,
                 interactive: true,

@@ -405,7 +405,7 @@ pub async fn prepare_bottle_account_for_launch(
     let prefix = config.expanded_prefix_path();
     let target_id = target_steamid.to_string();
     let lookup_prefix = prefix.clone();
-    let (users, raw_state, current_reg_user) = tokio::task::spawn_blocking(move || {
+    let (users, raw_state, current_reg_user) = irori_core::task::spawn_blocking(move || {
         let steam_dir = steam_dir_in_bottle(&lookup_prefix);
         let users = steam_dir
             .as_deref()
@@ -483,7 +483,7 @@ pub async fn prepare_bottle_account_for_launch(
     let now = irori_core::util::unix_now();
     let target_id = target_user.steamid.clone();
     let mut changed =
-        tokio::task::spawn_blocking(move || switch_bottle_account(&prefix, &target_id, now))
+        irori_core::task::spawn_blocking(move || switch_bottle_account(&prefix, &target_id, now))
             .await??;
 
     // Also sync `AutoLoginUser` through live `reg.exe` when a runtime resolves,

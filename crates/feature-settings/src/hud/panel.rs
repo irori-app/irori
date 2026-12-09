@@ -1037,6 +1037,11 @@ impl HudPanel {
         }
     }
 
+    /// Whether a live HUD preview test is active.
+    pub(crate) fn has_active_work(&self, cx: &gpui_kit::App) -> bool {
+        self.preview.read(cx).has_active_work()
+    }
+
     pub(super) fn on_color_popover_change(
         &mut self,
         slot: ColorSlot,

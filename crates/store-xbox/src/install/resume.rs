@@ -263,7 +263,7 @@ async fn streaming_resume_repairs_old_encrypted_tail_with_actual_range_download(
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let body = ciphertext.clone();
-        let server = tokio::spawn(async move {
+        let server = irori_core::task::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = vec![];
             while !request.ends_with(b"\r\n\r\n") {
@@ -356,7 +356,7 @@ impl Journal {
             .iter()
             .map(|(name, f)| (name, f.offset, f.length, f.keep_encrypted, &f.data_hashs))
             .collect();
-        layout.sort_by(|a, b| a.0.cmp(b.0));
+        irori_core::util::sort_by(&mut layout, |a, b| a.0.cmp(b.0));
         let mut digest = irori_msixvc::streaming::ResumeDigest::default();
         {
             let mut writer = std::io::BufWriter::with_capacity(64 * 1024, &mut digest);

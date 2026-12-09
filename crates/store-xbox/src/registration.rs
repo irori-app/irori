@@ -166,7 +166,7 @@ pub async fn register_package(
     let timeout_task = {
         let run_cancel = run_cancel.clone();
         let timed_out = timed_out.clone();
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             tokio::time::sleep(TIMEOUT).await;
             timed_out.store(true, Ordering::SeqCst);
             run_cancel.cancel();

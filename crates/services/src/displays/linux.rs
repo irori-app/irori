@@ -13,7 +13,7 @@ use super::{Display, DisplayReport, merge, parse};
 const TOOL_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) async fn probe() -> DisplayReport {
-    let kernel = tokio::task::spawn_blocking(|| connectors(Path::new("/sys/class/drm")))
+    let kernel = irori_core::task::spawn_blocking(|| connectors(Path::new("/sys/class/drm")))
         .await
         .unwrap_or_default();
     let (source, tool, kernel_names) = match compositor().await {
@@ -120,7 +120,7 @@ pub(super) fn connectors(drm: &Path) -> Vec<Display> {
             ))
         })
         .collect();
-    found.sort_by(|a, b| a.0.cmp(&b.0));
+    irori_core::util::sort_by(&mut found, |a, b| a.0.cmp(&b.0));
     found.into_iter().map(|(_, d)| d).collect()
 }
 

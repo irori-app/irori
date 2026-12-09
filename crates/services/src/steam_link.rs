@@ -784,7 +784,7 @@ impl Backend {
         let path = details_file(app, language);
         let read = path.clone();
         let cached: Option<SteamPage> =
-            tokio::task::spawn_blocking(move || json_store::read(&read).ok().flatten())
+            irori_core::task::spawn_blocking(move || json_store::read(&read).ok().flatten())
                 .await
                 .ok()
                 .flatten();
@@ -822,7 +822,8 @@ impl Backend {
             fetched: now,
             ..Default::default()
         });
-        let written = tokio::task::spawn_blocking(move || json_store::write(&path, &stored)).await;
+        let written =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &stored)).await;
         if let Ok(Err(e)) | Err(e) = written.map_err(anyhow::Error::from) {
             tracing::warn!("caching Steam details: {e:#}");
         }

@@ -34,7 +34,7 @@ pub(super) fn rank_games_scored(
         .filter_map(|(ix, g)| index.score(ix, &query, g).map(|s| (s, ix)))
         .collect();
     // Stable, so the library's order decides between equal scores.
-    found.sort_by_key(|&(score, _)| std::cmp::Reverse(score));
+    irori_core::util::sort_by_key(&mut found, |&(score, _)| std::cmp::Reverse(score));
     found
         .into_iter()
         .take(cap)

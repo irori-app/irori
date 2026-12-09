@@ -368,7 +368,7 @@ pub fn open(feedback: Feedback, window: &mut Window, cx: &mut App) -> Task<()> {
     }
     let task = irori_ui::run(cx, async move {
         let info = sysinfo::get(false).await;
-        let install = tokio::task::spawn_blocking(InstallKind::detect)
+        let install = irori_core::task::spawn_blocking(InstallKind::detect)
             .await
             .unwrap_or(InstallKind::Manual);
         anyhow::Ok(report_url(&ReportFacts::new(&info, &install)))

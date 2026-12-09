@@ -22,18 +22,24 @@
 //! Views that draw art in its own shape ask for its [`aspect`]: the header
 //! of a thumbnail already made is read once, off the UI thread.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Image, ImageCache,
-    ImageCacheError, ImageCacheItem, RenderImage, Resource, SharedString, Window, hash,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Image, SharedString, Window,
 };
 use irori_core::Paths;
 use tokio::sync::Semaphore;
+
+mod cache;
+use cache::BurstGuard;
+pub use cache::{
+    DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
+    LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
+};
 
 use crate::state::backend;
 
@@ -367,14 +373,12 @@ impl ArtStore {
         let url = key.url.to_string();
         let width = key.width;
         let job = b.spawn(async move { produce(&url, width, keep_alpha, thumb, permits).await });
+        let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.pending.remove(&key);
                 let flush_now = store.pending.is_empty();
-                if flush_now {
-                    release_freed_memory(cx);
-                }
                 let stood_in = store.stood_in.remove(&key);
                 match result {
                     Ok(path) => {
@@ -391,6 +395,7 @@ impl ArtStore {
                     }
                 }
                 store.notify_batched(flush_now, cx);
+                burst.finish(cx);
             });
         })
         .detach();
@@ -532,19 +537,18 @@ impl ArtStore {
         let source = key.url.to_string();
         let job = backend(cx)
             .spawn(async move { produce_ambient(&source, blur, image, rgb, permits).await });
+        let burst = BurstGuard::enter();
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
                 store.ambient_pending.remove(&key);
                 let flush_now = store.ambient_pending.is_empty();
-                if flush_now && store.pending.is_empty() {
-                    release_freed_memory(cx);
-                }
                 let ambient = result
                     .inspect_err(|e| tracing::debug!("ambient art {}: {e:#}", key.url))
                     .ok();
                 store.ambient.insert(key, ambient);
                 store.notify_batched(flush_now, cx);
+                burst.finish(cx);
             });
         })
         .detach();
@@ -648,12 +652,6 @@ fn aspect_of(width: u32, height: u32) -> Option<f32> {
     (width > 0 && height > 0).then(|| height as f32 / width as f32)
 }
 
-/// Hand memory freed by a batch of decodes back to the system. Runs off the UI
-/// thread so allocator collection and glibc trimming stay off the render path.
-fn release_freed_memory(cx: &App) {
-    backend(cx).spawn_blocking(irori_core::util::release_freed_memory);
-}
-
 /// The original of `url` on disk, downloading it on first use. A local
 /// clip's original is its poster frame, so clips show like pictures
 /// wherever a screenshot would (missing while the computer has no ffmpeg).
@@ -684,9 +682,28 @@ async fn original(url: &str, downloads: &Arc<Semaphore>) -> Result<PathBuf> {
     Ok(orig)
 }
 
-/// Download (or read) the original and write a resized thumbnail, bypassing
-/// full pixel decode/re-encode when the source already matches the target
-/// format and fits within `width`.
+/// Return the smallest already-cached thumbnail in `thumbs_dir` wider than
+/// `width` with matching alpha format (e.g. `1280.jpg` when producing `960.jpg`),
+/// so downscaling avoids decoding a multi-megabyte full-resolution original.
+fn larger_cached_thumb(
+    thumbs_dir: &Path,
+    key_digest: &str,
+    width: u32,
+    keep_alpha: bool,
+) -> Option<PathBuf> {
+    let ext = if keep_alpha { "png" } else { "jpg" };
+    BUCKETS
+        .iter()
+        .copied()
+        .filter(|&b| b > width)
+        .map(|b| thumbs_dir.join(format!("{key_digest}-{b}.{ext}")))
+        .find(|p| p.is_file())
+}
+
+/// Download (or read) the original and write a resized thumbnail, preferring
+/// to downsample from an already-cached larger thumbnail when present and
+/// bypassing full pixel decode/re-encode when the source already matches the
+/// target format and fits within `width`.
 async fn produce(
     url: &str,
     width: u32,
@@ -694,10 +711,30 @@ async fn produce(
     thumb: PathBuf,
     downloads: Arc<Semaphore>,
 ) -> Result<PathBuf> {
+    let key_digest = digest(url);
+    if let Some(thumbs_dir) = thumb.parent().map(Path::to_path_buf) {
+        let bigger = irori_core::task::spawn_blocking(move || {
+            larger_cached_thumb(&thumbs_dir, &key_digest, width, keep_alpha)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(bigger_src) = bigger {
+            let _decode = DECODES.clone().acquire_owned().await?;
+            let out = thumb.clone();
+            let resized = irori_core::task::spawn_blocking(move || {
+                resize(&bigger_src, width, keep_alpha, &out).map(|_| out)
+            })
+            .await?;
+            if let Ok(done) = resized {
+                return Ok(done);
+            }
+        }
+    }
     let source = original(url, &downloads).await?;
     let passthrough_src = source.clone();
     let passthrough_out = thumb.clone();
-    let reused = tokio::task::spawn_blocking(move || {
+    let reused = irori_core::task::spawn_blocking(move || {
         try_passthrough(&passthrough_src, width, keep_alpha, &passthrough_out)
     })
     .await??;
@@ -705,8 +742,10 @@ async fn produce(
         return Ok(thumb);
     }
     let _decode = DECODES.clone().acquire_owned().await?;
-    tokio::task::spawn_blocking(move || resize(&source, width, keep_alpha, &thumb).map(|_| thumb))
-        .await?
+    irori_core::task::spawn_blocking(move || {
+        resize(&source, width, keep_alpha, &thumb).map(|_| thumb)
+    })
+    .await?
 }
 
 /// Download (or read) the original and write its blurred backdrop and colour.
@@ -719,7 +758,7 @@ async fn produce_ambient(
 ) -> Result<Ambient> {
     let source = original(url, &downloads).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
-    tokio::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
+    irori_core::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
 }
 
 /// Fast path for thumbnails that already match the target format and width:
@@ -920,97 +959,6 @@ pub fn drop_image_asset_in(image: Arc<Image>, window: AnyWindowHandle, cx: &mut 
         drop_image_asset(image.clone(), Some(window), cx);
     });
     image.remove_asset(cx);
-}
-
-/// Image cache that keeps at most `capacity` decoded images, evicting the
-/// least recently used. Attach with `div().image_cache(cache.clone())`.
-pub struct LruImageCache {
-    items: HashMap<u64, ImageCacheItem>,
-    order: VecDeque<u64>,
-    capacity: usize,
-}
-
-impl LruImageCache {
-    pub fn new(capacity: usize, cx: &mut App) -> Entity<Self> {
-        let entity = cx.new(|_| Self {
-            items: HashMap::new(),
-            order: VecDeque::new(),
-            capacity: capacity.max(2),
-        });
-        cx.observe_release(&entity, |cache, cx| {
-            for (_, item) in cache.items.drain() {
-                if let Some(Ok(image)) = item.get() {
-                    cx.drop_image(image, None);
-                }
-            }
-        })
-        .detach();
-        entity
-    }
-
-    /// Keep at most `capacity` decoded images from now on, dropping the least
-    /// recently used ones that no longer fit. Pass `Some(window)` when called
-    /// inside a window update so evicted textures leave the current window's
-    /// sprite atlas too.
-    pub fn set_capacity(&mut self, capacity: usize, mut window: Option<&mut Window>, cx: &mut App) {
-        self.capacity = capacity.max(2);
-        while self.items.len() > self.capacity {
-            let Some(old) = self.order.pop_front() else {
-                break;
-            };
-            if let Some(item) = self.items.remove(&old)
-                && let Some(Ok(image)) = item.get()
-            {
-                cx.drop_image(image, window.as_deref_mut());
-            }
-        }
-    }
-
-    /// Drop every cached image from memory and GPU sprite atlases.
-    pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
-        self.order.clear();
-        for (_, item) in self.items.drain() {
-            if let Some(Ok(image)) = item.get() {
-                cx.drop_image(image, window.as_deref_mut());
-            }
-        }
-    }
-
-    fn touch(&mut self, key: u64) {
-        if let Some(pos) = self.order.iter().rposition(|k| *k == key) {
-            if pos + 1 == self.order.len() {
-                return;
-            }
-            self.order.remove(pos);
-        }
-        self.order.push_back(key);
-    }
-}
-
-impl ImageCache for LruImageCache {
-    fn load(
-        &mut self,
-        resource: &Resource,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
-        let key = hash(resource);
-        if !self.items.contains_key(&key) {
-            while self.items.len() >= self.capacity {
-                let Some(old) = self.order.pop_front() else {
-                    break;
-                };
-                if let Some(item) = self.items.remove(&old)
-                    && let Some(Ok(image)) = item.get()
-                {
-                    cx.drop_image(image, Some(window));
-                }
-            }
-            self.items.insert(key, ImageCacheItem::new(resource, cx));
-        }
-        self.touch(key);
-        self.items.get(&key).and_then(|item| item.use_image(window))
-    }
 }
 
 #[cfg(test)]

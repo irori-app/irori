@@ -76,6 +76,11 @@ pub struct SyncPanel {
 impl EventEmitter<SyncPanelEvent> for SyncPanel {}
 
 impl SyncPanel {
+    /// Whether any cloud sync, scan, restore, or size-measurement task is running.
+    pub(crate) fn has_active_work(&self) -> bool {
+        self.busy || self.sending || self.finding || self.bringing.is_some() || self.measuring
+    }
+
     pub fn new(
         ludusavi: Entity<LudusaviPanel>,
         window: &mut Window,

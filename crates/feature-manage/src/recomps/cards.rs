@@ -47,7 +47,8 @@ fn render_art_or_monogram(
     cx: &mut App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    match art_url.and_then(|url| art_img(url, physical_width(target_w, window), false, cx)) {
+    match art_url.and_then(|url| art_img(url, physical_width(target_w, window).min(480), false, cx))
+    {
         Some(img) => img
             .size_full()
             .object_fit(ObjectFit::Cover)

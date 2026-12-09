@@ -92,7 +92,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   crate entrypoint (`crates/*/src/{lib,main}.rs`, enforced by `check_agent_docs.py`) and in complex
   domain/protocol modules; omit redundant comments that repeat names/types or narrate git history.
 - Prefer `std` and existing workspace deps (`cargo deny check`); sync
-  `crates/{comet,gpui-pre-windows,gpui-pre-linux,gilrs,gilrs-core}` with `PATCHES.md`/`README.md` and
+  `crates/{comet,gpui-pre-windows,gpui-pre-linux,gpui-pre-wgpu,gilrs,gilrs-core}` with `PATCHES.md`/`README.md` and
   `THIRD-PARTY-NOTICES.md`; update `SECURITY.md` when adding hosts, sockets, paths, or helpers.
 
 ## Runtime Efficiency and Low Hardware Footprint

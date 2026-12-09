@@ -170,7 +170,7 @@ async fn check(context: &SimpleContext, request: Request) -> Result<String, Chec
     let client = context.client.clone();
     // Reuse upstream download authentication, but contain its panic-based errors
     // in a task so a failed Xbox request cannot terminate this service.
-    let xsts_task = tokio::spawn(async move {
+    let xsts_task = irori_core::task::spawn(async move {
         irori_msstore_api::api::xbox::run(&client, device, user, "http://update.xboxlive.com").await
     });
     let _cancel_xsts = AbortOnDrop(xsts_task.abort_handle());

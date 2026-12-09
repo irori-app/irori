@@ -640,7 +640,7 @@ fn curate_gmg_deals(
             deal.deal_rating = Some(entry.score);
         }
     }
-    deals.sort_by(|a, b| match (a.deal_rating, b.deal_rating) {
+    irori_core::util::sort_by(deals, |a, b| match (a.deal_rating, b.deal_rating) {
         (Some(sa), Some(sb)) => sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,
@@ -651,7 +651,7 @@ fn curate_gmg_deals(
 }
 
 fn rank_humble_featured(deals: &mut [CatalogProduct]) {
-    deals.sort_by(|a, b| {
+    irori_core::util::sort_by(deals, |a, b| {
         featured_fallback_score(b)
             .partial_cmp(&featured_fallback_score(a))
             .unwrap_or(std::cmp::Ordering::Equal)

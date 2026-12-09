@@ -19,6 +19,7 @@ mod export;
 mod external_launch;
 mod headless;
 mod helpers;
+mod icons;
 mod import;
 mod instance;
 mod launcher_sync;
@@ -172,7 +173,7 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::unbounded::<ShellCommand>();
     {
         let tx = tx.clone();
-        instance::serve(listener, move |args, waiter| {
+        instance::serve(listener, backend.runtime().handle(), move |args, waiter| {
             let command = match waiter {
                 Some(waiter) => ShellCommand::Wait(args, Arc::new(waiter)),
                 None => ShellCommand::Args(args),
@@ -181,7 +182,7 @@ fn main() -> Result<()> {
         })?;
     }
 
-    let application = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    let application = gpui_kit::application().with_assets(icons::IroriAssets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
         let _ = url_tx.unbounded_send(ShellCommand::Args(urls));
@@ -198,6 +199,9 @@ fn main() -> Result<()> {
         irori_ui::i18n::register(strings::CATALOGS);
         irori_ui::hooks::install(stores::hooks(), cx);
         irori_ui::art_picker::install(irori_library::open_art_picker_dialog, cx);
+        irori_ui::art::set_burst_drain_hook(|cx| {
+            cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "art_burst_done"));
+        });
         irori_bigpicture::init(cx);
         irori_library::init(cx);
         irori_manage::init(cx);
@@ -298,7 +302,7 @@ fn main() -> Result<()> {
         // Performance HUD settings shows real GPU/CPU names on the first frame.
         #[cfg(target_os = "linux")]
         backend.spawn(async {
-            let _ = tokio::task::spawn_blocking(
+            let _ = irori_core::task::spawn_blocking(
                 irori_runtime::hud::hardware_linux::detect_linux_hud_env,
             )
             .await;

@@ -100,7 +100,7 @@ pub async fn install_from(
         Ok(got) if download::checksum_matches(expected_sha256, &got.digest) => {
             let (archive_path, target_path, dest_dir) =
                 (archive.clone(), program.clone(), dest.to_path_buf());
-            tokio::task::spawn_blocking(move || -> Result<()> {
+            irori_core::task::spawn_blocking(move || -> Result<()> {
                 extract_program(&archive_path, &target_path)?;
                 write_version_marker(&dest_dir, &version_owned)
             })

@@ -326,7 +326,7 @@ impl GogStore {
             None
         };
         let install = rec.path();
-        let resolved = tokio::task::spawn_blocking(move || {
+        let resolved = irori_core::task::spawn_blocking(move || {
             let dirs = prefix.as_deref().map(PrefixDirs::of);
             locs.into_iter()
                 .filter_map(|l| {

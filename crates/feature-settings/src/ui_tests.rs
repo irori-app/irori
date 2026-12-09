@@ -73,7 +73,10 @@ fn typing_in_search_filters_fields_across_sections(cx: &mut TestAppContext) {
         assert_eq!(v.app_form().read(cx).visible_count(), 0);
         // Fsync lives in the game defaults form, not the current section.
         assert_eq!(
-            v.defaults_form().read(cx).visible_count(),
+            v.defaults_form()
+                .expect("defaults form initialized on search")
+                .read(cx)
+                .visible_count(),
             usize::from(cfg!(target_os = "linux"))
         );
     });
@@ -748,6 +751,7 @@ fn settings_subtabs_switch_and_draw(cx: &mut TestAppContext) {
                 !view
                     .read(cx)
                     .defaults_form()
+                    .expect("defaults form initialized")
                     .read(cx)
                     .visible_paths()
                     .is_empty(),
@@ -1315,7 +1319,12 @@ fn performance_optiscaler_and_replay_subtabs_render_cleanly(cx: &mut TestAppCont
         assert!(vcx.debug_bounds("game-defaults-related").is_some());
     }
     vcx.read(|cx| {
-        let paths = d_view.read(cx).defaults_form().read(cx).visible_paths();
+        let paths = d_view
+            .read(cx)
+            .defaults_form()
+            .expect("defaults form initialized")
+            .read(cx)
+            .visible_paths();
         assert!(!paths.contains(&"panel.optiscaler"));
     });
 }
@@ -1350,7 +1359,12 @@ fn game_defaults_redesign_layout_and_saves_consolidation(cx: &mut TestAppContext
         })
         .unwrap();
         vcx.read(|cx| {
-            let paths = view.read(cx).defaults_form().read(cx).visible_paths();
+            let paths = view
+                .read(cx)
+                .defaults_form()
+                .expect("defaults form initialized")
+                .read(cx)
+                .visible_paths();
             assert_eq!(paths.first().copied(), Some("iroriReplay.enabled"));
             assert_eq!(paths.get(1).copied(), Some("panel.replay"));
         });
@@ -3174,4 +3188,36 @@ fn github_api_token_field_renders_and_deep_links_on_advanced_compat(cx: &mut Tes
     assert!(vcx.debug_bounds("field-githubApiToken").is_some());
     assert!(vcx.debug_bounds("github-token-test").is_some());
     assert!(vcx.debug_bounds("github-token-generate").is_some());
+}
+
+#[gpui_kit::test]
+fn settings_view_lazy_panels_memory_round_trip_and_active_work_guard(cx: &mut TestAppContext) {
+    let (handle, view) = open(cx, |window, cx| {
+        SettingsView::new("general".into(), window, cx)
+    });
+
+    // Opening General must NOT eagerly instantiate unused heavy sub-panels.
+    cx.update(|cx| {
+        let v = view.read(cx);
+        assert!(v.defaults_form().is_none());
+        assert!(v.storage_panel().is_none());
+        assert!(!v.has_active_work(cx));
+    });
+
+    // Switch to Advanced > compat, snapshot memory, and rebuild with memory.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| v.set_section("advanced/compat", window, cx));
+    })
+    .unwrap();
+    let mem = cx.update(|cx| view.read(cx).snapshot_memory());
+
+    let (_handle2, restored) = open(cx, move |window, cx| {
+        SettingsView::new_with_memory("advanced".into(), Some(mem), window, cx)
+    });
+    cx.update(|cx| {
+        let v = restored.read(cx);
+        assert_eq!(v.section(), SettingsSection::Advanced);
+        assert_eq!(v.advanced_tab_for_test(), "compat");
+        assert!(v.defaults_form().is_none());
+    });
 }

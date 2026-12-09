@@ -292,7 +292,7 @@ async fn mangohud_env(
     let hidden = settings.mangohud_hidden || !shown;
     let (id, mut moved, host) = (id.clone(), vars.clone(), host.clone());
     // A small file read and written: off the async workers all the same.
-    let done = tokio::task::spawn_blocking(move || {
+    let done = irori_core::task::spawn_blocking(move || {
         mangohud::prepare(&id, &mut moved, &host, hidden, ours.map(|l| l.fps), limits);
         moved
     })
@@ -401,7 +401,7 @@ pub async fn prepare_hud_plan_for_paths(
         && matches!(resolved, irori_core::ResolvedHud::MangoHudProfile(_))
     {
         let linux_env =
-            tokio::task::spawn_blocking(hud::hardware_linux::detect_linux_hud_env_effective)
+            irori_core::task::spawn_blocking(hud::hardware_linux::detect_linux_hud_env_effective)
                 .await
                 .unwrap_or_else(|_| hud::hardware_linux::detect_linux_hud_env_effective());
         mangohud_bin_path = linux_env.mangohud_bin_path;
@@ -538,7 +538,7 @@ async fn graphics_env(app: &AppSettings, settings: &GameSettings, host: &HostEnv
         return env::EnvMap::new();
     }
     let (app, settings, host) = (app.clone(), settings.clone(), host.clone());
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         let found = graphics::HostGraphics::probe_for(&app, &settings, &host);
         graphics::graphics_env(&settings, &found)
     })
@@ -740,7 +740,7 @@ async fn gather_facts(
                 &p.file_name().unwrap_or_default().to_string_lossy(),
             )
         }) {
-            let fuse = tokio::task::spawn_blocking(without_wine::fuse_usable)
+            let fuse = irori_core::task::spawn_blocking(without_wine::fuse_usable)
                 .await
                 .unwrap_or(false);
             without_wine::appimage_env(program.as_deref(), fuse)
@@ -782,7 +782,7 @@ async fn gather_facts(
             let wc = preview_wine_context(app, settings, target.game).await?;
             let (dxmt, metalfx) = if cfg!(target_os = "macos") {
                 let (w, s) = (wc.wine.clone(), settings.clone());
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     let dx = dxmt::planned_in(&dxmt::dxmt_dir(), &w, &s);
                     let fx = metalfx::planned_with_dxmt(&w, dx.dll_dir.as_deref(), s.metal_fx_dlss);
                     (dx, fx)
@@ -807,7 +807,7 @@ async fn gather_facts(
         && let Some(root) = target.game.install_path()
     {
         let exe = without_wine::launch_program(&effective, target.game);
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             proxy_dlls::detect_local_proxy_dlls(&root, exe.as_deref(), &[])
         })
         .await
@@ -1314,7 +1314,7 @@ pub async fn preview_launch(
         let limits = facts.limit.is_none() || ours.is_some();
         let hidden = effective.mangohud_hidden || !facts.mango.shown;
         let (id, seen, host) = (target.id.clone(), vars.clone(), facts.host.clone());
-        let planned = tokio::task::spawn_blocking(move || {
+        let planned = irori_core::task::spawn_blocking(move || {
             mangohud::plan(&id, &seen, &host, hidden, ours.map(|l| l.fps), limits)
         })
         .await?;
@@ -1802,7 +1802,9 @@ pub fn prefixes_in(root: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_dir() && is_prefix(p))
         .collect();
-    found.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    irori_core::util::sort_by_key(&mut found, |p| {
+        p.file_name().map(|n| n.to_string_lossy().to_lowercase())
+    });
     found
 }
 

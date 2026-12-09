@@ -61,7 +61,9 @@ impl SettingsView {
         cx.spawn_in(window, async move |this, cx| {
             let _ = task.await;
             this.update(cx, |this, cx| {
-                this.defaults_form().update(cx, |_, cx| cx.notify());
+                if let Some(form) = this.defaults_form() {
+                    form.update(cx, |_, cx| cx.notify());
+                }
                 cx.notify();
             })
             .ok();
@@ -249,7 +251,7 @@ impl SettingsView {
             .w_full()
             .gap_3()
             .children(self.render_defaults_tab_banner(cx))
-            .child(self.defaults_form().clone())
+            .children(self.defaults_form().cloned())
             .child(self.render_defaults_related_footer(cx))
             .into_any_element()
     }

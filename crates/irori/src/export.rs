@@ -330,7 +330,7 @@ pub async fn collect(backend: &Backend, options: CollectOptions) -> Export {
         .cloned()
         .collect();
     let paths = Paths::get().clone();
-    let media_list = tokio::task::spawn_blocking({
+    let media_list = irori_core::task::spawn_blocking({
         let games = candidates.clone();
         move || {
             games
@@ -375,7 +375,7 @@ pub async fn collect(backend: &Backend, options: CollectOptions) -> Export {
             games.push(entry);
         }
     }
-    games.sort_by_key(|a| a.title.to_lowercase());
+    irori_core::util::sort_by_key(&mut games, |a| a.title.to_lowercase());
     Export {
         version: VERSION,
         games,

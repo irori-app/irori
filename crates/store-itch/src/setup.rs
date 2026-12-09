@@ -77,7 +77,7 @@ fn move_dir_contents(src: &Path, dst: &Path) -> Result<()> {
 
 async fn remove_dir_if_safe(dir: &Path, app: &AppSettings) {
     let (dir, app) = (dir.to_path_buf(), app.clone());
-    let _ = tokio::task::spawn_blocking(move || {
+    let _ = irori_core::task::spawn_blocking(move || {
         if dir.exists() && irori_core::fs_guard::ensure_deletable(&dir, &app).is_ok() {
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -149,7 +149,7 @@ pub(crate) async fn try_innoextract_with_program(
     let src = unpack_dir.clone();
     let dst = dir.to_path_buf();
     let app_cfg = app_settings.clone();
-    let moved = tokio::task::spawn_blocking(move || -> Result<bool> {
+    let moved = irori_core::task::spawn_blocking(move || -> Result<bool> {
         let app_dir = src.join("app");
         let content = if app_dir.is_dir() && dir_has_files(&app_dir) {
             app_dir

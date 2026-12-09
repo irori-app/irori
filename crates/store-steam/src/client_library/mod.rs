@@ -347,7 +347,7 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
             }
         })
         .collect();
-    games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
     Ok(ClientRead {
         games,
         hidden_known: answer.hidden_known,
@@ -364,9 +364,10 @@ async fn read_once(steam_dir: &Path) -> Result<ClientRead> {
     let port = probe.port.unwrap_or(devtools::DEFAULT_PORT);
     let Some(list) = devtools::list(port).await? else {
         let dir = steam_dir.to_path_buf();
-        let millennium = tokio::task::spawn_blocking(move || marker::millennium_installed(&dir))
-            .await
-            .unwrap_or(false);
+        let millennium =
+            irori_core::task::spawn_blocking(move || marker::millennium_installed(&dir))
+                .await
+                .unwrap_or(false);
         return Err(ClientLibraryError::DebuggingOff { millennium }.into());
     };
     read_page_list(&list, port).await

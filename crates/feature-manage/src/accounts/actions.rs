@@ -119,7 +119,7 @@ impl AccountsView {
     pub(super) fn probe_importers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = models(cx).settings.read(cx).app.launcher_paths.clone();
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(move || importers::probe_all(&paths))
+            irori_core::task::spawn_blocking(move || importers::probe_all(&paths))
                 .await
                 .map_err(anyhow::Error::from)
         });
@@ -231,7 +231,7 @@ impl AccountsView {
             .filter(|c| classify_card(c) == AccountSection::Connected)
             .map(|c| c.runner)
             .collect();
-        connected.sort_by_key(|&r| store_priority_rank(priority, r));
+        irori_core::util::sort_by_key(&mut connected, |&r| store_priority_rank(priority, r));
         connected
     }
 

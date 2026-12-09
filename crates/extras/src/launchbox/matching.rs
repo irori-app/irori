@@ -152,7 +152,9 @@ impl SystemIndex {
                     .map(|rank| (rank, game))
             })
             .collect();
-        found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.name.cmp(&b.1.name)));
+        irori_core::util::sort_by(&mut found, |a, b| {
+            a.0.cmp(&b.0).then(a.1.name.cmp(&b.1.name))
+        });
         found.truncate(limit);
         found.into_iter().map(|(_, g)| g).collect()
     }
@@ -226,7 +228,9 @@ pub fn rank<'a>(boxes: &'a [BoxArt], tags: &[String]) -> Vec<&'a BoxArt> {
             (place, art.reconstructed, ix, art)
         })
         .collect();
-    ranked.sort_by_key(|(place, reconstructed, ix, _)| (*place, *reconstructed, *ix));
+    irori_core::util::sort_by_key(&mut ranked, |(place, reconstructed, ix, _)| {
+        (*place, *reconstructed, *ix)
+    });
     ranked.into_iter().map(|(.., art)| art).collect()
 }
 

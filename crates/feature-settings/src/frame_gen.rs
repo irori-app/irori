@@ -31,6 +31,7 @@ use irori_services::steam_launch_compose::SteamLaunchScope;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
+pub(crate) use self::logos::drop_cached_logos;
 use self::logos::{afmf_logo, logo_img, lsfg_logo, mako_logo, nvidia_logo};
 use crate::steam_launch_bar::render_steam_launch_bar;
 use crate::widgets::{CAPSULE_RADIUS, group_panel};

@@ -132,7 +132,7 @@ pub async fn prepare(
             .filter(|(_, f)| f.keep_encrypted)
             .map(|(n, f)| (n.clone(), SegmentFile::clone(f)))
             .collect();
-        tokio::task::spawn_blocking(move || -> io::Result<Vec<(PathBuf, SegmentFile)>> {
+        irori_core::task::spawn_blocking(move || -> io::Result<Vec<(PathBuf, SegmentFile)>> {
             list.into_iter()
                 .map(|(name, file)| Ok((resolve_package_file(&root, &name)?, file)))
                 .collect()
@@ -143,17 +143,19 @@ pub async fn prepare(
     let entry = {
         let root = root.clone();
         let wanted = entry.clone();
-        tokio::task::spawn_blocking(move || resolve_package_file(&root, &wanted.to_string_lossy()))
-            .await
-            .context("a background task failed")?
-            .with_context(|| {
-                format!("The game's program {exe} is not installed. Verify the game's files.")
-            })?
+        irori_core::task::spawn_blocking(move || {
+            resolve_package_file(&root, &wanted.to_string_lossy())
+        })
+        .await
+        .context("a background task failed")?
+        .with_context(|| {
+            format!("The game's program {exe} is not installed. Verify the game's files.")
+        })?
     };
     let decrypted: HashSet<PathBuf> = encrypted.iter().map(|(p, _)| p.clone()).collect();
     let view = {
         let (root, decrypted) = (root.clone(), decrypted.clone());
-        tokio::task::spawn_blocking(move || create_view(&root, &decrypted))
+        irori_core::task::spawn_blocking(move || create_view(&root, &decrypted))
             .await
             .context("a background task failed")??
     };

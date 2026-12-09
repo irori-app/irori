@@ -104,7 +104,7 @@ fn queue_path() -> PathBuf {
 
 async fn read() -> Queue {
     let path = queue_path();
-    tokio::task::spawn_blocking(move || json_store::read_or_default::<Queue>(&path))
+    irori_core::task::spawn_blocking(move || json_store::read_or_default::<Queue>(&path))
         .await
         .unwrap_or_default()
 }
@@ -112,7 +112,7 @@ async fn read() -> Queue {
 async fn write(queue: Queue) -> Result<()> {
     let path = queue_path();
     let len = queue.len();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         if queue.is_empty() {
             match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),

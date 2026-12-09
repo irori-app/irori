@@ -64,7 +64,8 @@ async fn load<T>(
         Ok((value, bytes)) => {
             let path = path.clone();
             if let Err(e) =
-                tokio::task::spawn_blocking(move || json_store::write_bytes(&path, &bytes)).await?
+                irori_core::task::spawn_blocking(move || json_store::write_bytes(&path, &bytes))
+                    .await?
             {
                 tracing::warn!("caching {what} data: {e:#}");
             }

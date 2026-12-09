@@ -292,7 +292,7 @@ pub fn adapters_in(drm: &Path, pci_ids: Option<&str>) -> Vec<GpuAdapter> {
             Some((n, adapter))
         })
         .collect();
-    cards.sort_by_key(|(n, _)| *n);
+    irori_core::util::sort_by_key(&mut cards, |(n, _)| *n);
     let mut adapters: Vec<GpuAdapter> = Vec::new();
     for (_, a) in cards {
         // One card can show up twice (a simple framebuffer handed over).

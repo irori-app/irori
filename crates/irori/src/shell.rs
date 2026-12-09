@@ -200,10 +200,17 @@ impl AppShell {
             }),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
                 this.sync_power_countdown(window, cx);
+                this.pages.evict_idle_downloads(cx);
                 cx.notify();
             }),
-            cx.observe(&m.components, |_, _, cx| cx.notify()),
-            cx.observe(&m.library, |_, _, cx| cx.notify()),
+            cx.observe(&m.components, |this, _, cx| {
+                this.pages.evict_idle_downloads(cx);
+                cx.notify();
+            }),
+            cx.observe(&m.library, |this, _, cx| {
+                this.settle_start(cx);
+                cx.notify();
+            }),
             cx.observe(&m.accounts, |this, _, cx| {
                 this.settle_start(cx);
                 cx.notify();
@@ -213,8 +220,12 @@ impl AppShell {
             }),
             cx.observe_in(&m.statuses, window, |this, _, window, cx| {
                 this.show_log_on_launch(window, cx);
-                this.minimize_on_launch(window, cx);
+                let was_playing = this.playing_ticker.is_some();
                 this.sync_playing_ticker(cx);
+                if !was_playing && this.playing_ticker.is_some() {
+                    this.pages.evict_for_background(window, cx, "game_launch");
+                }
+                this.minimize_on_launch(window, cx);
             }),
             cx.observe_in(&m.sessions, window, |this, sessions, window, cx| {
                 this.on_sessions(&sessions, window, cx);
@@ -282,6 +293,11 @@ impl AppShell {
                     }
                 }
             }),
+            cx.observe_window_visibility(window, |this, visibility, window, cx| {
+                if visibility == gpui_kit::WindowVisibility::Hidden {
+                    this.pages.evict_for_background(window, cx, "window_hidden");
+                }
+            }),
         ];
         let pending_placement: PendingPlacement = Default::default();
         // The root view exists once this effect cycle ends, before the first
@@ -341,13 +357,9 @@ impl AppShell {
         }
     }
 
-    /// The window opens before the stores have read their state, when
-    /// nothing looks logged in and the library looks empty. Correct the first
-    /// route once they have, but only then: logging in during onboarding
-    /// must not end it.
+    /// Correct the first route and sweep startup allocations once stores finish loading.
     fn settle_start(&mut self, cx: &mut Context<Self>) {
         let backend = irori_ui::backend(cx);
-        // The models follow the backend a moment later, and this reads them.
         let caught_up = models(cx).library.read(cx).snapshot.revision == backend.library().revision;
         if self.start_settled || !backend.stores_ready() || !caught_up {
             return;
@@ -357,6 +369,7 @@ impl AppShell {
         if let Some(route) = route_once_loaded(nav.read(cx).current(), wants_onboarding(cx)) {
             nav.update(cx, |nav, cx| nav.replace(route, cx));
         }
+        cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "startup_settled"));
     }
 
     fn show_last_crash(&mut self, window: &mut Window, cx: &mut Context<Self>) {

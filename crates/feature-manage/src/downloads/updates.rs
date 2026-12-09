@@ -93,7 +93,7 @@ pub(super) fn sorted_games(
             (id, game)
         })
         .collect();
-    games.sort_by_key(|(_, g)| g.title.to_lowercase());
+    irori_core::util::sort_by_key(&mut games, |(_, g)| g.title.to_lowercase());
     games
 }
 

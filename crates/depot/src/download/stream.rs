@@ -130,7 +130,7 @@ impl Ctx {
             let finished = if matches!(chunk.codec, Codec::Deflate) {
                 let inflated = part.with_extension("irori-inflate");
                 let (src, dst) = (part.clone(), inflated.clone());
-                tokio::task::spawn_blocking(move || inflate_file(&src, &dst))
+                irori_core::task::spawn_blocking(move || inflate_file(&src, &dst))
                     .await
                     .map_err(|e| Error::Other(e.into()))?
                     .map_err(|e| Error::Corrupt(format!("{}: {e}", f.path)))?;
@@ -248,7 +248,7 @@ impl Ctx {
             });
         }
 
-        tokio::task::spawn_blocking(move || file.sync_data())
+        irori_core::task::spawn_blocking(move || file.sync_data())
             .await
             .map_err(|e| Error::Other(e.into()))??;
         Ok(SegmentedOutcome::Done)

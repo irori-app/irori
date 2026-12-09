@@ -246,6 +246,9 @@ fn launchers_rescan_due(app: &irori_core::AppSettings, since: Duration) -> bool 
         && since >= Duration::from_secs(u64::from(app.launchers_rescan) * 60)
 }
 
+/// Number of async worker threads on the `irori-io` Tokio runtime.
+pub const IO_WORKER_THREADS: usize = 3;
+
 /// Shared handle to the backend. Cheap to clone.
 #[derive(Clone)]
 pub struct Backend(Arc<Inner>);
@@ -413,7 +416,7 @@ impl Backend {
         let isolated = isolated || cfg!(test);
         let rt: &'static Runtime = Box::leak(Box::new(
             tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(3)
+                .worker_threads(IO_WORKER_THREADS)
                 .max_blocking_threads(6)
                 .thread_name("irori-io")
                 .enable_all()
@@ -524,21 +527,39 @@ impl Backend {
     }
 
     /// Run a future on the backend runtime.
-    pub fn spawn<F>(&self, fut: F) -> tokio::task::JoinHandle<F::Output>
+    /// Spawn a type-erased `()` future on the backend runtime without
+    /// monomorphizing Tokio's task harness per call site.
+    pub fn spawn_erased(
+        &self,
+        fut: irori_core::task::BoxFuture<()>,
+    ) -> tokio::task::JoinHandle<()> {
+        irori_core::task::spawn_erased_on(self.rt.handle(), fut)
+    }
+
+    /// Spawn a type-erased `()` blocking closure on the backend runtime's
+    /// blocking pool without monomorphizing Tokio's blocking harness.
+    pub fn spawn_blocking_erased(
+        &self,
+        f: Box<dyn FnOnce() + Send + 'static>,
+    ) -> tokio::task::JoinHandle<()> {
+        irori_core::task::spawn_blocking_erased_on(self.rt.handle(), f)
+    }
+
+    pub fn spawn<F>(&self, fut: F) -> irori_core::task::TaskHandle<F::Output>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        self.rt.spawn(fut)
+        irori_core::task::spawn_on(self.rt.handle(), fut)
     }
 
     /// Run blocking work (file scans, image decoding) on the blocking pool.
-    pub fn spawn_blocking<F, R>(&self, f: F) -> tokio::task::JoinHandle<R>
+    pub fn spawn_blocking<F, R>(&self, f: F) -> irori_core::task::TaskHandle<R>
     where
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
     {
-        self.rt.spawn_blocking(f)
+        irori_core::task::spawn_blocking_on(self.rt.handle(), f)
     }
 
     pub fn runtime(&self) -> &'static Runtime {
@@ -1335,6 +1356,17 @@ impl Backend {
         if self.expired_logins.write().remove(&runner).is_some() {
             self.bus.emit(Event::AccountChanged(runner));
         }
+    }
+
+    /// Drop discardable backend and static helper caches (SearchIndex, Steam
+    /// reception, AntiCheat DB, Known Fixes, and UMU database). All entries
+    /// rebuild lazily from disk or in-memory library state on next use.
+    pub fn clear_volatile_caches(&self) {
+        self.library().clear_search_index();
+        steam_reception::clear_cache();
+        irori_extras::anticheat::clear_cache();
+        irori_extras::known_fixes::clear_cache();
+        irori_runtime::umu::clear_cache();
     }
 
     /// Record how a call to a store ended. A refused login is remembered and

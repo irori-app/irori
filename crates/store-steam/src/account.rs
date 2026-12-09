@@ -124,7 +124,7 @@ struct WebViewPayload {
 /// Convert the JSON emitted by `irori-sign-in --steam-account` into the input
 /// accepted by [`irori_core::Store::login`].
 pub fn web_login_input(webview_payload_json: &str) -> Result<String> {
-    let payload: WebViewPayload = serde_json::from_str(webview_payload_json.trim())
+    let payload: WebViewPayload = irori_core::json_store::from_str(webview_payload_json.trim())
         .context("Steam didn't finish signing in. Try again.")?;
     let steamid: u64 = payload
         .steamid
@@ -168,7 +168,7 @@ pub fn api_key_login_input(steamid: u64, api_key: &str) -> String {
 
 /// Parse what [`web_login_input`] or [`api_key_login_input`] produced.
 pub(crate) fn parse_login_input(input: &str) -> Result<Session> {
-    let session: Session = serde_json::from_str(input.trim())
+    let session: Session = irori_core::json_store::from_str(input.trim())
         .context("Connect to Steam using the Steam dialog in Irori")?;
     anyhow::ensure!(
         session.steamid().is_ok(),
@@ -538,7 +538,7 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
                 has_workshop: false,
             }),
     );
-    games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
     games
 }
 

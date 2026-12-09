@@ -1,8 +1,10 @@
 //! Application-wide settings schema (`AppSettings`).
 //!
-//! `game` is `#[serde(flatten)]`ed into the top-level JSON object to preserve
-//! Heroic's `config.json` layout. Irori-only fields use the `irori*` camelCase
-//! prefix; never store credentials or API tokens here (use `irori-secrets`).
+//! `game` is merged into the top-level JSON object by custom `Serialize` /
+//! `Deserialize` impls (`serde_flat`) to preserve Heroic's `config.json` layout
+//! without `#[serde(flatten)]` monomorphization overhead. Irori-only fields use
+//! the `irori*` camelCase prefix; never store credentials or API tokens here
+//! (use `irori-secrets`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -17,18 +19,13 @@ use super::{
     SandboxSettings, SunshinePrefs, SyncPrefs, UiPrefs, WebDownloadPrefs,
 };
 
+mod serde_flat;
 mod types;
 pub use types::{
     DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryTopSection, TrayIconMode,
 };
 
-/// Application-wide settings. Heroic stores these next to the default game
-/// settings in one object; `game` is flattened to keep that shape.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct AppSettings {
-    #[serde(flatten)]
-    pub game: GameSettings,
+serde_flat::define_app_settings! {
     pub add_desktop_shortcuts: bool,
     pub add_start_menu_shortcuts: bool,
     pub add_steam_shortcuts: bool,

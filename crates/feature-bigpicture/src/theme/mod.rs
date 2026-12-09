@@ -20,7 +20,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use gpui_kit::{Hsla, Image, ImageFormat, Rgba, SharedString};
-use irori_core::GameInfo;
+use irori_core::{GameInfo, json_store};
 use irori_ui::i18n::{t, t_args};
 use serde::{Deserialize, Serialize};
 
@@ -669,7 +669,7 @@ impl Theme {
         if text.len() as u64 > MAX_FILE_BYTES {
             return Err(ThemeError::TooLarge);
         }
-        let file: ThemeFile = serde_json::from_str(text).map_err(|_| ThemeError::NotATheme)?;
+        let file: ThemeFile = json_store::from_str(text).map_err(|_| ThemeError::NotATheme)?;
         if file.format != FORMAT || file.version == 0 {
             return Err(ThemeError::NotATheme);
         }

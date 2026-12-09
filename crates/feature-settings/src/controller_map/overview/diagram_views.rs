@@ -71,8 +71,8 @@ impl ButtonMapPanel {
             }
         }
 
-        left_items.sort_by(|a, b| a.0.total_cmp(&b.0));
-        right_items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        irori_core::util::sort_by(&mut left_items, |a, b| a.0.total_cmp(&b.0));
+        irori_core::util::sort_by(&mut right_items, |a, b| a.0.total_cmp(&b.0));
 
         let mut active_parts: Vec<Part> = Vec::new();
         let mut chord_guide = false;
@@ -254,8 +254,8 @@ impl ButtonMapPanel {
             }
         }
 
-        left_items.sort_by(|a, b| a.0.total_cmp(&b.0));
-        right_items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        irori_core::util::sort_by(&mut left_items, |a, b| a.0.total_cmp(&b.0));
+        irori_core::util::sort_by(&mut right_items, |a, b| a.0.total_cmp(&b.0));
 
         let mut active_parts: Vec<Part> = Vec::new();
         match self.hovered_shortcut {

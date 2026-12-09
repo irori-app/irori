@@ -93,7 +93,7 @@ impl Store for LaunchersStore {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
         let path = self.state_file.clone();
         let file: StateFile =
-            tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
+            irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
                 .await
                 .context("loading the launchers stopped")?;
         self.state.write().setups = file.setups;

@@ -1,16 +1,26 @@
-//! Route → view mapping. Long-lived views (library, downloads) are kept across
-//! navigation so scroll position and filters survive; detail views are
-//! rebuilt when their subject changes.
+//! Route -> view mapping with 100% event-driven page and cache eviction.
+//!
+//! `LibraryView` stays mounted while the window is open so scroll position and
+//! filters survive. Secondary pages (`Stores`, `Settings`, `Downloads`) are
+//! evicted on route leave, window minimize/hide, and game launch while
+//! preserving lightweight tab/section/filter metadata; `DownloadsView` is never
+//! evicted while any download/install/countdown is active, and `SettingsView`
+//! is never evicted while a backup/cleanup/preview/runtime install is active.
 
-use gpui_kit::{AnyView, AppContext as _, Context, Entity, Focusable as _, Subscription, Window};
+use gpui_kit::{
+    AnyView, App, AppContext as _, Context, Entity, Focusable as _, Subscription, Window,
+};
 use irori_ui::Route;
 
 #[derive(Default)]
 pub struct Pages {
     current: Option<(Route, AnyView)>,
     downloads: Option<Entity<irori_manage::DownloadsView>>,
+    downloads_memory: Option<irori_manage::DownloadsMemory>,
     stores: Option<Entity<irori_manage::StoresView>>,
+    stores_memory: Option<irori_manage::StoresMemory>,
     settings: Option<Entity<irori_settings::SettingsView>>,
+    settings_memory: Option<irori_settings::SettingsMemory>,
     library: Option<Entity<irori_library::LibraryView>>,
     /// Subscription to the current game page (replaced with the page).
     game_subscription: Option<Subscription>,
@@ -19,7 +29,7 @@ pub struct Pages {
 
 /// Top-level cached page bucket used to decide when a route switch leaves a
 /// long-lived view (so switching between Settings sub-sections stays in
-/// `PageBucket::Settings` instead of clearing Settings caches).
+/// `PageBucket::Settings` instead of evicting Settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PageBucket {
     Library,
@@ -44,6 +54,40 @@ fn page_bucket(route: &Route) -> PageBucket {
     }
 }
 
+/// Pure eviction policy decision for a cached secondary bucket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EvictionPlan {
+    evict_stores: bool,
+    evict_settings: bool,
+    evict_downloads: bool,
+}
+
+fn eviction_plan(active: PageBucket, settings_busy: bool, downloads_busy: bool) -> EvictionPlan {
+    EvictionPlan {
+        evict_stores: active != PageBucket::Stores,
+        evict_settings: active != PageBucket::Settings && !settings_busy,
+        evict_downloads: active != PageBucket::Downloads && !downloads_busy,
+    }
+}
+
+fn settings_busy(settings: &Entity<irori_settings::SettingsView>, cx: &App) -> bool {
+    settings.read(cx).has_active_work(cx) || irori_manage::has_active_engine_ops(cx)
+}
+
+fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
+    irori_manage::clear_deals_cache(cx);
+    if let Some(recomp) = crate::stores::RECOMP.get() {
+        recomp.clear_catalog_cache();
+    }
+    irori_ui::rich_text::clear_caches();
+    irori_ui::rich_text::clear_image_caches_in(window, cx);
+    irori_ui::surface::clear_backdrop_cache_in(window, cx);
+    irori_ui::components::clear_wordmark_cache(cx);
+    irori_ui::components::clear_system_logo_cache(cx);
+    irori_ui::backend(cx).clear_volatile_caches();
+    irori_extras::anticheat::clear_cache();
+}
+
 impl Pages {
     pub fn view<V: 'static>(
         &mut self,
@@ -63,9 +107,122 @@ impl Pages {
         let view = self.build(route, window, cx);
         self.current = Some((route.clone(), view.clone()));
         if prev.is_some() {
-            cx.defer(|_| irori_core::util::release_freed_memory());
+            cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "route_leave"));
         }
         view
+    }
+
+    fn evict_stores<V: 'static>(&mut self, window: &mut Window, cx: &mut Context<V>) -> bool {
+        let Some(stores) = self.stores.take() else {
+            return false;
+        };
+        self.stores_memory = Some(stores.read(cx).snapshot_memory());
+        stores.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
+        drop(stores);
+        clear_store_auxiliary_caches(window, cx);
+        true
+    }
+
+    fn evict_settings_if_idle<V: 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) -> bool {
+        let Some(settings) = &self.settings else {
+            return false;
+        };
+        settings.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
+        if settings_busy(settings, cx) {
+            return false;
+        }
+        self.settings_memory = Some(settings.read(cx).snapshot_memory());
+        self.settings = None;
+        irori_settings::clear_winetricks_cache();
+        true
+    }
+
+    fn evict_downloads_if_idle<V: 'static>(
+        &mut self,
+        window: Option<&mut Window>,
+        cx: &mut Context<V>,
+    ) -> bool {
+        let Some(downloads) = &self.downloads else {
+            return false;
+        };
+        if let Some(window) = window {
+            downloads.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
+        }
+        if downloads.read(cx).is_busy(cx) {
+            return false;
+        }
+        self.downloads_memory = Some(downloads.read(cx).snapshot_memory());
+        self.downloads = None;
+        true
+    }
+
+    /// Event-driven deferred eviction for `DownloadsView`: if the user left
+    /// `Route::Downloads` while a transfer was running, drop the off-route view
+    /// as soon as all transfers and installs finish.
+    pub fn evict_idle_downloads<V: 'static>(&mut self, cx: &mut Context<V>) {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|(r, _)| page_bucket(r) == PageBucket::Downloads)
+        {
+            return;
+        }
+        if self.evict_downloads_if_idle(None, cx) {
+            cx.defer(|cx| crate::tray_hide::sweep_executors(cx, "downloads_idle"));
+        }
+    }
+
+    /// Tier B event-driven eviction on window minimize/hide or game launch:
+    /// evict all inactive secondary pages (respecting active-work guards),
+    /// clear volatile store/backend/UI caches, and sweep all executor heaps.
+    pub fn evict_for_background<V: 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<V>,
+        reason: &'static str,
+    ) {
+        let active = self
+            .current
+            .as_ref()
+            .map_or(PageBucket::Other, |(r, _)| page_bucket(r));
+        let plan = eviction_plan(
+            active,
+            self.settings.as_ref().is_some_and(|s| settings_busy(s, cx)),
+            self.downloads
+                .as_ref()
+                .is_some_and(|d| d.read(cx).is_busy(cx)),
+        );
+        if plan.evict_stores {
+            let _ = self.evict_stores(window, cx);
+        }
+        if plan.evict_settings {
+            let _ = self.evict_settings_if_idle(window, cx);
+        }
+        if plan.evict_downloads {
+            let _ = self.evict_downloads_if_idle(Some(window), cx);
+        }
+        if let Some(library) = &self.library
+            && (active != PageBucket::Library || reason == "window_hidden")
+        {
+            library.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
+        }
+        irori_manage::clear_deals_cache(cx);
+        if let Some(steam) = crate::stores::STEAM.get() {
+            steam.clear_details_cache();
+        }
+        if let Some(recomp) = crate::stores::RECOMP.get() {
+            recomp.clear_catalog_cache();
+        }
+        irori_ui::rich_text::clear_caches();
+        irori_ui::rich_text::clear_image_caches_in(window, cx);
+        irori_ui::surface::clear_backdrop_cache_in(window, cx);
+        irori_settings::clear_winetricks_cache();
+        irori_ui::backend(cx).clear_volatile_caches();
+        cx.defer(move |cx| crate::tray_hide::sweep_executors(cx, reason));
     }
 
     fn on_leave<V: 'static>(
@@ -84,28 +241,31 @@ impl Pages {
                         library.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
                     }
                     irori_ui::rich_text::clear_image_caches_in(window, cx);
+                    irori_ui::surface::clear_backdrop_cache_in(window, cx);
                 }
                 PageBucket::Downloads => {
-                    if let Some(downloads) = &self.downloads {
-                        downloads.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
-                    }
+                    let _ = self.evict_downloads_if_idle(Some(window), cx);
                 }
                 PageBucket::Stores => {
-                    if let Some(stores) = &self.stores {
-                        stores.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
-                    }
+                    let _ = self.evict_stores(window, cx);
                 }
                 PageBucket::Settings => {
-                    if let Some(settings) = &self.settings {
-                        settings.update(cx, |v, cx| v.clear_inactive_caches(window, cx));
-                    }
+                    let _ = self.evict_settings_if_idle(window, cx);
                 }
                 PageBucket::Other => {}
             }
         }
         if matches!(prev, Route::Game(_)) {
             self.game_subscription = None;
+            irori_ui::rich_text::clear_caches();
             irori_ui::rich_text::clear_image_caches_in(window, cx);
+            irori_ui::surface::clear_backdrop_cache_in(window, cx);
+            if matches!(next, Route::Library | Route::BigPicture) {
+                if let Some(steam) = crate::stores::STEAM.get() {
+                    steam.clear_details_cache();
+                }
+                irori_extras::anticheat::clear_cache();
+            }
         }
     }
 
@@ -142,7 +302,9 @@ impl Pages {
                     view.clone().into()
                 }
                 None => {
-                    let view = cx.new(|cx| irori_manage::DownloadsView::new(window, cx));
+                    let memory = self.downloads_memory;
+                    let view = cx
+                        .new(|cx| irori_manage::DownloadsView::new_with_memory(memory, window, cx));
                     self.downloads = Some(view.clone());
                     view.into()
                 }
@@ -193,11 +355,14 @@ impl Pages {
             }
         }
     }
+
     fn stores_view<V: 'static>(&mut self, window: &mut Window, cx: &mut Context<V>) -> AnyView {
         match &self.stores {
             Some(view) => view.clone().into(),
             None => {
-                let view = cx.new(|cx| irori_manage::StoresView::new(window, cx));
+                let memory = self.stores_memory;
+                let view =
+                    cx.new(|cx| irori_manage::StoresView::new_with_memory(memory, window, cx));
                 self.stores = Some(view.clone());
                 view.into()
             }
@@ -217,7 +382,10 @@ impl Pages {
             }
             None => {
                 let section = section.to_string().into();
-                let view = cx.new(|cx| irori_settings::SettingsView::new(section, window, cx));
+                let memory = self.settings_memory;
+                let view = cx.new(|cx| {
+                    irori_settings::SettingsView::new_with_memory(section, memory, window, cx)
+                });
                 self.settings = Some(view.clone());
                 view.into()
             }
@@ -245,5 +413,183 @@ mod tests {
         assert_eq!(page_bucket(&Route::WineManager), PageBucket::Settings);
         assert_eq!(page_bucket(&Route::Emulators), PageBucket::Settings);
         assert_eq!(page_bucket(&Route::Stats), PageBucket::Other);
+    }
+
+    #[test]
+    fn eviction_plan_never_evicts_active_page_or_busy_views() {
+        // Active Library with nothing busy evicts all 3 secondary pages.
+        assert_eq!(
+            eviction_plan(PageBucket::Library, false, false),
+            EvictionPlan {
+                evict_stores: true,
+                evict_settings: true,
+                evict_downloads: true,
+            }
+        );
+        // Active Stores is never evicted.
+        assert!(!eviction_plan(PageBucket::Stores, false, false).evict_stores);
+        // Busy Settings or busy Downloads are never evicted even when off-route.
+        let busy = eviction_plan(PageBucket::Library, true, true);
+        assert!(busy.evict_stores);
+        assert!(!busy.evict_settings);
+        assert!(!busy.evict_downloads);
+        // Active Settings/Downloads are never evicted even when idle.
+        assert!(!eviction_plan(PageBucket::Settings, false, false).evict_settings);
+        assert!(!eviction_plan(PageBucket::Downloads, false, false).evict_downloads);
+    }
+
+    struct PagesHarness {
+        pages: Pages,
+    }
+
+    impl gpui_kit::Render for PagesHarness {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            _cx: &mut Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            gpui_kit::div()
+        }
+    }
+
+    #[gpui_kit::test]
+    fn pages_evict_secondary_routes_preserve_memory_and_respect_busy_guards(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use irori_core::{GameId, Runner};
+        use irori_services::{DownloadItem, DownloadKind, DownloadState};
+        use irori_ui::models::models;
+
+        let _tour_lock = crate::shell::title_bar_tests::lock_tour_test();
+        let (_backend, _store) = crate::shell::title_bar_tests::start(cx);
+        cx.update(|cx| {
+            irori_manage::init(cx);
+            irori_settings::init(cx);
+            irori_library::init(cx);
+        });
+
+        let (handle, harness) = cx
+            .update(|cx| {
+                gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| {
+                    cx.new(|_| PagesHarness {
+                        pages: Pages::default(),
+                    })
+                })
+            })
+            .expect("open pages harness window");
+
+        // 1. Library stays mounted across navigation.
+        cx.update_window(handle, |_, window, cx| {
+            harness.update(cx, |h, cx| {
+                let _ = h.pages.view(&Route::Library, window, cx);
+                assert!(h.pages.library.is_some());
+
+                // 2. Stores evicts on leave and preserves StoresMemory.
+                let _ = h.pages.view(&Route::Stores, window, cx);
+                assert!(h.pages.stores.is_some());
+                let _ = h.pages.view(&Route::Library, window, cx);
+                assert!(h.pages.stores.is_none());
+                assert!(h.pages.stores_memory.is_some());
+                assert!(h.pages.library.is_some());
+
+                // 3. Settings evicts on leave when idle and preserves SettingsMemory.
+                let _ = h
+                    .pages
+                    .view(&Route::Settings("advanced/compat".into()), window, cx);
+                assert!(h.pages.settings.is_some());
+                let _ = h.pages.view(&Route::Library, window, cx);
+                assert!(h.pages.settings.is_none());
+                let saved_mem = h.pages.settings_memory.expect("settings memory saved");
+
+                // Reopening Settings restores the saved sub-tab from SettingsMemory.
+                let _ = h
+                    .pages
+                    .view(&Route::Settings("advanced".into()), window, cx);
+                let restored_mem = h
+                    .pages
+                    .settings
+                    .as_ref()
+                    .expect("settings rebuilt")
+                    .read(cx)
+                    .snapshot_memory();
+                assert_eq!(restored_mem, saved_mem);
+                let _ = h.pages.view(&Route::Library, window, cx);
+                assert!(h.pages.settings.is_none());
+
+                // 4. Downloads evicts on leave when idle.
+                let _ = h.pages.view(&Route::Downloads, window, cx);
+                assert!(h.pages.downloads.is_some());
+                let _ = h.pages.view(&Route::Library, window, cx);
+                assert!(h.pages.downloads.is_none());
+                assert!(h.pages.downloads_memory.is_some());
+
+                // 5. Downloads is NEVER evicted while a download is active,
+                //    then evicts via `evict_idle_downloads` once idle off-route.
+                let _ = h.pages.view(&Route::Downloads, window, cx);
+                assert!(h.pages.downloads.is_some());
+                let downloads_model = models(cx).downloads.clone();
+                downloads_model.update(cx, |d, _| {
+                    d.queue.active.push(DownloadItem {
+                        id: GameId::new(Runner::Gog, "busy-game"),
+                        title: "Busy Game".into(),
+                        kind: DownloadKind::Update(irori_core::UpdateRequest::default()),
+                        state: DownloadState::Running,
+                        added_at: 0,
+                        started_at: None,
+                        finished_at: None,
+                        download_size: 1024,
+                        error: None,
+                        progress: None,
+                    });
+                });
+                let _ = h.pages.view(&Route::Library, window, cx);
+                assert!(
+                    h.pages.downloads.is_some(),
+                    "busy DownloadsView must not be evicted on route leave"
+                );
+                // Tier B background eviction must also respect the busy guard.
+                h.pages.evict_for_background(window, cx, "window_hidden");
+                assert!(
+                    h.pages.downloads.is_some(),
+                    "busy DownloadsView must not be evicted on background hide"
+                );
+                // Once downloads finish while off-route, deferred eviction drops it.
+                downloads_model.update(cx, |d, _| d.queue.active.clear());
+                h.pages.evict_idle_downloads(cx);
+                assert!(
+                    h.pages.downloads.is_none(),
+                    "idle off-route DownloadsView should evict once transfers finish"
+                );
+
+                // 6. Settings is NEVER evicted while a Wine/Proton install is active.
+                if !cfg!(windows) {
+                    let _ = h.pages.view(&Route::WineManager, window, cx);
+                    assert!(h.pages.settings.is_some());
+                    let wine_ops = irori_ui::wine_installs::wine_ops(cx);
+                    wine_ops.update(cx, |ops, _| {
+                        ops.running.insert(
+                            "ge-proton:test".into(),
+                            irori_ui::wine_installs::WineOp {
+                                version: "GE-Proton-Test".into(),
+                                live: std::sync::Arc::default(),
+                                cancel: irori_core::process::CancellationToken::new(),
+                            },
+                        );
+                    });
+                    let _ = h.pages.view(&Route::Library, window, cx);
+                    assert!(
+                        h.pages.settings.is_some(),
+                        "busy SettingsView (running Wine install) must not be evicted"
+                    );
+                    wine_ops.update(cx, |ops, _| ops.running.clear());
+                    h.pages.evict_for_background(window, cx, "game_launch");
+                    assert!(
+                        h.pages.settings.is_none(),
+                        "idle SettingsView should evict on background/game-launch trigger"
+                    );
+                }
+            });
+        })
+        .expect("pages harness assertions");
     }
 }

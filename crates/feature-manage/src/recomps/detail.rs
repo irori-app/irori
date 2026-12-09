@@ -1,5 +1,7 @@
 //! Detail and version-switcher dialog for a grouped PC recompilation.
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -75,8 +77,8 @@ struct RecompDetailDialog {
 impl RecompDetailDialog {
     fn all_variants(&self) -> Vec<&CatalogEntry> {
         let mut out = Vec::with_capacity(1 + self.group.alternatives.len());
-        out.push(&self.group.primary);
-        out.extend(self.group.alternatives.iter());
+        out.push(self.group.primary.as_ref());
+        out.extend(self.group.alternatives.iter().map(Arc::as_ref));
         out
     }
 
@@ -85,7 +87,7 @@ impl RecompDetailDialog {
         variants
             .get(self.selected_ix)
             .copied()
-            .unwrap_or(&self.group.primary)
+            .unwrap_or(self.group.primary.as_ref())
     }
 }
 

@@ -153,7 +153,7 @@ impl Backend {
                 let _ = child.wait().await;
                 if let Some(handoff) = handoff {
                     let h = handoff.clone();
-                    let left = tokio::task::spawn_blocking(move || h.running())
+                    let left = irori_core::task::spawn_blocking(move || h.running())
                         .await
                         .unwrap_or(false);
                     if left {

@@ -90,7 +90,7 @@ fn raise_x11(pids: &HashSet<u32>) -> Result<Raised> {
 
 pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
     let root = game.pid;
-    let pids = tokio::task::spawn_blocking(move || game_pids(root))
+    let pids = irori_core::task::spawn_blocking(move || game_pids(root))
         .await
         .unwrap_or_else(|_| HashSet::from([root]));
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
@@ -113,7 +113,7 @@ pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     if std::env::var_os("DISPLAY").is_some() {
         // Under Wayland only games run through Xwayland are X11 windows.
-        let raised = tokio::task::spawn_blocking(move || raise_x11(&pids))
+        let raised = irori_core::task::spawn_blocking(move || raise_x11(&pids))
             .await
             .context("The game's window couldn't be looked for")?;
         return match raised {

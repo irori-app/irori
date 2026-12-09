@@ -109,10 +109,10 @@ pub fn scan_folder(root: &Path) -> Vec<FoundGame> {
     }
     // A program named by a desktop entry or shortcut is that entry's game,
     // with its name and arguments.
-    found.sort_by_key(|g| g.kind == FoundKind::Program);
+    irori_core::util::sort_by_key(&mut found, |g| g.kind == FoundKind::Program);
     let mut seen = std::collections::HashSet::new();
     found.retain(|g| seen.insert(g.executable.clone()));
-    found.sort_by_key(|g| g.title.to_lowercase());
+    irori_core::util::sort_by_key(&mut found, |g| g.title.to_lowercase());
     found
 }
 
@@ -438,7 +438,7 @@ fn game_in_folder(dir: &Path) -> Option<FoundGame> {
         .collect();
     // Best first. Of equal ranks the one read last leads, as it always has.
     ranked.reverse();
-    ranked.sort_by_key(|a| std::cmp::Reverse(a.0));
+    irori_core::util::sort_by_key(&mut ranked, |a| std::cmp::Reverse(a.0));
     let mut ranked = ranked
         .into_iter()
         .map(|(_, path, platform)| (path, platform));
@@ -1093,7 +1093,7 @@ fn rank_and_decide(mut candidates: Vec<RawCandidate>, title: &str) -> DetectionO
         )
     };
     // Sort highest score first; tie-break alphabetically by path for determinism.
-    candidates.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut candidates, |a, b| {
         score(b)
             .cmp(&score(a))
             .then_with(|| a.candidate.executable.cmp(&b.candidate.executable))

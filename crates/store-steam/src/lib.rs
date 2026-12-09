@@ -163,7 +163,7 @@ pub struct SteamStore {
     me: std::sync::Weak<SteamStore>,
     achievement_cache: irori_core::achievement_cache::AchievementCache,
     /// Watches Steam's library folders (the ones in the key).
-    watcher: Mutex<Option<(Vec<PathBuf>, notify::RecommendedWatcher)>>,
+    watcher: Mutex<Option<(Vec<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
     /// Debounce quiet window for filesystem watch events, in milliseconds.
     watch_settle_ms: AtomicU64,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
@@ -473,7 +473,7 @@ impl SteamStore {
         }
         let files = self.files.for_slot(slot_id);
         let to_save = session.clone();
-        tokio::task::spawn_blocking(move || files.write_session(&to_save)).await?
+        irori_core::task::spawn_blocking(move || files.write_session(&to_save)).await?
     }
 
     fn next_slot_id(&self) -> String {
@@ -523,7 +523,7 @@ impl SteamStore {
             }
         }
         let mut games: Vec<LibraryGame> = by_app.into_values().collect();
-        games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+        irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
         games
     }
 
@@ -542,7 +542,7 @@ impl SteamStore {
         let cache = self.local_config_cache.clone();
         let dir = self.steam_dir();
         let steamids = self.steamids();
-        Ok(tokio::task::spawn_blocking(move || {
+        Ok(irori_core::task::spawn_blocking(move || {
             scan::read_cached_for_accounts(&cache, &dir, &steamids)
         })
         .await?)
@@ -642,7 +642,7 @@ impl SteamStore {
                     Arc::new(game)
                 }),
         );
-        games.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut games, |a, b| a.app_name.cmp(&b.app_name));
         let missing_art = games
             .iter()
             .map(|g| g.app_name.clone())
@@ -794,7 +794,7 @@ impl SteamStore {
             if slot_id == MAIN_ACCOUNT {
                 to_write.art = (**self.remote_art.read()).clone();
             }
-            tokio::task::spawn_blocking(move || files.write_library(&to_write)).await??;
+            irori_core::task::spawn_blocking(move || files.write_library(&to_write)).await??;
         }
         if let Some(s) = self
             .account_slots
@@ -866,7 +866,7 @@ impl SteamStore {
             }
         };
         let files = self.files.for_slot(MAIN_ACCOUNT);
-        tokio::task::spawn_blocking(move || files.write_library(&main_cache)).await??;
+        irori_core::task::spawn_blocking(move || files.write_library(&main_cache)).await??;
         Ok(true)
     }
 
@@ -1022,7 +1022,7 @@ impl Store for SteamStore {
         }
         let files = self.files.clone();
         let dir = self.steam_dir();
-        let (slots, art, local_users) = tokio::task::spawn_blocking(move || {
+        let (slots, art, local_users) = irori_core::task::spawn_blocking(move || {
             let local_users: HashMap<String, LocalSteamUser> =
                 compat::login_switch::local_users(&dir)
                     .into_iter()
@@ -1174,7 +1174,7 @@ impl Store for SteamStore {
 
         // Refresh local_users cache before checking display name.
         let dir = self.steam_dir();
-        if let Ok(local_users) = tokio::task::spawn_blocking(move || {
+        if let Ok(local_users) = irori_core::task::spawn_blocking(move || {
             compat::login_switch::local_users(&dir)
                 .into_iter()
                 .map(|u| (u.steamid.clone(), u))
@@ -1241,7 +1241,7 @@ impl Store for SteamStore {
             cache_to_save.art = (**self.remote_art.read()).clone();
         }
         let to_save = session.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        irori_core::task::spawn_blocking(move || -> Result<()> {
             files.write_session(&to_save)?;
             files.write_library(&cache_to_save)
         })
@@ -1299,7 +1299,7 @@ impl Store for SteamStore {
         let root_files = self.files.clone();
         let art = (**self.remote_art.read()).clone();
         let slot_owned = slot.to_string();
-        tokio::task::spawn_blocking(move || -> Result<()> {
+        irori_core::task::spawn_blocking(move || -> Result<()> {
             if slot_owned == MAIN_ACCOUNT {
                 files.remove_session()?;
                 let cache = LibraryCache {

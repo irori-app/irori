@@ -157,7 +157,7 @@ pub fn list_reports(dir: &Path) -> Vec<CrashReportMeta> {
             })
         })
         .collect();
-    out.sort_by(|a, b| {
+    crate::util::sort_by(&mut out, |a, b| {
         b.timestamp
             .cmp(&a.timestamp)
             .then_with(|| b.path.cmp(&a.path))

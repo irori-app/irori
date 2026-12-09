@@ -1,5 +1,6 @@
 //! Formatting and parsing helpers shared by stores and UI.
 
+use std::cmp::Ordering;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -209,6 +210,121 @@ fn parse_ascii_digits(bytes: &[u8]) -> Option<u32> {
     Some(value)
 }
 
+#[inline(never)]
+fn sort_indices_stable(len: usize, cmp: &mut dyn FnMut(usize, usize) -> Ordering) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..len).collect();
+    order.sort_by(|&a, &b| cmp(a, b));
+    order
+}
+
+#[inline(never)]
+fn sort_indices_unstable(len: usize, cmp: &mut dyn FnMut(usize, usize) -> Ordering) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..len).collect();
+    order.sort_unstable_by(|&a, &b| cmp(a, b));
+    order
+}
+
+fn apply_permutation<T>(slice: &mut [T], order: &mut [usize]) {
+    for i in 0..order.len() {
+        if order.get(i).copied() == Some(i) {
+            continue;
+        }
+        let mut cur = i;
+        while let Some(&next) = order.get(cur) {
+            if let Some(slot) = order.get_mut(cur) {
+                *slot = cur;
+            }
+            if next == i || next >= slice.len() {
+                break;
+            }
+            slice.swap(cur, next);
+            cur = next;
+        }
+    }
+}
+
+/// Stable sort using a type-erased comparator and a single `usize`
+/// monomorphization of `core::slice::sort`, avoiding per-`(T, F)` code bloat.
+#[inline(never)]
+pub fn sort_by_erased<T>(slice: &mut [T], cmp: &mut dyn FnMut(&T, &T) -> Ordering) {
+    if slice.len() <= 1 {
+        return;
+    }
+    let mut order = sort_indices_stable(
+        slice.len(),
+        &mut |a, b| match (slice.get(a), slice.get(b)) {
+            (Some(lhs), Some(rhs)) => cmp(lhs, rhs),
+            _ => Ordering::Equal,
+        },
+    );
+    apply_permutation(slice, &mut order);
+}
+
+/// Unstable sort using a type-erased comparator and a single `usize`
+/// monomorphization of `core::slice::sort`, avoiding per-`(T, F)` code bloat.
+#[inline(never)]
+pub fn sort_unstable_by_erased<T>(slice: &mut [T], cmp: &mut dyn FnMut(&T, &T) -> Ordering) {
+    if slice.len() <= 1 {
+        return;
+    }
+    let mut order = sort_indices_unstable(slice.len(), &mut |a, b| match (
+        slice.get(a),
+        slice.get(b),
+    ) {
+        (Some(lhs), Some(rhs)) => cmp(lhs, rhs),
+        _ => Ordering::Equal,
+    });
+    apply_permutation(slice, &mut order);
+}
+
+/// Stable sort wrapper around [`sort_by_erased`].
+pub fn sort_by<T, F>(slice: &mut [T], mut cmp: F)
+where
+    F: FnMut(&T, &T) -> Ordering,
+{
+    sort_by_erased(slice, &mut cmp);
+}
+
+/// Stable sort by extracted key via [`sort_by_erased`].
+pub fn sort_by_key<T, K, F>(slice: &mut [T], mut key: F)
+where
+    K: Ord,
+    F: FnMut(&T) -> K,
+{
+    sort_by_erased(slice, &mut |a, b| key(a).cmp(&key(b)));
+}
+
+/// Stable sort by cached key using a single `usize` sort instantiation.
+pub fn sort_by_cached_key<T, K, F>(slice: &mut [T], mut key: F)
+where
+    K: Ord,
+    F: FnMut(&T) -> K,
+{
+    if slice.len() <= 1 {
+        return;
+    }
+    let keys: Vec<K> = slice.iter().map(&mut key).collect();
+    let mut order =
+        sort_indices_stable(slice.len(), &mut |a, b| match (keys.get(a), keys.get(b)) {
+            (Some(lhs), Some(rhs)) => lhs.cmp(rhs),
+            _ => Ordering::Equal,
+        });
+    apply_permutation(slice, &mut order);
+}
+
+/// Unstable sort wrapper around [`sort_unstable_by_erased`].
+pub fn sort_unstable_by<T, F>(slice: &mut [T], mut cmp: F)
+where
+    F: FnMut(&T, &T) -> Ordering,
+{
+    sort_unstable_by_erased(slice, &mut cmp);
+}
+
+/// Stable natural-order sort wrapper around [`sort_by_erased`].
+pub fn sort_slice<T: Ord>(slice: &mut [T]) {
+    sort_by_erased(slice, &mut T::cmp);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,5 +401,36 @@ mod tests {
         release_freed_memory();
         assert_eq!(FIRST_CALLS.load(Ordering::SeqCst), 3);
         assert_eq!(SECOND_CALLS.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn sort_by_erased_preserves_stability_and_handles_edge_cases() {
+        let mut empty: Vec<i32> = Vec::new();
+        sort_by(&mut empty, i32::cmp);
+        assert!(empty.is_empty());
+
+        let mut single = vec![42];
+        sort_by(&mut single, i32::cmp);
+        assert_eq!(single, vec![42]);
+
+        // Duplicate keys must preserve original relative order.
+        let mut pairs = vec![(2, 'a'), (1, 'b'), (2, 'c'), (1, 'd'), (3, 'e'), (2, 'f')];
+        sort_by_key(&mut pairs, |p| p.0);
+        assert_eq!(
+            pairs,
+            vec![(1, 'b'), (1, 'd'), (2, 'a'), (2, 'c'), (2, 'f'), (3, 'e')]
+        );
+
+        let mut cached = vec!["beta", "Alpha", "gamma", "alpha"];
+        sort_by_cached_key(&mut cached, |s| s.to_ascii_lowercase());
+        assert_eq!(cached, vec!["Alpha", "alpha", "beta", "gamma"]);
+
+        let mut rev: Vec<i32> = (0..128).rev().collect();
+        sort_unstable_by(&mut rev, i32::cmp);
+        assert_eq!(rev, (0..128).collect::<Vec<_>>());
+
+        let mut words = vec!["c", "a", "b", "a"];
+        sort_slice(&mut words);
+        assert_eq!(words, vec!["a", "a", "b", "c"]);
     }
 }

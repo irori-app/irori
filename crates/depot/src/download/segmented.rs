@@ -270,7 +270,7 @@ impl Ctx {
         if allow_resume {
             let existing_len = file_len(part).await;
             let existing_state =
-                tokio::task::spawn_blocking(move || load_segment_state_sync(&seg_buf))
+                irori_core::task::spawn_blocking(move || load_segment_state_sync(&seg_buf))
                     .await
                     .map_err(|e| Error::Other(e.into()))?;
 
@@ -278,7 +278,7 @@ impl Ctx {
                 && existing_len == Some(size)
                 && state.is_valid_for(size, validator.as_deref())
             {
-                let opened = tokio::task::spawn_blocking(
+                let opened = irori_core::task::spawn_blocking(
                     move || -> std::io::Result<Option<std::fs::File>> {
                         let file = std::fs::OpenOptions::new()
                             .read(true)
@@ -309,7 +309,7 @@ impl Ctx {
         let _ = tokio::fs::remove_file(seg_path).await;
         let part_create = part.to_path_buf();
         let created =
-            tokio::task::spawn_blocking(move || -> std::io::Result<Option<std::fs::File>> {
+            irori_core::task::spawn_blocking(move || -> std::io::Result<Option<std::fs::File>> {
                 let file = std::fs::OpenOptions::new()
                     .read(true)
                     .write(true)
@@ -338,7 +338,7 @@ impl Ctx {
         }
         let file = Arc::new(file);
         let prealloc = file.clone();
-        let set_len_res = tokio::task::spawn_blocking(move || prealloc.set_len(size))
+        let set_len_res = irori_core::task::spawn_blocking(move || prealloc.set_len(size))
             .await
             .map_err(|e| Error::Other(e.into()))?;
         if let Err(e) = set_len_res {
@@ -682,7 +682,7 @@ impl Ctx {
         let len = chunk.len() as u64;
         let file = file.clone();
         let writing = Instant::now();
-        tokio::task::spawn_blocking(move || write_all_at(&file, write_offset, &chunk))
+        irori_core::task::spawn_blocking(move || write_all_at(&file, write_offset, &chunk))
             .await
             .map_err(|e| Error::Other(e.into()))??;
         self.stats.add_disk_wait(writing.elapsed());

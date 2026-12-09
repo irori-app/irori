@@ -51,14 +51,14 @@ pub(crate) use accounts::AccountsView;
 pub use accounts::epic_tools::install_epic_store;
 pub use deals::{clear_deals_cache, set_deals_shown};
 pub use downloads::{
-    DownloadCommand, DownloadsBadge, DownloadsPanel, DownloadsPill, DownloadsView,
-    download_command_keywords, download_commands, keep_on, open_add_download_dialog,
-    run_download_command,
+    DownloadCommand, DownloadsBadge, DownloadsMemory, DownloadsPanel, DownloadsPill, DownloadsView,
+    any_download_busy, download_command_keywords, download_commands, keep_on,
+    open_add_download_dialog, run_download_command,
 };
 pub use emulators::{
-    EmulatorsView, InstallTarget, OpenableEngine, choice_name, open_custom_engine_dialog,
-    open_emulation_setup, open_engine, open_engine_settings, open_rom_sources_dialog,
-    openable_engines, start_install,
+    EmulatorsView, InstallTarget, OpenableEngine, choice_name, has_active_engine_ops,
+    open_custom_engine_dialog, open_emulation_setup, open_engine, open_engine_settings,
+    open_rom_sources_dialog, openable_engines, start_install,
 };
 pub use friends::{
     FriendsSource, friends_available, install_steam_store, open_friends_dialog,
@@ -82,7 +82,8 @@ pub use steam_library::{
 };
 pub use store_window::{open_store_window, store_window_stores};
 pub use stores::{
-    StoresView, open_store_in_browser, request_mod_store, request_store_runner, request_stores_tab,
+    StoresMemory, StoresView, open_store_in_browser, request_mod_store, request_store_runner,
+    request_stores_tab,
 };
 pub use wine::WineManagerView;
 #[cfg(target_os = "linux")]

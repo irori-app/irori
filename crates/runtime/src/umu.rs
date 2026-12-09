@@ -165,7 +165,7 @@ pub fn suggestions(entries: &[UmuEntry], query: &str, limit: usize) -> Vec<UmuEn
             words.iter().all(|w| title.contains(w.as_str()))
         })
         .collect();
-    found.sort_by_key(|e| {
+    irori_core::util::sort_by_key(&mut found, |e| {
         (
             fold(&e.title) != whole,
             e.title.len(),
@@ -214,6 +214,11 @@ type Loaded = (SystemTime, Arc<Vec<UmuEntry>>);
 
 /// The database read in this run.
 static DATABASE: Lazy<Mutex<Option<Loaded>>> = Lazy::new(|| Mutex::new(None));
+
+/// Drop the in-memory UMU database; subsequent lookups reload from disk.
+pub fn clear_cache() {
+    *DATABASE.lock() = None;
+}
 
 /// Whether a database written at `modified` is still fresh at `now`.
 fn is_fresh(modified: SystemTime, now: SystemTime) -> bool {
@@ -388,6 +393,10 @@ Broken,gog,1,,,\n";
         std::fs::write(&file, CSV).unwrap();
         let (_, rows) = read_cached(&file, true).await.unwrap();
         assert_eq!(rows.len(), 6);
+        clear_cache();
+        assert!(DATABASE.lock().is_none());
+        let (_, reloaded) = read_cached(&file, true).await.unwrap();
+        assert_eq!(reloaded.len(), 6);
         assert!(
             read_cached(&dir.path().join("none.csv"), false)
                 .await

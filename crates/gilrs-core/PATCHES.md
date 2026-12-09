@@ -78,9 +78,11 @@ and SDL's own WGI backend compares them by address too.
 - Closed `bt_capacity_fd` and `bt_status_fd` inside `Gamepad::disconnect()`
   (and reset them to `-1`) so Bluetooth disconnects do not leak two sysfs file
   descriptors each.
-- Added a stop `EventFd` polled alongside both the udev monitor fd
-  (`Monitor::wait_hotplug_available`) and the inotify fd, plus `Drop for Gilrs`
-  to wake and join the hotplug thread cleanly.
+- Folded the udev netlink monitor fd (`Monitor::as_raw_fd` / `Monitor::has_pending`)
+  and the inotify fallback fd directly into `Gilrs.epoll` (`HOTPLUG_DATA`),
+  eliminating the dedicated Linux `"gilrs"` hotplug thread, `EventFd` wake pipe,
+  and stop channel. Also armed `Monitor::new` before `en.scan_devices()` so
+  devices finishing udev rules mid-startup are not missed.
 - Checked `udev_monitor_receive_device` for null pointers, replaced fallible
   `unwrap()`/`expect()` calls (`CString::new`, `thread::Builder::spawn`,
   `EpollTimeout::try_from`), and replaced `str::from_utf8_unchecked` in

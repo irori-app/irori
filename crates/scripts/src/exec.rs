@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result};
 use irori_core::process::CancellationToken;
+use irori_core::task::spawn_blocking;
 use irori_runtime::Cancelled;
 use serde_json::{Map, Value};
 
@@ -128,7 +129,7 @@ impl Runner<'_> {
         f: impl FnOnce(&mut Fs) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let fs = self.fs.clone();
-        tokio::task::spawn_blocking(move || f(&mut lock(&fs)))
+        spawn_blocking(move || f(&mut lock(&fs)))
             .await
             .context("A file operation stopped unexpectedly")?
     }
@@ -431,7 +432,7 @@ impl Runner<'_> {
                     let mut base = if merge {
                         std::fs::read_to_string(&p)
                             .ok()
-                            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                            .and_then(|t| irori_core::json_store::from_str::<Value>(&t).ok())
                             .unwrap_or_else(|| Value::Object(Map::new()))
                     } else {
                         Value::Object(Map::new())
@@ -525,9 +526,7 @@ impl Runner<'_> {
                 };
                 let rel = PathBuf::from(request.requires.trim_start_matches(['/', '\\']));
                 let r = root.clone();
-                let found =
-                    tokio::task::spawn_blocking(move || fsops::find_case_insensitive(&r, &rel))
-                        .await?;
+                let found = spawn_blocking(move || fsops::find_case_insensitive(&r, &rel)).await?;
                 if found.is_none() {
                     return Err(ScriptError::NotFound {
                         location: loc,
@@ -598,7 +597,7 @@ impl Runner<'_> {
 
     async fn extract(&mut self, e: &Extract, loc: &str) -> Result<()> {
         let src = self.path(&e.file, loc)?;
-        let archives = tokio::task::spawn_blocking(move || glob(&src)).await?;
+        let archives = spawn_blocking(move || glob(&src)).await?;
         if archives.is_empty() {
             let src = self.path(&e.file, loc)?;
             return Err(ScriptError::NotFound {
@@ -621,7 +620,7 @@ impl Runner<'_> {
             let result = self.unpack(&archive, &staging, e.format.clone()).await;
             if let Err(err) = result {
                 let s = staging.clone();
-                let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(s)).await;
+                let _ = spawn_blocking(move || std::fs::remove_dir_all(s)).await;
                 return Err(err.context(format!(
                     "{loc}: could not extract {}",
                     archive
@@ -659,7 +658,7 @@ impl Runner<'_> {
             Some(f) => f,
             None => {
                 let a = archive.to_path_buf();
-                tokio::task::spawn_blocking(move || archive::detect(&a))
+                spawn_blocking(move || archive::detect(&a))
                     .await?
                     .with_context(|| format!("Could not read {}", archive.display()))?
             }
@@ -671,14 +670,12 @@ impl Runner<'_> {
         );
         match format {
             ArchiveFormat::Tar => {
-                tokio::task::spawn_blocking(move || archive::extract_tar(&a, &s, &cancel)).await?
+                spawn_blocking(move || archive::extract_tar(&a, &s, &cancel)).await?
             }
             ArchiveFormat::Zip => {
-                tokio::task::spawn_blocking(move || archive::extract_zip(&a, &s, &cancel)).await?
+                spawn_blocking(move || archive::extract_zip(&a, &s, &cancel)).await?
             }
-            ArchiveFormat::Gzip => {
-                tokio::task::spawn_blocking(move || archive::gunzip(&a, &s)).await?
-            }
+            ArchiveFormat::Gzip => spawn_blocking(move || archive::gunzip(&a, &s)).await?,
             ArchiveFormat::External(format) => {
                 let request = ExtractRequest {
                     archive: a,
@@ -917,7 +914,7 @@ impl Runner<'_> {
             let path = self.path(raw, loc)?;
             let game_dir = lexical(&self.ctx.game_dir);
             let prefix_search = prefix.as_deref().map(lexical);
-            let found = tokio::task::spawn_blocking({
+            let found = spawn_blocking({
                 let path = path.clone();
                 move || find_entry_path(&path, &game_dir, prefix_search.as_deref())
             })
@@ -1024,11 +1021,9 @@ impl Runner<'_> {
         let fs = self.fs.clone();
         let home = self.ctx.home.clone();
         let protected = self.ctx.protected.clone();
-        let problems = tokio::task::spawn_blocking(move || {
-            lock(&fs).journal.rollback(Some(&home), &protected)
-        })
-        .await
-        .unwrap_or_default();
+        let problems = spawn_blocking(move || lock(&fs).journal.rollback(Some(&home), &protected))
+            .await
+            .unwrap_or_default();
         for p in problems {
             tracing::warn!("rolling back the install: {p}");
         }

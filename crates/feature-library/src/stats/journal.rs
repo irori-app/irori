@@ -64,9 +64,11 @@ pub fn compute(
         })
         .collect();
     // Newest day first; a day's notes stay in the day's order.
-    notes.sort_by(|a, b| b.day.cmp(&a.day).then_with(|| a.id.key().cmp(&b.id.key())));
+    irori_core::util::sort_by(&mut notes, |a, b| {
+        b.day.cmp(&a.day).then_with(|| a.id.key().cmp(&b.id.key()))
+    });
     let mut games: Vec<&GameId> = notes.iter().map(|n| &n.id).collect();
-    games.sort_by_key(|id| id.key());
+    irori_core::util::sort_by_key(&mut games, |id| id.key());
     games.dedup();
     JournalPage {
         period,

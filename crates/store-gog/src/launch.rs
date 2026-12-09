@@ -226,7 +226,7 @@ pub fn available_mods(install_path: &Path) -> Vec<String> {
         .filter(|e| e.path().join("info.json").is_file())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    mods.sort_by_key(|m| m.to_lowercase());
+    irori_core::util::sort_by_key(&mut mods, |m| m.to_lowercase());
     mods
 }
 
@@ -297,7 +297,7 @@ impl GogStore {
             return Ok(Vec::new());
         };
         let app = app_name.to_string();
-        Ok(tokio::task::spawn_blocking(move || {
+        Ok(irori_core::task::spawn_blocking(move || {
             manifest::read_info_file(&rec.path(), &app, rec.platform)
                 .map(|i| launch_options_from_info(&i))
                 .unwrap_or_default()
@@ -309,7 +309,7 @@ impl GogStore {
     /// REDmod mods available in an installed Cyberpunk 2077.
     pub async fn cyberpunk_mods(&self, app_name: &str) -> Result<Vec<String>> {
         let rec = self.installed_record(app_name)?;
-        Ok(tokio::task::spawn_blocking(move || available_mods(&rec.path())).await?)
+        Ok(irori_core::task::spawn_blocking(move || available_mods(&rec.path())).await?)
     }
 
     /// Enable or disable REDmod and choose the mods to deploy (empty = all).
@@ -339,9 +339,10 @@ impl GogStore {
         }
         let install = rec.path();
         let selected = cfg.mods_to_load.clone();
-        let mods =
-            tokio::task::spawn_blocking(move || mods_to_load(&available_mods(&install), &selected))
-                .await?;
+        let mods = irori_core::task::spawn_blocking(move || {
+            mods_to_load(&available_mods(&install), &selected)
+        })
+        .await?;
         (ctx.step)("Deploying mods");
         let mut args = vec![
             "deploy".to_string(),
@@ -511,7 +512,7 @@ impl GogStore {
             }
             None => {
                 let (dir, platform) = (install.clone(), rec.platform);
-                let info = tokio::task::spawn_blocking(move || {
+                let info = irori_core::task::spawn_blocking(move || {
                     manifest::read_info_file(&dir, &task_app, platform)
                 })
                 .await?;
@@ -529,7 +530,7 @@ impl GogStore {
         }
         if let Some(me) = self.arc() {
             let app = app_name.to_string();
-            tokio::spawn(async move { me.presence_set_game(Some(app)).await });
+            irori_core::task::spawn(async move { me.presence_set_game(Some(app)).await });
         }
         Ok(LaunchPlan {
             command,
@@ -596,7 +597,7 @@ impl GogStore {
         let Some(me) = self.arc() else {
             return;
         };
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             while let Some(unlock) = unlocks.next().await {
                 let app = me
                     .galaxy

@@ -156,7 +156,7 @@ pub(crate) fn import_legendary_dir(src: &Path, layout: &Layout) -> Result<Import
     }
     if out.records > 0 {
         let mut list: Vec<GameRecord> = records.into_values().collect();
-        list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         state::write_library(layout, &list)?;
     }
 
@@ -298,14 +298,15 @@ impl crate::EpicStore {
         *seen = local_seen;
         let added = result.context("reading the Epic Games installs from Heroic")?;
         if let Some(reloaded) = reloaded {
+            let records = self.load_records().await;
             let needs_refresh = {
                 let mut state = self.state.write();
                 state.installed = reloaded;
-                state.recompose();
+                state.recompose_from(records.iter());
                 state
                     .installed
                     .keys()
-                    .any(|id| !state.records.contains_key(id))
+                    .any(|id| !state.versions.contains_key(id))
             };
             drop(_guard);
             self.bus.emit(Event::LibraryChanged(Runner::Legendary));
@@ -329,7 +330,7 @@ impl crate::EpicStore {
             return;
         }
         let layout = self.layout.clone();
-        let res = tokio::task::spawn_blocking(move || -> Result<Imported> {
+        let res = irori_core::task::spawn_blocking(move || -> Result<Imported> {
             let imported = import_legendary_dir(&layout.config, &layout)?;
             let backup = layout.config.join("legendary-backup");
             std::fs::create_dir_all(&backup)?;

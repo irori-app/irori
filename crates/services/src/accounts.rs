@@ -298,7 +298,8 @@ impl<S: Store> MultiAccountStore<S> {
     async fn save_index(&self) {
         let index = self.index.lock().clone();
         let file = self.index_file();
-        let written = tokio::task::spawn_blocking(move || json_store::write(&file, &index)).await;
+        let written =
+            irori_core::task::spawn_blocking(move || json_store::write(&file, &index)).await;
         match written {
             Ok(Ok(())) => {}
             Ok(Err(e)) => tracing::warn!("saving the {} accounts: {e:#}", self.runner),
@@ -361,7 +362,7 @@ impl<S: Store> MultiAccountStore<S> {
         let dirs = self.dirs(id);
         for dir in [dirs.config, dirs.cache] {
             let removed =
-                tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
+                irori_core::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
                     Ok(()) => Ok(()),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     Err(e) => Err(e).with_context(|| format!("removing {}", dir.display())),

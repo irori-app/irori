@@ -35,7 +35,8 @@ const STICKY_DROP_PX: f32 = 24.0;
 /// Genres shown in the header's line under the title.
 const HEADER_GENRES: usize = 3;
 /// Pixel width decoded for the full-bleed hero banner image on desktop pages.
-const HERO_BANNER_WIDTH: u32 = 1280;
+/// Kept <= 1024px so hero textures pack into standard 1024x1024 GPU atlas pages.
+const HERO_BANNER_WIDTH: u32 = 960;
 /// Pixel width decoded for the narrower Focus-mode hero banner.
 const FOCUS_HERO_BANNER_WIDTH: u32 = 960;
 /// Page width (in rem) below which the hero stacks cover above identity and

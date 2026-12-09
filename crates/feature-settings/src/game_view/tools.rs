@@ -77,7 +77,7 @@ impl GameSettingsView {
         let prefix =
             irori_runtime::prefix_path(&b.settings.app(), &b.settings.game(&self.id), &game);
         let task = irori_ui::state::run_infallible(cx, async move {
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 let pfx = prefix.join("pfx");
                 if pfx.is_dir() {
                     Some(pfx)

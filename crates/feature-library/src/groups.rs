@@ -142,7 +142,7 @@ pub fn group_by_store(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
             .position(|r| *r == g.runner())
             .unwrap_or(Runner::ALL.len())
     };
-    games.sort_by_cached_key(rank);
+    irori_core::util::sort_by_cached_key(games, rank);
     sections(games, |g| GroupKind::Store(g.runner()))
 }
 
@@ -152,7 +152,7 @@ pub fn group_by_platform(games: &mut [Arc<GameInfo>], host: InstallPlatform) -> 
         let p = platform_section(g, host);
         PLATFORM_ORDER.iter().position(|o| *o == p).unwrap_or(0)
     };
-    games.sort_by_cached_key(rank);
+    irori_core::util::sort_by_cached_key(games, rank);
     sections(games, |g| GroupKind::Platform(platform_section(g, host)))
 }
 
@@ -165,7 +165,7 @@ pub fn group_by_company(games: &mut [Arc<GameInfo>], company: Company) -> Vec<St
             .entry(company_key(name))
             .or_insert_with(|| Arc::from(name));
     }
-    games.sort_by_cached_key(|g| match company.of(g).map(company_key) {
+    irori_core::util::sort_by_cached_key(games, |g| match company.of(g).map(company_key) {
         Some(key) => {
             let shown = names
                 .get(&key)
@@ -185,7 +185,7 @@ pub fn group_by_company(games: &mut [Arc<GameInfo>], company: Company) -> Vec<St
 
 /// Sections by release year, newest first; games of no known date last.
 pub fn group_by_year(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
-    games.sort_by_cached_key(|g| match release_year(g) {
+    irori_core::util::sort_by_cached_key(games, |g| match release_year(g) {
         Some(year) => (0, std::cmp::Reverse(year)),
         None => (1, std::cmp::Reverse(0)),
     });
@@ -201,13 +201,13 @@ pub fn group_by_playtime(games: &mut [Arc<GameInfo>], user: &UserData) -> Vec<St
             .map_or(0, |r| r.total_minutes);
         PlaytimeBand::of(minutes)
     };
-    games.sort_by_cached_key(|g| band(g));
+    irori_core::util::sort_by_cached_key(games, |g| band(g));
     sections(games, |g| GroupKind::Playtime(band(g)))
 }
 
 /// Sections by [`SizeBand`], largest first.
 pub fn group_by_size(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
-    games.sort_by_cached_key(|g| SizeBand::of(g));
+    irori_core::util::sort_by_cached_key(games, |g| SizeBand::of(g));
     sections(games, |g| GroupKind::Size(SizeBand::of(g)))
 }
 

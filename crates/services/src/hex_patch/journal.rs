@@ -36,7 +36,7 @@ pub(super) fn load_manifest(backup_dir: &Path) -> Result<HexManifest> {
     }
     let text = fs::read_to_string(&path)
         .with_context(|| format!("Cannot read hex patch manifest '{}'", path.display()))?;
-    let manifest: HexManifest = serde_json::from_str(&text)
+    let manifest: HexManifest = irori_core::json_store::from_str(&text)
         .with_context(|| format!("Invalid hex patch manifest '{}'", path.display()))?;
     Ok(manifest)
 }
@@ -200,12 +200,12 @@ pub(super) fn discover_candidates(
         }
     }
 
-    exes.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut exes, |a, b| {
         b.recommended
             .cmp(&a.recommended)
             .then_with(|| b.size_bytes.cmp(&a.size_bytes))
     });
-    dlls.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
+    irori_core::util::sort_by_key(&mut dlls, |b| std::cmp::Reverse(b.size_bytes));
 
     let mut out = Vec::new();
     for item in exes.into_iter().take(20) {

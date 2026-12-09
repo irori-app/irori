@@ -189,7 +189,7 @@ pub(crate) fn pick_best_mac_runtime(
 /// bounded LRU cache keyed by `(PathBuf, Option<SystemTime>)`.
 pub(crate) async fn probe_wine_version(bin: &Path) -> Option<String> {
     let bin_owned = bin.to_path_buf();
-    let probe_key = tokio::task::spawn_blocking(move || {
+    let probe_key = irori_core::task::spawn_blocking(move || {
         if !bin_owned.is_file() {
             return None;
         }
@@ -320,7 +320,7 @@ pub(crate) async fn select_runtime_for_bottle_async(
 ) -> Result<WineInstallation> {
     let app_owned = app.clone();
     let cfg_owned = config.clone();
-    tokio::task::spawn_blocking(move || select_runtime_for_bottle(&app_owned, &cfg_owned))
+    irori_core::task::spawn_blocking(move || select_runtime_for_bottle(&app_owned, &cfg_owned))
         .await
         .context("runtime discovery failed")?
 }
@@ -362,7 +362,7 @@ pub(crate) fn pick_mac_bottle_runtimes(found: &[DiscoveredWine]) -> Vec<WineInst
             Some((score, idx, &item.installation))
         })
         .collect();
-    ranked.sort_by_key(|(s, idx, _)| (*s, *idx));
+    irori_core::util::sort_by_key(&mut ranked, |(s, idx, _)| (*s, *idx));
 
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::with_capacity(ranked.len());

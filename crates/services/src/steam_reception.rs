@@ -41,6 +41,13 @@ impl SteamReception {
 static KNOWN: Lazy<Mutex<HashMap<u32, (Instant, SteamReception)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
+/// Drop cached Steam review/player-count responses and reclaim map capacity.
+pub fn clear_cache() {
+    let mut map = KNOWN.lock();
+    map.clear();
+    map.shrink_to_fit();
+}
+
 /// The kept answer for `app`, while fresh.
 fn kept(app: u32, now: Instant) -> Option<SteamReception> {
     KNOWN
@@ -110,5 +117,7 @@ mod tests {
         KNOWN.lock().insert(r.app_id, (start, r.clone()));
         assert_eq!(kept(r.app_id, start), Some(r.clone()));
         assert_eq!(kept(r.app_id, start + FRESH_FOR), None);
+        clear_cache();
+        assert_eq!(kept(r.app_id, start), None);
     }
 }

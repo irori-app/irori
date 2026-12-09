@@ -532,14 +532,14 @@ impl WineManagerView {
             .collect();
         let task = irori_ui::run(cx, async move {
             let installs = irori_runtime::wine_installations(&app).await;
-            let cached = tokio::task::spawn_blocking(manager::cached_releases)
+            let cached = irori_core::task::spawn_blocking(manager::cached_releases)
                 .await
                 .unwrap_or_default();
             let mut managed: Vec<Release> = cached
                 .into_iter()
                 .filter(|r| r.installed() && available.contains(r.kind.as_str()))
                 .collect();
-            managed.sort_by(|a, b| {
+            irori_core::util::sort_by(&mut managed, |a, b| {
                 b.is_latest()
                     .cmp(&a.is_latest())
                     .then_with(|| {

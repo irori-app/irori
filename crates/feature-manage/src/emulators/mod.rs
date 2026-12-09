@@ -53,7 +53,7 @@ pub use custom::open_custom_engine_dialog;
 pub use found::open_rom_sources_dialog;
 pub use open::{OpenableEngine, open_engine, openable_engines};
 use ops::{EngineOps, OpLive, core_key, engine_key, engine_ops};
-pub use ops::{InstallTarget, start_install};
+pub use ops::{InstallTarget, has_active_engine_ops, start_install};
 pub use setup::open_emulation_setup;
 
 /// Translation keys of the built-in emulators' options.

@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use irori_core::fs_watch::{self, Event, RecursiveMode, WatchGuard};
 use irori_launchers_data::{Launcher, ea, rockstar, ubisoft};
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use crate::{Setup, wine_root};
 
@@ -195,14 +195,14 @@ pub(crate) fn is_relevant(event: &Event, map: &WatchMap) -> bool {
     })
 }
 
-/// Start a non-recursive `RecommendedWatcher` for every directory in `map`.
+/// Start a non-recursive shared watch for every directory in `map`.
 pub(crate) fn start(
     map: &WatchMap,
     tx: tokio::sync::mpsc::UnboundedSender<()>,
-) -> notify::Result<RecommendedWatcher> {
+) -> notify::Result<WatchGuard> {
     let filter_map = map.clone();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        if res.is_ok_and(|ev| is_relevant(&ev, &filter_map)) {
+    let mut watcher = fs_watch::subscribe(move |ev| {
+        if is_relevant(ev, &filter_map) {
             let _ = tx.send(());
         }
     })?;

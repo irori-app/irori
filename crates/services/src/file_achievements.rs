@@ -79,7 +79,7 @@ impl Backend {
             windows: platform == InstallPlatform::Windows,
         };
         let steam_lang = steam_language(language);
-        let found = tokio::task::spawn_blocking(move || {
+        let found = irori_core::task::spawn_blocking(move || {
             let files = GameFiles {
                 prefix: prefix
                     .as_deref()

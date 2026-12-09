@@ -126,7 +126,7 @@ pub(crate) fn record(changes: &mut Vec<StatusChange>, change: StatusChange) -> b
         return false;
     }
     changes.push(change);
-    changes.sort_by_key(StatusChange::millis);
+    irori_core::util::sort_by_key(changes, StatusChange::millis);
     let extra = changes.len().saturating_sub(MAX_STATUS_CHANGES);
     changes.drain(..extra);
     true

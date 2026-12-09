@@ -1053,7 +1053,7 @@ impl ScriptHost for Host {
                 return Ok(None);
             };
             let (r, requires) = (root.clone(), request.requires.clone());
-            let found = tokio::task::spawn_blocking(move || find_any_case(&r, &requires))
+            let found = irori_core::task::spawn_blocking(move || find_any_case(&r, &requires))
                 .await
                 .unwrap_or(None);
             if found.is_some() {
@@ -1207,11 +1207,11 @@ impl ScriptHost for Host {
     async fn dosexec(&self, request: &DosExecRequest, cancel: &CancellationToken) -> Result<i32> {
         const DOSBOX: &str = "dosbox-staging";
         let manifest = irori_engines::engine(DOSBOX).context("DOSBox Staging is not available")?;
-        let state = tokio::task::spawn_blocking(irori_engines::state::load)
+        let state = irori_core::task::spawn_blocking(irori_engines::state::load)
             .await
             .context("looking for DOSBox stopped")?;
         let m = manifest.clone();
-        let installs = tokio::task::spawn_blocking(move || {
+        let installs = irori_core::task::spawn_blocking(move || {
             irori_engines::discovery::find(&m, &irori_engines::state::load())
         })
         .await

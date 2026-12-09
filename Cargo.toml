@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 # GPUI's Windows/Linux backends, gilrs and gilrs-core are vendored only to patch
 # them (see their PATCHES.md); `fuzz` is an isolated cargo-fuzz workspace.
-exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gilrs", "crates/gilrs-core", "fuzz"]
+exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
 
 [workspace.package]
 version = "1.5.0"
@@ -142,6 +142,7 @@ criterion = { version = "0.5", default-features = false }
 [patch.crates-io]
 gpui-pre-windows = { path = "crates/gpui-pre-windows" }
 gpui-pre-linux = { path = "crates/gpui-pre-linux" }
+gpui-pre-wgpu = { path = "crates/gpui-pre-wgpu" }
 gilrs = { path = "crates/gilrs" }
 gilrs-core = { path = "crates/gilrs-core" }
 
@@ -152,24 +153,11 @@ opt-level = "s"
 panic = "abort"
 strip = true
 
-# Optimize hot rendering, layout, font shaping, image decoding, decompression,
-# hashing, and allocator crates for speed while keeping cold UI, store,
+# Optimize hot layout, font shaping/raster, image decoding, streaming
+# decompression, TLS crypto, and allocator crates for speed while keeping UI
+# framework (`gpui-pre*`, `gpui-base`), cold archive/legacy-hash, store,
 # service, and protocol crates at `opt-level = "s"` to control binary size and
 # `RssFile`.
-[profile.release.package.gpui-pre]
-opt-level = 3
-[profile.release.package.gpui-pre-linux]
-opt-level = 3
-[profile.release.package.gpui-pre-windows]
-opt-level = 3
-[profile.release.package.gpui-pre-macos]
-opt-level = 3
-[profile.release.package.gpui-pre-wgpu]
-opt-level = 3
-[profile.release.package.gpui-pre-platform]
-opt-level = 3
-[profile.release.package.gpui-base]
-opt-level = 3
 [profile.release.package.taffy]
 opt-level = 3
 [profile.release.package.image]
@@ -218,31 +206,11 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.zstd-sys]
 opt-level = 3
-[profile.release.package.xz2]
-opt-level = 3
-[profile.release.package.lzma-sys]
-opt-level = 3
-[profile.release.package.lzma-rs]
-opt-level = 3
-[profile.release.package.bzip2]
-opt-level = 3
-[profile.release.package.sevenz-rust2]
-opt-level = 3
-[profile.release.package.brotli]
-opt-level = 3
-[profile.release.package.brotli-decompressor]
-opt-level = 3
 [profile.release.package.sha2]
-opt-level = 3
-[profile.release.package.sha1]
-opt-level = 3
-[profile.release.package.md-5]
 opt-level = 3
 [profile.release.package.crc32fast]
 opt-level = 3
 [profile.release.package.ring]
-opt-level = 3
-[profile.release.package.aes]
 opt-level = 3
 [profile.release.package.aes-gcm]
 opt-level = 3

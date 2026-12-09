@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use futures::channel::mpsc;
 use gpui_kit::{Rgba, rgb};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
+use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
 
 use crate::desktop_theme::{DesktopThemes, Palette, mix, on};
 
@@ -36,24 +36,23 @@ pub(crate) fn read() -> Option<String> {
 /// Watch for theme switches. Omarchy swaps the whole theme folder, so the
 /// folder holding it is what can be watched: a watch inside would die with the
 /// old theme.
-pub(crate) fn watch() -> Option<(RecommendedWatcher, mpsc::UnboundedReceiver<()>)> {
+pub(crate) fn watch() -> Option<(WatchGuard, mpsc::UnboundedReceiver<()>)> {
     let dirs: Vec<PathBuf> = current_dirs().into_iter().filter(|d| d.is_dir()).collect();
     if dirs.is_empty() {
         return None;
     }
     let (tx, rx) = mpsc::unbounded();
-    let mut watcher =
-        match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok_and(|e| !e.kind.is_access()) {
-                let _ = tx.unbounded_send(());
-            }
-        }) {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("watching Omarchy's theme: {e}");
-                return None;
-            }
-        };
+    let mut watcher = match fs_watch::subscribe(move |event| {
+        if !event.kind.is_access() {
+            let _ = tx.unbounded_send(());
+        }
+    }) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!("watching Omarchy's theme: {e}");
+            return None;
+        }
+    };
     for dir in &dirs {
         if let Err(e) = watcher.watch(dir, RecursiveMode::NonRecursive) {
             tracing::warn!("watching {}: {e}", dir.display());

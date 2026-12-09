@@ -21,7 +21,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 use super::{Display, DisplayMode, DisplayReport, parse};
 
 pub(super) async fn probe() -> DisplayReport {
-    let displays = tokio::task::spawn_blocking(read).await.unwrap_or_default();
+    let displays = irori_core::task::spawn_blocking(read)
+        .await
+        .unwrap_or_default();
     DisplayReport::new("DisplayConfig", displays, true)
 }
 

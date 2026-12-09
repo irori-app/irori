@@ -181,7 +181,7 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
             }
         }
     }
-    out.sort_by(|a, b| a.label.cmp(&b.label));
+    irori_core::util::sort_by(&mut out, |a, b| a.label.cmp(&b.label));
     out
 }
 
@@ -250,8 +250,8 @@ pub fn save_config_key(
 pub fn save_config_raw(path: &Path, raw_text: &str) -> Result<()> {
     let format = ConfigFormat::from_path(path).context("unsupported config format")?;
     if format == ConfigFormat::Json {
-        let _: Value =
-            serde_json::from_str(raw_text).context("JSON syntax error in raw config text")?;
+        let _: Value = irori_core::json_store::from_str(raw_text)
+            .context("JSON syntax error in raw config text")?;
     }
     ensure_default_backup(path)?;
     json_store::write_bytes(path, raw_text.as_bytes())
@@ -703,7 +703,7 @@ fn update_ini_like_key(
 }
 
 fn parse_json_sections(raw: &str) -> Result<Vec<ConfigSection>> {
-    let val: Value = serde_json::from_str(raw).context("parsing JSON config")?;
+    let val: Value = irori_core::json_store::from_str(raw).context("parsing JSON config")?;
     let Some(obj) = val.as_object() else {
         return Ok(Vec::new());
     };
@@ -771,7 +771,7 @@ fn config_value_to_json(v: &ConfigValue) -> Value {
 }
 
 fn update_json_key(raw: &str, section: &str, key: &str, new_value: &ConfigValue) -> Result<String> {
-    let mut root: Value = serde_json::from_str(raw).context("parsing JSON config")?;
+    let mut root: Value = irori_core::json_store::from_str(raw).context("parsing JSON config")?;
     let Some(obj) = root.as_object_mut() else {
         bail!("JSON config root must be an object");
     };

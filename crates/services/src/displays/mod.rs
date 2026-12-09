@@ -131,7 +131,7 @@ impl Display {
                 modes.push(m);
             }
         }
-        modes.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut modes, |a, b| {
             (
                 u64::from(b.width) * u64::from(b.height),
                 b.width,
@@ -191,7 +191,7 @@ impl DisplayReport {
             d.tidy();
         }
         // The main display first, then the others in the system's order.
-        displays.sort_by_key(|d| (!d.primary, !d.enabled));
+        irori_core::util::sort_by_key(&mut displays, |d| (!d.primary, !d.enabled));
         Self {
             displays,
             source: source.to_string(),

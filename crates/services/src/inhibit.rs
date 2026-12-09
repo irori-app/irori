@@ -140,11 +140,14 @@ impl Drop for Inhibitor {
         if let Some(request) = self.request.take()
             && let Ok(handle) = tokio::runtime::Handle::try_current()
         {
-            handle.spawn(async move {
-                if let Err(e) = request.close().await {
-                    tracing::debug!("ending the screen inhibition on drop: {e:#}");
-                }
-            });
+            irori_core::task::spawn_erased_on(
+                &handle,
+                Box::pin(async move {
+                    if let Err(e) = request.close().await {
+                        tracing::debug!("ending the screen inhibition on drop: {e:#}");
+                    }
+                }),
+            );
         }
     }
 }

@@ -122,7 +122,9 @@ pub fn compute<'a>(
                 })
             })
             .collect();
-        list.sort_by(|a, b| a.day.cmp(&b.day).then_with(|| a.id.key().cmp(&b.id.key())));
+        irori_core::util::sort_by(&mut list, |a, b| {
+            a.day.cmp(&b.day).then_with(|| a.id.key().cmp(&b.id.key()))
+        });
         list
     };
     let beaten = marks(PlayStatus::Beaten);
@@ -264,7 +266,7 @@ pub fn extras<'a>(
         .map(|k| hours_of(k))
         .filter(|h| *h > 0.)
         .collect();
-    own.sort_by(f32::total_cmp);
+    irori_core::util::sort_by(&mut own, f32::total_cmp);
     let middle = own.get(own.len() / 2).copied();
 
     // The queue, oldest wish first, done one after another.
@@ -275,7 +277,7 @@ pub fn extras<'a>(
             (r.status == PlayStatus::PlanToPlay).then_some((*k, r.since.as_str()))
         })
         .collect();
-    wishes.sort_by(|a, b| a.1.cmp(b.1).then(a.0.cmp(b.0)));
+    irori_core::util::sort_by(&mut wishes, |a, b| a.1.cmp(b.1).then(a.0.cmp(b.0)));
     let mut ahead = 0.;
     let queue = wishes
         .into_iter()
@@ -332,7 +334,7 @@ pub fn extras<'a>(
                 })
         })
         .collect();
-    shelf.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut shelf, |a, b| {
         a.last
             .cmp(&b.last)
             .then_with(|| a.id.key().cmp(&b.id.key()))

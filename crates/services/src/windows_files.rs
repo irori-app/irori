@@ -115,7 +115,7 @@ impl Backend {
             .filter(|g| opens_windows_files(g))
             .cloned()
             .collect();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut by_path: BTreeMap<PathBuf, PrefixEntry> = existing
                 .into_iter()
                 .map(|entry| (entry.path.clone(), entry))
@@ -143,10 +143,10 @@ impl Backend {
             }
             let mut list: Vec<PrefixEntry> = by_path.into_values().collect();
             for e in &mut list {
-                e.games.sort_by_key(|(_, t)| t.to_lowercase());
-                e.former.sort_by_key(|t| t.to_lowercase());
+                irori_core::util::sort_by_key(&mut e.games, |(_, t)| t.to_lowercase());
+                irori_core::util::sort_by_key(&mut e.former, |t| t.to_lowercase());
             }
-            list.sort_by_key(|e| e.name().to_lowercase());
+            irori_core::util::sort_by_key(&mut list, |e| e.name().to_lowercase());
             list
         })
         .await
@@ -223,7 +223,7 @@ impl Backend {
         let launchers_state = Paths::get()
             .store_config_dir(Runner::Launchers)
             .join("launchers.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let target = resolve(&requested);
             let recent_rank = |id: &GameId| {
                 let key = id.key();

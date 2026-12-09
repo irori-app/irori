@@ -59,12 +59,14 @@ fn tool_dirs(steam_dir: &Path, extra: Option<&str>) -> Vec<PathBuf> {
 pub(crate) fn installed_tools(steam_dir: &Path) -> Vec<CompatTool> {
     let extra = std::env::var("STEAM_EXTRA_COMPAT_TOOLS_PATHS").ok();
     let mut valve = valve_tools(steam_dir);
-    valve.sort_by(valve_order);
+    irori_core::util::sort_by(&mut valve, valve_order);
     let mut custom = Vec::new();
     for dir in tool_dirs(steam_dir, extra.as_deref()) {
         custom.extend(custom_tools(&dir));
     }
-    custom.sort_by(|a, b| natural_cmp(&b.display_name, &a.display_name));
+    irori_core::util::sort_by(&mut custom, |a, b| {
+        natural_cmp(&b.display_name, &a.display_name)
+    });
     let mut seen = HashSet::new();
     valve
         .into_iter()

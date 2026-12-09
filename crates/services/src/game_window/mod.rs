@@ -64,7 +64,7 @@ pub enum Raised {
 /// The window Hyprland's `hyprctl clients -j` lists for one of `pids`: its
 /// address, for `focuswindow address:…`. A mapped window first.
 pub fn hyprland_window(json: &str, pids: &HashSet<u32>) -> Option<String> {
-    let clients: Vec<Value> = serde_json::from_str(json).ok()?;
+    let clients: Vec<Value> = irori_core::json_store::from_str(json).ok()?;
     let ours = |c: &&Value| {
         c.get("pid")
             .and_then(Value::as_u64)
@@ -84,7 +84,7 @@ pub fn hyprland_window(json: &str, pids: &HashSet<u32>) -> Option<String> {
 /// container id, for `[con_id=…] focus`. Every node of the tree is looked
 /// at, floating ones too.
 pub fn sway_window(json: &str, pids: &HashSet<u32>) -> Option<u64> {
-    let tree: Value = serde_json::from_str(json).ok()?;
+    let tree: Value = irori_core::json_store::from_str(json).ok()?;
     let mut stack = vec![&tree];
     // A tree this deep isn't sway's; the bound keeps a bad answer cheap.
     let mut budget = 100_000;

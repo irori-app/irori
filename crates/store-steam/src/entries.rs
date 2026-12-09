@@ -286,7 +286,7 @@ pub(crate) fn extra_info(id: &str, details: &AppDetails) -> ExtraInfo {
         (InstallPlatform::Mac, "macOS", &details.mac_requirements),
     ];
     // This computer's system first.
-    systems.sort_by_key(|(platform, _, _)| *platform != host);
+    irori_core::util::sort_by_key(&mut systems, |(platform, _, _)| *platform != host);
     let requirements = systems
         .into_iter()
         .filter(|(_, _, r)| r.minimum.is_some() || r.recommended.is_some())
@@ -374,7 +374,7 @@ pub(crate) fn videos(movies: &[irori_steam_api::library::Movie]) -> Vec<irori_co
             Some((m.highlight, video))
         })
         .collect();
-    found.sort_by_key(|(highlight, _)| !highlight);
+    irori_core::util::sort_by_key(&mut found, |(highlight, _)| !highlight);
     found.into_iter().map(|(_, v)| v).collect()
 }
 

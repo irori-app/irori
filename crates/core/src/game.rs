@@ -745,6 +745,43 @@ impl MetadataEdit {
 }
 
 impl GameOverrides {
+    /// Whether display fields (title or art overrides) would change `game`.
+    pub fn would_change_display(&self, game: &GameInfo) -> bool {
+        self.title.as_deref().is_some_and(|t| t != game.title)
+            || self
+                .art_cover
+                .as_deref()
+                .is_some_and(|c| game.art_cover.as_deref() != Some(c))
+            || self
+                .art_square
+                .as_deref()
+                .is_some_and(|s| game.art_square.as_deref() != Some(s))
+            || self
+                .art_wide
+                .as_deref()
+                .is_some_and(|w| game.art_wide.as_deref() != Some(w))
+            || self
+                .art_background
+                .as_deref()
+                .is_some_and(|b| game.art_background.as_deref() != Some(b))
+            || self
+                .art_logo
+                .as_deref()
+                .is_some_and(|l| game.art_logo.as_deref() != Some(l))
+    }
+
+    /// Whether [`Self::apply_metadata`] would modify `game`.
+    pub fn would_change_metadata(&self, game: &GameInfo) -> bool {
+        self.developer
+            .as_deref()
+            .is_some_and(|d| game.developer.as_deref() != Some(d))
+            || self
+                .publisher
+                .as_deref()
+                .is_some_and(|p| game.publisher.as_deref() != Some(p))
+            || self.genres.as_ref().is_some_and(|g| *g != game.genres)
+    }
+
     /// Lay the user's details over `game`'s: developer, publisher, genres.
     pub fn apply_metadata(&self, game: &mut GameInfo) {
         if let Some(d) = &self.developer {

@@ -83,7 +83,7 @@ pub async fn install(
     let compat = download::compatibility().await?;
     let (found, api, dll) = {
         let req = req.clone();
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             check(
                 &req.game_root,
                 req.configured_exe.as_deref(),
@@ -162,7 +162,7 @@ pub async fn install(
         );
     }
     let journal = req.journal.clone();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         journal::apply(&journal, base, files, &|| cancel.is_cancelled())
     })
     .await

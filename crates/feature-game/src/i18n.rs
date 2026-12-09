@@ -8,84 +8,7 @@ use irori_core::{InstallPlatform, StatusKind};
 use irori_ui::i18n::{Catalogs, t, t_args};
 
 /// Catalogs of this crate, one per language in `irori_ui::i18n::LANGUAGES`.
-pub static CATALOGS: Catalogs = &[
-    (
-        "en",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.json.zst")),
-    ),
-    (
-        "cs",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.json.zst")),
-    ),
-    (
-        "de",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.json.zst")),
-    ),
-    (
-        "es",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.json.zst")),
-    ),
-    (
-        "fr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.json.zst")),
-    ),
-    (
-        "it",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.json.zst")),
-    ),
-    (
-        "nl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.json.zst")),
-    ),
-    (
-        "pl",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.json.zst")),
-    ),
-    (
-        "pt",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.json.zst")),
-    ),
-    (
-        "pt_BR",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.json.zst")),
-    ),
-    (
-        "ro",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.json.zst")),
-    ),
-    (
-        "sv",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.json.zst")),
-    ),
-    (
-        "tr",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.json.zst")),
-    ),
-    (
-        "ru",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.json.zst")),
-    ),
-    (
-        "uk",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.json.zst")),
-    ),
-    (
-        "ja",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.json.zst")),
-    ),
-    (
-        "ko",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.json.zst")),
-    ),
-    (
-        "zh_Hans",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.json.zst")),
-    ),
-    (
-        "zh_Hant",
-        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.json.zst")),
-    ),
-];
+pub static CATALOGS: Catalogs = irori_ui::include_locales!();
 
 static REGISTER: Once = Once::new();
 
@@ -164,7 +87,8 @@ mod tests {
     use super::*;
 
     fn parse(code: &str, raw: &[u8]) -> HashMap<String, String> {
-        irori_ui::i18n::decode_catalog(raw)
+        CATALOGS
+            .decode_locale(raw)
             .unwrap_or_else(|e| panic!("{code}.json does not parse: {e}"))
     }
 
@@ -175,14 +99,14 @@ mod tests {
 
     #[test]
     fn every_language_has_a_catalog() {
-        let codes: Vec<&str> = CATALOGS.iter().map(|(c, _)| *c).collect();
+        let codes: Vec<&str> = CATALOGS.locales.iter().map(|(c, _)| *c).collect();
         let expected: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
         assert_eq!(codes, expected);
     }
 
     #[test]
     fn catalogs_parse_and_match_english() {
-        let en = parse("en", CATALOGS[0].1);
+        let en = CATALOGS.decode("en").expect("en catalog");
         assert!(!en.is_empty());
         for key in en.keys() {
             assert!(
@@ -190,8 +114,8 @@ mod tests {
                 "{key} is outside the game namespace"
             );
         }
-        for (code, json) in CATALOGS.iter() {
-            let catalog = parse(code, json);
+        for &(code, raw) in CATALOGS.locales {
+            let catalog = parse(code, raw);
             let extra: Vec<&String> = catalog.keys().filter(|k| !en.contains_key(*k)).collect();
             assert!(extra.is_empty(), "{code} has unknown keys: {extra:?}");
             for (key, text) in &catalog {
@@ -218,7 +142,7 @@ mod tests {
 
     #[test]
     fn keys_used_in_sources_exist() {
-        let en = parse("en", CATALOGS[0].1);
+        let en = CATALOGS.decode("en").expect("en catalog");
         // Translation calls with a literal key, and keys kept in tables (two
         // or more segments after `game.`, so file names like "game.log" don't
         // match).

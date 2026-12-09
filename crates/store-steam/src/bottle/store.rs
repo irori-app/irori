@@ -27,7 +27,7 @@ impl SteamStore {
     /// and Irori-managed `<prefixes>/Steam`) off the UI/async worker thread.
     pub async fn detect_mac_bottles(&self) -> Vec<DetectedBottle> {
         let app = (self.settings)();
-        tokio::task::spawn_blocking(move || super::detect_bottles(&app))
+        irori_core::task::spawn_blocking(move || super::detect_bottles(&app))
             .await
             .unwrap_or_default()
     }
@@ -71,7 +71,7 @@ impl SteamStore {
     /// prefixes, ordered from best to fallback, off the UI/async worker thread.
     pub async fn list_mac_bottle_runtimes(&self) -> Vec<WineInstallation> {
         let app = (self.settings)();
-        tokio::task::spawn_blocking(move || super::list_mac_bottle_runtimes(&app))
+        irori_core::task::spawn_blocking(move || super::list_mac_bottle_runtimes(&app))
             .await
             .unwrap_or_default()
     }
@@ -202,7 +202,7 @@ impl SteamStore {
             if let Some(bdir) = super::steam_dir_in_bottle(&cfg.expanded_prefix_path()) {
                 dirs.push(bdir);
             }
-            if let Ok(Some(platforms)) = tokio::task::spawn_blocking(move || {
+            if let Ok(Some(platforms)) = irori_core::task::spawn_blocking(move || {
                 super::appinfo::read_platforms_from_steam_dirs(&dirs, app_id)
             })
             .await
@@ -307,7 +307,7 @@ impl SteamStore {
     )> {
         let steamids = self.steamids();
         let local_config_cache = self.local_config_cache.clone();
-        Ok(tokio::task::spawn_blocking(move || {
+        Ok(irori_core::task::spawn_blocking(move || {
             let bottle_steam_dir = bottle_prefix
                 .as_deref()
                 .and_then(super::steam_dir_in_bottle);
@@ -390,7 +390,7 @@ impl SteamStore {
         };
         let cache = self.local_config_cache.clone();
         let steamids = self.steamids();
-        let bottle_cfg = tokio::task::spawn_blocking(move || {
+        let bottle_cfg = irori_core::task::spawn_blocking(move || {
             super::steam_dir_in_bottle(&bottle_prefix)
                 .map(|bdir| crate::scan::read_cached_for_accounts(&cache, &bdir, &steamids))
         })

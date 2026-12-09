@@ -93,7 +93,7 @@ pub async fn install(
     let program = dest.join("ffmpeg.exe");
     let result = if download::checksum_matches(&expected, &got.digest) {
         let (archive, program) = (archive.clone(), program.clone());
-        tokio::task::spawn_blocking(move || extract_program(&archive, &program)).await?
+        irori_core::task::spawn_blocking(move || extract_program(&archive, &program)).await?
     } else {
         Err(anyhow::anyhow!(
             "The downloaded ffmpeg doesn't match its checksum, so it wasn't used"

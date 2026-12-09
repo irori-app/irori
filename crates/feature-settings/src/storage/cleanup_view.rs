@@ -31,7 +31,7 @@ impl StoragePanel {
             .iter()
             .filter(|c| !c.items.is_empty())
             .collect();
-        active.sort_by_key(|c| kind_priority(c.kind));
+        irori_core::util::sort_by_key(&mut active, |c| kind_priority(c.kind));
         let empty: Vec<&Cleanup> = report
             .cleanups
             .iter()

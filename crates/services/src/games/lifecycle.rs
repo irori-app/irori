@@ -81,7 +81,7 @@ impl Backend {
         stop_handoff(handoff.clone(), false).await;
         if let Some(watch) = &watch {
             let w = watch.clone();
-            let _ = tokio::task::spawn_blocking(move || w.stop(false)).await;
+            let _ = irori_core::task::spawn_blocking(move || w.stop(false)).await;
         }
         if let Some((wine, prefix)) = wine_prefix {
             let _ = irori_runtime::kill_wine_prefix(&wine, &prefix).await;
@@ -105,7 +105,7 @@ impl Backend {
         if let Some(watch) = watch {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             if self.is_running(id) {
-                let _ = tokio::task::spawn_blocking(move || watch.stop(true)).await;
+                let _ = irori_core::task::spawn_blocking(move || watch.stop(true)).await;
             }
         }
         Ok(())
@@ -320,7 +320,7 @@ pub(super) fn titles_in_prefix(
         .filter(|(_, theirs)| theirs == prefix)
         .map(|(title, _)| title)
         .collect();
-    titles.sort_by_key(|t| t.to_lowercase());
+    irori_core::util::sort_by_key(&mut titles, |t| t.to_lowercase());
     titles.dedup();
     titles
 }

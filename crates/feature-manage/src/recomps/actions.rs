@@ -177,8 +177,8 @@ impl SelectItem for SelectChoice {
 pub(crate) struct DisplayGroup {
     pub title: String,
     pub why: Option<String>,
-    pub primary: CatalogEntry,
-    pub alternatives: Vec<CatalogEntry>,
+    pub primary: Arc<CatalogEntry>,
+    pub alternatives: Vec<Arc<CatalogEntry>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

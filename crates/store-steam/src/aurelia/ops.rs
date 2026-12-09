@@ -99,7 +99,7 @@ impl SteamStore {
         if !app.steam_use_aurelia && app.aurelia_path.is_none() {
             // Even when disabled, check whether managed binary exists without
             // spawning anything so the Steam card can show accurate status.
-            let found = tokio::task::spawn_blocking(|| {
+            let found = irori_core::task::spawn_blocking(|| {
                 let managed = super::download::managed_binary();
                 super::download::locate_from(None, Some(&managed), &|_| None)
             })

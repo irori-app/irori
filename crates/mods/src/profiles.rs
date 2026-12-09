@@ -205,7 +205,7 @@ pub fn export_profile_json(list: &ModList, profile_id: Option<&str>) -> Result<S
 /// provider source key, or name, and switching to the newly created profile.
 pub fn import_profile_json(list: &mut ModList, json: &str) -> Result<ModProfile> {
     let doc: ExportedProfile =
-        serde_json::from_str(json).context("invalid mod profile JSON format")?;
+        irori_core::json_store::from_str(json).context("invalid mod profile JSON format")?;
     ensure_default_profile(list);
     sync_active_profile(list);
 

@@ -63,7 +63,7 @@ async fn cached_steam_metacritic(app: u32, preferred_lang: &str) -> Option<u8> {
             dir.join(format!("{app}-english.json")),
         ]
     };
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         for path in candidates {
             if let Ok(Some(page)) = json_store::read::<CachedSteamScore>(&path)
                 && let Some(score) = page.metacritic.and_then(ReviewScores::normalize)
@@ -270,7 +270,7 @@ impl Backend {
                 (!has_direct_steam, !game.is_installed, fallback_title, game)
             })
             .collect();
-        keyed.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut keyed, |a, b| {
             let ta = a.2.as_deref().unwrap_or(a.3.sort_title.as_str());
             let tb = b.2.as_deref().unwrap_or(b.3.sort_title.as_str());
             a.0.cmp(&b.0)

@@ -54,7 +54,7 @@ mod linux {
 
             let mon = Arc::clone(&monitor);
             let st = Arc::clone(&state);
-            tokio::spawn(async move {
+            irori_core::task::spawn(async move {
                 if let Ok(mut changes) = mon.receive_changed().await {
                     let available = mon.is_available().await.ok();
                     let metered = mon.is_metered().await.ok();

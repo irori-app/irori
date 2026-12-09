@@ -4,18 +4,20 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
-    rems,
+    AnyElement, AnyView, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState, PageHeader};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, nav};
+
+mod lazy;
+pub use lazy::SettingsMemory;
 
 use crate::about_system::AboutSystemPanel;
 use crate::advanced::{
@@ -24,8 +26,8 @@ use crate::advanced::{
 };
 use crate::appearance::AppearancePreview;
 use crate::backup::BackupPanel;
-use crate::form::{FormTarget, SettingsForm};
-use crate::hud::{HudPanel, HudPanelScope};
+use crate::form::SettingsForm;
+use crate::hud::HudPanel;
 use crate::i18n::{LanguageStamp, english};
 use crate::logs::LogsHubView;
 use crate::registry::FieldSection;
@@ -299,12 +301,18 @@ pub struct SettingsView {
     search: Entity<InputState>,
     query: String,
     app_form: Entity<SettingsForm>,
-    defaults_form: Entity<SettingsForm>,
-    hud: Entity<HudPanel>,
-    log: Entity<LogsHubView>,
-    backup: Entity<BackupPanel>,
-    about_system: Entity<AboutSystemPanel>,
-    preview: Entity<AppearancePreview>,
+    /// Built lazily on first visit to Game Defaults or settings search.
+    defaults_form: Option<Entity<SettingsForm>>,
+    /// Built lazily on first visit to Performance HUD.
+    hud: Option<Entity<HudPanel>>,
+    /// Built lazily on first visit to Logs.
+    log: Option<Entity<LogsHubView>>,
+    /// Built lazily on first visit to Saves & backup.
+    backup: Option<Entity<BackupPanel>>,
+    /// Built lazily on first visit to About / System info.
+    about_system: Option<Entity<AboutSystemPanel>>,
+    /// Built lazily on first visit to Appearance.
+    preview: Option<Entity<AppearancePreview>>,
     /// Built lazily on first visit to Storage so opening other settings tabs
     /// never allocates `StoragePanel` or its image cache.
     storage: Option<Entity<StoragePanel>>,
@@ -321,67 +329,7 @@ pub struct SettingsView {
 impl SettingsView {
     /// The page opened on `section` (a [`SettingsSection`] route id).
     pub fn new(section: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("settings.common.search_settings"))
-        });
-        let sub = cx.subscribe_in(
-            &search,
-            window,
-            |this, state, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::Change) {
-                    let q = state.read(cx).value().to_string();
-                    this.set_query(q, window, cx);
-                }
-            },
-        );
-        let app_form = cx.new(|cx| {
-            let mut form = SettingsForm::new(FormTarget::App, window, cx);
-            form.set_compact(true, cx);
-            form
-        });
-        let defaults_form = cx.new(|cx| {
-            let mut form = SettingsForm::new(FormTarget::Defaults, window, cx);
-            form.set_compact(true, cx);
-            form
-        });
-        let hud = cx.new(|cx| {
-            HudPanel::new(HudPanelScope::Global, None, window, cx).with_pinned_preview(true)
-        });
-        let log = cx.new(|cx| LogsHubView::new(window, cx));
-        let settings_model = models(cx).settings.clone();
-        let default_defaults_tab = crate::layout::supported_defaults_tabs()
-            .first()
-            .map(|tab| tab.id)
-            .unwrap_or("launch");
-        let mut this = Self {
-            section: SettingsSection::General,
-            general_tab: "basics",
-            controller_tab: "overview",
-            defaults_tab: default_defaults_tab,
-            advanced_tab: "artwork",
-            search,
-            query: String::new(),
-            app_form,
-            defaults_form,
-            hud,
-            log,
-            backup: cx.new(|cx| BackupPanel::new(window, cx)),
-            about_system: cx.new(AboutSystemPanel::new),
-            preview: cx.new(AppearancePreview::new),
-            storage: None,
-            storage_sub: None,
-            wine_view: None,
-            emulators_view: None,
-            nav_focus: cx.focus_handle(),
-            content_focus: cx.focus_handle(),
-            images: irori_ui::art::LruImageCache::new(24, cx),
-            language: LanguageStamp::new(),
-            // The header's Rescan button shows the measuring; settings keeps
-            // the Advanced summary strip and sub-tab count pills live.
-            _subscriptions: vec![sub, cx.observe(&settings_model, |_, _, cx| cx.notify())],
-        };
-        this.open_route_id(&section, true, window, cx);
-        this
+        Self::new_with_memory(section, None, window, cx)
     }
 
     /// The current section.
@@ -426,7 +374,7 @@ impl SettingsView {
         }
         if let Some((sec, sub)) = id.split_once('/') {
             let target = SettingsSection::from_id(sec);
-            self.apply_subtab_id(target, sub, cx);
+            self.apply_subtab_id(target, sub, window, cx);
             self.open(target, false, window, cx);
             return;
         }
@@ -437,7 +385,8 @@ impl SettingsView {
             _ => None,
         };
         if let Some(tab) = alias_tab {
-            self.backup.update(cx, |b, cx| b.set_tab(tab, cx));
+            let backup = self.ensure_backup(window, cx);
+            backup.update(cx, |b, cx| b.set_tab(tab, cx));
             self.open(SettingsSection::Backup, false, window, cx);
             return;
         }
@@ -460,7 +409,13 @@ impl SettingsView {
         self.open(target, false, window, cx);
     }
 
-    fn apply_subtab_id(&mut self, section: SettingsSection, tab: &str, cx: &mut Context<Self>) {
+    fn apply_subtab_id(
+        &mut self,
+        section: SettingsSection,
+        tab: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match section {
             SettingsSection::General => {
                 if let Some(found) = crate::layout::GENERAL_TABS.iter().find(|t| t.id == tab) {
@@ -500,7 +455,8 @@ impl SettingsView {
                     _ => None,
                 };
                 if let Some(backup_tab) = backup_tab {
-                    self.backup.update(cx, |b, cx| b.set_tab(backup_tab, cx));
+                    let backup = self.ensure_backup(window, cx);
+                    backup.update(cx, |b, cx| b.set_tab(backup_tab, cx));
                 }
             }
             SettingsSection::Advanced => {
@@ -521,18 +477,18 @@ impl SettingsView {
         }
         if matches!(spec.section, FieldSection::Saves | FieldSection::CloudSaves) {
             self.open(SettingsSection::Backup, false, window, cx);
-            self.backup
-                .update(cx, |b, cx| b.reveal_field(spec.path, window, cx));
+            let backup = self.ensure_backup(window, cx);
+            backup.update(cx, |b, cx| b.reveal_field(spec.path, window, cx));
             return true;
         }
         let target = SettingsSection::from_field_section(spec.section);
         if let Some(tab) = crate::layout::subtab_of(spec) {
-            self.apply_subtab_id(target, tab, cx);
+            self.apply_subtab_id(target, tab, window, cx);
         }
         self.open(target, false, window, cx);
         let form = match spec.scope {
             crate::registry::Scope::App => self.app_form.clone(),
-            crate::registry::Scope::Shared => self.defaults_form.clone(),
+            crate::registry::Scope::Shared => self.ensure_defaults_form(window, cx),
             crate::registry::Scope::GameOnly => return false,
         };
         let revealed = form.update(cx, |f, cx| f.reveal_field(spec, window, cx));
@@ -563,9 +519,9 @@ impl SettingsView {
         self.search.clone()
     }
 
-    /// The game defaults form.
-    pub fn defaults_form(&self) -> &Entity<SettingsForm> {
-        &self.defaults_form
+    /// The game defaults form (lazily initialized on Game Defaults or search).
+    pub fn defaults_form(&self) -> Option<&Entity<SettingsForm>> {
+        self.defaults_form.as_ref()
     }
 
     pub(crate) fn defaults_tab(&self) -> &'static str {
@@ -603,21 +559,9 @@ impl SettingsView {
 
     #[cfg(test)]
     pub(crate) fn backup_panel(&self) -> &Entity<BackupPanel> {
-        &self.backup
-    }
-
-    fn ensure_storage(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<StoragePanel> {
-        if let Some(storage) = &self.storage {
-            return storage.clone();
-        }
-        let storage = cx.new(|cx| StoragePanel::new(window, cx));
-        self.storage_sub = Some(cx.observe(&storage, |_, _, cx| cx.notify()));
-        self.storage = Some(storage.clone());
-        storage
+        self.backup
+            .as_ref()
+            .expect("backup panel should be initialized before inspection")
     }
 
     /// Drop decoded preview and storage images when leaving `Route::Settings`.
@@ -627,6 +571,7 @@ impl SettingsView {
         if let Some(storage) = &self.storage {
             storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
+        crate::frame_gen::drop_cached_logos(window, cx);
     }
 
     #[cfg(test)]
@@ -671,8 +616,11 @@ impl SettingsView {
         } else {
             SettingsSection::General
         };
-        if self.section == SettingsSection::Logs && section != SettingsSection::Logs {
-            self.log.update(cx, |l, cx| l.stop(cx));
+        if self.section == SettingsSection::Logs
+            && section != SettingsSection::Logs
+            && let Some(log) = &self.log
+        {
+            log.update(cx, |l, cx| l.stop(cx));
         }
         if self.section == SettingsSection::Storage
             && section != SettingsSection::Storage
@@ -707,19 +655,30 @@ impl SettingsView {
             SettingsSection::GameDefaults => {
                 let fs = crate::layout::defaults_section_for_tab(self.defaults_tab);
                 let tab = self.defaults_tab;
-                self.defaults_form.update(cx, |f, cx| {
+                let defaults = self.ensure_defaults_form(window, cx);
+                defaults.update(cx, |f, cx| {
                     f.set_sections(vec![fs], cx);
                     f.set_subtab(Some(tab), cx);
                     f.load_wine_versions(window, cx);
                 });
                 self.probe_linux_hud_env(window, cx);
             }
+            SettingsSection::PerformanceHud => {
+                let _ = self.ensure_hud(window, cx);
+            }
+            SettingsSection::Appearance => {
+                let _ = self.ensure_preview(cx);
+            }
+            SettingsSection::Backup => {
+                let _ = self.ensure_backup(window, cx);
+            }
             SettingsSection::Logs => {
-                self.log.update(cx, |l, cx| l.start(window, cx));
+                let log = self.ensure_log(window, cx);
+                log.update(cx, |l, cx| l.start(window, cx));
             }
             SettingsSection::About => {
-                self.about_system
-                    .update(cx, |panel, cx| panel.ensure_loaded(window, cx));
+                let about = self.ensure_about_system(cx);
+                about.update(cx, |panel, cx| panel.ensure_loaded(window, cx));
             }
             SettingsSection::Storage => {
                 let storage = self.ensure_storage(window, cx);
@@ -755,7 +714,8 @@ impl SettingsView {
         }
         let q = self.query.clone();
         self.app_form.update(cx, |f, cx| f.set_query(&q, cx));
-        self.defaults_form.update(cx, |f, cx| {
+        let defaults = self.ensure_defaults_form(window, cx);
+        defaults.update(cx, |f, cx| {
             f.set_query(&q, cx);
             f.load_wine_versions(window, cx);
         });
@@ -771,14 +731,16 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.about_system
-            .update(cx, |p, cx| p.show_sysinfo_for_test(info, displays, cx));
+        let about = self.ensure_about_system(cx);
+        about.update(cx, |p, cx| p.show_sysinfo_for_test(info, displays, cx));
         self.open(SettingsSection::About, false, window, cx);
     }
 
     #[cfg(test)]
     pub(crate) fn about_system_panel(&self) -> &Entity<AboutSystemPanel> {
-        &self.about_system
+        self.about_system
+            .as_ref()
+            .expect("about system panel should be initialized before inspection")
     }
 
     fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -978,8 +940,11 @@ impl SettingsView {
                 })
                 .collect()
         };
-        let count =
-            self.app_form.read(cx).visible_count() + self.defaults_form.read(cx).visible_count();
+        let count = self.app_form.read(cx).visible_count()
+            + self
+                .defaults_form
+                .as_ref()
+                .map_or(0, |f| f.read(cx).visible_count());
         if count == 0 && pages.is_empty() && !stores_match && !config_folder_match {
             return EmptyState::new(
                 IconName::Search,
@@ -1038,7 +1003,7 @@ impl SettingsView {
                 },
             )
             .child(self.app_form.clone())
-            .child(self.defaults_form.clone())
+            .children(self.defaults_form.clone())
             .into_any_element()
     }
 
@@ -1067,7 +1032,7 @@ impl SettingsView {
             (idx + len - 1) % len
         };
         if let Some(tab) = tabs.get(next) {
-            self.apply_subtab_id(self.section, tab.id, cx);
+            self.apply_subtab_id(self.section, tab.id, window, cx);
             self.open(self.section, false, window, cx);
         }
     }
@@ -1159,7 +1124,7 @@ impl Render for SettingsView {
                 .min_w_0()
                 .min_h_0()
                 .p_6()
-                .child(self.log.clone())
+                .children(self.log.clone())
                 .into_any_element()
         } else if !searching && section == SettingsSection::PerformanceHud {
             v_flex()
@@ -1171,7 +1136,7 @@ impl Render for SettingsView {
                 .px_5()
                 .pt_4()
                 .pb_4()
-                .child(div().flex_1().min_h_0().child(self.hud.clone()))
+                .child(div().flex_1().min_h_0().children(self.hud.clone()))
                 .into_any_element()
         } else if !searching && section == SettingsSection::Appearance {
             let border = cx.theme().border;
@@ -1197,7 +1162,7 @@ impl Render for SettingsView {
                                     PageHeader::new(section.label())
                                         .description(section.description()),
                                 )
-                                .child(self.preview.clone()),
+                                .children(self.preview.clone()),
                         ),
                 )
                 .child(
@@ -1291,9 +1256,18 @@ impl Render for SettingsView {
                         .clone()
                         .map_or_else(|| div().into_any_element(), |s| s.into_any_element()),
                     SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
-                    SettingsSection::PerformanceHud => self.hud.clone().into_any_element(),
-                    SettingsSection::Backup => self.backup.clone().into_any_element(),
-                    SettingsSection::About => self.about_system.clone().into_any_element(),
+                    SettingsSection::PerformanceHud => self
+                        .hud
+                        .clone()
+                        .map_or_else(|| div().into_any_element(), |h| h.into_any_element()),
+                    SettingsSection::Backup => self
+                        .backup
+                        .clone()
+                        .map_or_else(|| div().into_any_element(), |b| b.into_any_element()),
+                    SettingsSection::About => self
+                        .about_system
+                        .clone()
+                        .map_or_else(|| div().into_any_element(), |a| a.into_any_element()),
                     SettingsSection::WineManager
                     | SettingsSection::Emulators
                     | SettingsSection::Logs => div().into_any_element(),

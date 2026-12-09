@@ -197,7 +197,7 @@ pub(crate) fn put(
     if !entry.is_empty() {
         let notes = days.entry(day).or_default();
         notes.push(entry);
-        notes.sort_by(order);
+        irori_core::util::sort_by(notes, order);
     }
     if days.is_empty() {
         journal.remove(key);
@@ -238,7 +238,7 @@ pub(crate) fn migrate(journal: &mut Journal, legacy: LegacyJournal) {
             if !known {
                 let notes = days.entry(day).or_default();
                 notes.push(entry);
-                notes.sort_by(order);
+                irori_core::util::sort_by(notes, order);
             }
         }
     }
@@ -368,7 +368,7 @@ pub(crate) fn read(mut notes: Journal, legacy: LegacyJournal) -> Journal {
             if !days.values().flatten().any(|n| n.id == entry.id) {
                 let list = days.entry(day).or_default();
                 list.push(entry);
-                list.sort_by(order);
+                irori_core::util::sort_by(list, order);
             }
         }
     }
@@ -394,7 +394,7 @@ pub(crate) fn merge(journal: &mut Journal, backup: &Journal) {
                     take_out(days, &entry.id);
                     let list = days.entry(*day).or_default();
                     list.push(entry.clone());
-                    list.sort_by(order);
+                    irori_core::util::sort_by(list, order);
                 }
             }
         }
@@ -414,7 +414,7 @@ pub(crate) fn carry_over(journal: &mut Journal, from: &str, to: &str) {
             if !mine.values().flatten().any(|n| n.id == note.id) {
                 let list = mine.entry(day).or_default();
                 list.push(note);
-                list.sort_by(order);
+                irori_core::util::sort_by(list, order);
             }
         }
     }
@@ -434,7 +434,7 @@ pub(crate) fn from_notes(
             .push(note);
     }
     for notes in journal.values_mut().flat_map(|days| days.values_mut()) {
-        notes.sort_by(order);
+        irori_core::util::sort_by(notes, order);
     }
     journal
 }

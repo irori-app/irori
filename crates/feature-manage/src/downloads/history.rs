@@ -165,7 +165,9 @@ impl DownloadsView {
                 seq += 1;
             }
         }
-        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        irori_core::util::sort_by(&mut entries, |a, b| {
+            b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+        });
         let total = entries.len();
         let rows: Vec<AnyElement> = entries
             .into_iter()

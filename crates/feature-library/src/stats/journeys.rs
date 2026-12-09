@@ -114,12 +114,12 @@ impl Journeys {
         let key = |ix: &usize| self.lanes[*ix].id.key();
         match sort {
             LaneSort::Started => list.sort_by_key(|ix| (self.lanes[*ix].first(), key(ix))),
-            LaneSort::Time => {
-                list.sort_by_key(|ix| (std::cmp::Reverse(self.lanes[*ix].seconds), key(ix)))
-            }
-            LaneSort::Recent => {
-                list.sort_by_key(|ix| (std::cmp::Reverse(self.lanes[*ix].last()), key(ix)))
-            }
+            LaneSort::Time => irori_core::util::sort_by_key(&mut list, |ix| {
+                (std::cmp::Reverse(self.lanes[*ix].seconds), key(ix))
+            }),
+            LaneSort::Recent => irori_core::util::sort_by_key(&mut list, |ix| {
+                (std::cmp::Reverse(self.lanes[*ix].last()), key(ix))
+            }),
         }
         list
     }
@@ -194,7 +194,7 @@ pub fn compute(
             }
         })
         .collect();
-    lanes.sort_by_key(|l| (l.first(), l.id.key()));
+    irori_core::util::sort_by_key(&mut lanes, |l| (l.first(), l.id.key()));
     let at_once: Vec<(NaiveDate, usize)> = games_by_day
         .into_iter()
         .map(|(d, games)| (d, games.len()))

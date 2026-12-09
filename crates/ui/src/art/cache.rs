@@ -1,0 +1,496 @@
+//! Bounded LRU image cache with item-count, decoded-BGRA byte budgets, and
+//! event-driven decode completion eviction.
+//!
+//! GPUI decodes images into uncompressed BGRA `RenderImage` frames (`4 * w * h`
+//! bytes per frame) and keeps them alive in CPU memory alongside GPU atlas
+//! uploads. Tracking decoded bytes as each async decode completes lets the
+//! cache immediately drop superseded width buckets (e.g. a 240 px thumbnail
+//! replaced by 320 px after a Wayland scale change) and off-frame LRU entries
+//! without waiting for a future paint pass, while protecting the active frame's
+//! visible working set from eviction thrashing.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use gpui_kit::{
+    App, AppContext as _, Asset as _, Entity, EntityId, ImageCache, ImageCacheError,
+    ImgResourceLoader, RenderImage, Resource, Task, WeakEntity, Window, hash,
+};
+use parking_lot::RwLock;
+
+/// Default decoded-BGRA budget for general-purpose image caches (16 MiB).
+pub const DEFAULT_IMAGE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
+/// Decoded-BGRA budget for the Library Grid / Focus view (8 MiB).
+pub const GRID_IMAGE_BUDGET_BYTES: usize = 8 * 1024 * 1024;
+/// Decoded-BGRA budget for Stores, Deals, News, Recomps, Mods, and Downloads (12 MiB).
+pub const STORES_IMAGE_BUDGET_BYTES: usize = 12 * 1024 * 1024;
+/// Decoded-BGRA budget for Game Page hero, screenshots, and achievements (14 MiB).
+pub const GAME_PAGE_IMAGE_BUDGET_BYTES: usize = 14 * 1024 * 1024;
+
+type BurstDrainHook = fn(&mut App);
+
+pub(crate) struct BurstTracker {
+    in_flight: AtomicUsize,
+    hook: RwLock<Option<BurstDrainHook>>,
+}
+
+impl BurstTracker {
+    pub(crate) const fn new() -> Self {
+        Self {
+            in_flight: AtomicUsize::new(0),
+            hook: RwLock::new(None),
+        }
+    }
+
+    pub(crate) fn set_hook(&self, hook: BurstDrainHook) {
+        *self.hook.write() = Some(hook);
+    }
+
+    pub(crate) fn enter(&'static self) -> BurstGuard {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        BurstGuard {
+            tracker: self,
+            active: true,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::Acquire)
+    }
+}
+
+static ART_BURST: BurstTracker = BurstTracker::new();
+
+/// Register a zero-timer callback invoked on the `1 -> 0` burst-drain edge once
+/// every active art thumbnail/ambient production job and `LruImageCache` decode
+/// finishes.
+pub fn set_burst_drain_hook(hook: fn(&mut App)) {
+    ART_BURST.set_hook(hook);
+}
+
+/// RAII tracker for an active art thumbnail/ambient job or image decode.
+///
+/// Calling [`Self::finish`] on normal completion invokes the registered
+/// burst-drain hook on the `1 -> 0` edge. Dropping without calling `finish`
+/// (e.g. cancelled task) still decrements the counter cleanly without leaking.
+pub(crate) struct BurstGuard {
+    tracker: &'static BurstTracker,
+    active: bool,
+}
+
+impl BurstGuard {
+    pub(crate) fn enter() -> Self {
+        ART_BURST.enter()
+    }
+
+    pub(crate) fn finish(mut self, cx: &mut App) {
+        if !self.active {
+            return;
+        }
+        self.active = false;
+        let prev = self.tracker.in_flight.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            let hook = *self.tracker.hook.read();
+            if let Some(hook) = hook {
+                hook(cx);
+            } else {
+                irori_core::util::release_freed_memory();
+            }
+        }
+    }
+}
+
+impl Drop for BurstGuard {
+    fn drop(&mut self) {
+        if self.active {
+            self.active = false;
+            self.tracker.in_flight.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+enum CacheSlot {
+    Loading(Vec<EntityId>),
+    Ready(Result<Arc<RenderImage>, ImageCacheError>),
+}
+
+impl CacheSlot {
+    fn ready_image(&self) -> Option<Arc<RenderImage>> {
+        match self {
+            Self::Ready(Ok(image)) => Some(Arc::clone(image)),
+            _ => None,
+        }
+    }
+}
+
+struct CacheEntry {
+    slot: CacheSlot,
+    /// Kept beside `slot` so completing the task never drops its own `Task`
+    /// handle from inside `poll()`. Dropping `CacheEntry` on eviction or
+    /// `clear()` cancels any still-running background decode.
+    _task: Task<()>,
+    bytes: usize,
+    epoch: u64,
+    last_frame: u64,
+    asset_group: Option<String>,
+}
+
+fn decoded_bytes(image: &RenderImage) -> usize {
+    (0..image.frame_count()).fold(0usize, |acc, ix| {
+        acc.saturating_add(image.as_bytes(ix).map_or(0, <[u8]>::len))
+    })
+}
+
+/// Identify thumbnails of the same art asset across `ArtStore` width buckets
+/// (`<dir>/<hex-digest>-<bucket>.<ext>`) so decoding a newer width bucket
+/// immediately evicts a stale older width from a previous frame.
+fn thumb_asset_group(resource: &Resource) -> Option<String> {
+    let Resource::Path(path) = resource else {
+        return None;
+    };
+    let ext = path.extension()?.to_str()?;
+    let stem = path.file_stem()?.to_str()?;
+    let (prefix, width_str) = stem.rsplit_once('-')?;
+    let width: u32 = width_str.parse().ok()?;
+    if !super::BUCKETS.contains(&width)
+        || prefix.len() < 12
+        || !prefix.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let parent = path
+        .parent()
+        .map(|p| p.to_string_lossy())
+        .unwrap_or_default();
+    Some(format!("{parent}\0{prefix}\0{ext}"))
+}
+
+/// Image cache that keeps at most `capacity` decoded images and enforces a
+/// `max_bytes` decoded BGRA budget immediately as async decodes complete.
+/// Attach with `div().image_cache(cache.clone())`.
+pub struct LruImageCache {
+    self_handle: WeakEntity<Self>,
+    items: HashMap<u64, CacheEntry>,
+    order: VecDeque<u64>,
+    capacity: usize,
+    max_bytes: usize,
+    total_bytes: usize,
+    generation: u64,
+    frame_id: u64,
+    in_paint_pass: bool,
+}
+
+impl LruImageCache {
+    pub fn new(capacity: usize, cx: &mut App) -> Entity<Self> {
+        Self::with_budget(capacity, DEFAULT_IMAGE_BUDGET_BYTES, cx)
+    }
+
+    pub fn with_budget(capacity: usize, max_bytes: usize, cx: &mut App) -> Entity<Self> {
+        let entity = cx.new(|cx| Self {
+            self_handle: cx.weak_entity(),
+            items: HashMap::new(),
+            order: VecDeque::new(),
+            capacity: capacity.max(2),
+            max_bytes: max_bytes.max(1),
+            total_bytes: 0,
+            generation: 0,
+            frame_id: 0,
+            in_paint_pass: false,
+        });
+        cx.observe_release(&entity, |cache, cx| {
+            cache.generation = cache.generation.wrapping_add(1);
+            cache.order.clear();
+            cache.total_bytes = 0;
+            for (_, entry) in cache.items.drain() {
+                if let Some(image) = entry.slot.ready_image() {
+                    cx.drop_image(image, None);
+                }
+            }
+        })
+        .detach();
+        entity
+    }
+
+    /// Number of entries currently tracked (loading or decoded).
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Whether the cache currently holds no entries.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Total decoded BGRA bytes currently accounted for across cached entries.
+    pub fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    /// Configured decoded-BGRA byte budget.
+    pub fn max_bytes(&self) -> usize {
+        self.max_bytes
+    }
+
+    /// Monotonic generation incremented on every [`Self::clear`].
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Keep at most `capacity` decoded images from now on, dropping the least
+    /// recently used ones that no longer fit. Pass `Some(window)` when called
+    /// inside a window update so evicted textures leave the current window's
+    /// sprite atlas too.
+    pub fn set_capacity(&mut self, capacity: usize, window: Option<&mut Window>, cx: &mut App) {
+        self.capacity = capacity.max(2);
+        self.evict_excess(None, window, cx);
+    }
+
+    /// Drop every cached image from memory and GPU sprite atlases, advancing
+    /// the generation so any pre-clear decode is discarded.
+    pub fn clear(&mut self, mut window: Option<&mut Window>, cx: &mut App) {
+        self.generation = self.generation.wrapping_add(1);
+        self.order.clear();
+        self.total_bytes = 0;
+        for (_, entry) in self.items.drain() {
+            if let Some(image) = entry.slot.ready_image() {
+                cx.drop_image(image, window.as_deref_mut());
+            }
+        }
+    }
+
+    fn evict_key(&mut self, key: u64, window: Option<&mut Window>, cx: &mut App) {
+        if let Some(pos) = self.order.iter().position(|k| *k == key) {
+            self.order.remove(pos);
+        }
+        if let Some(entry) = self.items.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(entry.bytes);
+            if let Some(image) = entry.slot.ready_image() {
+                cx.drop_image(image, window);
+            }
+        }
+    }
+
+    fn evict_superseded(&mut self, keep_key: u64, group: &str, cx: &mut App) {
+        let stale: Vec<u64> = self
+            .items
+            .iter()
+            .filter_map(|(&k, entry)| {
+                (k != keep_key
+                    && entry.last_frame < self.frame_id
+                    && entry.asset_group.as_deref() == Some(group))
+                .then_some(k)
+            })
+            .collect();
+        for old in stale {
+            self.evict_key(old, None, cx);
+        }
+    }
+
+    fn evict_excess(
+        &mut self,
+        protected: Option<u64>,
+        mut window: Option<&mut Window>,
+        cx: &mut App,
+    ) {
+        while self.items.len() > self.capacity {
+            let victim = self
+                .order
+                .iter()
+                .copied()
+                .find(|k| {
+                    Some(*k) != protected
+                        && self
+                            .items
+                            .get(k)
+                            .is_some_and(|e| e.last_frame < self.frame_id)
+                })
+                .or_else(|| self.order.iter().copied().find(|k| Some(*k) != protected))
+                .or_else(|| self.order.front().copied());
+            let Some(old) = victim else {
+                break;
+            };
+            if Some(old) == protected && self.items.len() <= 1 {
+                break;
+            }
+            self.evict_key(old, window.as_deref_mut(), cx);
+        }
+
+        // Enforce byte budget against off-frame / stale LRU entries so a
+        // viewport whose current visible tiles slightly exceed `max_bytes`
+        // never enters an eviction/re-decode thrashing loop.
+        while self.total_bytes > self.max_bytes && self.items.len() > 1 {
+            let victim = self.order.iter().copied().find(|k| {
+                Some(*k) != protected
+                    && self
+                        .items
+                        .get(k)
+                        .is_some_and(|e| e.last_frame < self.frame_id)
+            });
+            let Some(old) = victim else {
+                break;
+            };
+            self.evict_key(old, window.as_deref_mut(), cx);
+        }
+    }
+
+    fn touch(&mut self, key: u64) {
+        if let Some(pos) = self.order.iter().rposition(|k| *k == key) {
+            if pos + 1 == self.order.len() {
+                return;
+            }
+            self.order.remove(pos);
+        }
+        self.order.push_back(key);
+    }
+
+    fn on_decode_complete(
+        &mut self,
+        key: u64,
+        epoch: u64,
+        result: Result<Arc<RenderImage>, ImageCacheError>,
+        cx: &mut App,
+    ) -> Vec<EntityId> {
+        if self.generation != epoch || !self.items.contains_key(&key) {
+            if let Ok(image) = result {
+                cx.drop_image(image, None);
+            }
+            return Vec::new();
+        }
+        let bytes = result.as_ref().map_or(0, |img| decoded_bytes(img));
+        let mut waiters = Vec::new();
+        let mut group = None;
+        if let Some(entry) = self.items.get_mut(&key) {
+            if entry.epoch != epoch {
+                if let Ok(image) = result {
+                    cx.drop_image(image, None);
+                }
+                return Vec::new();
+            }
+            let prev_slot = std::mem::replace(&mut entry.slot, CacheSlot::Ready(result));
+            if let CacheSlot::Loading(w) = prev_slot {
+                waiters = w;
+            }
+            self.total_bytes = self
+                .total_bytes
+                .saturating_sub(entry.bytes)
+                .saturating_add(bytes);
+            entry.bytes = bytes;
+            if bytes > 0 {
+                group = entry.asset_group.clone();
+            }
+        }
+        if let Some(group) = group.as_deref() {
+            self.evict_superseded(key, group, cx);
+        }
+        self.evict_excess(Some(key), None, cx);
+        waiters
+    }
+}
+
+impl ImageCache for LruImageCache {
+    fn load(
+        &mut self,
+        resource: &Resource,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+        if !self.in_paint_pass {
+            self.frame_id = self.frame_id.wrapping_add(1);
+            self.in_paint_pass = true;
+            let weak = self.self_handle.clone();
+            cx.defer(move |cx| {
+                let _ = weak.update(cx, |cache, _| cache.in_paint_pass = false);
+            });
+        }
+        let current_frame = self.frame_id;
+        let key = hash(resource);
+        let generation = self.generation;
+
+        if self
+            .items
+            .get(&key)
+            .is_some_and(|entry| entry.epoch != generation)
+        {
+            self.evict_key(key, Some(window), cx);
+        }
+
+        if !self.items.contains_key(&key) {
+            while self.items.len() >= self.capacity {
+                let victim = self
+                    .order
+                    .iter()
+                    .copied()
+                    .find(|k| {
+                        self.items
+                            .get(k)
+                            .is_some_and(|e| e.last_frame < current_frame)
+                    })
+                    .or_else(|| self.order.front().copied());
+                let Some(old) = victim else {
+                    break;
+                };
+                self.evict_key(old, Some(window), cx);
+            }
+            while self.total_bytes > self.max_bytes {
+                let victim = self.order.iter().copied().find(|k| {
+                    self.items
+                        .get(k)
+                        .is_some_and(|e| e.last_frame < current_frame)
+                });
+                let Some(old) = victim else {
+                    break;
+                };
+                self.evict_key(old, Some(window), cx);
+            }
+
+            let future = ImgResourceLoader::load(resource.clone(), cx);
+            let bg_task = cx.background_executor().spawn(future);
+            let weak = self.self_handle.clone();
+            let guard = BurstGuard::enter();
+            let task = cx.spawn(async move |cx| {
+                let result = bg_task.await;
+                cx.update(|cx| {
+                    if let Some(entity) = weak.upgrade() {
+                        let waiters = entity.update(cx, |cache, cx| {
+                            cache.on_decode_complete(key, generation, result, cx)
+                        });
+                        for view_id in waiters {
+                            cx.notify(view_id);
+                        }
+                    } else if let Ok(image) = result {
+                        cx.drop_image(image, None);
+                    }
+                    guard.finish(cx);
+                });
+            });
+
+            self.items.insert(
+                key,
+                CacheEntry {
+                    slot: CacheSlot::Loading(Vec::new()),
+                    _task: task,
+                    bytes: 0,
+                    epoch: generation,
+                    last_frame: current_frame,
+                    asset_group: thumb_asset_group(resource),
+                },
+            );
+        }
+
+        self.touch(key);
+        let view_id = window.current_view();
+        let entry = self.items.get_mut(&key)?;
+        entry.last_frame = current_frame;
+        match &mut entry.slot {
+            CacheSlot::Ready(result) => Some(result.clone()),
+            CacheSlot::Loading(waiters) => {
+                if !waiters.contains(&view_id) {
+                    waiters.push(view_id);
+                }
+                None
+            }
+        }
+    }
+}

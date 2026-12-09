@@ -85,7 +85,7 @@ impl Backend {
                 .map(|l| irori_core::paths::expand_home(l.location.trim()))
                 .collect()
         };
-        Ok(tokio::task::spawn_blocking(move || dirs.iter().any(|d| !holds_files(d))).await?)
+        Ok(irori_core::task::spawn_blocking(move || dirs.iter().any(|d| !holds_files(d))).await?)
     }
 
     /// Sync like [`Self::sync_saves`], given up after [`SAVE_SYNC_TIMEOUT`].

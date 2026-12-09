@@ -107,7 +107,7 @@ fn stamp_of(installation: &Installation, game: &GameFile) -> Result<Stamp> {
             }
         }
     }
-    modules.sort_by(|a, b| a.0.cmp(&b.0));
+    irori_core::util::sort_by(&mut modules, |a, b| a.0.cmp(&b.0));
     Ok(Stamp {
         engine: FileStamp::of(&installation.program)?,
         program: FileStamp::of(&game.path)?,
@@ -199,7 +199,7 @@ pub async fn prepare(
         game.clone(),
         out.clone(),
     );
-    let plan = tokio::task::spawn_blocking(move || -> Result<Option<(CommandSpec, Stamp)>> {
+    let plan = irori_core::task::spawn_blocking(move || -> Result<Option<(CommandSpec, Stamp)>> {
         check(&m, &g)?;
         if is_current(&i, &g, &o) {
             return Ok(None);
@@ -235,7 +235,7 @@ pub async fn prepare(
     }
 
     let (g, o) = (game.clone(), out.clone());
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    irori_core::task::spawn_blocking(move || -> Result<()> {
         link_app0(&game_folder(&g), &o.dir.join("app0"))?;
         json_store::write(&o.dir.join(STAMP), &stamp)
     })

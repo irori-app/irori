@@ -45,7 +45,7 @@ fn str_at<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 /// `capabilities` holds libkscreen's flags (VRR is `0x2`) and `vrrPolicy`
 /// the user's choice: never, always or automatic (full-screen programs).
 pub fn kscreen(json: &str) -> Option<Vec<Display>> {
-    let root: Value = serde_json::from_str(json).ok()?;
+    let root: Value = irori_core::json_store::from_str(json).ok()?;
     let outputs = root.get("outputs")?.as_array()?;
     let displays = outputs
         .iter()
@@ -143,7 +143,7 @@ fn kscreen_vrr(capable: Option<bool>, policy: Option<&Value>) -> Option<bool> {
 /// management preset (`hdr`, `hdredid`) the monitor runs with, and `vrr`
 /// says whether variable refresh is active.
 pub fn hyprctl(json: &str) -> Option<Vec<Display>> {
-    let root: Value = serde_json::from_str(json).ok()?;
+    let root: Value = irori_core::json_store::from_str(json).ok()?;
     let displays = root
         .as_array()?
         .iter()
@@ -194,7 +194,7 @@ pub fn hyprctl(json: &str) -> Option<Vec<Display>> {
 /// `wlr-randr --json` (sway and other wlroots compositors). It says
 /// nothing about HDR; `adaptive_sync` is whether variable refresh is on.
 pub fn wlr_randr(json: &str) -> Option<Vec<Display>> {
-    let root: Value = serde_json::from_str(json).ok()?;
+    let root: Value = irori_core::json_store::from_str(json).ok()?;
     let displays = root
         .as_array()?
         .iter()
@@ -447,7 +447,7 @@ pub fn edid(bytes: &[u8]) -> Option<Edid> {
 /// processor's displays, with the resolution in use. It lists no other
 /// modes, and says nothing about HDR beyond the XDR displays' names.
 pub fn system_profiler(json: &str) -> Option<Vec<Display>> {
-    let root: Value = serde_json::from_str(json).ok()?;
+    let root: Value = irori_core::json_store::from_str(json).ok()?;
     let gpus = root.get("SPDisplaysDataType")?.as_array()?;
     let yes = |v: Option<&str>| v.is_some_and(|v| v.ends_with("_yes"));
     let displays = gpus

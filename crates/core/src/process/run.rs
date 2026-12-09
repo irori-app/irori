@@ -45,7 +45,7 @@ async fn run_inner(
         .with_context(|| format!("failed to start {}", spec.program.display()))?;
 
     if let (Some(data), Some(mut stdin)) = (opts.stdin.take(), child.stdin.take()) {
-        tokio::spawn(async move {
+        crate::task::spawn(async move {
             let _ = stdin.write_all(&data).await;
         });
     }

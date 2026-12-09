@@ -266,7 +266,7 @@ pub fn plan(
             });
         }
     }
-    redirects.sort_by_key(|r| std::cmp::Reverse(r.source.len()));
+    irori_core::util::sort_by_key(&mut redirects, |r| std::cmp::Reverse(r.source.len()));
 
     let planned = files
         .into_iter()

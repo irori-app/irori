@@ -199,7 +199,7 @@ pub async fn list_uploaded() -> Result<Vec<UploadedLog>> {
         write_store(&store).await?;
     }
     let mut list: Vec<_> = store.uploads.into_values().collect();
-    list.sort_by_key(|e| std::cmp::Reverse(e.uploaded_at));
+    irori_core::util::sort_by_key(&mut list, |e| std::cmp::Reverse(e.uploaded_at));
     Ok(list)
 }
 

@@ -155,7 +155,7 @@ impl Script {
 pub(crate) fn load(text: &str) -> Result<Value, ScriptError> {
     let trimmed = text.trim_start();
     if (trimmed.starts_with('{') || trimmed.starts_with('['))
-        && let Ok(v) = serde_json::from_str::<Value>(text)
+        && let Ok(v) = irori_core::json_store::from_str::<Value>(text)
     {
         return Ok(v);
     }

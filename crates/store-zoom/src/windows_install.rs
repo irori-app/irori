@@ -242,7 +242,7 @@ impl ZoomStore {
         let src = unpack_dir.clone();
         let dst = install_path.to_path_buf();
         let game_title = title.to_string();
-        let moved = tokio::task::spawn_blocking(move || -> Result<bool> {
+        let moved = irori_core::task::spawn_blocking(move || -> Result<bool> {
             let app = src.join("app");
             let content = if app.is_dir() { app } else { src };
             let has_game_files = detect::windows_executable(&content, &game_title).is_some()
@@ -334,7 +334,7 @@ impl ZoomStore {
             .await
             .with_context(|| format!("creating {}", install_path.display()))?;
         let root = install_path.to_path_buf();
-        let confs_before = tokio::task::spawn_blocking(move || detect::conf_files(&root))
+        let confs_before = irori_core::task::spawn_blocking(move || detect::conf_files(&root))
             .await
             .context("scanning the install folder")?;
 
@@ -342,7 +342,7 @@ impl ZoomStore {
         let mut extracted_any = false;
         for file in local {
             let f = file.clone();
-            let kind = tokio::task::spawn_blocking(move || extract::classify(&f))
+            let kind = irori_core::task::spawn_blocking(move || extract::classify(&f))
                 .await
                 .context("inspecting download")?;
             match kind {
@@ -366,7 +366,7 @@ impl ZoomStore {
 
         if let Some(exe) = pick_installer_exe(&installers) {
             let e = exe.clone();
-            let kind = tokio::task::spawn_blocking(move || detect::installer_kind(&e))
+            let kind = irori_core::task::spawn_blocking(move || detect::installer_kind(&e))
                 .await
                 .unwrap_or(InstallerKind::Unknown);
 
@@ -472,7 +472,7 @@ impl ZoomStore {
         (ctx.step)("Finishing");
         let root = install_path.to_path_buf();
         let title = game.title.clone();
-        let detected = tokio::task::spawn_blocking(move || {
+        let detected = irori_core::task::spawn_blocking(move || {
             detect_installed(&root, &title, InstallPlatform::Windows, &confs_before)
         })
         .await

@@ -85,7 +85,9 @@ impl GameAchievements {
             hardcore: a.hardcore_unlocked_at.is_some(),
         };
         let mut unlocked: Vec<&Achievement> = list.iter().filter(|a| a.is_unlocked()).collect();
-        unlocked.sort_by_key(|a| std::cmp::Reverse(a.unlock_time().and_then(parse_rfc3339)));
+        irori_core::util::sort_by_key(&mut unlocked, |a| {
+            std::cmp::Reverse(a.unlock_time().and_then(parse_rfc3339))
+        });
         let rarest = unlocked
             .iter()
             .filter(|a| a.rarity > 0.0)
@@ -207,7 +209,9 @@ impl AchievementIndex {
                 t.rarest = Some((key.clone(), r.clone()));
             }
         }
-        all_recent.sort_by_key(|(_, u)| std::cmp::Reverse(parse_rfc3339(&u.at)));
+        irori_core::util::sort_by_key(&mut all_recent, |(_, u)| {
+            std::cmp::Reverse(parse_rfc3339(&u.at))
+        });
         all_recent.truncate(recent);
         t.recent = all_recent;
         t
@@ -256,7 +260,7 @@ impl AchievementStore {
         }
         let path = self.path.clone();
         let loaded: AchievementIndex =
-            tokio::task::spawn_blocking(move || json_store::read_or_default(&path))
+            irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
                 .await
                 .unwrap_or_default();
         let loaded = Arc::new(loaded);
@@ -290,7 +294,8 @@ impl AchievementStore {
         let index = Arc::new(index);
         *self.index.write() = Some(index.clone());
         let path = self.path.clone();
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
+        let result =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("saving achievement totals: {e:#}");
         }
@@ -311,7 +316,8 @@ impl AchievementStore {
         let index = Arc::new(index);
         *self.index.write() = Some(index.clone());
         let path = self.path.clone();
-        let result = tokio::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
+        let result =
+            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
         if let Ok(Err(e)) = result {
             tracing::warn!("saving achievement totals: {e:#}");
         }
@@ -595,7 +601,9 @@ impl Backend {
 /// `fresh` in the order they were unlocked (undated ones last).
 fn oldest_first<'a>(fresh: &[&'a Achievement]) -> Vec<&'a Achievement> {
     let mut out = fresh.to_vec();
-    out.sort_by_key(|a| a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MAX));
+    irori_core::util::sort_by_key(&mut out, |a| {
+        a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MAX)
+    });
     out
 }
 
@@ -604,16 +612,15 @@ fn oldest_first<'a>(fresh: &[&'a Achievement]) -> Vec<&'a Achievement> {
 fn watch_files(
     files: &[PathBuf],
     tx: tokio::sync::mpsc::Sender<()>,
-) -> Option<notify::RecommendedWatcher> {
-    use notify::Watcher as _;
+) -> Option<irori_core::fs_watch::WatchGuard> {
+    use irori_core::fs_watch::{self, RecursiveMode};
     // By name: the store may reach the folder through a link.
     let names: HashSet<std::ffi::OsString> = files
         .iter()
         .filter_map(|f| f.file_name().map(|n| n.to_os_string()))
         .collect();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(event) = res
-            && !event.kind.is_access()
+    let mut watcher = fs_watch::subscribe(move |event| {
+        if !event.kind.is_access()
             && event
                 .paths
                 .iter()
@@ -630,7 +637,7 @@ fn watch_files(
         .collect();
     let mut watched = false;
     for dir in folders {
-        match watcher.watch(&dir, notify::RecursiveMode::NonRecursive) {
+        match watcher.watch(&dir, RecursiveMode::NonRecursive) {
             Ok(()) => watched = true,
             Err(e) => tracing::debug!("watching {}: {e}", dir.display()),
         }

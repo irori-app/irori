@@ -207,12 +207,12 @@ pub async fn discover(app: &AppSettings) -> Vec<DiscoveredWine> {
     }
     if cfg!(target_os = "macos") {
         let app = app.clone();
-        return tokio::task::spawn_blocking(move || mac_installations(&app))
+        return irori_core::task::spawn_blocking(move || mac_installations(&app))
             .await
             .unwrap_or_default();
     }
     let roots = ScanRoots::for_settings(app);
-    let mut found = tokio::task::spawn_blocking(move || scan(&roots))
+    let mut found = irori_core::task::spawn_blocking(move || scan(&roots))
         .await
         .unwrap_or_default();
     if let Some(system) = system_wine().await {
@@ -235,7 +235,7 @@ pub fn finalize(found: Vec<DiscoveredWine>) -> Vec<DiscoveredWine> {
         })
         .filter(|w| seen.insert(locations::canonical(Path::new(&w.installation.bin))))
         .collect();
-    out.sort_by(compare);
+    irori_core::util::sort_by(&mut out, compare);
     out
 }
 
@@ -786,7 +786,7 @@ pub async fn run_with_timeout(
     let cancel = irori_core::process::CancellationToken::new();
     let timer = {
         let cancel = cancel.clone();
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             tokio::time::sleep(limit).await;
             cancel.cancel();
         })

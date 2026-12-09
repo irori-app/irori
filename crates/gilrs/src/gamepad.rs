@@ -135,6 +135,7 @@ pub struct Gilrs {
     next_id: usize,
     tx: Sender<Message>,
     rx: Receiver<FfMessage>,
+    ff_server: server::LazyServer,
     counter: u64,
     mappings: MappingDb,
     default_filters: bool,
@@ -329,6 +330,7 @@ impl Gilrs {
                             }
                         }
                         RawEventType::Connected => {
+                            let open_ff = self.ff_server.is_started();
                             match id.0.cmp(&self.gamepads_data.len()) {
                                 Ordering::Equal => {
                                     self.gamepads_data.push(GamepadData::new(
@@ -336,6 +338,7 @@ impl Gilrs {
                                         self.tx.clone(),
                                         self.inner.gamepad(id.0).unwrap(),
                                         &self.mappings,
+                                        open_ff,
                                     ));
                                 }
                                 Ordering::Less => {
@@ -344,6 +347,7 @@ impl Gilrs {
                                         self.tx.clone(),
                                         self.inner.gamepad(id.0).unwrap(),
                                         &self.mappings,
+                                        open_ff,
                                     );
                                 }
                                 Ordering::Greater => {
@@ -359,7 +363,9 @@ impl Gilrs {
                             EventType::Connected
                         }
                         RawEventType::Disconnected => {
-                            let _ = self.tx.send(Message::Close { id: id.0 });
+                            if self.ff_server.is_started() {
+                                let _ = self.tx.send(Message::Close { id: id.0 });
+                            }
 
                             EventType::Disconnected
                         }
@@ -435,6 +441,7 @@ impl Gilrs {
 
     fn finish_gamepads_creation(&mut self) {
         let tx = self.tx.clone();
+        let open_ff = self.ff_server.is_started();
         for id in 0..self.inner.last_gamepad_hint() {
             let gamepad = self.inner.gamepad(id).unwrap();
             self.gamepads_data.push(GamepadData::new(
@@ -442,6 +449,7 @@ impl Gilrs {
                 tx.clone(),
                 gamepad,
                 &self.mappings,
+                open_ff,
             ))
         }
     }
@@ -509,6 +517,23 @@ impl Gilrs {
     /// Adds `ev` at the end of internal event queue. It can later be retrieved with `next_event()`.
     pub fn insert_event(&mut self, ev: Event) {
         self.events.push_back(ev);
+    }
+
+    pub(crate) fn ensure_ff_server(&mut self) {
+        if !self.ff_server.is_pending() {
+            return;
+        }
+        let mut devices = Vec::new();
+        for id in 0..self.inner.last_gamepad_hint() {
+            if let Some(gamepad) = self.inner.gamepad(id) {
+                if gamepad.is_ff_supported() && gamepad.is_connected() {
+                    if let Some(device) = gamepad.ff_device() {
+                        devices.push((id, device));
+                    }
+                }
+            }
+        }
+        self.ff_server.start_with_devices(&self.tx, devices);
     }
 
     pub(crate) fn ff_sender(&self) -> &Sender<Message> {
@@ -737,13 +762,14 @@ impl GilrsBuilder {
             Err(_) => unimplemented!(),
         };
 
-        let (tx, rx) = server::init(self.force_feedback);
+        let (tx, rx, ff_server) = server::init(self.force_feedback);
 
         let mut gilrs = Gilrs {
             inner,
             next_id: 0,
             tx,
             rx,
+            ff_server,
             counter: 0,
             mappings: self.mappings,
             default_filters: self.default_filters,
@@ -1007,6 +1033,7 @@ impl GamepadData {
         tx: Sender<Message>,
         gamepad: &gilrs_core::Gamepad,
         db: &MappingDb,
+        open_ff: bool,
     ) -> Self {
         let uuid = Uuid::from_bytes(gamepad.uuid());
         let mapping = db
@@ -1028,7 +1055,7 @@ impl GamepadData {
                 Mapping::default(gamepad)
             });
 
-        if gamepad.is_ff_supported() && gamepad.is_connected() {
+        if open_ff && gamepad.is_ff_supported() && gamepad.is_connected() {
             if let Some(device) = gamepad.ff_device() {
                 let _ = tx.send(Message::Open { id: id.0, device });
             }

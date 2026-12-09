@@ -453,7 +453,9 @@ pub fn parse_revisions(json: &serde_json::Value, order: &[u64]) -> Vec<(u64, Str
             Some((id, text.to_owned()))
         })
         .collect();
-    pages.sort_by_key(|(id, _)| order.iter().position(|o| o == id).unwrap_or(usize::MAX));
+    irori_core::util::sort_by_key(&mut pages, |(id, _)| {
+        order.iter().position(|o| o == id).unwrap_or(usize::MAX)
+    });
     pages
 }
 

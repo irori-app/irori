@@ -22,7 +22,7 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px, rems,
 };
-use irori_core::{GameId, Paths};
+use irori_core::{GameId, Paths, task::spawn_blocking};
 use irori_ui::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
 use irori_ui::i18n::{t, t_args};
 pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
@@ -138,7 +138,7 @@ impl LogsHubView {
         let install_sub = t("settings.logs.source.game_install");
 
         let task = irori_ui::run(cx, async move {
-            let list = tokio::task::spawn_blocking(move || {
+            let list = spawn_blocking(move || {
                 scan_sources(
                     &logs_dir,
                     &app_log,
@@ -196,7 +196,7 @@ impl LogsHubView {
     fn delete_crash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let logs_dir = Paths::get().logs_dir();
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(move || irori_core::crash::delete_report(&logs_dir, &path))
+            spawn_blocking(move || irori_core::crash::delete_report(&logs_dir, &path))
                 .await
                 .map_err(|e| anyhow::anyhow!("{e}"))?
                 .map_err(anyhow::Error::from)
@@ -752,7 +752,7 @@ fn scan_sources(
                 Some((mtime, p))
             })
             .collect();
-        files.sort_by_key(|b| std::cmp::Reverse(b.0));
+        irori_core::util::sort_by_key(&mut files, |b| std::cmp::Reverse(b.0));
         for (ix, (_, path)) in files.into_iter().take(MAX_RECENT_GAME_LOGS).enumerate() {
             let (id, title, is_install) = if let Some((id, title, is_install)) = game_map.get(&path)
             {

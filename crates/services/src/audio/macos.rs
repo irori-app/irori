@@ -32,7 +32,7 @@ static MUTED_LEVEL: parking_lot::Mutex<Option<u32>> = parking_lot::Mutex::new(No
 /// device says so (Core Audio), else when its level is 0.
 async fn microphone(settings: &str) -> Option<Volume> {
     let percent = parse_input_volume(settings)?;
-    let muted = tokio::task::spawn_blocking(devices::input_muted)
+    let muted = irori_core::task::spawn_blocking(devices::input_muted)
         .await
         .ok()
         .flatten()
@@ -61,12 +61,12 @@ async fn change_microphone(change: Change) -> Result<()> {
         Change::Step(step) => {
             osascript(&[&set_level(stepped(now.percent, step))]).await?;
             if now.muted {
-                let _ = tokio::task::spawn_blocking(|| devices::set_input_muted(false)).await;
+                let _ = irori_core::task::spawn_blocking(|| devices::set_input_muted(false)).await;
             }
         }
         Change::ToggleMute => {
             let switched =
-                tokio::task::spawn_blocking(move || devices::set_input_muted(!now.muted))
+                irori_core::task::spawn_blocking(move || devices::set_input_muted(!now.muted))
                     .await
                     .unwrap_or(false);
             if !switched {
@@ -418,13 +418,13 @@ fn list(flow: devices::Flow) -> Vec<AudioOutput> {
 }
 
 pub(super) async fn outputs() -> Result<Vec<AudioOutput>> {
-    tokio::task::spawn_blocking(list_outputs)
+    irori_core::task::spawn_blocking(list_outputs)
         .await
         .context("The sound outputs couldn't be read")
 }
 
 pub(super) async fn set_output(_game: Option<GameProcess>, id: String) -> Result<()> {
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         let device = devices::all()
             .into_iter()
             .find(|d| devices::uid(*d).as_deref() == Some(id.as_str()))
@@ -439,13 +439,13 @@ pub(super) async fn set_output(_game: Option<GameProcess>, id: String) -> Result
 }
 
 pub(super) async fn inputs() -> Result<Vec<AudioOutput>> {
-    tokio::task::spawn_blocking(|| list(devices::Flow::Input))
+    irori_core::task::spawn_blocking(|| list(devices::Flow::Input))
         .await
         .context("The microphones couldn't be read")
 }
 
 pub(super) async fn set_input(id: String) -> Result<()> {
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         let device = devices::all()
             .into_iter()
             .find(|d| devices::uid(*d).as_deref() == Some(id.as_str()))

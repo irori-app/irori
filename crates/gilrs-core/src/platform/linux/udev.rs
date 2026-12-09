@@ -43,11 +43,10 @@ impl Drop for Udev {
     }
 }
 
-impl Clone for Udev {
-    fn clone(&self) -> Self {
-        Udev(unsafe { ud::udev_ref(self.0) })
-    }
-}
+// SAFETY: `Udev` is not `Clone` and not `Sync`, so its underlying `udev`
+// context is exclusively owned by one thread at a time and has no thread-local
+// state in libudev.
+unsafe impl Send for Udev {}
 
 pub struct Enumerate(*mut ud::udev_enumerate);
 
@@ -218,12 +217,6 @@ impl Iterator for PropertyIterator {
 #[derive(Debug)]
 pub struct Monitor(*mut ud::udev_monitor);
 
-pub enum HotplugWait {
-    Ready,
-    Retry,
-    Stop,
-}
-
 impl Monitor {
     pub fn new(udev: &Udev) -> Option<Self> {
         unsafe {
@@ -243,36 +236,23 @@ impl Monitor {
         }
     }
 
-    // Irori patch: poll both the udev monitor fd and a stop eventfd so `Drop`
-    // can wake and join the hotplug thread cleanly.
-    pub fn wait_hotplug_available(&self, stop_fd: c::c_int) -> HotplugWait {
+    // Irori patch: expose the raw netlink fd and a non-blocking readiness check
+    // so `Gilrs` can fold udev hotplug directly into its main `epoll` without
+    // spawning a dedicated hotplug thread.
+    pub fn as_raw_fd(&self) -> c::c_int {
         // SAFETY: `self.0` is a valid `udev_monitor` owned by `self`.
-        let udev_fd = unsafe { ud::udev_monitor_get_fd(self.0) };
-        let mut fds = [
-            c::pollfd {
-                fd: udev_fd,
-                events: c::POLLIN,
-                revents: 0,
-            },
-            c::pollfd {
-                fd: stop_fd,
-                events: c::POLLIN,
-                revents: 0,
-            },
-        ];
-        // SAFETY: `fds` points to a valid 2-element `pollfd` array.
-        let ret = unsafe { c::poll(fds.as_mut_ptr(), fds.len() as c::nfds_t, -1) };
-        if ret < 0 {
-            return HotplugWait::Retry;
-        }
-        if fds[1].revents & (c::POLLIN | c::POLLHUP | c::POLLERR) != 0 {
-            return HotplugWait::Stop;
-        }
-        if fds[0].revents & c::POLLIN != 0 {
-            HotplugWait::Ready
-        } else {
-            HotplugWait::Retry
-        }
+        unsafe { ud::udev_monitor_get_fd(self.0) }
+    }
+
+    pub fn has_pending(&self) -> bool {
+        let mut pfd = c::pollfd {
+            fd: self.as_raw_fd(),
+            events: c::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: `pfd` is a valid 1-element `pollfd`; timeout 0 never blocks.
+        let ret = unsafe { c::poll(&mut pfd, 1, 0) };
+        ret > 0 && (pfd.revents & c::POLLIN) != 0
     }
 
     pub fn device(&self) -> Option<Device> {
@@ -285,6 +265,10 @@ impl Monitor {
         }
     }
 }
+
+// SAFETY: `Monitor` is not `Clone` and not `Sync`, and is only moved together
+// with its owning `Udev` context inside `Gilrs` (never accessed concurrently).
+unsafe impl Send for Monitor {}
 
 impl Drop for Monitor {
     fn drop(&mut self) {

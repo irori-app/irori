@@ -31,7 +31,7 @@ pub fn group_by_category(
             .iter()
             .position(|(r, _)| irori_ui::categories::contains(r, &id, user, index))
     };
-    games.sort_by_cached_key(|g| first(g).unwrap_or(usize::MAX));
+    irori_core::util::sort_by_cached_key(games, |g| first(g).unwrap_or(usize::MAX));
     sections(games, |g| {
         GroupKind::Category(first(g).map(|ix| order[ix].clone()))
     })

@@ -228,7 +228,7 @@ pub(crate) fn import_into(heroic: &Path, dst: &GogPaths) -> Result<()> {
             .map(|g| (g.app_name.clone(), g))
             .collect();
         let mut list: Vec<GameInfo> = map.into_values().collect();
-        list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         json_store::write(&dst.library_cache(), &list)?;
     }
     tracing::info!("imported GOG data from Heroic ({installs} installed games)");
@@ -327,7 +327,7 @@ impl crate::GogStore {
         let heroic = heroic_config_dir.to_path_buf();
         let paths = self.paths.clone();
         let mut local_seen = std::mem::take(seen);
-        let (local_seen, result, reloaded) = tokio::task::spawn_blocking(move || {
+        let (local_seen, result, reloaded) = irori_core::task::spawn_blocking(move || {
             let result = import_unseen_installs(&heroic, &paths, &mut local_seen);
             let reloaded = matches!(result, Ok(n) if n > 0)
                 .then(|| json_store::read_or_default::<InstalledFile>(&paths.installed_file()));
@@ -344,7 +344,7 @@ impl crate::GogStore {
                     .into_iter()
                     .map(|r| (r.app_name.clone(), r))
                     .collect();
-                st.installed.keys().any(|id| !st.catalogue.contains_key(id))
+                st.installed.keys().any(|id| !st.is_owned_in_catalogue(id))
             };
             self.rebuild_view();
             drop(_guard);

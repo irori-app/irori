@@ -253,9 +253,9 @@ impl LibraryView {
             .all()
             .map(|s| (s.id.clone(), s.kind))
             .collect();
-        statuses.sort_by_key(|(id, _)| id.key());
+        irori_core::util::sort_by_key(&mut statuses, |(id, _)| id.key());
         let mut launching: Vec<_> = self.launching.iter().cloned().collect();
-        launching.sort_by_key(GameId::key);
+        irori_core::util::sort_by_key(&mut launching, GameId::key);
         let key = BulkKey {
             picks: self.selection.revision(),
             games: Arc::as_ptr(&self.frame.games) as *const () as usize,

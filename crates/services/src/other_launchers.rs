@@ -12,7 +12,7 @@ impl Backend {
     /// Read the other launchers' folders again.
     pub(crate) async fn note_other_launchers(&self) {
         let paths = self.settings.app().launcher_paths.clone();
-        let done = tokio::task::spawn_blocking(move || {
+        let done = irori_core::task::spawn_blocking(move || {
             for (launcher, folders) in irori_extras::wine_launchers::found_folders_with(&paths) {
                 OtherLaunchers::set_found(launcher, folders)?;
             }

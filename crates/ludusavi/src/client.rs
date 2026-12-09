@@ -774,7 +774,7 @@ struct BackupEntry {
 }
 
 fn parse_output(json: &str) -> Result<Output> {
-    serde_json::from_str(json).context("Ludusavi printed something Irori couldn’t read")
+    irori_core::json_store::from_str(json).context("Ludusavi printed something Irori couldn’t read")
 }
 
 /// Ranked titles from `find --api`. An unknown title is no match, not an
@@ -790,7 +790,7 @@ pub fn parse_find(json: &str) -> Result<Vec<TitleMatch>> {
         })
         .collect();
     // Exact matches (no score) first, then by score.
-    matches.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut matches, |a, b| {
         let key = |m: &TitleMatch| m.score.unwrap_or(f64::INFINITY);
         key(b)
             .total_cmp(&key(a))

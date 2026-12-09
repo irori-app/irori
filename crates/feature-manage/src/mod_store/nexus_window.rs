@@ -508,7 +508,7 @@ async fn run_helper(
         .stderr
         .take()
         .context("no output from Nexus Mods window")?;
-    let last_error = tokio::spawn(async move {
+    let last_error = irori_core::task::spawn(async move {
         let mut lines = BufReader::new(err).lines();
         let mut last = None;
         while let Ok(Some(line)) = lines.next_line().await {
@@ -560,7 +560,7 @@ async fn run_helper(
 }
 
 fn parse_helper_event(line: &str) -> Option<HelperEvent> {
-    let value: Value = serde_json::from_str(line).ok()?;
+    let value: Value = irori_core::json_store::from_str(line).ok()?;
     if let Some(ext) = value.get("external").and_then(Value::as_str) {
         return irori_ui::web_url(ext).map(HelperEvent::External);
     }

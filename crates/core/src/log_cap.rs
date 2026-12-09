@@ -33,7 +33,7 @@ pub async fn bound_log(path: PathBuf, keep: u64, cap: u64) {
     loop {
         tokio::time::sleep(CHECK_EVERY).await;
         let path = path.clone();
-        let cut = tokio::task::spawn_blocking(move || cut_back(&path, keep, cap)).await;
+        let cut = crate::task::spawn_blocking(move || cut_back(&path, keep, cap)).await;
         if let Ok(Err(e)) = cut {
             tracing::debug!("bounding log: {e:#}");
         }

@@ -76,7 +76,7 @@ pub fn app_bundle(root: &Path, title: &str) -> Option<String> {
             return;
         };
         let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
         for e in entries {
             if !e.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;

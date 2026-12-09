@@ -230,7 +230,7 @@ pub(super) fn visible_releases<'a>(
                 })
                 .collect()
         };
-        items.sort_by_key(|r| !is_latest_release(r));
+        irori_core::util::sort_by_key(&mut items, |r| !is_latest_release(r));
         return VisibleReleases {
             items,
             hidden_count: 0,
@@ -238,7 +238,7 @@ pub(super) fn visible_releases<'a>(
     }
     if show_older {
         let mut items = eligible;
-        items.sort_by_key(|r| !is_latest_release(r));
+        irori_core::util::sort_by_key(&mut items, |r| !is_latest_release(r));
         return VisibleReleases {
             items,
             hidden_count: 0,

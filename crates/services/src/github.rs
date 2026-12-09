@@ -47,11 +47,13 @@ impl Backend {
         }
 
         let token =
-            tokio::task::spawn_blocking(|| irori_secrets::load::<GithubSecret>(&secret_file()))
-                .await
-                .ok()
-                .flatten()
-                .and_then(|s| github_releases::validate_token(&s.api_token).ok());
+            irori_core::task::spawn_blocking(
+                || irori_secrets::load::<GithubSecret>(&secret_file()),
+            )
+            .await
+            .ok()
+            .flatten()
+            .and_then(|s| github_releases::validate_token(&s.api_token).ok());
         let saved = token.is_some();
         github_releases::set_api_token(token);
         *self.github.saved.write() = Some(saved);
@@ -69,7 +71,7 @@ impl Backend {
     /// `<config>/github.json` already exists, avoiding OS keyring prompts on
     /// fresh setups and performing zero network requests on startup.
     pub(crate) async fn preload_github_token(&self) {
-        let has_file = tokio::task::spawn_blocking(|| secret_file().exists())
+        let has_file = irori_core::task::spawn_blocking(|| secret_file().exists())
             .await
             .unwrap_or(false);
         if has_file {
@@ -105,7 +107,7 @@ impl Backend {
                 let to_save = GithubSecret {
                     api_token: validated.clone(),
                 };
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     irori_secrets::write_json(&secret_file(), &to_save)
                 })
                 .await
@@ -115,7 +117,7 @@ impl Backend {
                 true
             }
             None => {
-                tokio::task::spawn_blocking(|| match std::fs::remove_file(secret_file()) {
+                irori_core::task::spawn_blocking(|| match std::fs::remove_file(secret_file()) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                     _ => Ok(()),
                 })
@@ -141,7 +143,7 @@ impl Backend {
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty());
         if cleaned.is_none() && self.github.saved.read().is_none() {
-            let has_file = tokio::task::spawn_blocking(|| secret_file().exists())
+            let has_file = irori_core::task::spawn_blocking(|| secret_file().exists())
                 .await
                 .unwrap_or(false);
             if has_file {

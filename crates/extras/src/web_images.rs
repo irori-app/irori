@@ -224,7 +224,7 @@ fn html_unescape(s: &str) -> String {
 pub fn parse_bing_html(html: &str) -> Vec<WebImage> {
     let rows = RE_BING_TAG.find_iter(html).filter_map(|tag| {
         let raw = RE_BING_ATTR.captures(tag.as_str())?.get(1)?.as_str();
-        let meta: Value = serde_json::from_str(&html_unescape(raw)).ok()?;
+        let meta: Value = irori_core::json_store::from_str(&html_unescape(raw)).ok()?;
         let w = json_u32(meta.get("ow")).max(json_u32(meta.get("width")));
         let h = json_u32(meta.get("oh")).max(json_u32(meta.get("height")));
         Some((
@@ -351,7 +351,7 @@ async fn ddg_images(
         .error_for_status()
         .map_err(|e| anyhow!("DuckDuckGo image list HTTP error: {}", e.without_url()))?;
     let body_text = read_text_bounded(json_resp).await?;
-    let body: Value = serde_json::from_str(&body_text)?;
+    let body: Value = irori_core::json_store::from_str(&body_text)?;
     Ok(parse_ddg_images(&body))
 }
 

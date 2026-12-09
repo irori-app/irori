@@ -224,7 +224,7 @@ pub fn find<'a>(candidates: &'a [Candidate], query: &str) -> Vec<&'a Candidate> 
             Some((at != 0, c))
         })
         .collect();
-    hits.sort_by(|(a_inner, a), (b_inner, b)| {
+    irori_core::util::sort_by(&mut hits, |(a_inner, a), (b_inner, b)| {
         a_inner
             .cmp(b_inner)
             .then(b.count.cmp(&a.count))

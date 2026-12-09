@@ -115,7 +115,7 @@ impl HudPanel {
     ) {
         let launched_msg = self.labels.missing_terminal_launched.clone();
         let task = irori_ui::run(cx, async move {
-            tokio::task::spawn_blocking(move || launch_native_terminal(&command))
+            irori_core::task::spawn_blocking(move || launch_native_terminal(&command))
                 .await
                 .map_err(|err| anyhow::anyhow!("MangoHud terminal task failed: {err}"))?
         });
@@ -151,7 +151,7 @@ impl HudPanel {
         let found_msg = self.labels.missing_recheck_found.clone();
         let not_found_msg = self.labels.missing_recheck_not_found.clone();
         let task = irori_ui::state::run_infallible(cx, async {
-            tokio::task::spawn_blocking(
+            irori_core::task::spawn_blocking(
                 irori_runtime::hud::hardware_linux::refresh_mangohud_availability,
             )
             .await

@@ -142,7 +142,7 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, String> {
     if text.trim().is_empty() {
         return Ok(Appearance::default());
     }
-    let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let value: Value = irori_core::json_store::from_str(text).map_err(|e| e.to_string())?;
     let Value::Object(top) = value else {
         return Err("the file must hold a JSON object".into());
     };

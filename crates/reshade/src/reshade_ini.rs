@@ -288,7 +288,7 @@ pub fn list_presets(game_dir: &Path) -> Result<Vec<String>> {
     if sub.is_dir() {
         collect_presets_in(&sub, "reshade-presets/", &mut found);
     }
-    found.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut found, |a, b| {
         let a_default = a.eq_ignore_ascii_case("ReShadePreset.ini");
         let b_default = b.eq_ignore_ascii_case("ReShadePreset.ini");
         b_default

@@ -368,13 +368,13 @@ pub fn aggregate(located: &[Located], drives: &[Drive]) -> Vec<DiskUsage> {
         }
     }
     for disk in &mut disks {
-        disk.games.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut disk.games, |a, b| {
             b.bytes
                 .cmp(&a.bytes)
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
         });
     }
-    disks.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut disks, |a, b| {
         b.games_bytes()
             .cmp(&a.games_bytes())
             .then(b.support_bytes().cmp(&a.support_bytes()))
@@ -463,7 +463,7 @@ pub fn steam_leftovers(libraries: &[PathBuf]) -> Vec<SteamLeftover> {
             }
         }
     }
-    found.sort_by(|a, b| a.path.cmp(&b.path));
+    irori_core::util::sort_by(&mut found, |a, b| a.path.cmp(&b.path));
     found
 }
 
@@ -737,7 +737,7 @@ impl Backend {
     pub async fn storage_report(&self, rescan: bool) -> Result<Arc<StorageReport>> {
         let plan = self.storage_plan();
         let file = Paths::get().cache.join("storage.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut measurer = Measurer::open(file, rescan);
             let report = build(&plan, &mut measurer, read_drives());
             measurer.save();
@@ -754,7 +754,7 @@ impl Backend {
     pub async fn install_folder_size(&self, id: &GameId) -> Option<u64> {
         let path = self.game(id)?.install_path()?;
         let file = Paths::get().cache.join("storage.json");
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             let mut measurer = Measurer::open(file, false);
             let size = measurer.measure(&path).map(|c| c.bytes);
             measurer.save();
@@ -781,7 +781,7 @@ impl Backend {
         let plan = self.storage_plan();
         let file = Paths::get().cache.join("storage.json");
         let (done, touched_wine_builds) =
-            tokio::task::spawn_blocking(move || -> Result<(CleanedUp, bool)> {
+            irori_core::task::spawn_blocking(move || -> Result<(CleanedUp, bool)> {
                 let mut measurer = Measurer::open(file, false);
                 let report = build(&plan, &mut measurer, read_drives());
                 let mut done = CleanedUp::default();
@@ -1166,7 +1166,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
             })
             .collect()
     };
-    strays.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    irori_core::util::sort_by_key(&mut strays, |item| std::cmp::Reverse(item.bytes));
 
     // What Steam keeps of apps it no longer has.
     let steam = irori_runtime::locations::steam_path(app);
@@ -1186,7 +1186,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
                 })
             })
             .collect();
-    steam_items.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    irori_core::util::sort_by_key(&mut steam_items, |item| std::cmp::Reverse(item.bytes));
 
     // The GPU driver's caches. Linux keeps them in the user's cache folder;
     // other systems keep theirs where Irori shouldn't reach.
@@ -1215,7 +1215,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
             }
         }
     }
-    shaders.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    irori_core::util::sort_by_key(&mut shaders, |item| std::cmp::Reverse(item.bytes));
 
     let installers = paths.store_cache_dir(Runner::Launchers).join("installers");
     let installers_bytes = measurer
@@ -1298,7 +1298,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
             });
         }
     }
-    art.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    irori_core::util::sort_by_key(&mut art, |item| std::cmp::Reverse(item.bytes));
     let logs: Vec<CleanupItem> = log_files(&paths.logs_dir(), &paths.launcher_log_file())
         .filter(|(count, _)| *count > 0)
         .map(|(count, bytes)| CleanupItem {
@@ -1309,7 +1309,7 @@ fn build(plan: &Plan, measurer: &mut Measurer, drives: Vec<Drive>) -> StorageRep
         .into_iter()
         .collect();
 
-    leftovers.sort_by_key(|item| std::cmp::Reverse(item.bytes));
+    irori_core::util::sort_by_key(&mut leftovers, |item| std::cmp::Reverse(item.bytes));
     let cleanups = vec![
         Cleanup {
             kind: CleanupKind::DownloadLeftovers,

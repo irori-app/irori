@@ -135,7 +135,7 @@ fn clip_folders(root: &Path, game_of: impl Fn(&str) -> Option<String>) -> Vec<Fo
             clips: true,
         })
         .collect();
-    out.sort_by(|a, b| a.path.cmp(&b.path));
+    irori_core::util::sort_by(&mut out, |a, b| a.path.cmp(&b.path));
     out
 }
 
@@ -165,7 +165,7 @@ fn steam_folders(steam: &Path) -> Vec<Folder> {
             }
         }
     }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
+    irori_core::util::sort_by(&mut out, |a, b| a.path.cmp(&b.path));
     out
 }
 
@@ -314,7 +314,9 @@ pub fn build(folders: &[Folder], sessions: &[Session], cache_file: &Path) -> Scr
             tracing::debug!("could not cache the screenshot index: {e:#}");
         }
     }
-    shots.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| a.path.cmp(&b.path)));
+    irori_core::util::sort_by(&mut shots, |a, b| {
+        b.taken.cmp(&a.taken).then_with(|| a.path.cmp(&b.path))
+    });
     ScreenshotIndex {
         shots,
         folders: folders
@@ -448,7 +450,7 @@ impl<'a> Played<'a> {
                 Some((start, start.saturating_add(seconds), s.game.as_str()))
             })
             .collect();
-        spans.sort_by_key(|(start, _, _)| *start);
+        irori_core::util::sort_by_key(&mut spans, |(start, _, _)| *start);
         let longest = spans.iter().map(|(s, e, _)| e - s).max().unwrap_or(0);
         Self { spans, longest }
     }

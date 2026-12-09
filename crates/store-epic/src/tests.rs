@@ -691,19 +691,22 @@ async fn updatable_games_avoids_duplicate_full_refresh_and_rewrites() {
         "updatable_games should not call Epic when nothing is installed"
     );
 
-    // An unchanged `refresh(false)` keeps existing Arc<GameRecord> allocations
-    // instead of deep-cloning them or rewriting `library.json`.
-    let before_record = f.store.record(APP).unwrap();
+    // An unchanged `refresh(false)` keeps existing Arc<GameInfo> allocations
+    // without rewriting `library.json`, while reloading records on demand.
+    let before_game = f.store.game(APP).unwrap();
+    let before_record = f.store.record(APP).await.unwrap();
     let library_path = f.store.layout.library_json();
     let mut sentinel = std::fs::read(&library_path).unwrap();
     sentinel.push(b'\n');
     std::fs::write(&library_path, &sentinel).unwrap();
     f.store.refresh(false).await.unwrap();
-    let after_record = f.store.record(APP).unwrap();
+    let after_game = f.store.game(APP).unwrap();
+    let after_record = f.store.record(APP).await.unwrap();
     assert!(
-        Arc::ptr_eq(&before_record, &after_record),
-        "unchanged refresh should reuse cached Arc<GameRecord>"
+        Arc::ptr_eq(&before_game, &after_game),
+        "unchanged refresh should reuse cached Arc<GameInfo>"
     );
+    assert_eq!(before_record, after_record);
     assert_eq!(
         std::fs::read(&library_path).unwrap(),
         sentinel,
@@ -802,4 +805,34 @@ async fn uninstall_removes_egstore_and_empty_game_dir_when_egl_unlinked() {
         !dir.exists(),
         "empty install folder should be removed after deleting .egstore"
     );
+}
+
+#[tokio::test]
+async fn extra_info_returns_cached_entry_without_reading_library_json() {
+    let f = fixture().await;
+    f.store.init().await.unwrap();
+    f.store
+        .login(&format!(r#"{{"authorizationCode":"{CODE}"}}"#))
+        .await
+        .unwrap();
+    f.store.refresh(false).await.unwrap();
+
+    let game = f.store.game(APP).unwrap();
+    let namespace = game.namespace.clone().expect("fixture game has namespace");
+    let expected = irori_core::ExtraInfo {
+        description: Some("Cached Epic description".into()),
+        short_description: Some("Cached short".into()),
+        ..Default::default()
+    };
+    f.store.extra_info.set(&namespace, &expected).await;
+
+    // Remove `library.json` so any eager `self.record(APP)` call would have to
+    // touch disk (and fail to find the record).
+    let library_path = f.store.layout.library_json();
+    std::fs::remove_file(&library_path).unwrap();
+    assert!(f.store.record(APP).await.is_none());
+
+    let got = f.store.extra_info(APP).await.unwrap();
+    assert_eq!(got.description, expected.description);
+    assert_eq!(got.short_description, expected.short_description);
 }

@@ -171,7 +171,7 @@ impl AmazonStore {
     // ---- files ---------------------------------------------------------
 
     async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        Ok(tokio::task::spawn_blocking(f).await?)
+        Ok(irori_core::task::spawn_blocking(f).await?)
     }
 
     async fn save_install_info_cache(&self) {

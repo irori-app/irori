@@ -77,9 +77,10 @@ impl ReplayPanel {
         let b = backend(cx);
         let task = irori_ui::state::run_infallible(cx, async move {
             let found = b.replay_recorder_info().await;
-            let can_flatpak = tokio::task::spawn_blocking(move || b.can_install_replay_flatpak())
-                .await
-                .unwrap_or(false);
+            let can_flatpak =
+                irori_core::task::spawn_blocking(move || b.can_install_replay_flatpak())
+                    .await
+                    .unwrap_or(false);
             (found, can_flatpak)
         });
         cx.spawn(async move |this, cx| {

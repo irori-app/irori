@@ -10,6 +10,58 @@ use irori_epic_api::library::GameRecord;
 use super::{EpicStore, state};
 
 impl EpicStore {
+    /// Load all persisted [`GameRecord`] entries from `library.json` on demand.
+    pub(crate) async fn load_records(&self) -> Vec<GameRecord> {
+        if self.user.read().is_none() {
+            return Vec::new();
+        }
+        let layout = self.layout.clone();
+        Self::blocking(move || state::read_library(&layout))
+            .await
+            .unwrap_or_default()
+    }
+
+    pub(crate) async fn record(&self, app: &str) -> Option<Arc<GameRecord>> {
+        if self.user.read().is_none() {
+            return None;
+        }
+        let layout = self.layout.clone();
+        let target = app.to_string();
+        Self::blocking(move || {
+            state::read_library(&layout)
+                .into_iter()
+                .find(|r| r.app_name == target)
+                .map(Arc::new)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    pub(crate) async fn require_record(&self, app: &str) -> Result<Arc<GameRecord>> {
+        self.record(app)
+            .await
+            .with_context(|| format!("{app} is not in your Epic Games library"))
+    }
+
+    /// Records of the DLCs of `game`, loaded from `library.json` on demand.
+    pub(crate) async fn dlc_records(&self, game: &GameRecord) -> Vec<Arc<GameRecord>> {
+        let id = game.catalog_item_id().to_string();
+        if id.is_empty() || self.user.read().is_none() {
+            return Vec::new();
+        }
+        let layout = self.layout.clone();
+        Self::blocking(move || {
+            state::read_library(&layout)
+                .into_iter()
+                .filter(|r| r.main_game_id() == Some(id.as_str()))
+                .map(Arc::new)
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     /// Check whether any installed, unpinned Epic game has a different build
     /// version on Epic's servers than the one currently cached in `state.records`.
     pub(super) async fn installed_builds_changed(
@@ -27,11 +79,7 @@ impl EpicStore {
                 .filter(|g| !g.third_party && !g.pinned_version)
             {
                 let plat = g.platform_arg().to_string();
-                let ver = state
-                    .records
-                    .get(&g.app_name)
-                    .and_then(|r| r.version(&plat))
-                    .map(str::to_string);
+                let ver = state.version(&g.app_name, &plat).map(str::to_string);
                 by_platform
                     .entry(plat)
                     .or_default()
@@ -71,17 +119,20 @@ impl EpicStore {
             let _guard = self.list_lock.lock().await;
             let session = self.session().await?;
             let client = self.client().await?;
-            let (known, mut platforms): (HashMap<String, Arc<GameRecord>>, BTreeSet<String>) = {
+            let known: HashMap<String, Arc<GameRecord>> = self
+                .load_records()
+                .await
+                .into_iter()
+                .map(|r| (r.app_name.clone(), Arc::new(r)))
+                .collect();
+            let mut platforms: BTreeSet<String> = {
                 let state = self.state.read();
-                (
-                    state.records.clone(),
-                    state
-                        .installed
-                        .values()
-                        .filter(|g| !g.third_party)
-                        .map(|g| g.platform_arg().to_string())
-                        .collect(),
-                )
+                state
+                    .installed
+                    .values()
+                    .filter(|g| !g.third_party)
+                    .map(|g| g.platform_arg().to_string())
+                    .collect()
             };
             platforms.insert("Windows".into());
             if cfg!(target_os = "macos") {
@@ -108,8 +159,7 @@ impl EpicStore {
             }
             if !unchanged {
                 let mut state = self.state.write();
-                state.set_records(list);
-                state.recompose();
+                state.recompose_from(list.iter().map(Arc::as_ref));
             }
             !unchanged
         };

@@ -265,7 +265,7 @@ pub fn map_install_info(
             branch: b.branch.clone().filter(|s| !s.is_empty()),
         })
         .collect();
-    builds.sort_by(|a, b| b.date.cmp(&a.date));
+    irori_core::util::sort_by(&mut builds, |a, b| b.date.cmp(&a.date));
     InstallInfo {
         app_name: app_name.to_string(),
         title: title.to_string(),
@@ -849,7 +849,7 @@ impl GogStore {
     }
 
     async fn measure(&self, dir: PathBuf) -> String {
-        let bytes = tokio::task::spawn_blocking(move || dir_size(&dir))
+        let bytes = irori_core::task::spawn_blocking(move || dir_size(&dir))
             .await
             .unwrap_or(0);
         util::format_bytes(bytes)
@@ -876,7 +876,7 @@ impl GogStore {
 
     pub(crate) async fn build_record(&self, app_name: &str) -> Option<BuildRecord> {
         let path = self.paths.build_file(app_name);
-        tokio::task::spawn_blocking(move || build::read(&path))
+        irori_core::task::spawn_blocking(move || build::read(&path))
             .await
             .ok()
             .flatten()
@@ -1211,7 +1211,7 @@ impl GogStore {
             return Ok(Outcome::Abort);
         }
         let (dir, plan) = (d.dir.clone(), std::mem::take(&mut d.plan));
-        tokio::task::spawn_blocking(move || finish_tree(&dir, &plan)).await??;
+        irori_core::task::spawn_blocking(move || finish_tree(&dir, &plan)).await??;
         if mode != Mode::Repair || self.build_record(app_name).await.is_none() {
             self.save_build_record(app_name, d.record).await?;
         }
@@ -1400,7 +1400,7 @@ impl GogStore {
         let found: Vec<(PathBuf, String)> = {
             let dir = dir.clone();
             let removed = removed.to_vec();
-            tokio::task::spawn_blocking(move || {
+            irori_core::task::spawn_blocking(move || {
                 let re = regex::Regex::new(r"^unins\d{3}\.ini$").expect("valid regex");
                 std::fs::read_dir(&dir)
                     .into_iter()
@@ -1553,7 +1553,7 @@ impl GogStore {
     }
 
     async fn remove_dir(path: PathBuf) -> Result<()> {
-        tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&path) {
+        irori_core::task::spawn_blocking(move || match std::fs::remove_dir_all(&path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e).with_context(|| format!("Could not delete {}", path.display())),
@@ -1627,7 +1627,7 @@ impl GogStore {
 
     async fn scan(path: &Path) -> Result<ImportScan> {
         let p = path.to_path_buf();
-        tokio::task::spawn_blocking(move || scan_import(&p))
+        irori_core::task::spawn_blocking(move || scan_import(&p))
             .await?
             .with_context(|| format!("No GOG game was found in {}", path.display()))
     }
@@ -1777,7 +1777,7 @@ impl GogStore {
             let app = rec.app_name.clone();
             let platform = rec.platform;
             let busy = self.is_resumable(&app);
-            let scanned = tokio::task::spawn_blocking(move || {
+            let scanned = irori_core::task::spawn_blocking(move || {
                 if !dir.is_dir() || busy {
                     return None;
                 }

@@ -289,7 +289,9 @@ fn first_genre(game: &GameInfo) -> Option<String> {
 /// A genre spelled several ways is shown as the library spells it first.
 pub fn present_genres(library: &LibrarySnapshot) -> Vec<(String, String)> {
     let mut genres: Vec<(String, String)> = genre_names(&library.games).into_iter().collect();
-    genres.sort_by_cached_key(|(key, name)| (name.to_lowercase(), key.clone()));
+    irori_core::util::sort_by_cached_key(&mut genres, |(key, name)| {
+        (name.to_lowercase(), key.clone())
+    });
     genres
 }
 
@@ -317,11 +319,15 @@ pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
         .into_iter()
         .map(|(k, (n, name))| (k, n, name))
         .collect();
-    common.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    irori_core::util::sort_by(&mut common, |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
     common.truncate(SHOWN_TAGS);
     let mut tags: Vec<(String, String)> =
         common.into_iter().map(|(k, _, name)| (k, name)).collect();
-    tags.sort_by_cached_key(|(key, name)| (name.to_lowercase(), key.clone()));
+    irori_core::util::sort_by_cached_key(&mut tags, |(key, name)| {
+        (name.to_lowercase(), key.clone())
+    });
     tags
 }
 
@@ -371,7 +377,7 @@ pub fn group_by_genre(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
     let names = genre_names(games);
     let shown: std::collections::HashMap<String, Arc<str>> =
         names.into_iter().map(|(k, n)| (k, Arc::from(n))).collect();
-    games.sort_by_cached_key(|g| match first_genre(g) {
+    irori_core::util::sort_by_cached_key(games, |g| match first_genre(g) {
         Some(key) => (
             0,
             shown
@@ -424,7 +430,7 @@ pub fn group_by_mode(games: &mut [Arc<GameInfo>]) -> Vec<StatusGroup> {
             .position(|s| *s == section)
             .unwrap_or(MODE_GROUP_ORDER.len())
     };
-    games.sort_by_cached_key(rank);
+    irori_core::util::sort_by_cached_key(games, rank);
     sections(games, |g| GroupKind::Mode(mode_section(&g.game_modes)))
 }
 
@@ -437,7 +443,7 @@ pub fn group_by_status(games: &mut [Arc<GameInfo>], user: &UserData) -> Vec<Stat
             .position(|s| *s == status)
             .unwrap_or(GROUP_ORDER.len())
     };
-    games.sort_by_cached_key(|g| rank(user.effective_status(&g.id().key())));
+    irori_core::util::sort_by_cached_key(games, |g| rank(user.effective_status(&g.id().key())));
     sections(games, |g| {
         GroupKind::Status(user.effective_status(&g.id().key()))
     })
@@ -1122,7 +1128,7 @@ pub fn present_systems(library: &LibrarySnapshot) -> Vec<String> {
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    present.sort_by_key(|id| {
+    irori_core::util::sort_by_key(&mut present, |id| {
         irori_engines::systems::all()
             .iter()
             .position(|s| &s.id == id)

@@ -53,7 +53,7 @@ pub fn arrange<'a>(
         .iter()
         .filter(|r| r.system != first.system && r.system != RatingSystem::Unknown)
         .collect();
-    others.sort_by_key(|r| rank(r));
+    irori_core::util::sort_by_key(&mut others, |r| rank(r));
     Some((first, others))
 }
 

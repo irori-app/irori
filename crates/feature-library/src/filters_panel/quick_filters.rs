@@ -392,7 +392,7 @@ pub(super) fn render_release_years(
     if years.is_empty() {
         return None;
     }
-    years.sort_by(|a, b| b.cmp(a));
+    irori_core::util::sort_by(&mut years, |a, b| b.cmp(a));
     let active_count = f.release_years.len();
     let model = model.clone();
     Some(

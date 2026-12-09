@@ -379,7 +379,7 @@ pub fn next_up(list: &[Achievement], count: usize) -> Vec<&Achievement> {
         .iter()
         .filter(|a| !a.is_unlocked() && !a.is_unearnable())
         .collect();
-    locked.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut locked, |a, b| {
         b.visible
             .cmp(&a.visible)
             .then_with(|| {
@@ -409,7 +409,7 @@ pub fn unlocked_since(list: &[Achievement], since: i64) -> Vec<&Achievement> {
         .filter_map(|a| Some((unlocked_at(a)?, a)))
         .filter(|(at, _)| *at >= since)
         .collect();
-    out.sort_by_key(|(at, _)| *at);
+    irori_core::util::sort_by_key(&mut out, |(at, _)| *at);
     out.into_iter().map(|(_, a)| a).collect()
 }
 

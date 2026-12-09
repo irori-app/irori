@@ -208,7 +208,7 @@ fn candidates(root: &Path) -> Vec<Candidate> {
             });
         }
     }
-    found.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut found, |a, b| {
         b.max_size()
             .cmp(&a.max_size())
             .then_with(|| a.path.cmp(&b.path))

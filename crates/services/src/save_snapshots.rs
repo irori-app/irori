@@ -112,7 +112,7 @@ fn list_in(dir: &Path) -> Vec<SaveSnapshot> {
             Some(snapshot)
         })
         .collect();
-    out.sort_by(|a, b| b.id.cmp(&a.id));
+    irori_core::util::sort_by(&mut out, |a, b| b.id.cmp(&a.id));
     out
 }
 

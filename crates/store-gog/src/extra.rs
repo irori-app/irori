@@ -114,7 +114,7 @@ pub fn age_ratings_from_v2(v: &Value) -> Vec<AgeRating> {
             AgeRating::new(system, &rating, descriptors, age)
         })
         .collect();
-    out.sort_by_key(|r| r.system);
+    irori_core::util::sort_by_key(&mut out, |r| r.system);
     out
 }
 
@@ -318,7 +318,7 @@ impl GogStore {
             return Some(id);
         }
         let rec = self.record(app_name)?;
-        tokio::task::spawn_blocking(move || {
+        irori_core::task::spawn_blocking(move || {
             manifest::read_info_file(&rec.path(), &rec.app_name, rec.platform)
                 .map(|i| i.client_id)
                 .filter(|c| !c.is_empty())

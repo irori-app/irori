@@ -785,7 +785,7 @@ async fn fetch(
             anyhow::anyhow!("Unexpected answer from GitHub")
         })?
     };
-    let release: GhRelease = serde_json::from_str(&body).map_err(|e| {
+    let release: GhRelease = irori_core::json_store::from_str(&body).map_err(|e| {
         tracing::debug!("parsing GitHub release JSON: {e:#}");
         anyhow::anyhow!("Unexpected answer from GitHub")
     })?;

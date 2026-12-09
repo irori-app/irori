@@ -48,7 +48,7 @@ pub(crate) fn file_digest(path: &Path, algorithm: HashAlgorithm) -> std::io::Res
 pub(crate) async fn verify(path: &Path, checksum: &Checksum, label: &str) -> Result<()> {
     let p = path.to_path_buf();
     let alg = checksum.algorithm;
-    let actual = tokio::task::spawn_blocking(move || file_digest(&p, alg))
+    let actual = irori_core::task::spawn_blocking(move || file_digest(&p, alg))
         .await?
         .with_context(|| format!("reading {}", path.display()))?;
     if actual != checksum.hex {

@@ -273,7 +273,8 @@ pub struct EngineManifest {
 impl EngineManifest {
     /// Parse a manifest and check the parts serde cannot.
     pub fn parse(json: &str) -> Result<Self> {
-        let manifest: Self = serde_json::from_str(json).context("invalid engine manifest")?;
+        let manifest: Self =
+            irori_core::json_store::from_str(json).context("invalid engine manifest")?;
         manifest.validate()?;
         Ok(manifest)
     }

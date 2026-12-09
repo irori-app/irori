@@ -181,6 +181,8 @@ pub fn install_quit_on_close(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
 fn clear_caches_for_tray(cx: &mut App) {
     irori_manage::clear_deals_cache(cx);
     irori_ui::models::clear_volatile_caches(cx);
+    irori_settings::clear_winetricks_cache();
+    irori_ui::backend(cx).clear_volatile_caches();
     if let Some(steam) = crate::stores::STEAM.get() {
         steam.clear_details_cache();
     }
@@ -304,13 +306,92 @@ async fn run_worker_sweep(
     rendezvous.state.lock().arrived
 }
 
+/// Dispatch `reclaim` across up to `count` idle Tokio async worker threads on
+/// `backend`'s `irori-io` runtime (plus one Tokio blocking-pool thread) using a
+/// bounded condvar rendezvous so every async worker drains its `mimalloc` v3
+/// thread-local heap without spinning or stalling the UI thread.
+async fn run_tokio_worker_sweep(
+    backend: &irori_services::Backend,
+    count: usize,
+    timeout: Duration,
+    reclaim: impl Fn() + Send + Sync + 'static,
+) -> usize {
+    let reclaim = Arc::new(reclaim);
+    let (done_tx, done_rx) = futures::channel::oneshot::channel();
+    let blocking_reclaim = Arc::clone(&reclaim);
+    let worker_backend = backend.clone();
+    let rendezvous = Arc::new(Rendezvous::new());
+    let sweep_rendezvous = Arc::clone(&rendezvous);
+    let _cancel_on_drop = CancelOnDrop(Arc::clone(&rendezvous));
+
+    backend.spawn(async move {
+        let blocking = irori_core::task::spawn_blocking(move || blocking_reclaim());
+        let mut handles = Vec::with_capacity(count);
+        for _ in 0..count {
+            let r = Arc::clone(&sweep_rendezvous);
+            let f = Arc::clone(&reclaim);
+            handles.push(worker_backend.spawn(async move {
+                rendezvous_reclaim(&r, count, timeout, &*f);
+            }));
+        }
+        for handle in handles {
+            let _ = handle.await;
+        }
+        let _ = blocking.await;
+        let _ = done_tx.send(sweep_rendezvous.state.lock().arrived);
+    });
+
+    done_rx.await.unwrap_or(0)
+}
+
+/// Sweep freed `mimalloc` v3 pages across every active executor immediately
+/// (main UI thread, GPUI background workers, Tokio async workers, and Tokio
+/// blocking pool) with zero timers and zero UI-thread blocking.
+///
+/// Uses a single-flight task slot in [`TrayReclaim`] so rapid navigations or
+/// window reopens cancel any prior in-flight rendezvous immediately.
+pub fn sweep_executors(cx: &mut App, label: &'static str) {
+    cancel_reclaim(cx);
+    irori_core::util::release_freed_memory();
+    let Some(backend) = cx
+        .try_global::<irori_ui::state::AppState>()
+        .map(|_| irori_ui::backend(cx))
+    else {
+        return;
+    };
+    let bg = cx.background_executor().clone();
+    let task = cx.spawn(async move |_cx| {
+        let gpui_fut = run_worker_sweep(
+            &bg,
+            worker_sweep_count(),
+            WORKER_RENDEZVOUS_TIMEOUT,
+            irori_core::util::release_freed_memory,
+        );
+        let tokio_fut = run_tokio_worker_sweep(
+            &backend,
+            irori_services::IO_WORKER_THREADS,
+            WORKER_RENDEZVOUS_TIMEOUT,
+            irori_core::util::release_freed_memory,
+        );
+        let (gpui_swept, tokio_swept) = futures::join!(gpui_fut, tokio_fut);
+        tracing::debug!(
+            label,
+            gpui_workers_swept = gpui_swept,
+            tokio_workers_swept = tokio_swept,
+            "completed full executor memory reclaim"
+        );
+        crate::allocator::log_stats(label);
+    });
+    cx.set_global(TrayReclaim(Some(task)));
+}
+
 /// Reclaim freed allocator pages after the main window closes to the tray.
 ///
 /// Runs once on the main thread right after the close update finishes dropping
 /// `Window` and `AppShell`, and after ~150 ms (if still hidden in the tray)
-/// runs again on the main thread, on Tokio's blocking pool, and across idle
-/// GPUI `background_executor` workers so `mimalloc` v3 drains their per-thread
-/// heaps and catches deferred drops and C-side driver allocations.
+/// runs again on the main thread, across Tokio's async and blocking pools, and
+/// across idle GPUI `background_executor` workers so `mimalloc` v3 drains their
+/// per-thread heaps and catches deferred drops and C-side driver allocations.
 ///
 /// Keeps a single active task handle in [`TrayReclaim`] so a rapid
 /// close/reopen/close cycle or window reopen cancels any prior timer or active
@@ -329,21 +410,22 @@ fn reclaim_after_tray_hide(cx: &mut App) {
         }
 
         irori_core::util::release_freed_memory();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        backend.spawn(async move {
-            let _ = tokio::task::spawn_blocking(irori_core::util::release_freed_memory).await;
-            let _ = tx.send(());
-        });
-        let swept = run_worker_sweep(
+        let gpui_fut = run_worker_sweep(
             &bg,
             worker_sweep_count(),
             WORKER_RENDEZVOUS_TIMEOUT,
             irori_core::util::release_freed_memory,
-        )
-        .await;
-        let _ = rx.await;
+        );
+        let tokio_fut = run_tokio_worker_sweep(
+            &backend,
+            irori_services::IO_WORKER_THREADS,
+            WORKER_RENDEZVOUS_TIMEOUT,
+            irori_core::util::release_freed_memory,
+        );
+        let (gpui_swept, tokio_swept) = futures::join!(gpui_fut, tokio_fut);
         tracing::debug!(
-            workers_swept = swept,
+            workers_swept = gpui_swept,
+            tokio_workers_swept = tokio_swept,
             "completed tray-hide worker memory reclaim"
         );
         crate::allocator::log_stats("tray_hide_workers");
@@ -531,5 +613,52 @@ mod tests {
         assert!((MIN_WORKER_SWEEP..=MAX_WORKER_SWEEP).contains(&count));
         #[cfg(target_os = "linux")]
         assert!(count <= 4);
+    }
+
+    #[test]
+    fn tokio_worker_sweep_reclaims_every_async_worker_and_blocking_thread() {
+        use std::collections::HashSet;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::thread::ThreadId;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(irori_services::IO_WORKER_THREADS)
+            .max_blocking_threads(2)
+            .enable_all()
+            .build()
+            .expect("test tokio runtime");
+
+        let count = irori_services::IO_WORKER_THREADS;
+        let rendezvous = Arc::new(Rendezvous::new());
+        let seen = Arc::new(Mutex::new(HashSet::<ThreadId>::new()));
+        let total_calls = Arc::new(AtomicUsize::new(0));
+
+        let arrived = rt.block_on(async {
+            let blocking_calls = Arc::clone(&total_calls);
+            let blocking = tokio::task::spawn_blocking(move || {
+                blocking_calls.fetch_add(1, Ordering::SeqCst);
+            });
+            let mut handles = Vec::with_capacity(count);
+            for _ in 0..count {
+                let r = Arc::clone(&rendezvous);
+                let s = Arc::clone(&seen);
+                let c = Arc::clone(&total_calls);
+                handles.push(tokio::spawn(async move {
+                    rendezvous_reclaim(&r, count, Duration::from_secs(2), &|| {
+                        s.lock().insert(std::thread::current().id());
+                        c.fetch_add(1, Ordering::SeqCst);
+                    });
+                }));
+            }
+            for handle in handles {
+                handle.await.expect("worker task");
+            }
+            blocking.await.expect("blocking task");
+            rendezvous.state.lock().arrived
+        });
+
+        assert_eq!(arrived, count);
+        assert_eq!(seen.lock().len(), count);
+        assert_eq!(total_calls.load(Ordering::SeqCst), count + 1);
     }
 }

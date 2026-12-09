@@ -38,7 +38,7 @@ pub(super) fn rom_system_items() -> SearchableVec<RomSystemItem> {
             }),
         })
         .collect();
-    items.sort_by_key(|i| i.title.to_lowercase());
+    irori_core::util::sort_by_key(&mut items, |i| i.title.to_lowercase());
     SearchableVec::new(items)
 }
 

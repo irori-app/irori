@@ -62,7 +62,7 @@ pub fn sets(list: &[Achievement]) -> Vec<SetProgress> {
     if out.len() < 2 {
         return Vec::new();
     }
-    out.sort_by(|a, b| match (&a.group, &b.group) {
+    crate::util::sort_by(&mut out, |a, b| match (&a.group, &b.group) {
         (Some(a), Some(b)) => a
             .order
             .cmp(&b.order)

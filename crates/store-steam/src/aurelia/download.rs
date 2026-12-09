@@ -135,10 +135,12 @@ pub async fn locate(custom_path: Option<&Path>) -> Option<LocatedAurelia> {
         }
         return None;
     }
-    tokio::task::spawn_blocking(move || locate_from(None, None, &|name| which::which(name).ok()))
-        .await
-        .ok()
-        .flatten()
+    irori_core::task::spawn_blocking(move || {
+        locate_from(None, None, &|name| which::which(name).ok())
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 pub(crate) fn locate_from(
@@ -282,8 +284,8 @@ pub(crate) async fn install_from_api(
         GuardedFetch::Unchanged => bail!("Unexpected empty response from GitHub releases"),
     };
 
-    let release: Release =
-        serde_json::from_str(&body).context("Couldn't read the Aurelia release details")?;
+    let release: Release = irori_core::json_store::from_str(&body)
+        .context("Couldn't read the Aurelia release details")?;
 
     let binary_asset = release
         .assets
@@ -354,7 +356,7 @@ pub(crate) async fn install_from_api(
             } else {
                 let src = staged_file.clone();
                 let dst = program.clone();
-                tokio::task::spawn_blocking(move || finalize_binary(&src, &dst))
+                irori_core::task::spawn_blocking(move || finalize_binary(&src, &dst))
                     .await
                     .context("Aurelia install task failed")?
             }

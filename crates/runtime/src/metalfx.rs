@@ -248,7 +248,7 @@ async fn set_registry(
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
-    tokio::task::spawn_blocking(f)
+    irori_core::task::spawn_blocking(f)
         .await
         .context("The DLSS setup stopped")?
 }
@@ -337,10 +337,12 @@ pub async fn apply(
     let wine = wc.wine.clone();
     let dxmt_owned = dxmt_dir.map(Path::to_path_buf);
     let found = if enabled {
-        tokio::task::spawn_blocking(move || translation_with_dxmt(&wine, dxmt_owned.as_deref()))
-            .await
-            .ok()
-            .flatten()
+        irori_core::task::spawn_blocking(move || {
+            translation_with_dxmt(&wine, dxmt_owned.as_deref())
+        })
+        .await
+        .ok()
+        .flatten()
     } else {
         None
     };

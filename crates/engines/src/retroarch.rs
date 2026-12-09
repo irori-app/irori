@@ -231,7 +231,7 @@ pub(crate) async fn install_core_from(
     let (zip2, dest2, cancel) = (zip.clone(), dest.clone(), ctx.cancel.clone());
     let staging = dest.join(format!(".{core}.partial"));
     let staging2 = staging.clone();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         let _ = std::fs::remove_dir_all(&staging2);
         crate::archive::unpack(&zip2, "core.zip", &staging2, &cancel)?;
         std::fs::create_dir_all(&dest2)?;
@@ -244,7 +244,7 @@ pub(crate) async fn install_core_from(
         .with_context(|| format!("The {core} download holds no {name}"))?;
     let actual = {
         let file = unpacked.clone();
-        tokio::task::spawn_blocking(move || std::fs::read(&file).map(|b| crc32fast::hash(&b)))
+        irori_core::task::spawn_blocking(move || std::fs::read(&file).map(|b| crc32fast::hash(&b)))
             .await
             .context("checking stopped")??
     };
@@ -268,7 +268,7 @@ pub(crate) async fn install_core_from(
         date: entry.date.clone(),
     };
     let (core, record) = (core.to_string(), installed.clone());
-    tokio::task::spawn_blocking(move || state::update(|s| s.cores.insert(core, record)))
+    irori_core::task::spawn_blocking(move || state::update(|s| s.cores.insert(core, record)))
         .await
         .context("saving the core")??;
     Ok(Some(installed))
@@ -284,7 +284,7 @@ pub async fn remove_core(core: &str) -> Result<()> {
             .with_context(|| format!("Could not delete {}", path.display()))?;
     }
     let core = core.to_string();
-    tokio::task::spawn_blocking(move || state::update(|s| s.cores.remove(&core)))
+    irori_core::task::spawn_blocking(move || state::update(|s| s.cores.remove(&core)))
         .await
         .context("saving the removal")??;
     Ok(())

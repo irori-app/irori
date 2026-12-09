@@ -17,6 +17,7 @@ mod web_completed;
 mod web_section;
 mod when_done;
 
+pub use actions::{DownloadsMemory, any_download_busy};
 pub use add_dialog::open_add_download_dialog;
 pub use indicator::{DownloadsBadge, DownloadsPanel, DownloadsPill};
 #[cfg(test)]
@@ -25,9 +26,7 @@ pub use when_done::{
     DownloadCommand, download_command_keywords, download_commands, keep_on, run_download_command,
 };
 
-use std::cell::Cell;
-use std::collections::HashSet;
-use std::rc::Rc;
+use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -41,7 +40,7 @@ use gpui_kit::{
 };
 use irori_core::util::unix_now;
 use irori_services::{AppUpdateStatus, SelfInstall, WebDownloadId, WebDownloadState};
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
@@ -169,7 +168,7 @@ impl DownloadsView {
             install_disks_loaded: false,
             install_disks: Vec::new(),
             viewport_width: Rc::new(Cell::new(px(0.))),
-            images: LruImageCache::new(48, cx),
+            images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             countdown_tick: None,
             _subscriptions: subscriptions,
         };

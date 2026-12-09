@@ -451,7 +451,7 @@ pub fn apply_to_file_atomic(target: &Path, edits: &[(u64, &[Option<u8>])]) -> Re
     }
 
     let mut sorted: Vec<(u64, &[Option<u8>])> = edits.to_vec();
-    sorted.sort_by_key(|(off, _)| *off);
+    irori_core::util::sort_by_key(&mut sorted, |(off, _)| *off);
     for window in sorted.windows(2) {
         let (off_a, bytes_a) = window[0];
         let (off_b, _) = window[1];

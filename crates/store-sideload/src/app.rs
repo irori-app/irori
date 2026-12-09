@@ -246,56 +246,194 @@ pub(crate) struct LibraryFile {
 
 pub(crate) const LIBRARY_VERSION: u32 = 1;
 
+/// Compact fields of [`StoredApp`] not already carried by [`GameInfo`].
+/// Omitted from `State::extras` when every field is default/empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AppExtras {
+    /// `true` when `install_folder` was explicitly set equal to `install.install_path`.
+    pub explicit_install_folder: bool,
+    /// Explicit `install_folder` when it differs from `install.install_path`.
+    pub install_folder: Option<PathBuf>,
+    pub launcher_args: String,
+    pub launch_link: Option<String>,
+    pub command: Option<String>,
+    /// Original `cover_art` only when `art_from_url` does not recover it identically.
+    pub cover_art_raw: Option<String>,
+    /// Original `background_art` only when `art_from_url` does not recover it identically.
+    pub background_art_raw: Option<String>,
+}
+
+impl AppExtras {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.explicit_install_folder
+            && self.install_folder.is_none()
+            && self.launcher_args.is_empty()
+            && self.launch_link.is_none()
+            && self.command.is_none()
+            && self.cover_art_raw.is_none()
+            && self.background_art_raw.is_none()
+    }
+}
+
+/// Reverse [`art_url`] for local `file://` URLs; pass other URLs through unchanged.
+fn art_from_url(url: &str) -> String {
+    if let Ok(parsed) = url::Url::parse(url)
+        && parsed.scheme() == "file"
+        && let Ok(path) = parsed.to_file_path()
+    {
+        return path.to_string_lossy().into_owned();
+    }
+    url.to_string()
+}
+
 impl StoredApp {
-    /// The library entry shown for this app; `present` is whether its
-    /// program was found (an app without one is listed as not installed).
-    pub fn to_game_info(&self, present: bool) -> GameInfo {
-        let app = &self.app;
+    /// Convert this stored app into its published [`GameInfo`] by move (avoiding
+    /// string/Vec clones) plus optional [`AppExtras`] for fields not on `GameInfo`.
+    pub(crate) fn into_game_info_and_extras(self, present: bool) -> (GameInfo, Option<AppExtras>) {
+        let StoredApp {
+            app_name,
+            prefix_name,
+            app,
+        } = self;
         let platform = app.platform.install_platform();
         let install_dir = app.install_dir();
-        let cover = app.cover_art.as_deref().map(art_url);
-        let background = app.background_art.as_deref().map(art_url);
-        GameInfo {
+        let install_path = install_dir
+            .as_deref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (explicit_install_folder, extra_install_folder) = match app.install_folder {
+            Some(dir) if !install_path.is_empty() && Path::new(&install_path) == dir => {
+                (true, None)
+            }
+            other => (false, other),
+        };
+        let (cover, cover_art_raw) = match app.cover_art {
+            Some(raw) => {
+                let converted = art_url(&raw);
+                let keep_raw = (art_from_url(&converted) != raw).then_some(raw);
+                (Some(converted), keep_raw)
+            }
+            None => (None, None),
+        };
+        let (background, background_art_raw) = match app.background_art {
+            Some(raw) => {
+                let converted = art_url(&raw);
+                let keep_raw = (art_from_url(&converted) != raw).then_some(raw);
+                (Some(converted), keep_raw)
+            }
+            None => (None, None),
+        };
+        let folder_name = install_dir
+            .as_deref()
+            .and_then(Path::file_name)
+            .map(|n| n.to_string_lossy().into_owned());
+        let executable = app
+            .executable
+            .as_deref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let game = GameInfo {
             runner: Some(Runner::Sideload),
-            app_name: self.app_name.clone(),
-            title: app.title.clone(),
-            description: app.description.clone(),
-            developer: app.developer.clone(),
-            release_date: app.release_date.clone(),
-            genres: app.genres.clone(),
+            app_name,
+            title: app.title,
+            description: app.description,
+            developer: app.developer,
+            release_date: app.release_date,
+            genres: app.genres,
             art_square: background.clone().filter(|_| cover.is_none()),
             art_cover: cover,
             art_background: background,
             is_installed: present || app.platform == SideloadPlatform::Browser,
             install: Some(InstalledInfo {
-                install_path: install_dir
-                    .as_deref()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                executable: app
-                    .executable
-                    .as_deref()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                install_path,
+                executable,
                 platform,
                 ..Default::default()
             }),
             installable: false,
             can_run_offline: app.platform != SideloadPlatform::Browser,
-            folder_name: install_dir
-                .as_deref()
-                .and_then(Path::file_name)
-                .map(|n| n.to_string_lossy().into_owned()),
-            prefix_name: self.prefix_name.clone(),
+            folder_name,
+            prefix_name,
             is_linux_native: app.platform == SideloadPlatform::Linux,
             is_mac_native: app.platform == SideloadPlatform::Mac,
             platforms: vec![platform],
-            browser_url: app.browser_url.clone(),
-            custom_user_agent: app.custom_user_agent.clone(),
+            browser_url: app.browser_url,
+            custom_user_agent: app.custom_user_agent,
             launch_full_screen: app.launch_fullscreen,
             ..Default::default()
         }
-        .finalize()
+        .finalize();
+        let extras = AppExtras {
+            explicit_install_folder,
+            install_folder: extra_install_folder,
+            launcher_args: app.launcher_args,
+            launch_link: app.launch_link,
+            command: app.command,
+            cover_art_raw,
+            background_art_raw,
+        };
+        (game, (!extras.is_empty()).then_some(extras))
+    }
+
+    /// Reconstruct a [`StoredApp`] losslessly from its [`GameInfo`] and optional [`AppExtras`].
+    pub(crate) fn from_game_info(game: &GameInfo, extras: Option<&AppExtras>) -> Self {
+        let install = game.install.as_ref();
+        let platform = install
+            .map(|i| i.platform)
+            .or_else(|| game.platforms.first().copied())
+            .and_then(SideloadPlatform::from_install_platform)
+            .unwrap_or(SideloadPlatform::Windows);
+        let executable = install
+            .map(|i| i.executable.as_str())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let install_folder = extras.and_then(|e| {
+            if let Some(dir) = &e.install_folder {
+                Some(dir.clone())
+            } else if e.explicit_install_folder {
+                install
+                    .map(|i| i.install_path.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            } else {
+                None
+            }
+        });
+        let cover_art = extras
+            .and_then(|e| e.cover_art_raw.clone())
+            .or_else(|| game.art_cover.as_deref().map(art_from_url));
+        let background_art = extras
+            .and_then(|e| e.background_art_raw.clone())
+            .or_else(|| game.art_background.as_deref().map(art_from_url));
+        Self {
+            app_name: game.app_name.clone(),
+            prefix_name: game.prefix_name.clone(),
+            app: SideloadApp {
+                title: game.title.clone(),
+                executable,
+                platform,
+                browser_url: game.browser_url.clone(),
+                custom_user_agent: game.custom_user_agent.clone(),
+                launch_fullscreen: game.launch_full_screen,
+                cover_art,
+                background_art,
+                install_folder,
+                launcher_args: extras.map(|e| e.launcher_args.clone()).unwrap_or_default(),
+                description: game.description.clone(),
+                developer: game.developer.clone(),
+                release_date: game.release_date.clone(),
+                genres: game.genres.clone(),
+                launch_link: extras.and_then(|e| e.launch_link.clone()),
+                command: extras.and_then(|e| e.command.clone()),
+            },
+        }
+    }
+
+    /// The library entry shown for this app; `present` is whether its
+    /// program was found (an app without one is listed as not installed).
+    #[cfg(test)]
+    pub fn to_game_info(&self, present: bool) -> GameInfo {
+        self.clone().into_game_info_and_extras(present).0
     }
 }
 
@@ -397,269 +535,4 @@ fn absolute(path: &Path, what: &str) -> Result<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn absolute(path: &str) -> String {
-        if cfg!(windows) {
-            format!("C:{path}")
-        } else {
-            path.to_owned()
-        }
-    }
-
-    fn windows_app() -> SideloadApp {
-        SideloadApp {
-            title: "  Game  ".into(),
-            executable: Some(absolute("/games/Game/game.exe").into()),
-            platform: SideloadPlatform::Windows,
-            browser_url: Some("example.com".into()),
-            custom_user_agent: Some("UA".into()),
-            launch_fullscreen: true,
-            cover_art: Some(absolute("/art/cover.png")),
-            background_art: Some(" ".into()),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn ids_are_short_and_distinct() {
-        let a = generate_app_name();
-        let b = generate_app_name();
-        assert_eq!(a.len(), 22);
-        assert_ne!(a, b);
-        assert!(
-            a.chars()
-                .all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c))
-        );
-    }
-
-    #[test]
-    fn normalizes_executable_apps() {
-        let app = windows_app().normalized().unwrap();
-        assert_eq!(app.title, "Game");
-        assert!(app.browser_url.is_none());
-        assert!(app.custom_user_agent.is_none());
-        assert!(!app.launch_fullscreen);
-        assert!(app.background_art.is_none());
-        assert_eq!(
-            app.install_dir(),
-            Some(PathBuf::from(absolute("/games/Game")))
-        );
-
-        let mut relative = windows_app();
-        relative.executable = Some("game.exe".into());
-        assert!(relative.normalized().is_err());
-        let mut missing = windows_app();
-        missing.executable = None;
-        assert!(missing.normalized().is_err());
-        let mut untitled = windows_app();
-        untitled.title = " ".into();
-        assert!(untitled.normalized().is_err());
-    }
-
-    #[test]
-    fn normalizes_apps_another_launcher_starts() {
-        let app = SideloadApp {
-            title: "Hades".into(),
-            platform: SideloadPlatform::Windows,
-            launch_link: Some(" playnite://playnite/start/abc ".into()),
-            install_folder: Some(absolute("/games/Hades").into()),
-            ..Default::default()
-        }
-        .normalized()
-        .unwrap();
-        assert_eq!(
-            app.launch_link.as_deref(),
-            Some("playnite://playnite/start/abc")
-        );
-        assert!(app.executable.is_none());
-        assert_eq!(
-            app.presence_path(),
-            Some(Path::new(&absolute("/games/Hades")))
-        );
-        assert_eq!(
-            StoredApp {
-                app_name: "p".into(),
-                prefix_name: None,
-                app: app.clone(),
-            }
-            .to_game_info(true)
-            .install
-            .unwrap()
-            .install_path,
-            absolute("/games/Hades")
-        );
-
-        let mut no_folder = app.clone();
-        no_folder.install_folder = None;
-        assert!(no_folder.normalized().is_err());
-        let mut web = app.clone();
-        web.launch_link = Some("https://example.com/".into());
-        assert!(web.normalized().is_err());
-        let mut linux = app;
-        linux.platform = SideloadPlatform::Linux;
-        assert!(linux.normalized().is_err());
-    }
-
-    #[test]
-    fn normalizes_games_started_by_a_command() {
-        let folder = absolute("/games/Celeste");
-        let app = SideloadApp {
-            title: "Celeste".into(),
-            platform: SideloadPlatform::Linux,
-            command: Some("  flatpak run com.example.Celeste --fullscreen ".into()),
-            install_folder: Some(folder.clone().into()),
-            ..Default::default()
-        }
-        .normalized()
-        .unwrap();
-        assert_eq!(
-            app.command.as_deref(),
-            Some("flatpak run com.example.Celeste --fullscreen")
-        );
-        assert!(app.executable.is_none());
-        assert_eq!(app.presence_path(), Some(Path::new(&folder)));
-        let (program, args) = app.command_line().unwrap();
-        assert_eq!(program, PathBuf::from("flatpak"));
-        assert_eq!(args, ["run", "com.example.Celeste", "--fullscreen"]);
-
-        // A command needs a folder (or a program) to be installed by.
-        let mut no_folder = app.clone();
-        no_folder.install_folder = None;
-        assert!(no_folder.clone().normalized().is_err());
-        let mut with_program = no_folder.clone();
-        with_program.executable = Some(absolute("/games/Celeste/Celeste").into());
-        assert!(with_program.normalized().is_ok());
-        // Only Linux and macOS games start by a command.
-        let mut windows = app.clone();
-        windows.platform = SideloadPlatform::Windows;
-        assert!(windows.normalized().is_err());
-        for bad in ["run \"unclosed", "./relative.sh", "'it''s"] {
-            let mut broken = app.clone();
-            broken.command = Some(bad.into());
-            assert!(broken.normalized().is_err(), "{bad}");
-        }
-        // Single quotes are POSIX shell syntax, which Windows' rules don't read.
-        if cfg!(unix) {
-            let mut quoted = app.clone();
-            quoted.command = Some("'/opt/My Game/start' --x 'it'\\''s'".into());
-            assert!(quoted.normalized().is_ok());
-        }
-    }
-
-    #[test]
-    fn normalizes_browser_apps() {
-        let app = SideloadApp {
-            title: "Web".into(),
-            platform: SideloadPlatform::Browser,
-            browser_url: Some(" play.example.com/game ".into()),
-            executable: Some("/x".into()),
-            custom_user_agent: Some("".into()),
-            ..Default::default()
-        }
-        .normalized()
-        .unwrap();
-        assert_eq!(
-            app.browser_url.as_deref(),
-            Some("https://play.example.com/game")
-        );
-        assert!(app.executable.is_none());
-        assert!(app.custom_user_agent.is_none());
-
-        assert_eq!(normalize_url("http://a.b").unwrap(), "http://a.b/");
-        assert!(normalize_url("ftp://a.b").is_err());
-        assert!(normalize_url("https://").is_err());
-        let no_url = SideloadApp {
-            title: "Web".into(),
-            platform: SideloadPlatform::Browser,
-            ..Default::default()
-        };
-        assert!(no_url.normalized().is_err());
-    }
-
-    #[test]
-    fn art_paths_become_file_urls() {
-        assert_eq!(
-            art_url(&absolute("/a b/c.png")),
-            if cfg!(windows) {
-                "file:///C:/a%20b/c.png"
-            } else {
-                "file:///a%20b/c.png"
-            }
-        );
-        assert_eq!(art_url("https://x/y.jpg"), "https://x/y.jpg");
-        assert_eq!(art_url("file:///z.png"), "file:///z.png");
-    }
-
-    #[test]
-    fn maps_to_game_info() {
-        let stored = StoredApp {
-            app_name: "abc".into(),
-            prefix_name: None,
-            app: windows_app().normalized().unwrap(),
-        };
-        // A program that is gone leaves the app listed, not installed.
-        assert!(!stored.to_game_info(false).is_installed);
-        let g = stored.to_game_info(true);
-        assert_eq!(g.runner, Some(Runner::Sideload));
-        assert_eq!(g.app_name, "abc");
-        assert_eq!(g.sort_title, "game");
-        assert!(g.is_installed);
-        assert!(g.can_run_offline);
-        assert_eq!(
-            g.art_cover.as_deref(),
-            Some(if cfg!(windows) {
-                "file:///C:/art/cover.png"
-            } else {
-                "file:///art/cover.png"
-            })
-        );
-        assert!(g.art_square.is_none());
-        assert_eq!(g.folder_name.as_deref(), Some("Game"));
-        let install = g.install.unwrap();
-        assert_eq!(install.executable, absolute("/games/Game/game.exe"));
-        assert_eq!(
-            Path::new(&install.install_path),
-            Path::new(&absolute("/games/Game"))
-        );
-        assert_eq!(install.platform, InstallPlatform::Windows);
-
-        let web = StoredApp {
-            app_name: "w".into(),
-            prefix_name: None,
-            app: SideloadApp {
-                title: "Web".into(),
-                platform: SideloadPlatform::Browser,
-                browser_url: Some("https://x.org/".into()),
-                launch_fullscreen: true,
-                background_art: Some("https://x.org/bg.png".into()),
-                ..Default::default()
-            },
-        }
-        .to_game_info(false);
-        assert!(web.is_installed);
-        assert!(!web.can_run_offline);
-        assert!(web.launch_full_screen);
-        assert_eq!(web.browser_url.as_deref(), Some("https://x.org/"));
-        assert_eq!(web.cover_art(), Some("https://x.org/bg.png"));
-        assert_eq!(web.install.unwrap().platform, InstallPlatform::Browser);
-    }
-
-    #[test]
-    fn library_file_roundtrip() {
-        let file = LibraryFile {
-            version: LIBRARY_VERSION,
-            apps: vec![StoredApp {
-                app_name: "id1".into(),
-                prefix_name: None,
-                app: windows_app().normalized().unwrap(),
-            }],
-        };
-        let json = serde_json::to_string(&file).unwrap();
-        assert!(json.contains("\"app_name\":\"id1\""));
-        assert!(json.contains("\"platform\":\"windows\""));
-        let back: LibraryFile = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.apps, file.apps);
-    }
-}
+mod tests;

@@ -34,7 +34,7 @@ pub(crate) fn videos_of(details: &AppDetails) -> Vec<Video> {
             Some((m.highlight, video))
         })
         .collect();
-    videos.sort_by_key(|(highlight, _)| !highlight);
+    irori_core::util::sort_by_key(&mut videos, |(highlight, _)| !highlight);
     videos.into_iter().map(|(_, v)| v).collect()
 }
 

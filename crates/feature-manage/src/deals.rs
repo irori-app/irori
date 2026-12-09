@@ -41,7 +41,7 @@ use irori_extras::discounts::{
     DealsRegion, FreeGame, FreeStore, GgDealsPrice,
 };
 use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier};
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleTab, CapsuleTabs, SectionTitle, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
@@ -1477,7 +1477,7 @@ impl DealsSection {
             visible: Vec::new(),
             grid_width: Rc::new(Cell::new(px(0.))),
             placeholder_language: irori_ui::i18n::language(),
-            images: LruImageCache::new(36, cx),
+            images: LruImageCache::with_budget(36, STORES_IMAGE_BUDGET_BYTES, cx),
             search_debounce: None,
             _subscriptions: subscriptions,
         };
@@ -1678,7 +1678,7 @@ impl DealsSection {
         let art = g
             .image_url
             .as_ref()
-            .and_then(|url| art_img(url, physical_width(width, window), false, cx));
+            .and_then(|url| art_img(url, physical_width(width, window).min(480), false, cx));
         let free_key = format!("free:{}", g.id);
         let compat = {
             let cache = self.cache.read(cx);

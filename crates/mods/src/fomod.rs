@@ -637,7 +637,7 @@ impl ModuleConfig {
             }
         }
         // Stable: equal priorities keep the installer's order.
-        out.sort_by_key(|i| i.priority);
+        irori_core::util::sort_by_key(&mut out, |i| i.priority);
         out
     }
 }

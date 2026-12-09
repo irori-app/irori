@@ -86,7 +86,7 @@ impl Aria2Client {
         let alive_pump = alive.clone();
         let token = format!("token:{secret}");
 
-        tokio::spawn(async move {
+        irori_core::task::spawn(async move {
             let mut pending: HashMap<String, oneshot::Sender<Result<Value>>> = HashMap::new();
             let mut seq: u64 = 0;
 
@@ -289,7 +289,7 @@ fn handle_incoming_json(
     pending: &mut HashMap<String, oneshot::Sender<Result<Value>>>,
     events: &broadcast::Sender<Aria2Event>,
 ) {
-    let Ok(val) = serde_json::from_str::<Value>(text) else {
+    let Ok(val) = irori_core::json_store::from_str::<Value>(text) else {
         tracing::debug!("ignoring unreadable JSON from aria2 WebSocket");
         return;
     };

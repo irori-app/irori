@@ -191,7 +191,7 @@ impl AmazonStore {
                 .with_context(|| format!("Could not delete {}", dir.display()));
         };
         let dir = dir.to_path_buf();
-        tokio::task::spawn_blocking(move || remove_listed(&dir, &manifest)).await?
+        irori_core::task::spawn_blocking(move || remove_listed(&dir, &manifest)).await?
     }
 
     pub(crate) fn journal_file(&self, app_name: &str) -> PathBuf {

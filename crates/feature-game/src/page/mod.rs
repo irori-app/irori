@@ -57,7 +57,7 @@ use gpui_kit::{
 };
 use irori_core::{Achievement, ExtraInfo, GameId, GameInfo, LaunchOption};
 use irori_services::LaunchParams;
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{GAME_PAGE_IMAGE_BUDGET_BYTES, LruImageCache, art_store};
 use irori_ui::components::{ArtBackdrop, BackdropInk, EmptyState};
 use irori_ui::hooks::GamePanel;
 use irori_ui::i18n::t;
@@ -469,7 +469,7 @@ impl GamePage {
             tab: InfoTab::About,
             launch_pending: false,
             pending: HashSet::new(),
-            image_cache: LruImageCache::new(24, cx),
+            image_cache: LruImageCache::with_budget(24, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
             was_installed,
             was_playing: false,
             was_preparing: false,

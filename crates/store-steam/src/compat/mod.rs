@@ -79,7 +79,7 @@ fn backup_file(steam_dir: &Path) -> PathBuf {
 pub(crate) async fn state(steam_dir: &Path, app_id: &str) -> Result<CompatToolState> {
     let dir = steam_dir.to_path_buf();
     let id = app_id.to_string();
-    let (tools, current) = tokio::task::spawn_blocking(move || {
+    let (tools, current) = irori_core::task::spawn_blocking(move || {
         let current = std::fs::read_to_string(config_file(&dir))
             .ok()
             .and_then(|text| mapping::compat_tool(&text, &id));
@@ -107,7 +107,7 @@ pub(crate) async fn set_compat_tool(
     let dir = steam_dir.to_path_buf();
     let id = app_id.to_string();
     let tool = tool.map(str::to_string);
-    tokio::task::spawn_blocking(move || write_mapping(&dir, &id, tool.as_deref())).await??;
+    irori_core::task::spawn_blocking(move || write_mapping(&dir, &id, tool.as_deref())).await??;
     Ok(())
 }
 
@@ -168,7 +168,7 @@ pub(crate) async fn launch_options_state(
 ) -> Result<LaunchOptionsState> {
     let dir = steam_dir.to_path_buf();
     let id = app_id.to_string();
-    let line = tokio::task::spawn_blocking(move || -> Result<Option<String>> {
+    let line = irori_core::task::spawn_blocking(move || -> Result<Option<String>> {
         let file = localconfig_file(&dir, steamid.as_deref())?;
         Ok(std::fs::read_to_string(file)
             .ok()
@@ -195,7 +195,7 @@ pub(crate) async fn set_launch_options(
     }
     let dir = steam_dir.to_path_buf();
     let id = app_id.to_string();
-    tokio::task::spawn_blocking(move || {
+    irori_core::task::spawn_blocking(move || {
         write_launch_options(
             &localconfig_file(&dir, steamid.as_deref())?,
             &id,
@@ -259,7 +259,7 @@ async fn steam_running() -> Result<bool> {
             .iter()
             .any(|p| p.args().first().is_some_and(|a| is_steam_program(a))));
     }
-    tokio::task::spawn_blocking(|| {
+    irori_core::task::spawn_blocking(|| {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
         let mut sys = System::new();
         sys.refresh_processes_specifics(

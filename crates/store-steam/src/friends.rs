@@ -118,7 +118,7 @@ fn web(url: String) -> String {
 /// The friends list from Steam's summaries, sorted.
 pub(crate) fn from_summaries(players: Vec<PlayerSummary>) -> Vec<SteamFriend> {
     let mut list: Vec<SteamFriend> = players.into_iter().map(friend).collect();
-    list.sort_by(order);
+    irori_core::util::sort_by(&mut list, order);
     list
 }
 

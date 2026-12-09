@@ -117,7 +117,7 @@ async fn read_journal_file(path: &Path) -> Result<ParsedJournal> {
                     continue;
                 }
                 raw_lines += 1;
-                if let Ok(record) = serde_json::from_str::<JournalRecord>(trimmed) {
+                if let Ok(record) = irori_core::json_store::from_str::<JournalRecord>(trimmed) {
                     match record {
                         JournalRecord::Done { path, size, hash } => {
                             checkpoints.remove(&path);
@@ -130,7 +130,9 @@ async fn read_journal_file(path: &Path) -> Result<ParsedJournal> {
                             checkpoints.remove(&path);
                         }
                     }
-                } else if let Ok(legacy) = serde_json::from_str::<LegacyJournalEntry>(trimmed) {
+                } else if let Ok(legacy) =
+                    irori_core::json_store::from_str::<LegacyJournalEntry>(trimmed)
+                {
                     checkpoints.remove(&legacy.path);
                     done.insert(legacy.path, (legacy.size, legacy.hash));
                 }

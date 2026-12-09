@@ -154,7 +154,7 @@ impl Target {
             Target::Folder(root) => {
                 let dir = folder_dir(root)?;
                 let path = dir.join(name);
-                tokio::task::spawn_blocking(move || {
+                irori_core::task::spawn_blocking(move || {
                     std::fs::create_dir_all(&dir)?;
                     irori_core::json_store::write_bytes(&path, &bytes)
                         .with_context(|| format!("Cannot write {}", path.display()))
@@ -229,7 +229,7 @@ impl Target {
                     let is_dir = entry.file_type().await?.is_dir();
                     out.push(RemoteEntry { name, is_dir });
                 }
-                out.sort_by(|a, b| a.name.cmp(&b.name));
+                irori_core::util::sort_by(&mut out, |a, b| a.name.cmp(&b.name));
                 Ok(out)
             }
             Target::WebDav { url, login } => {
@@ -269,7 +269,7 @@ impl Target {
             Target::Folder(root) => {
                 let to = folder_dir(root)?.join(rel);
                 let from = from.to_path_buf();
-                tokio::task::spawn_blocking(move || -> Result<()> {
+                irori_core::task::spawn_blocking(move || -> Result<()> {
                     if let Some(parent) = to.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
@@ -406,7 +406,7 @@ fn entries_of(xml: &str, dir: &str) -> Vec<RemoteEntry> {
         })
         .filter(|e| !(e.name.is_empty() || e.is_dir && Some(&e.name) == own.as_ref()))
         .collect();
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    irori_core::util::sort_by(&mut out, |a, b| a.name.cmp(&b.name));
     out.dedup();
     out
 }

@@ -116,7 +116,7 @@ pub fn plan(groups: &[ArtGroup], limit: u64, keep: &HashSet<String>) -> Vec<usiz
     let mut order: Vec<usize> = (0..groups.len())
         .filter(|i| !keep.contains(&groups[*i].digest))
         .collect();
-    order.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut order, |a, b| {
         let (a, b) = (&groups[*a], &groups[*b]);
         a.used.cmp(&b.used).then_with(|| b.bytes.cmp(&a.bytes))
     });

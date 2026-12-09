@@ -365,7 +365,7 @@ pub fn log_stats(context: &str) {
 
 #[cfg(feature = "mimalloc")]
 fn format_stats_summary(json: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let value: serde_json::Value = irori_core::json_store::from_str(json).ok()?;
     let non_neg = |v: &serde_json::Value| -> u64 {
         v.as_u64()
             .or_else(|| v.as_i64().map(|n| n.max(0) as u64))

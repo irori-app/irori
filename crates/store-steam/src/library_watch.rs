@@ -99,8 +99,8 @@ impl super::SteamStore {
         use std::sync::atomic::Ordering;
         use std::time::Duration;
 
+        use irori_core::fs_watch::{self, RecursiveMode};
         use irori_core::{Event, Runner};
-        use notify::{RecursiveMode, Watcher as _};
 
         if !self.scans_local() {
             *self.watcher.lock() = None;
@@ -135,10 +135,8 @@ impl super::SteamStore {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<WatchChange>();
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if let Ok(event) = event
-                && let Some(change) = classify_watch_event(&event)
-            {
+        let watcher = fs_watch::subscribe(move |event| {
+            if let Some(change) = classify_watch_event(event) {
                 let _ = tx.send(change);
             }
         });

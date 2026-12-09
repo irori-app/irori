@@ -95,14 +95,16 @@ impl LinkPicker {
             ModLink::Nexus(nxm) => {
                 // The game Nexus names first, then the rest by title.
                 let domain = squash(&nxm.domain);
-                games.sort_by_key(|g| (squash(&g.title) != domain, g.sort_title.clone()));
+                irori_core::util::sort_by_key(&mut games, |g| {
+                    (squash(&g.title) != domain, g.sort_title.clone())
+                });
                 chosen = games
                     .first()
                     .filter(|g| squash(&g.title) == domain)
                     .map(|g| g.id());
             }
             ModLink::Thunderstore(ts) => {
-                games.sort_by_key(|g| g.sort_title.clone());
+                irori_core::util::sort_by_key(&mut games, |g| g.sort_title.clone());
                 finding = !games.is_empty();
                 let b = backend(cx);
                 let (ts, ids) = (ts.clone(), games.iter().map(|g| g.id()).collect());

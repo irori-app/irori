@@ -77,7 +77,7 @@ fn read_registry() -> Vec<GalaxyInstall> {
 impl GogStore {
     /// Import the games Galaxy installed that Irori has no install of.
     pub(crate) async fn import_galaxy_installs(&self) {
-        let found = match tokio::task::spawn_blocking(read_registry).await {
+        let found = match irori_core::task::spawn_blocking(read_registry).await {
             Ok(found) if !found.is_empty() => found,
             _ => return,
         };

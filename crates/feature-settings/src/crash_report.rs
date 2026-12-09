@@ -191,7 +191,7 @@ impl CrashReportSheet {
         let summary = self.active_summary().clone();
         let task = irori_ui::run(cx, async move {
             let info = sysinfo::get(false).await;
-            let install = tokio::task::spawn_blocking(InstallKind::detect)
+            let install = irori_core::task::spawn_blocking(InstallKind::detect)
                 .await
                 .unwrap_or(InstallKind::Manual);
             anyhow::Ok(feedback::crash_report_url(

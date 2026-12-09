@@ -176,7 +176,7 @@ fn read_from(path: &Path) -> Vec<Session> {
         return Vec::new();
     };
     text.lines()
-        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter_map(|line| irori_core::json_store::from_str(line).ok())
         .collect()
 }
 
