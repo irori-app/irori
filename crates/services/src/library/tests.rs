@@ -515,3 +515,21 @@ fn a_store_activity_time_comes_first() {
     assert_eq!(recent_activity(Some(mid), None, Some(new)), at(mid));
     assert_eq!(recent_activity(Some("soon"), Some(old), Some(mid)), at(mid));
 }
+
+#[test]
+fn search_index_clears_and_rebuilds_on_demand() {
+    let g = game(Runner::Gog, "1", "Hollow Knight", false);
+    let snap = snapshot(vec![Arc::clone(&g)]);
+    assert!(snap.search.read().is_none());
+    let first = snap.search();
+    assert!(snap.search.read().is_some());
+    let q = Query::new("hollow").expect("non-empty query");
+    assert!(first.score(0, &q, &g).is_some());
+
+    snap.clear_search_index();
+    assert!(snap.search.read().is_none());
+
+    let rebuilt = snap.search();
+    assert!(!Arc::ptr_eq(&first, &rebuilt));
+    assert!(rebuilt.score(0, &q, &g).is_some());
+}

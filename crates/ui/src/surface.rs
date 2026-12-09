@@ -36,7 +36,7 @@ impl Global for GlassBackdropCache {}
 /// Install the bounded image cache shared by [`glass_panel`] and
 /// [`crate::components::ArtBackdrop`].
 pub(crate) fn install(cx: &mut App) {
-    let cache = LruImageCache::new(4, cx);
+    let cache = LruImageCache::new(2, cx);
     cx.set_global(GlassBackdropCache(cache));
 }
 
@@ -51,6 +51,14 @@ pub fn clear_backdrop_cache(cx: &mut App) {
     set_backdrop_path(None, cx);
     if let Some(cache) = cx.try_global::<GlassBackdropCache>().map(|c| c.0.clone()) {
         cache.update(cx, |c, cx| c.clear(None, cx));
+    }
+}
+
+/// Drop the cached glass backdrop images and evict their textures from `window`.
+pub fn clear_backdrop_cache_in(window: &mut gpui_kit::Window, cx: &mut App) {
+    set_backdrop_path(None, cx);
+    if let Some(cache) = cx.try_global::<GlassBackdropCache>().map(|c| c.0.clone()) {
+        cache.update(cx, |c, cx| c.clear(Some(window), cx));
     }
 }
 

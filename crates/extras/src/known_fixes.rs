@@ -107,6 +107,11 @@ fn data_file() -> PathBuf {
 
 static DATA: Lazy<RwLock<Option<Arc<KnownFixesFile>>>> = Lazy::new(|| RwLock::new(None));
 
+/// Drop the in-memory known-fixes table; subsequent lookups reload from disk.
+pub fn clear_cache() {
+    *DATA.write() = None;
+}
+
 /// Download the data when missing or when `latest_md5` (from
 /// [`releases::ReleasesInfo::known_fixes_sha`]) differs. The file is replaced
 /// atomically and only after it parsed. Returns whether it changed.
@@ -277,6 +282,15 @@ mod tests {
     #[test]
     fn partial_file_is_rejected() {
         assert!(KnownFixesFile::parse(&FIXTURE.as_bytes()[..40]).is_err());
+    }
+
+    #[test]
+    fn clear_cache_drops_in_memory_fixes() {
+        let parsed = Arc::new(KnownFixesFile::parse(FIXTURE.as_bytes()).unwrap());
+        *DATA.write() = Some(parsed);
+        assert!(DATA.read().is_some());
+        clear_cache();
+        assert!(DATA.read().is_none());
     }
 }
 

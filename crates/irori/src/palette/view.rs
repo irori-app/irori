@@ -597,7 +597,7 @@ impl PaletteView {
         let keep = |g: &GameInfo| !(locked && user.hidden.contains(&g.id().key()));
         rank_games_scored(
             &library.snapshot.games,
-            library.snapshot.search(),
+            &library.snapshot.search(),
             query,
             keep,
             MAX_GAMES,

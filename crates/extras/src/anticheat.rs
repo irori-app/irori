@@ -273,6 +273,11 @@ fn data_file() -> PathBuf {
 
 static DB: Lazy<RwLock<Option<Arc<AntiCheatDb>>>> = Lazy::new(|| RwLock::new(None));
 
+/// Drop the in-memory AreWeAntiCheatYet database; subsequent lookups reload from disk.
+pub fn clear_cache() {
+    *DB.write() = None;
+}
+
 /// Download the data when the cache is missing or `latest_md5` (from
 /// [`releases::ReleasesInfo::anticheat_files`]) differs. Returns whether a new
 /// file was written.
@@ -561,6 +566,15 @@ mod known_tests {
         .expect("listed");
         assert_eq!(info.status, AntiCheatStatus::Running);
         assert_eq!(info.online_only, None);
+    }
+
+    #[test]
+    fn clear_cache_drops_in_memory_database() {
+        let db = Arc::new(AntiCheatDb::parse(GTA.as_bytes()).unwrap());
+        *DB.write() = Some(db);
+        assert!(DB.read().is_some());
+        clear_cache();
+        assert!(DB.read().is_none());
     }
 }
 

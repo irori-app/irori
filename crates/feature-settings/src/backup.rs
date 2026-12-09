@@ -206,6 +206,10 @@ impl BackupPanel {
         this
     }
 
+    pub(crate) fn has_active_work(&self, cx: &gpui_kit::App) -> bool {
+        self.restoring || self.backing_up || self.resetting || self.sync.read(cx).has_active_work()
+    }
+
     pub(crate) fn set_tab(&mut self, tab: BackupTab, cx: &mut Context<Self>) {
         if self.tab != tab {
             self.tab = tab;

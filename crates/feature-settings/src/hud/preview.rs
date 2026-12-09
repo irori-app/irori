@@ -338,6 +338,11 @@ impl HudPreview {
         cx.notify();
     }
 
+    /// Whether a live `vkcube` preview process is starting or running.
+    pub fn has_active_work(&self) -> bool {
+        self.running.is_some() || self.starting
+    }
+
     /// Rewrite `<data>/mangohud/preview_presets.conf` and `preview.conf` in
     /// place whenever a `vkcube` test window is already open so edits apply
     /// live via MangoHud `inotify`.

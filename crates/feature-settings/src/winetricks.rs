@@ -176,6 +176,13 @@ pub(crate) fn filter_verbs(
 /// Process-wide verb catalogue (it doesn't depend on the game).
 static CATALOG: Mutex<Option<Arc<Vec<WinetricksVerb>>>> = Mutex::new(None);
 
+/// Drop the cached winetricks verb catalogue; the next dialog open re-queries it.
+pub fn clear_catalog_cache() {
+    if let Ok(mut guard) = CATALOG.lock() {
+        *guard = None;
+    }
+}
+
 fn cached_catalog() -> Option<Arc<Vec<WinetricksVerb>>> {
     CATALOG.lock().ok().and_then(|c| c.clone())
 }

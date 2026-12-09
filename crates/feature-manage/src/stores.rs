@@ -227,6 +227,22 @@ pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
     });
 }
 
+/// Lightweight metadata preserved across event-driven [`StoresView`] evictions
+/// so returning to `Route::Stores` reopens the user's last active tab without
+/// retaining heavy Deals/News/Recomp/Mods payloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoresMemory {
+    tab: StoresTab,
+}
+
+impl Default for StoresMemory {
+    fn default() -> Self {
+        Self {
+            tab: StoresTab::Stores,
+        }
+    }
+}
+
 /// Store accounts, storefronts, external launchers, deals, news, and PC
 /// recompilations under capsule tabs.
 pub struct StoresView {
@@ -248,6 +264,14 @@ pub struct StoresView {
 
 impl StoresView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::new_with_memory(None, window, cx)
+    }
+
+    pub fn new_with_memory(
+        memory: Option<StoresMemory>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         crate::i18n::register();
         let m = models(cx).clone();
         let sig = tab_signal(cx);
@@ -278,8 +302,17 @@ impl StoresView {
         };
         if let Some(req) = sig.update(cx, |p, _| p.take()) {
             this.select_tab_with_target(req.tab, req.game, req.runner, window, cx);
+        } else if let Some(mem) = memory
+            && mem.tab != StoresTab::Stores
+        {
+            this.select_tab(mem.tab, window, cx);
         }
         this
+    }
+
+    /// Snapshot lightweight tab state before dropping this view on route leave.
+    pub fn snapshot_memory(&self) -> StoresMemory {
+        StoresMemory { tab: self.tab }
     }
 
     fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {

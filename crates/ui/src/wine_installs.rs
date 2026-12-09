@@ -78,6 +78,13 @@ pub fn wine_ops(cx: &mut App) -> Entity<WineOps> {
     e
 }
 
+/// Whether any Wine or Proton install is currently running without allocating
+/// [`WineOpsHandle`] if never used.
+pub fn has_running(cx: &App) -> bool {
+    cx.try_global::<WineOpsHandle>()
+        .is_some_and(|h| !h.0.read(cx).running.is_empty())
+}
+
 /// Start installing (or updating) `release`; returns its key. Nothing new
 /// starts while it is already installing. The outcome is reported through a
 /// backend notice, so it reaches the user even when the screen is closed.

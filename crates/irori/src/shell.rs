@@ -200,9 +200,13 @@ impl AppShell {
             }),
             cx.observe_in(&m.downloads, window, |this, _, window, cx| {
                 this.sync_power_countdown(window, cx);
+                this.pages.evict_idle_downloads(cx);
                 cx.notify();
             }),
-            cx.observe(&m.components, |_, _, cx| cx.notify()),
+            cx.observe(&m.components, |this, _, cx| {
+                this.pages.evict_idle_downloads(cx);
+                cx.notify();
+            }),
             cx.observe(&m.library, |_, _, cx| cx.notify()),
             cx.observe(&m.accounts, |this, _, cx| {
                 this.settle_start(cx);
@@ -213,8 +217,12 @@ impl AppShell {
             }),
             cx.observe_in(&m.statuses, window, |this, _, window, cx| {
                 this.show_log_on_launch(window, cx);
-                this.minimize_on_launch(window, cx);
+                let was_playing = this.playing_ticker.is_some();
                 this.sync_playing_ticker(cx);
+                if !was_playing && this.playing_ticker.is_some() {
+                    this.pages.evict_for_background(window, cx, "game_launch");
+                }
+                this.minimize_on_launch(window, cx);
             }),
             cx.observe_in(&m.sessions, window, |this, sessions, window, cx| {
                 this.on_sessions(&sessions, window, cx);
@@ -280,6 +288,11 @@ impl AppShell {
                         })
                         .detach();
                     }
+                }
+            }),
+            cx.observe_window_visibility(window, |this, visibility, window, cx| {
+                if visibility == gpui_kit::WindowVisibility::Hidden {
+                    this.pages.evict_for_background(window, cx, "window_hidden");
                 }
             }),
         ];

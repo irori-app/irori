@@ -51,6 +51,13 @@ pub(crate) fn engine_ops(cx: &mut App) -> Entity<EngineOps> {
     e
 }
 
+/// Whether any emulator or RetroArch core install is currently running without
+/// allocating [`EngineOpsHandle`] if never used.
+pub fn has_active_engine_ops(cx: &App) -> bool {
+    cx.try_global::<EngineOpsHandle>()
+        .is_some_and(|h| !h.0.read(cx).running.is_empty())
+}
+
 pub(crate) fn engine_key(id: &str) -> String {
     format!("engine:{id}")
 }

@@ -419,4 +419,49 @@ impl DownloadsView {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
     }
+
+    /// Build a fresh view and restore lightweight filter metadata if available.
+    pub fn new_with_memory(
+        memory: Option<DownloadsMemory>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut view = Self::new(window, cx);
+        if let Some(mem) = memory {
+            view.history_filter = mem.history_filter;
+        }
+        view
+    }
+
+    /// Snapshot lightweight filter metadata before evicting this view on route leave.
+    pub fn snapshot_memory(&self) -> DownloadsMemory {
+        DownloadsMemory {
+            history_filter: self.history_filter,
+        }
+    }
+
+    /// Whether any download, install, update, web installer, or power countdown
+    /// is active. `Pages` never evicts [`DownloadsView`] while this returns true.
+    pub fn is_busy(&self, cx: &gpui_kit::App) -> bool {
+        any_download_busy(cx) || !self.installing_web.is_empty() || self.queuing_updates
+    }
+}
+
+/// Lightweight metadata preserved across event-driven [`DownloadsView`] evictions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DownloadsMemory {
+    history_filter: super::HistoryFilter,
+}
+
+/// Whether backend models currently report any active store download, power
+/// countdown, file download, web/BitTorrent download, or component install.
+pub fn any_download_busy(cx: &gpui_kit::App) -> bool {
+    let m = models(cx);
+    let dl = m.downloads.read(cx);
+    let comp = &m.components.read(cx).report;
+    !dl.queue.active.is_empty()
+        || dl.queue.countdown.is_some()
+        || !dl.files.is_empty()
+        || !dl.web.active.is_empty()
+        || !comp.running.is_empty()
 }

@@ -33,8 +33,9 @@ pub struct LibrarySnapshot {
     /// Account ids owning each game, for stores with several signed-in
     /// accounts (see [`irori_core::Store::game_owners`]).
     pub owners: HashMap<GameId, Vec<String>>,
-    /// Folded search fields, built on the first search of this revision.
-    search: std::sync::OnceLock<SearchIndex>,
+    /// Folded search fields, built on the first search of this revision and
+    /// cleared on minimize, game launch, or tray hide.
+    search: parking_lot::RwLock<Option<Arc<SearchIndex>>>,
     /// Hidden games are behind a PIN not entered yet: nothing may show
     /// them (`crate::hidden_lock`).
     pub hidden_locked: bool,
@@ -105,8 +106,18 @@ impl LibrarySnapshot {
     }
 
     /// The search index of these games, built on first use.
-    pub fn search(&self) -> &SearchIndex {
-        self.search.get_or_init(|| SearchIndex::build(&self.games))
+    pub fn search(&self) -> Arc<SearchIndex> {
+        if let Some(index) = self.search.read().as_ref() {
+            return Arc::clone(index);
+        }
+        let built = Arc::new(SearchIndex::build(&self.games));
+        let mut guard = self.search.write();
+        Arc::clone(guard.get_or_insert(built))
+    }
+
+    /// Drop the cached search index; the next search rebuilds it on demand.
+    pub fn clear_search_index(&self) {
+        *self.search.write() = None;
     }
 
     /// Any game of the library, a copy an entry stands for too.
@@ -384,7 +395,7 @@ impl LibraryFilter {
                     continue;
                 }
             }
-            let score = match (&query, index) {
+            let score = match (&query, &index) {
                 (Some(q), Some(index)) => match index.score(ix, q, g) {
                     Some(s) => s,
                     None => continue,

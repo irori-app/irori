@@ -17,6 +17,7 @@ mod web_completed;
 mod web_section;
 mod when_done;
 
+pub use actions::{DownloadsMemory, any_download_busy};
 pub use add_dialog::open_add_download_dialog;
 pub use indicator::{DownloadsBadge, DownloadsPanel, DownloadsPill};
 #[cfg(test)]
@@ -25,9 +26,7 @@ pub use when_done::{
     DownloadCommand, download_command_keywords, download_commands, keep_on, run_download_command,
 };
 
-use std::cell::Cell;
-use std::collections::HashSet;
-use std::rc::Rc;
+use std::{cell::Cell, collections::HashSet, rc::Rc};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
