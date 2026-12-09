@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use irori_core::{InstallPlatform, OpContext, Outcome};
 use irori_depot::{Finished, Job, Verified};
 use irori_epic_api::install::{ChunkSigner, EntryBuilder, Mode as PlanMode, PlanInput, plan};
+use irori_epic_api::library::GameRecord;
 use irori_epic_api::{Manifest, Secrets};
 
 use crate::state::InstalledGame;
@@ -177,14 +178,13 @@ impl EpicStore {
     }
 
     /// Where a new install of `app` goes.
-    fn install_dir(&self, app: &str, base: &Path) -> Result<PathBuf> {
+    fn install_dir(&self, app: &str, record: &GameRecord, base: &Path) -> Result<PathBuf> {
         if let Some(existing) = self
             .installed_entry(app)
             .filter(|g| !g.install_path.is_empty())
         {
             return Ok(PathBuf::from(existing.install_path));
         }
-        let record = self.require_record(app)?;
         if record.is_dlc() {
             let base_app = record
                 .main_game_app()
@@ -205,7 +205,7 @@ impl EpicStore {
         mode: Mode,
         ctx: &OpContext,
     ) -> Result<Outcome> {
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         let asset = record
             .asset_infos
             .get(platform)
@@ -213,7 +213,7 @@ impl EpicStore {
             .with_context(|| format!("{} has no {platform} build", record.app_title))?;
         let installed = self.installed_entry(app);
         let (dir, tags) = match &mode {
-            Mode::Install { base, tags } => (self.install_dir(app, base)?, tags.clone()),
+            Mode::Install { base, tags } => (self.install_dir(app, &record, base)?, tags.clone()),
             Mode::Update | Mode::Repair => {
                 let g = installed.as_ref().context("The game is not installed")?;
                 (PathBuf::from(&g.install_path), g.install_tags.clone())
@@ -421,7 +421,7 @@ impl EpicStore {
             Self::blocking(move || irori_core::json_store::write_bytes(&path, &target_bytes))
                 .await??;
         }
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         let mut executable = target.meta.launch_exe.clone();
         if platform != "Mac"
             && let Some(exe) = self.executable_override(app).await
@@ -480,7 +480,7 @@ impl EpicStore {
         platform: &str,
         with_dlcs: bool,
     ) -> Result<()> {
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         if self.installed_entry(app).is_some() {
             bail!("{} is already installed", record.app_title);
         }
@@ -577,7 +577,7 @@ impl EpicStore {
         })
         .await?;
         if with_dlcs {
-            for dlc in self.dlc_records(&record) {
+            for dlc in self.dlc_records(&record).await {
                 if !dlc.asset_infos.contains_key(platform)
                     || self.installed_entry(&dlc.app_name).is_some()
                 {

@@ -53,7 +53,7 @@ impl EpicStore {
         prefix: Option<&Path>,
     ) -> Result<String> {
         let (game, installed) = self.require_installed(app)?;
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         let template = record
             .cloud_save_folder(installed.platform_arg())
             .with_context(|| format!("{} does not support cloud saves", game.title))?
@@ -105,7 +105,7 @@ impl EpicStore {
             bail!("No path provided.");
         }
         let (game, installed) = self.require_installed(app)?;
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         let session = self.session().await?;
         let client = self.client().await?;
         let dir = std::path::PathBuf::from(save_path);

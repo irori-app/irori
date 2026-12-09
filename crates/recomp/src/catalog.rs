@@ -1,9 +1,10 @@
 //! Tolerant schema and title-grouping logic for `pc-catalog.json`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::MAX_CATALOG_BYTES;
 
@@ -15,7 +16,11 @@ pub struct Catalog {
     pub catalog_version: u32,
     pub platform: Option<String>,
     pub updated: Option<String>,
-    pub apps: Vec<CatalogEntry>,
+    #[serde(
+        deserialize_with = "de_arc_entries",
+        serialize_with = "ser_arc_entries"
+    )]
+    pub apps: Vec<Arc<CatalogEntry>>,
     pub origins: Vec<Origin>,
     pub titles: Vec<TitleGroup>,
 }
@@ -211,13 +216,13 @@ pub enum FileMode {
 /// A title card in the storefront: one recommended entry plus any alternatives.
 #[derive(Debug, Clone)]
 pub struct GroupedEntry {
-    pub primary: CatalogEntry,
+    pub primary: Arc<CatalogEntry>,
     /// Display title of the group when multiple ports exist.
     pub group_name: String,
     /// Reason why `primary` is recommended (when supplied by `catalog.titles`).
     pub why: Option<String>,
     /// Competing ports of the same game (excluding `primary`).
-    pub alternatives: Vec<CatalogEntry>,
+    pub alternatives: Vec<Arc<CatalogEntry>>,
 }
 
 impl CatalogEntry {
@@ -352,7 +357,7 @@ impl Catalog {
     /// Group competing ports of the same game using `catalog.titles`, selecting
     /// each group's recommended `pick` as the primary card.
     pub fn grouped_entries(&self, include_non_games: bool) -> Vec<GroupedEntry> {
-        let mut by_id: HashMap<&str, &CatalogEntry> = HashMap::with_capacity(self.apps.len());
+        let mut by_id: HashMap<&str, &Arc<CatalogEntry>> = HashMap::with_capacity(self.apps.len());
         for app in &self.apps {
             if !app.id.is_empty() && (include_non_games || !app.is_hidden_non_game()) {
                 by_id.insert(app.id.as_str(), app);
@@ -382,7 +387,7 @@ impl Catalog {
             if let Some(title_id) = app.title.as_deref()
                 && let Some(group) = groups_by_id.get(title_id)
             {
-                let mut members: Vec<&CatalogEntry> = group
+                let mut members: Vec<&Arc<CatalogEntry>> = group
                     .pc
                     .iter()
                     .filter_map(|id| by_id.get(id.as_str()).copied())
@@ -409,7 +414,7 @@ impl Catalog {
                                 .map(|(i, _)| i)
                                 .unwrap_or(0)
                         });
-                    let primary = members.remove(primary_idx).clone();
+                    let primary = Arc::clone(members.remove(primary_idx));
                     consumed.insert(
                         by_id
                             .get(primary.id.as_str())
@@ -419,7 +424,7 @@ impl Catalog {
                     let mut alternatives = Vec::with_capacity(members.len());
                     for alt in members {
                         consumed.insert(alt.id.as_str());
-                        alternatives.push(alt.clone());
+                        alternatives.push(Arc::clone(alt));
                     }
                     let group_name = if group.name.trim().is_empty() {
                         primary.name.clone()
@@ -439,7 +444,7 @@ impl Catalog {
             consumed.insert(app.id.as_str());
             out.push(GroupedEntry {
                 group_name: app.name.clone(),
-                primary: app.clone(),
+                primary: Arc::clone(app),
                 why: None,
                 alternatives: Vec::new(),
             });
@@ -450,7 +455,7 @@ impl Catalog {
 
     /// Find an entry by id (case-sensitive match).
     pub fn find(&self, id: &str) -> Option<&CatalogEntry> {
-        self.apps.iter().find(|a| a.id == id)
+        self.apps.iter().find(|a| a.id == id).map(Arc::as_ref)
     }
 
     /// Look up the display name for an origin id (`"n64"` -> `"Nintendo 64"`).
@@ -476,6 +481,31 @@ pub fn parse_bytes(bytes: &[u8]) -> Result<Catalog> {
         );
     }
     serde_json::from_slice(bytes).context("could not parse the Recomp catalog JSON")
+}
+
+/// Deserialize `apps` directly into `Arc<CatalogEntry>` so grouping shares
+/// entries by pointer without deep-cloning every catalog item.
+fn de_arc_entries<'de, D>(deserializer: D) -> std::result::Result<Vec<Arc<CatalogEntry>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw: Vec<CatalogEntry> = Vec::deserialize(deserializer)?;
+    Ok(raw.into_iter().map(Arc::new).collect())
+}
+
+fn ser_arc_entries<S>(
+    entries: &[Arc<CatalogEntry>],
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    use serde::ser::SerializeSeq as _;
+    let mut seq = serializer.serialize_seq(Some(entries.len()))?;
+    for entry in entries {
+        seq.serialize_element(entry.as_ref())?;
+    }
+    seq.end()
 }
 
 /// Deserializer that tolerates integer, stringified integer, or null numbers.
@@ -662,6 +692,10 @@ mod tests {
         let grouped = catalog.grouped_entries(false);
         assert_eq!(grouped.len(), 1);
         assert_eq!(grouped[0].primary.id, "real-game");
+        assert!(
+            Arc::ptr_eq(&grouped[0].primary, &catalog.apps[1]),
+            "grouped_entries must share Arc<CatalogEntry> without deep-cloning"
+        );
         assert_eq!(
             grouped[0].primary.files["linux"].sha256.as_deref(),
             Some("abc")

@@ -1,0 +1,312 @@
+use super::*;
+
+fn absolute(path: &str) -> String {
+    if cfg!(windows) {
+        format!("C:{path}")
+    } else {
+        path.to_owned()
+    }
+}
+
+fn windows_app() -> SideloadApp {
+    SideloadApp {
+        title: "  Game  ".into(),
+        executable: Some(absolute("/games/Game/game.exe").into()),
+        platform: SideloadPlatform::Windows,
+        browser_url: Some("example.com".into()),
+        custom_user_agent: Some("UA".into()),
+        launch_fullscreen: true,
+        cover_art: Some(absolute("/art/cover.png")),
+        background_art: Some(" ".into()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn ids_are_short_and_distinct() {
+    let a = generate_app_name();
+    let b = generate_app_name();
+    assert_eq!(a.len(), 22);
+    assert_ne!(a, b);
+    assert!(
+        a.chars()
+            .all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c))
+    );
+}
+
+#[test]
+fn normalizes_executable_apps() {
+    let app = windows_app().normalized().unwrap();
+    assert_eq!(app.title, "Game");
+    assert!(app.browser_url.is_none());
+    assert!(app.custom_user_agent.is_none());
+    assert!(!app.launch_fullscreen);
+    assert!(app.background_art.is_none());
+    assert_eq!(
+        app.install_dir(),
+        Some(PathBuf::from(absolute("/games/Game")))
+    );
+
+    let mut relative = windows_app();
+    relative.executable = Some("game.exe".into());
+    assert!(relative.normalized().is_err());
+    let mut missing = windows_app();
+    missing.executable = None;
+    assert!(missing.normalized().is_err());
+    let mut untitled = windows_app();
+    untitled.title = " ".into();
+    assert!(untitled.normalized().is_err());
+}
+
+#[test]
+fn normalizes_apps_another_launcher_starts() {
+    let app = SideloadApp {
+        title: "Hades".into(),
+        platform: SideloadPlatform::Windows,
+        launch_link: Some(" playnite://playnite/start/abc ".into()),
+        install_folder: Some(absolute("/games/Hades").into()),
+        ..Default::default()
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(
+        app.launch_link.as_deref(),
+        Some("playnite://playnite/start/abc")
+    );
+    assert!(app.executable.is_none());
+    assert_eq!(
+        app.presence_path(),
+        Some(Path::new(&absolute("/games/Hades")))
+    );
+    assert_eq!(
+        StoredApp {
+            app_name: "p".into(),
+            prefix_name: None,
+            app: app.clone(),
+        }
+        .to_game_info(true)
+        .install
+        .unwrap()
+        .install_path,
+        absolute("/games/Hades")
+    );
+
+    let mut no_folder = app.clone();
+    no_folder.install_folder = None;
+    assert!(no_folder.normalized().is_err());
+    let mut web = app.clone();
+    web.launch_link = Some("https://example.com/".into());
+    assert!(web.normalized().is_err());
+    let mut linux = app;
+    linux.platform = SideloadPlatform::Linux;
+    assert!(linux.normalized().is_err());
+}
+
+#[test]
+fn normalizes_games_started_by_a_command() {
+    let folder = absolute("/games/Celeste");
+    let app = SideloadApp {
+        title: "Celeste".into(),
+        platform: SideloadPlatform::Linux,
+        command: Some("  flatpak run com.example.Celeste --fullscreen ".into()),
+        install_folder: Some(folder.clone().into()),
+        ..Default::default()
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(
+        app.command.as_deref(),
+        Some("flatpak run com.example.Celeste --fullscreen")
+    );
+    assert!(app.executable.is_none());
+    assert_eq!(app.presence_path(), Some(Path::new(&folder)));
+    let (program, args) = app.command_line().unwrap();
+    assert_eq!(program, PathBuf::from("flatpak"));
+    assert_eq!(args, ["run", "com.example.Celeste", "--fullscreen"]);
+
+    // A command needs a folder (or a program) to be installed by.
+    let mut no_folder = app.clone();
+    no_folder.install_folder = None;
+    assert!(no_folder.clone().normalized().is_err());
+    let mut with_program = no_folder.clone();
+    with_program.executable = Some(absolute("/games/Celeste/Celeste").into());
+    assert!(with_program.normalized().is_ok());
+    // Only Linux and macOS games start by a command.
+    let mut windows = app.clone();
+    windows.platform = SideloadPlatform::Windows;
+    assert!(windows.normalized().is_err());
+    for bad in ["run \"unclosed", "./relative.sh", "'it''s"] {
+        let mut broken = app.clone();
+        broken.command = Some(bad.into());
+        assert!(broken.normalized().is_err(), "{bad}");
+    }
+    // Single quotes are POSIX shell syntax, which Windows' rules don't read.
+    if cfg!(unix) {
+        let mut quoted = app.clone();
+        quoted.command = Some("'/opt/My Game/start' --x 'it'\\''s'".into());
+        assert!(quoted.normalized().is_ok());
+    }
+}
+
+#[test]
+fn normalizes_browser_apps() {
+    let app = SideloadApp {
+        title: "Web".into(),
+        platform: SideloadPlatform::Browser,
+        browser_url: Some(" play.example.com/game ".into()),
+        executable: Some("/x".into()),
+        custom_user_agent: Some("".into()),
+        ..Default::default()
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(
+        app.browser_url.as_deref(),
+        Some("https://play.example.com/game")
+    );
+    assert!(app.executable.is_none());
+    assert!(app.custom_user_agent.is_none());
+
+    assert_eq!(normalize_url("http://a.b").unwrap(), "http://a.b/");
+    assert!(normalize_url("ftp://a.b").is_err());
+    assert!(normalize_url("https://").is_err());
+    let no_url = SideloadApp {
+        title: "Web".into(),
+        platform: SideloadPlatform::Browser,
+        ..Default::default()
+    };
+    assert!(no_url.normalized().is_err());
+}
+
+#[test]
+fn art_paths_become_file_urls() {
+    assert_eq!(
+        art_url(&absolute("/a b/c.png")),
+        if cfg!(windows) {
+            "file:///C:/a%20b/c.png"
+        } else {
+            "file:///a%20b/c.png"
+        }
+    );
+    assert_eq!(art_url("https://x/y.jpg"), "https://x/y.jpg");
+    assert_eq!(art_url("file:///z.png"), "file:///z.png");
+}
+
+#[test]
+fn maps_to_game_info() {
+    let stored = StoredApp {
+        app_name: "abc".into(),
+        prefix_name: None,
+        app: windows_app().normalized().unwrap(),
+    };
+    // A program that is gone leaves the app listed, not installed.
+    assert!(!stored.to_game_info(false).is_installed);
+    let g = stored.to_game_info(true);
+    assert_eq!(g.runner, Some(Runner::Sideload));
+    assert_eq!(g.app_name, "abc");
+    assert_eq!(g.sort_title, "game");
+    assert!(g.is_installed);
+    assert!(g.can_run_offline);
+    assert_eq!(
+        g.art_cover.as_deref(),
+        Some(if cfg!(windows) {
+            "file:///C:/art/cover.png"
+        } else {
+            "file:///art/cover.png"
+        })
+    );
+    assert!(g.art_square.is_none());
+    assert_eq!(g.folder_name.as_deref(), Some("Game"));
+    let install = g.install.unwrap();
+    assert_eq!(install.executable, absolute("/games/Game/game.exe"));
+    assert_eq!(
+        Path::new(&install.install_path),
+        Path::new(&absolute("/games/Game"))
+    );
+    assert_eq!(install.platform, InstallPlatform::Windows);
+
+    let web = StoredApp {
+        app_name: "w".into(),
+        prefix_name: None,
+        app: SideloadApp {
+            title: "Web".into(),
+            platform: SideloadPlatform::Browser,
+            browser_url: Some("https://x.org/".into()),
+            launch_fullscreen: true,
+            background_art: Some("https://x.org/bg.png".into()),
+            ..Default::default()
+        },
+    }
+    .to_game_info(false);
+    assert!(web.is_installed);
+    assert!(!web.can_run_offline);
+    assert!(web.launch_full_screen);
+    assert_eq!(web.browser_url.as_deref(), Some("https://x.org/"));
+    assert_eq!(web.cover_art(), Some("https://x.org/bg.png"));
+    assert_eq!(web.install.unwrap().platform, InstallPlatform::Browser);
+}
+
+#[test]
+fn library_file_roundtrip() {
+    let file = LibraryFile {
+        version: LIBRARY_VERSION,
+        apps: vec![StoredApp {
+            app_name: "id1".into(),
+            prefix_name: None,
+            app: windows_app().normalized().unwrap(),
+        }],
+    };
+    let json = serde_json::to_string(&file).unwrap();
+    assert!(json.contains("\"app_name\":\"id1\""));
+    assert!(json.contains("\"platform\":\"windows\""));
+    let back: LibraryFile = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.apps, file.apps);
+}
+
+#[test]
+fn stored_app_roundtrips_through_game_info_and_extras() {
+    let cases = vec![
+        StoredApp {
+            app_name: "win1".into(),
+            prefix_name: Some("OrigTitle".into()),
+            app: windows_app().normalized().unwrap(),
+        },
+        StoredApp {
+            app_name: "lin1".into(),
+            prefix_name: None,
+            app: SideloadApp {
+                title: "Native".into(),
+                executable: Some(PathBuf::from("/opt/game/run.sh")),
+                platform: SideloadPlatform::Linux,
+                cover_art: Some("/opt/game/cover.png".into()),
+                background_art: Some("~/hero.png".into()),
+                install_folder: Some(PathBuf::from("/opt/game")),
+                launcher_args: "--fullscreen".into(),
+                description: Some("Long description".into()),
+                developer: Some("Studio".into()),
+                release_date: Some("2025-01-01".into()),
+                genres: vec!["Action".into(), "RPG".into()],
+                command: Some("./run.sh --hd".into()),
+                ..Default::default()
+            },
+        },
+        StoredApp {
+            app_name: "web1".into(),
+            prefix_name: None,
+            app: SideloadApp {
+                title: "Web".into(),
+                platform: SideloadPlatform::Browser,
+                browser_url: Some("https://example.org/".into()),
+                custom_user_agent: Some("CustomUA".into()),
+                launch_fullscreen: true,
+                background_art: Some("https://example.org/bg.png".into()),
+                ..Default::default()
+            },
+        },
+    ];
+    for original in cases {
+        let (game, extras) = original.clone().into_game_info_and_extras(true);
+        let recovered = StoredApp::from_game_info(&game, extras.as_ref());
+        assert_eq!(recovered, original);
+    }
+}

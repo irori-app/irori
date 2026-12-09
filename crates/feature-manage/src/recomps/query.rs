@@ -297,6 +297,8 @@ pub(crate) fn filter_and_sort<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use irori_recomp_api::{AboutInfo, CatalogEntry, HandheldInfo};
 
     use super::*;
@@ -375,19 +377,19 @@ mod tests {
             DisplayGroup {
                 title: "Ocarina of Time".into(),
                 why: Some("Easy Setup".into()),
-                primary: soh,
-                alternatives: vec![soh_alt],
+                primary: Arc::new(soh),
+                alternatives: vec![Arc::new(soh_alt)],
             },
             DisplayGroup {
                 title: "OpenRA".into(),
                 why: None,
-                primary: openra,
+                primary: Arc::new(openra),
                 alternatives: Vec::new(),
             },
             DisplayGroup {
                 title: "Gran Turismo 4".into(),
                 why: None,
-                primary: gt4,
+                primary: Arc::new(gt4),
                 alternatives: Vec::new(),
             },
         ];

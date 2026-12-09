@@ -298,14 +298,15 @@ impl crate::EpicStore {
         *seen = local_seen;
         let added = result.context("reading the Epic Games installs from Heroic")?;
         if let Some(reloaded) = reloaded {
+            let records = self.load_records().await;
             let needs_refresh = {
                 let mut state = self.state.write();
                 state.installed = reloaded;
-                state.recompose();
+                state.recompose_from(records.iter());
                 state
                     .installed
                     .keys()
-                    .any(|id| !state.records.contains_key(id))
+                    .any(|id| !state.versions.contains_key(id))
             };
             drop(_guard);
             self.bus.emit(Event::LibraryChanged(Runner::Legendary));

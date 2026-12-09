@@ -344,7 +344,7 @@ impl crate::GogStore {
                     .into_iter()
                     .map(|r| (r.app_name.clone(), r))
                     .collect();
-                st.installed.keys().any(|id| !st.catalogue.contains_key(id))
+                st.installed.keys().any(|id| !st.is_owned_in_catalogue(id))
             };
             self.rebuild_view();
             drop(_guard);

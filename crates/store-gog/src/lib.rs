@@ -30,9 +30,10 @@ mod playtime;
 mod presence;
 mod redist;
 mod saves;
+mod view;
 mod wine;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Weak};
 
@@ -56,21 +57,49 @@ pub use paths::GogPaths;
 
 use auth::{Auth, UserData};
 use installed::{InstalledFile, InstalledRecord, PendingInstall};
+use view::{compose_view, strip_install_state};
 
 /// Mutable store state. Entries are shared as `Arc<GameInfo>` and replaced,
 /// never mutated in place.
+///
+/// Only `view` is retained permanently (instead of duplicating a separate
+/// `catalogue` map of every owned game); `synthetic_installed` tracks the few
+/// installed entries that have no owned-catalogue record.
 #[derive(Default)]
 struct State {
     user: Option<UserData>,
-    /// Owned catalogue without install state.
-    catalogue: HashMap<String, Arc<GameInfo>>,
     /// SHA-256 digest of the last serialized catalogue snapshot to avoid
     /// rewriting `library_cache()` and emitting `LibraryChanged` when unchanged.
     catalogue_hash: Option<[u8; 32]>,
     installed: HashMap<String, InstalledRecord>,
     pending: HashMap<String, PendingInstall>,
-    /// Catalogue merged with install state: what `games()` returns.
+    /// Owned games merged with install state plus redistributables: what `games()` returns.
     view: HashMap<String, Arc<GameInfo>>,
+    /// Installed app IDs synthesized solely from `installed` (absent from owned catalogue).
+    synthetic_installed: HashSet<String>,
+}
+
+impl State {
+    /// Whether `app_name` belongs to the user's owned GOG catalogue (not a
+    /// redistributable or synthetic installed-only entry).
+    pub(crate) fn is_owned_in_catalogue(&self, app_name: &str) -> bool {
+        app_name != library::REDIST_APP
+            && self.view.contains_key(app_name)
+            && !self.synthetic_installed.contains(app_name)
+    }
+
+    /// Build a temporary owned-only catalogue snapshot for refresh/persistence,
+    /// sharing `Arc<GameInfo>` by pointer for every uninstalled entry.
+    pub(crate) fn owned_catalogue_snapshot(&self) -> HashMap<String, Arc<GameInfo>> {
+        self.view
+            .iter()
+            .filter(|(app, _)| {
+                app.as_str() != library::REDIST_APP
+                    && !self.synthetic_installed.contains(app.as_str())
+            })
+            .map(|(app, g)| (app.clone(), strip_install_state(g)))
+            .collect()
+    }
 }
 
 /// The GOG [`Store`].
@@ -189,11 +218,17 @@ impl GogStore {
             .unwrap_or_else(|| app_name.to_string())
     }
 
-    /// Rebuild the merged view from catalogue and install state.
+    /// Rebuild the merged view from owned entries and current install state.
     fn rebuild_view(&self) {
         let mut st = self.state.write();
-        let view = compose_view(&st.catalogue, &st.installed, &self.paths);
+        let (view, synthetic) = compose_view(
+            &st.view,
+            &st.synthetic_installed,
+            &st.installed,
+            &self.paths,
+        );
         st.view = view;
+        st.synthetic_installed = synthetic;
     }
 
     /// Persist the installed list and publish the change.
@@ -315,12 +350,15 @@ impl GogStore {
             .collect();
         st.pending = pending;
         st.user = user.filter(|_| logged_in);
-        st.catalogue = catalogue
+        let owned: HashMap<String, Arc<GameInfo>> = catalogue
             .into_iter()
             .filter(|g| !g.app_name.is_empty())
             .map(|g| (g.app_name.clone(), Arc::new(g.finalize())))
             .collect();
-        st.catalogue_hash = library::catalogue_digest(&st.catalogue);
+        st.catalogue_hash = library::catalogue_digest(&owned);
+        let (view, synthetic) = compose_view(&owned, &HashSet::new(), &st.installed, &self.paths);
+        st.view = view;
+        st.synthetic_installed = synthetic;
     }
 
     /// Startup work that needs the network: restore missing manifests, flush
@@ -340,71 +378,6 @@ impl GogStore {
         self.presence_tick().await;
         presence::spawn_heartbeat(Arc::downgrade(&self));
     }
-}
-
-/// Merge catalogue and install state into what the UI sees.
-fn compose_view(
-    catalogue: &HashMap<String, Arc<GameInfo>>,
-    installed: &HashMap<String, InstalledRecord>,
-    paths: &GogPaths,
-) -> HashMap<String, Arc<GameInfo>> {
-    let installed_dlcs: std::collections::HashSet<&str> = installed
-        .values()
-        .flat_map(|r| r.installed_dlcs.iter().map(String::as_str))
-        .collect();
-    let mut view: HashMap<String, Arc<GameInfo>> = HashMap::with_capacity(catalogue.len() + 1);
-    for (app, base) in catalogue {
-        let rec = installed.get(app);
-        let dlc_installed = base.is_dlc && installed_dlcs.contains(app.as_str());
-        let any_dlc = base
-            .dlcs
-            .iter()
-            .any(|d| installed_dlcs.contains(d.app_name.as_str()));
-        if rec.is_none() && !dlc_installed && !any_dlc {
-            view.insert(app.clone(), base.clone());
-            continue;
-        }
-        let mut g = (**base).clone();
-        for d in &mut g.dlcs {
-            d.is_installed = installed_dlcs.contains(d.app_name.as_str());
-        }
-        if let Some(r) = rec {
-            g.is_installed = true;
-            g.install = Some(r.to_info());
-        } else if dlc_installed {
-            g.is_installed = true;
-        }
-        view.insert(app.clone(), Arc::new(g));
-    }
-    for (app, rec) in installed {
-        if view.contains_key(app) {
-            continue;
-        }
-        let title = rec
-            .rest
-            .get("title")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .unwrap_or_else(|| app.clone());
-        let g = GameInfo {
-            runner: Some(Runner::Gog),
-            app_name: app.clone(),
-            title,
-            is_installed: true,
-            installable: true,
-            can_run_offline: true,
-            is_linux_native: rec.platform == InstallPlatform::Linux,
-            platforms: vec![rec.platform],
-            install: Some(rec.to_info()),
-            ..Default::default()
-        };
-        view.insert(app.clone(), Arc::new(g.finalize()));
-    }
-    view.insert(
-        library::REDIST_APP.to_string(),
-        Arc::new(library::redist_game_info(&paths.redist)),
-    );
-    view
 }
 
 /// Read a small JSON file off the runtime threads (default on error).
@@ -516,7 +489,8 @@ impl Store for GogStore {
         {
             let mut st = self.state.write();
             st.user = None;
-            st.catalogue.clear();
+            st.view.clear();
+            st.synthetic_installed.clear();
             st.catalogue_hash = None;
         }
         self.rebuild_view();
@@ -735,12 +709,34 @@ mod view_tests {
                 ..Default::default()
             },
         );
-        let view = compose_view(&catalogue, &installed, &GogPaths::under(Path::new("/x")));
+        let (view, synthetic) = compose_view(
+            &catalogue,
+            &HashSet::new(),
+            &installed,
+            &GogPaths::under(Path::new("/x")),
+        );
         let g = &view["1"];
         assert!(g.is_installed && g.dlcs[0].is_installed);
         assert_eq!(g.install.as_ref().unwrap().install_path, "/g");
         assert!(Arc::ptr_eq(&view["3"], &other));
         assert!(view["9"].is_installed && view["9"].is_linux_native);
+        assert!(synthetic.contains("9"));
+        assert!(!synthetic.contains("1"));
         assert!(view[library::REDIST_APP].is_dlc);
+
+        // Recomposing after uninstall strips install state from catalogue items
+        // and drops synthetic entries that are no longer installed.
+        let (after, after_syn) = compose_view(
+            &view,
+            &synthetic,
+            &HashMap::new(),
+            &GogPaths::under(Path::new("/x")),
+        );
+        assert!(!after["1"].is_installed);
+        assert!(after["1"].install.is_none());
+        assert!(!after["1"].dlcs[0].is_installed);
+        assert!(Arc::ptr_eq(&after["3"], &other));
+        assert!(!after.contains_key("9"));
+        assert!(after_syn.is_empty());
     }
 }

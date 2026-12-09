@@ -146,7 +146,7 @@ impl EpicStore {
                 .values()
                 .filter(|g| !g.third_party && !g.is_dlc && !g.pinned_version)
                 .filter_map(|g| {
-                    let latest = state.records.get(&g.app_name)?.version(g.platform_arg())?;
+                    let latest = state.version(&g.app_name, g.platform_arg())?;
                     (latest != g.version).then(|| (g.clone(), latest.to_string()))
                 })
                 .collect()
@@ -234,8 +234,10 @@ impl EpicStore {
             .filter(|i| i.app_name() == i.main_game_app_name())
         {
             let owned = self
-                .record(item.app_name())
-                .is_some_and(|r| r.asset_infos.contains_key("Windows"));
+                .state
+                .read()
+                .version(item.app_name(), "Windows")
+                .is_some();
             if !owned {
                 continue;
             }
@@ -344,7 +346,7 @@ impl EpicStore {
     pub(crate) async fn egl_export(&self, prefix: &Path, app: &str) -> Result<()> {
         let pfx = real_prefix(prefix).unwrap_or_else(|| prefix.to_path_buf());
         let g = self.installed_entry(app).context("not installed")?;
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         let bytes = std::fs::read(self.layout.build_manifest(app))
             .context("the build's manifest is missing")?;
         let guid = if g.egl_guid.is_empty() {

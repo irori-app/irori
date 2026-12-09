@@ -65,7 +65,7 @@ impl EpicStore {
         request: &LaunchRequest,
         ctx: &OpContext,
     ) -> Result<LaunchPlan> {
-        let record = self.require_record(app_name)?;
+        let record = self.require_record(app_name).await?;
         let game = self.require_game(app_name)?;
         // Launchable add-ons run from their base game's install.
         let (launch_app, addon) = match (&request.option, self.installed_entry(app_name)) {
@@ -159,8 +159,10 @@ impl EpicStore {
             && !request.skip_version_check
             && !installed.pinned_version
             && let Some(latest) = self
-                .record(&launch_app)
-                .and_then(|r| r.version(installed.platform_arg()).map(str::to_string))
+                .state
+                .read()
+                .version(&launch_app, installed.platform_arg())
+                .map(str::to_string)
             && latest != installed.version
         {
             bail!(
@@ -178,7 +180,11 @@ impl EpicStore {
             Some(s) => Some(self.client().await?.exchange_code(s).await?),
             None => None,
         };
-        let meta = addon.unwrap_or_else(|| self.record(&launch_app).unwrap_or(record.clone()));
+        let meta = match addon {
+            Some(a) => a,
+            None if launch_app == app_name => record.clone(),
+            None => self.record(&launch_app).await.unwrap_or(record.clone()),
+        };
         let ownership_token = match (&session, installed.requires_ot) {
             (Some(s), true) => {
                 let token = self

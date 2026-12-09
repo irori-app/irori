@@ -605,32 +605,34 @@ impl Backend {
             .map(|g| {
                 let key = g.id().key();
                 let override_entry = user.overrides.get(&key);
-                let mut owned: Option<GameInfo> = override_entry.map(|o| {
-                    let mut cloned = (*g).clone();
-                    if let Some(t) = &o.title
-                        && *t != cloned.title
-                    {
+                let mut owned: Option<GameInfo> = override_entry
+                    .filter(|o| o.would_change_display(g.as_ref()))
+                    .map(|o| {
+                        let mut cloned = (*g).clone();
+                        if let Some(t) = &o.title
+                            && *t != cloned.title
+                        {
+                            cloned
+                                .alt_titles
+                                .push(std::mem::replace(&mut cloned.title, t.clone()));
+                        }
+                        if let Some(c) = &o.art_cover {
+                            cloned.art_cover = Some(c.clone());
+                        }
+                        if let Some(s) = &o.art_square {
+                            cloned.art_square = Some(s.clone());
+                        }
+                        if let Some(w) = &o.art_wide {
+                            cloned.art_wide = Some(w.clone());
+                        }
+                        if let Some(b) = &o.art_background {
+                            cloned.art_background = Some(b.clone());
+                        }
+                        if let Some(l) = &o.art_logo {
+                            cloned.art_logo = Some(l.clone());
+                        }
                         cloned
-                            .alt_titles
-                            .push(std::mem::replace(&mut cloned.title, t.clone()));
-                    }
-                    if let Some(c) = &o.art_cover {
-                        cloned.art_cover = Some(c.clone());
-                    }
-                    if let Some(s) = &o.art_square {
-                        cloned.art_square = Some(s.clone());
-                    }
-                    if let Some(w) = &o.art_wide {
-                        cloned.art_wide = Some(w.clone());
-                    }
-                    if let Some(b) = &o.art_background {
-                        cloned.art_background = Some(b.clone());
-                    }
-                    if let Some(l) = &o.art_logo {
-                        cloned.art_logo = Some(l.clone());
-                    }
-                    cloned
-                });
+                    });
 
                 let current = owned.as_ref().unwrap_or(g.as_ref());
                 if self.facts.would_complete(&key, current) {
@@ -642,11 +644,14 @@ impl Backend {
                     self.store_facts
                         .complete(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                if has_field_rules {
+                let current = owned.as_ref().unwrap_or(g.as_ref());
+                if has_field_rules && user.field_rules.would_apply(current) {
                     user.field_rules
                         .apply(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                if let Some(o) = override_entry {
+                if let Some(o) = override_entry
+                    && o.would_change_metadata(owned.as_ref().unwrap_or(g.as_ref()))
+                {
                     // After what was learned elsewhere: the user's details win.
                     o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
                 }
@@ -667,8 +672,10 @@ impl Backend {
                     );
                 }
                 if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
-                    owned.get_or_insert_with(|| (*g).clone()).game_modes =
-                        irori_core::game_mode::normalized(modes.clone());
+                    let normalized = irori_core::game_mode::normalized(modes.clone());
+                    if normalized != owned.as_ref().unwrap_or(g.as_ref()).game_modes {
+                        owned.get_or_insert_with(|| (*g).clone()).game_modes = normalized;
+                    }
                 }
                 if program_icons {
                     let current = owned.as_ref().unwrap_or(g.as_ref());

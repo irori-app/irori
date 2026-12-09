@@ -92,28 +92,50 @@ struct CachedBuild {
 
 #[derive(Default)]
 struct State {
-    records: HashMap<String, Arc<GameRecord>>,
+    /// Compact per-app build versions (`app_name -> platform -> build_version`)
+    /// retained in RAM so update checks and EGL sync stay O(1) without holding
+    /// hundreds of full [`GameRecord`] trees permanently in memory.
+    versions: HashMap<String, BTreeMap<String, String>>,
     installed: InstalledMap,
     games: HashMap<String, Arc<GameInfo>>,
 }
 
 impl State {
-    fn set_records(&mut self, list: Vec<Arc<GameRecord>>) {
-        self.records = list.into_iter().map(|r| (r.app_name.clone(), r)).collect();
+    fn version(&self, app: &str, platform: &str) -> Option<&str> {
+        self.versions
+            .get(app)
+            .and_then(|platforms| platforms.get(platform))
+            .map(String::as_str)
     }
 
-    /// Publish fresh `GameInfo`s directly from the typed records and install state.
-    fn recompose(&mut self) {
-        let owned: HashSet<String> = self.records.keys().cloned().collect();
-        let assets = metadata::assets_of(self.records.values().map(|r| r.as_ref()));
-        self.games = self
-            .records
-            .iter()
-            .filter_map(|(k, rec)| {
-                let g = metadata::compose_record(rec, &self.installed, &owned, &assets)?;
-                Some((k.clone(), Arc::new(g)))
-            })
-            .collect();
+    /// Publish fresh `GameInfo`s and compact version index from `records`,
+    /// letting callers drop the full `GameRecord` list immediately afterward.
+    fn recompose_from<'a>(&mut self, records: impl IntoIterator<Item = &'a GameRecord> + Clone) {
+        let mut versions: HashMap<String, BTreeMap<String, String>> = HashMap::new();
+        let mut owned: HashSet<String> = HashSet::new();
+        for rec in records.clone() {
+            owned.insert(rec.app_name.clone());
+            let map = rec
+                .asset_infos
+                .iter()
+                .map(|(plat, asset)| (plat.clone(), asset.build_version.clone()))
+                .collect();
+            versions.insert(rec.app_name.clone(), map);
+        }
+        let assets = metadata::assets_of(records.clone());
+        let mut games: HashMap<String, Arc<GameInfo>> = HashMap::with_capacity(owned.len());
+        for rec in records {
+            if let Some(g) = metadata::compose_record(rec, &self.installed, &owned, &assets) {
+                games.insert(rec.app_name.clone(), Arc::new(g));
+            }
+        }
+        self.versions = versions;
+        self.games = games;
+    }
+
+    fn clear_library(&mut self) {
+        self.versions.clear();
+        self.games.clear();
     }
 }
 
@@ -312,26 +334,40 @@ impl EpicStore {
         let logged_in = session.is_some();
         *self.session.lock().await = session;
         let mut state = self.state.write();
-        state.set_records(if logged_in {
-            records.into_iter().map(Arc::new).collect()
-        } else {
-            Vec::new()
-        });
         state.installed = installed;
-        state.recompose();
+        if logged_in {
+            state.recompose_from(records.iter());
+        } else {
+            state.clear_library();
+        }
         Ok(())
     }
 
     /// Re-read the install records and publish them.
     async fn reload_installed(&self) {
         let layout = self.layout.clone();
-        let Ok(installed) = Self::blocking(move || state::read_installed(&layout)).await else {
+        let logged_in = self.user.read().is_some();
+        let Ok((installed, records)) = Self::blocking(move || {
+            let installed = state::read_installed(&layout);
+            let records = if logged_in {
+                state::read_library(&layout)
+            } else {
+                Vec::new()
+            };
+            (installed, records)
+        })
+        .await
+        else {
             return;
         };
         {
             let mut state = self.state.write();
             state.installed = installed;
-            state.recompose();
+            if logged_in {
+                state.recompose_from(records.iter());
+            } else {
+                state.clear_library();
+            }
         }
         self.bus.emit(Event::LibraryChanged(Runner::Legendary));
     }
@@ -343,11 +379,24 @@ impl EpicStore {
         change(&mut installed);
         let layout = self.layout.clone();
         let snapshot = installed.clone();
-        Self::blocking(move || state::write_installed(&layout, &snapshot)).await??;
+        let logged_in = self.user.read().is_some();
+        let records = Self::blocking(move || -> Result<Vec<GameRecord>> {
+            state::write_installed(&layout, &snapshot)?;
+            Ok(if logged_in {
+                state::read_library(&layout)
+            } else {
+                Vec::new()
+            })
+        })
+        .await??;
         {
             let mut state = self.state.write();
             state.installed = installed;
-            state.recompose();
+            if logged_in {
+                state.recompose_from(records.iter());
+            } else {
+                state.clear_library();
+            }
         }
         self.bus.emit(Event::LibraryChanged(Runner::Legendary));
         Ok(())
@@ -355,15 +404,6 @@ impl EpicStore {
 
     fn installed_entry(&self, app: &str) -> Option<InstalledGame> {
         self.state.read().installed.get(app).cloned()
-    }
-
-    fn record(&self, app: &str) -> Option<Arc<GameRecord>> {
-        self.state.read().records.get(app).cloned()
-    }
-
-    fn require_record(&self, app: &str) -> Result<Arc<GameRecord>> {
-        self.record(app)
-            .with_context(|| format!("{app} is not in your Epic Games library"))
     }
 
     fn require_game(&self, app: &str) -> Result<Arc<GameInfo>> {
@@ -377,18 +417,6 @@ impl EpicStore {
             .installed_entry(app)
             .with_context(|| format!("{} is not installed", game.title))?;
         Ok((game, installed))
-    }
-
-    /// Records of the DLCs of `game`.
-    fn dlc_records(&self, game: &GameRecord) -> Vec<Arc<GameRecord>> {
-        let id = game.catalog_item_id();
-        self.state
-            .read()
-            .records
-            .values()
-            .filter(|r| !id.is_empty() && r.main_game_id() == Some(id))
-            .cloned()
-            .collect()
     }
 
     // ---- network helpers ---------------------------------------------
@@ -508,7 +536,7 @@ impl EpicStore {
                 return Ok(Arc::clone(&entry.build));
             }
         }
-        let record = self.require_record(app)?;
+        let record = self.require_record(app).await?;
         let asset = record
             .asset_infos
             .get(platform)
@@ -912,8 +940,7 @@ impl Store for EpicStore {
         *self.user.write() = None;
         {
             let mut state = self.state.write();
-            state.set_records(Vec::new());
-            state.recompose();
+            state.clear_library();
         }
         if let Err(e) = self.clear_cache().await {
             tracing::warn!("{e:#}");
@@ -953,15 +980,19 @@ impl Store for EpicStore {
 
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
         let game = self.require_game(app_name)?;
-        let fallback = game.extra.clone().unwrap_or_else(|| ExtraInfo {
-            description: game.description.clone(),
-            short_description: self
-                .record(app_name)
-                .and_then(|r| r.metadata.short_description.clone())
-                .filter(|s| !s.is_empty()),
-            store_url: game.store_url.clone(),
-            ..Default::default()
-        });
+        let fallback = match game.extra.clone() {
+            Some(extra) => extra,
+            None => ExtraInfo {
+                description: game.description.clone(),
+                short_description: self
+                    .record(app_name)
+                    .await
+                    .and_then(|r| r.metadata.short_description.clone())
+                    .filter(|s| !s.is_empty()),
+                store_url: game.store_url.clone(),
+                ..Default::default()
+            },
+        };
         let Some(namespace) = game.namespace.clone() else {
             return Ok(fallback);
         };
@@ -997,7 +1028,7 @@ impl Store for EpicStore {
                 ..Default::default()
             });
         }
-        let record = self.require_record(app_name)?;
+        let record = self.require_record(app_name).await?;
         let platform_arg = match self.installed_entry(app_name) {
             Some(i) if i.install_platform() == platform && !i.platform.is_empty() => i.platform,
             _ => deploy::platform_arg(platform)?.to_string(),
@@ -1016,14 +1047,10 @@ impl Store for EpicStore {
         let resumable = tokio::fs::try_exists(self.layout.resume_file(app_name))
             .await
             .unwrap_or(false);
+        let records = self.load_records().await;
         let dlcs = {
             let state = self.state.read();
-            install_info::owned_dlcs(
-                &record,
-                state.records.values().map(|r| r.as_ref()),
-                &platform_arg,
-                &state.installed,
-            )
+            install_info::owned_dlcs(&record, records.iter(), &platform_arg, &state.installed)
         };
         Ok(install_info::to_install_info(
             &summary, &record, platform, dlcs, sdl, resumable,
@@ -1067,9 +1094,7 @@ impl Store for EpicStore {
             .filter(|g| !g.third_party && !g.pinned_version)
             .filter(|g| {
                 state
-                    .records
-                    .get(&g.app_name)
-                    .and_then(|r| r.version(g.platform_arg()))
+                    .version(&g.app_name, g.platform_arg())
                     .is_some_and(|v| v != g.version)
             })
             .map(|g| g.app_name.clone())
@@ -1288,8 +1313,8 @@ impl Store for EpicStore {
         if game.third_party_managed_app.is_some() || installed.platform.is_empty() {
             return Ok(Vec::new());
         }
-        let record = self.require_record(app_name)?;
-        let dlcs = self.dlc_records(&record);
+        let record = self.require_record(app_name).await?;
+        let dlcs = self.dlc_records(&record).await;
         let state = self.state.read();
         Ok(install_info::launch_options(
             &record,

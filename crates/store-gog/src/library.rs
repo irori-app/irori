@@ -567,7 +567,7 @@ impl GogStore {
         }
         link_dlcs(&mut entries);
 
-        let previous = self.state.read().catalogue.clone();
+        let previous = self.state.read().owned_catalogue_snapshot();
         let mut seen = HashSet::new();
         let mut catalogue: HashMap<String, Arc<GameInfo>> = HashMap::new();
         for e in entries {
@@ -609,10 +609,12 @@ impl GogStore {
         if changed {
             {
                 let mut st = self.state.write();
-                st.catalogue = catalogue;
+                let (view, synthetic) =
+                    super::compose_view(&catalogue, &HashSet::new(), &st.installed, &self.paths);
+                st.view = view;
+                st.synthetic_installed = synthetic;
                 st.catalogue_hash = new_hash;
             }
-            self.rebuild_view();
             self.bus.emit(Event::LibraryChanged(Runner::Gog));
         } else {
             self.state.write().catalogue_hash = new_hash;
@@ -680,16 +682,19 @@ impl GogStore {
     ) {
         let catalogue = {
             let mut st = self.state.write();
-            let Some(entry) = st.catalogue.get(app_name) else {
+            if !st.is_owned_in_catalogue(app_name) {
+                return;
+            }
+            let Some(entry) = st.view.get(app_name) else {
                 return;
             };
             let mut info = (**entry).clone();
             f(&mut info);
-            st.catalogue.insert(app_name.to_string(), Arc::new(info));
-            st.catalogue_hash = catalogue_digest(&st.catalogue);
-            st.catalogue.clone()
+            st.view.insert(app_name.to_string(), Arc::new(info));
+            let snapshot = st.owned_catalogue_snapshot();
+            st.catalogue_hash = catalogue_digest(&snapshot);
+            snapshot
         };
-        self.rebuild_view();
         if let Err(e) = self.save_catalogue(&catalogue).await {
             tracing::warn!("{e:#}");
         }

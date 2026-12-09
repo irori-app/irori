@@ -691,19 +691,22 @@ async fn updatable_games_avoids_duplicate_full_refresh_and_rewrites() {
         "updatable_games should not call Epic when nothing is installed"
     );
 
-    // An unchanged `refresh(false)` keeps existing Arc<GameRecord> allocations
-    // instead of deep-cloning them or rewriting `library.json`.
-    let before_record = f.store.record(APP).unwrap();
+    // An unchanged `refresh(false)` keeps existing Arc<GameInfo> allocations
+    // without rewriting `library.json`, while reloading records on demand.
+    let before_game = f.store.game(APP).unwrap();
+    let before_record = f.store.record(APP).await.unwrap();
     let library_path = f.store.layout.library_json();
     let mut sentinel = std::fs::read(&library_path).unwrap();
     sentinel.push(b'\n');
     std::fs::write(&library_path, &sentinel).unwrap();
     f.store.refresh(false).await.unwrap();
-    let after_record = f.store.record(APP).unwrap();
+    let after_game = f.store.game(APP).unwrap();
+    let after_record = f.store.record(APP).await.unwrap();
     assert!(
-        Arc::ptr_eq(&before_record, &after_record),
-        "unchanged refresh should reuse cached Arc<GameRecord>"
+        Arc::ptr_eq(&before_game, &after_game),
+        "unchanged refresh should reuse cached Arc<GameInfo>"
     );
+    assert_eq!(before_record, after_record);
     assert_eq!(
         std::fs::read(&library_path).unwrap(),
         sentinel,

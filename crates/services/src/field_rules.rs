@@ -120,6 +120,38 @@ impl FieldRules {
         }
     }
 
+    /// Whether [`Self::apply`] would modify `game`'s genres, developer, or publisher.
+    pub fn would_apply(&self, game: &GameInfo) -> bool {
+        if self.is_empty() {
+            return false;
+        }
+        if !self.genres.is_empty() && !game.genres.is_empty() {
+            let mut seen: Vec<String> = Vec::with_capacity(game.genres.len());
+            for genre in &game.genres {
+                if let Some(to) = self.rule(Field::Genre, genre)
+                    && to != genre
+                {
+                    return true;
+                }
+                let key = rule_key(genre);
+                if seen.iter().any(|k| k == &key) {
+                    return true;
+                }
+                seen.push(key);
+            }
+        }
+        if !self.companies.is_empty() {
+            for slot in [&game.developer, &game.publisher] {
+                if let Some(v) = slot.as_deref()
+                    && self.rule(Field::Company, v).is_some_and(|to| to != v)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// Lay the rules over `game`'s genres, developer and publisher.
     /// Genres merged into one show once.
     pub fn apply(&self, game: &mut GameInfo) {

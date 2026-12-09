@@ -418,7 +418,7 @@ async fn imports_installed_games() {
 async fn missing_linux_build_returns_direct_error_without_empty_cause() {
     let f = fixture();
     f.store.load_state().await;
-    f.store.state.write().catalogue.insert(
+    f.store.state.write().view.insert(
         APP.into(),
         Arc::new(irori_core::GameInfo {
             runner: Some(Runner::Gog),

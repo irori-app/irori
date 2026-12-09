@@ -533,3 +533,152 @@ fn search_index_clears_and_rebuilds_on_demand() {
     assert!(!Arc::ptr_eq(&first, &rebuilt));
     assert!(rebuilt.score(0, &q, &g).is_some());
 }
+
+#[test]
+fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
+    use std::path::Path;
+
+    use anyhow::{Result, bail};
+    use irori_core::{
+        ExtraInfo, GameOverrides, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
+        LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs, Store, UpdateRequest,
+        UserInfo, async_trait,
+    };
+
+    crate::tests::isolate_paths();
+
+    struct StubStore(Vec<Arc<GameInfo>>);
+    #[async_trait]
+    impl Store for StubStore {
+        fn runner(&self) -> Runner {
+            Runner::Gog
+        }
+        async fn init(&self) -> Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            Some(UserInfo::default())
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> Result<UserInfo> {
+            bail!("not supported")
+        }
+        async fn logout(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.0.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.0.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> Result<InstallInfo> {
+            bail!("not supported")
+        }
+        async fn updatable_games(&self) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+            bail!("not supported")
+        }
+    }
+
+    let untouched = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "u1".into(),
+            title: "Celeste".into(),
+            genres: vec!["Platformer".into()],
+            developer: Some("EXOK".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let ruled = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "r1".into(),
+            title: "Hades".into(),
+            genres: vec!["Rogue-lite".into()],
+            developer: Some("Supergiant".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let mut rules = crate::field_rules::FieldRules::default();
+    rules.set(
+        crate::field_rules::Field::Genre,
+        "Rogue-lite",
+        Some("Roguelike"),
+    );
+    assert!(!rules.would_apply(&untouched));
+    assert!(rules.would_apply(&ruled));
+
+    let noop_override = GameOverrides {
+        title: Some("Celeste".into()),
+        developer: Some("EXOK".into()),
+        ..Default::default()
+    };
+    assert!(!noop_override.would_change_display(&untouched));
+    assert!(!noop_override.would_change_metadata(&untouched));
+
+    let store_games = vec![Arc::clone(&untouched), Arc::clone(&ruled)];
+    let backend =
+        crate::Backend::start_for_tests(move |_, _| vec![Arc::new(StubStore(store_games))])
+            .expect("backend");
+    backend.userdata.set_field_rule(
+        crate::field_rules::Field::Genre,
+        "Rogue-lite",
+        Some("Roguelike"),
+    );
+    backend.rebuild_library();
+
+    let lib = backend.library();
+    let got_untouched = lib
+        .get(&GameId::new(Runner::Gog, "u1"))
+        .expect("untouched game");
+    let got_ruled = lib
+        .get(&GameId::new(Runner::Gog, "r1"))
+        .expect("ruled game");
+    assert!(
+        Arc::ptr_eq(&untouched, got_untouched),
+        "unchanged game should reuse store Arc<GameInfo> without cloning"
+    );
+    assert!(
+        !Arc::ptr_eq(&ruled, got_ruled),
+        "rule-modified game should clone on write"
+    );
+    assert_eq!(got_ruled.genres, vec!["Roguelike"]);
+}
