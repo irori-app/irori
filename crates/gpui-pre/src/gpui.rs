@@ -206,6 +206,12 @@ pub use subscription::*;
 pub use svg_renderer::*;
 pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use taffy::{
+    TAFFY_SHRINK_THRESHOLD, test_taffy_clear_drops_measured_contexts,
+    test_taffy_clear_shrinks_dense_frame,
+};
 pub use taffy::{AvailableSpace, LayoutId};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;

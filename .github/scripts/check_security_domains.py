@@ -19,6 +19,7 @@ SECURITY_MD = ROOT / "SECURITY.md"
 
 # Vendored crates tracked with their own upstream notices.
 VENDORED_PREFIXES = (
+    "crates/gpui-pre/",
     "crates/gpui-pre-windows/",
     "crates/gpui-pre-linux/",
     "crates/gpui-pre-wgpu/",

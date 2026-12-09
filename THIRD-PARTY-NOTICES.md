@@ -22,6 +22,7 @@ These crates live inside the workspace with their upstream licenses preserved in
 | Workspace Path | Component | License | License Files |
 | --- | --- | --- | --- |
 | `crates/comet` | Fork of [imLinguin/comet](https://github.com/imLinguin/comet) 0.4.1 (protocol definitions from [Yepoleb/gog_protocols](https://github.com/Yepoleb/gog_protocols)) | Apache-2.0 (`comet`), CC0 (`proto`) | [`crates/comet/LICENSE-APACHE`](crates/comet/LICENSE-APACHE), [`crates/comet/proto/LICENSE`](crates/comet/proto/LICENSE) |
+| `crates/gpui-pre` | Patched `gpui-pre` 0.3.9 | Apache-2.0 | [`crates/gpui-pre/LICENSE-APACHE`](crates/gpui-pre/LICENSE-APACHE) |
 | `crates/gpui-pre-windows` | Patched `gpui-pre-windows` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-windows/LICENSE-APACHE`](crates/gpui-pre-windows/LICENSE-APACHE) |
 | `crates/gpui-pre-linux` | Patched `gpui-pre-linux` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-linux/LICENSE-APACHE`](crates/gpui-pre-linux/LICENSE-APACHE) |
 | `crates/gpui-pre-wgpu` | Patched `gpui-pre-wgpu` 0.3.9 | Apache-2.0 | [`crates/gpui-pre-wgpu/LICENSE-APACHE`](crates/gpui-pre-wgpu/LICENSE-APACHE) |

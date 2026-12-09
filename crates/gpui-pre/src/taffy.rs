@@ -35,9 +35,14 @@ pub struct TaffyLayoutEngine {
     absolute_outer_origins: FxHashMap<LayoutId, Point<f32>>,
     computed_layouts: FxHashSet<LayoutId>,
     layout_bounds_scratch_space: Vec<LayoutId>,
+    measured_nodes: Vec<NodeId>,
 }
 
 const EXPECT_MESSAGE: &str = "we should avoid taffy layout errors by construction if possible";
+/// Node count above which `clear()` drops and recreates the backing `TaffyTree`
+/// and oversized per-frame layout maps so dense views (such as Settings or Stores)
+/// do not permanently pin multi-MiB `SlotMap` buffers after navigating away.
+pub const TAFFY_SHRINK_THRESHOLD: usize = 1024;
 
 impl TaffyLayoutEngine {
     pub fn new() -> Self {
@@ -49,14 +54,48 @@ impl TaffyLayoutEngine {
             absolute_outer_origins: FxHashMap::default(),
             computed_layouts: FxHashSet::default(),
             layout_bounds_scratch_space: Vec::new(),
+            measured_nodes: Vec::new(),
         }
     }
 
     pub fn clear(&mut self) {
-        self.taffy.clear();
-        self.absolute_layout_bounds.clear();
-        self.absolute_outer_origins.clear();
-        self.computed_layouts.clear();
+        if self.taffy.total_node_count() > TAFFY_SHRINK_THRESHOLD {
+            let mut taffy = TaffyTree::new();
+            taffy.disable_rounding();
+            self.taffy = taffy;
+            self.measured_nodes = Vec::new();
+        } else {
+            // `taffy 0.13`'s `TaffyTree::clear()` does not clear `node_context_data`,
+            // so explicitly remove every measured node's closure to avoid retaining
+            // `TextLayout` / `WrappedLine` references across frames.
+            for node in self.measured_nodes.drain(..) {
+                let _ = self.taffy.set_node_context(node, None);
+            }
+            if self.measured_nodes.capacity() > TAFFY_SHRINK_THRESHOLD {
+                self.measured_nodes = Vec::new();
+            }
+            self.taffy.clear();
+        }
+        if self.absolute_layout_bounds.capacity() > TAFFY_SHRINK_THRESHOLD {
+            self.absolute_layout_bounds = FxHashMap::default();
+        } else {
+            self.absolute_layout_bounds.clear();
+        }
+        if self.absolute_outer_origins.capacity() > TAFFY_SHRINK_THRESHOLD {
+            self.absolute_outer_origins = FxHashMap::default();
+        } else {
+            self.absolute_outer_origins.clear();
+        }
+        if self.computed_layouts.capacity() > TAFFY_SHRINK_THRESHOLD {
+            self.computed_layouts = FxHashSet::default();
+        } else {
+            self.computed_layouts.clear();
+        }
+        if self.layout_bounds_scratch_space.capacity() > TAFFY_SHRINK_THRESHOLD {
+            self.layout_bounds_scratch_space = Vec::new();
+        } else {
+            self.layout_bounds_scratch_space.clear();
+        }
     }
 
     pub fn request_layout(
@@ -100,10 +139,12 @@ impl TaffyLayoutEngine {
         #[cfg(feature = "stacker")]
         let measure = StackSafe::new(measure);
 
-        self.taffy
+        let node_id = self
+            .taffy
             .new_leaf_with_context(taffy_style, NodeContext { measure })
-            .expect(EXPECT_MESSAGE)
-            .into()
+            .expect(EXPECT_MESSAGE);
+        self.measured_nodes.push(node_id);
+        node_id.into()
     }
 
     /// Treats any `auto` dimension of the given node's style as filling `size`.
@@ -740,6 +781,66 @@ impl From<Size<Pixels>> for Size<AvailableSpace> {
             height: AvailableSpace::Definite(size.height),
         }
     }
+}
+
+/// Test helper verifying that `TaffyLayoutEngine::clear()` drops measured-node
+/// closures even when the frame node count stays below `TAFFY_SHRINK_THRESHOLD`.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn test_taffy_clear_drops_measured_contexts() -> (bool, usize) {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    struct DropFlag(Arc<AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let dropped = Arc::new(AtomicBool::new(false));
+    let flag = DropFlag(dropped.clone());
+    let mut engine = TaffyLayoutEngine::new();
+    let _id = engine.request_measured_layout(
+        Style::default(),
+        Pixels(16.0),
+        1.0,
+        move |_, _, _, _| {
+            let _keep = &flag;
+            Size::default()
+        },
+    );
+    assert!(!dropped.load(Ordering::SeqCst));
+    engine.clear();
+    (dropped.load(Ordering::SeqCst), engine.taffy.total_node_count())
+}
+
+/// Test helper verifying that `TaffyLayoutEngine::clear()` shrinks its backing
+/// `TaffyTree` and per-frame maps after a dense frame exceeding `TAFFY_SHRINK_THRESHOLD`.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub fn test_taffy_clear_shrinks_dense_frame(dense_count: usize) -> (usize, usize) {
+    let mut engine = TaffyLayoutEngine::new();
+    for _ in 0..dense_count {
+        let id = engine.request_layout(Style::default(), Pixels(16.0), 1.0, &[]);
+        engine.absolute_layout_bounds.insert(id, Bounds::default());
+        engine.absolute_outer_origins.insert(id, Point::default());
+        engine.computed_layouts.insert(id);
+        engine.layout_bounds_scratch_space.push(id);
+    }
+    assert_eq!(engine.taffy.total_node_count(), dense_count);
+    assert!(engine.absolute_layout_bounds.capacity() > TAFFY_SHRINK_THRESHOLD);
+    engine.clear();
+    let max_cap = engine
+        .absolute_layout_bounds
+        .capacity()
+        .max(engine.absolute_outer_origins.capacity())
+        .max(engine.computed_layouts.capacity())
+        .max(engine.layout_bounds_scratch_space.capacity())
+        .max(engine.measured_nodes.capacity());
+    (engine.taffy.total_node_count(), max_cap)
 }
 
 #[cfg(test)]

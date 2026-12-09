@@ -456,6 +456,13 @@ impl WrappedLine {
         self.layout.len()
     }
 
+    /// Returns `(len, capacity)` of `decoration_runs` for patch regression tests.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn decoration_runs_len_and_capacity(&self) -> (usize, usize) {
+        (self.decoration_runs.len(), self.decoration_runs.capacity())
+    }
+
     /// Paint this line of text to the window.
     pub fn paint(
         &self,
