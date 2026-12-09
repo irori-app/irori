@@ -48,8 +48,8 @@ fn ambient_round_trips_through_disk() {
 
 #[test]
 fn ambient_blur_variants_use_distinct_sigmas_and_cache_suffixes() {
-    assert_eq!(AmbientBlur::Standard.sigma(), 2.2);
-    assert_eq!(AmbientBlur::Soft.sigma(), 4.0);
+    assert_eq!(AmbientBlur::Standard.sigma(), 1.1);
+    assert_eq!(AmbientBlur::Soft.sigma(), 2.0);
     assert_ne!(
         AmbientBlur::Standard.cache_suffix(),
         AmbientBlur::Soft.cache_suffix()
@@ -88,7 +88,181 @@ fn aspects_are_height_over_width() {
 fn buckets_round_up() {
     assert_eq!(bucket(1), 160);
     assert_eq!(bucket(161), 240);
+    assert_eq!(bucket(720), 720);
+    assert_eq!(bucket(721), 960);
+    assert_eq!(bucket(960), 960);
+    assert_eq!(bucket(961), 1280);
     assert_eq!(bucket(5000), 1920);
+}
+
+#[test]
+fn resize_caps_extreme_tall_aspect_while_preserving_covers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+
+    // Standard 2:3 portrait cover (600x900) keeps full 2:3 ratio at width 480 -> 480x720.
+    let cover_src = dir.join("cover.jpg");
+    image::RgbImage::from_pixel(600, 900, image::Rgb([80, 120, 160]))
+        .save_with_format(&cover_src, image::ImageFormat::Jpeg)
+        .unwrap();
+    let cover_out = dir.join("cover-480.jpg");
+    resize(&cover_src, 480, false, &cover_out).unwrap();
+    let cover_img = image::open(&cover_out).unwrap();
+    assert_eq!((cover_img.width(), cover_img.height()), (480, 720));
+
+    // Extreme vertical image (400x2000, 5:1) is rejected by passthrough and clamped to height <= 960.
+    let tall_src = dir.join("tall.jpg");
+    image::RgbImage::from_pixel(400, 2000, image::Rgb([160, 80, 120]))
+        .save_with_format(&tall_src, image::ImageFormat::Jpeg)
+        .unwrap();
+    let tall_pass = dir.join("tall-pass.jpg");
+    assert!(!try_passthrough(&tall_src, 480, false, &tall_pass).unwrap());
+    let tall_out = dir.join("tall-480.jpg");
+    resize(&tall_src, 480, false, &tall_out).unwrap();
+    let tall_img = image::open(&tall_out).unwrap();
+    assert_eq!(tall_img.height(), max_thumb_height(480));
+    assert_eq!(tall_img.width(), 192);
+}
+
+#[gpui_kit::test]
+fn drop_image_asset_evicts_both_asset_table_and_sprite_atlas(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{
+        Image, ImageFormat, IntoElement, ParentElement as _, Render, Styled as _, div, img,
+    };
+
+    struct Holder(Arc<Image>);
+    impl Render for Holder {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            div().size_full().child(img(self.0.clone()).size_full())
+        }
+    }
+
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ffffff"/></svg>"##;
+    let image = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.to_vec()));
+    let image_for_view = image.clone();
+    let (_view, vcx) = cx.add_window_view(|_, _| Holder(image_for_view));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+
+    let rendered = vcx.update(|window, cx| {
+        let rendered = image
+            .clone()
+            .get_render_image(window, cx)
+            .expect("SVG image should decode and upload");
+        assert!(window.has_image_atlas_entry(&rendered));
+        assert!(image.is_asset_cached(cx));
+        drop_image_asset(image.clone(), Some(window), cx);
+        assert!(!image.is_asset_cached(cx));
+        assert!(!window.has_image_atlas_entry(&rendered));
+        rendered
+    });
+    assert_eq!(rendered.frame_count(), 1);
+}
+
+#[gpui_kit::test]
+fn lru_image_cache_honors_small_capacity_and_deferred_does_not_leak_global_asset(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        ImageSource, IntoElement, ParentElement as _, Render, Styled as _, deferred, div, img,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut paths: Vec<Arc<Path>> = Vec::new();
+    for i in 0..5u8 {
+        let p = tmp.path().join(format!("img-{i}.png"));
+        image::RgbaImage::from_pixel(16, 16, image::Rgba([i * 40, 100, 180, 255]))
+            .save_with_format(&p, image::ImageFormat::Png)
+            .unwrap();
+        paths.push(p.into());
+    }
+
+    struct DeferredView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for DeferredView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(
+                    deferred(
+                        div()
+                            .image_cache(self.cache.clone())
+                            .child(img(path.clone()).size(gpui_kit::px(16.))),
+                    )
+                    .with_priority(1),
+                );
+            }
+            root
+        }
+    }
+
+    let first_batch = paths[..4].to_vec();
+    let (view, vcx) = cx.add_window_view(|_, cx| DeferredView {
+        cache: LruImageCache::new(4, cx),
+        paths: first_batch,
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+
+    // Shift the window of mounted deferred images to trigger LRU eviction at capacity 4.
+    let second_batch = paths[1..5].to_vec();
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = second_batch;
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+
+    vcx.update(|window, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(
+            cache.read(cx).items.len(),
+            4,
+            "cache should honor capacity 4 after eviction"
+        );
+        for path in &paths {
+            let src = ImageSource::from(path.clone());
+            assert!(
+                !src.is_asset_cached(cx),
+                "deferred img with explicit image_cache must not leak into App::loading_assets"
+            );
+        }
+        cache.update(cx, |c, cx| c.clear(Some(window), cx));
+        assert!(cache.read(cx).items.is_empty());
+    });
 }
 
 #[test]

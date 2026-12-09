@@ -426,8 +426,10 @@ impl Render for NewsVideoPlayer {
                         .size_full()
                         .object_fit(ObjectFit::Cover)
                         .opacity(0.32);
-                    if let Some(cache) = &self.image_cache {
-                        backdrop = backdrop.image_cache(cache);
+                    let cache =
+                        crate::surface::backdrop_cache(cx).or_else(|| self.image_cache.clone());
+                    if let Some(cache) = cache {
+                        backdrop = backdrop.image_cache(&cache);
                     }
                     div().absolute().inset_0().overflow_hidden().child(backdrop)
                 });

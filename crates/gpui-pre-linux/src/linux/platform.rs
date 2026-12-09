@@ -159,15 +159,16 @@ impl LinuxCommon {
     pub(crate) fn start_power_listener(&mut self) {
         if !self.power_listener_started {
             #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
-            smol::spawn({
-                let power_sender = self.power_sender.clone();
-                async move {
-                    if let Err(error) = listen_for_system_power_events(power_sender).await {
-                        log::debug!("failed to listen for system sleep/wake events: {error:?}");
+            self.background_executor
+                .spawn({
+                    let power_sender = self.power_sender.clone();
+                    async move {
+                        if let Err(error) = listen_for_system_power_events(power_sender).await {
+                            log::debug!("failed to listen for system sleep/wake events: {error:?}");
+                        }
                     }
-                }
-            })
-            .detach();
+                })
+                .detach();
 
             self.power_listener_started = true;
         }

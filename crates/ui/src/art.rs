@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Global, ImageCache, ImageCacheError, ImageCacheItem,
-    RenderImage, Resource, SharedString, Window, hash,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Global, Image, ImageCache,
+    ImageCacheError, ImageCacheItem, RenderImage, Resource, SharedString, Window, hash,
 };
 use irori_core::Paths;
 use tokio::sync::Semaphore;
@@ -39,17 +39,19 @@ use crate::state::backend;
 
 /// Thumbnail widths in physical pixels. Requests round up to the next bucket so
 /// small window resizes reuse files.
-const BUCKETS: [u32; 7] = [160, 240, 320, 480, 720, 1280, 1920];
+const BUCKETS: [u32; 8] = [160, 240, 320, 480, 720, 960, 1280, 1920];
 /// Concurrent art downloads.
 const MAX_DOWNLOADS: usize = 12;
 /// Width of blurred backdrops in physical pixels.
-const AMBIENT_WIDTH: u32 = 960;
-/// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`].
-/// Crisp soft-focus keeps game artwork clearly recognizable behind translucent
-/// cards and surfaces while staying gentle behind UI text.
-const AMBIENT_BLUR: f32 = 2.2;
-/// Softer blur radius (Gaussian sigma) for dense form views such as Game Settings.
-const AMBIENT_BLUR_SOFT: f32 = 4.0;
+const AMBIENT_WIDTH: u32 = 480;
+/// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`] (`1.1` at
+/// 480 px matches `2.2` at 960 px). Crisp soft-focus keeps game artwork clearly
+/// recognizable behind translucent cards and surfaces while staying gentle
+/// behind UI text.
+const AMBIENT_BLUR: f32 = 1.1;
+/// Softer blur radius (Gaussian sigma) at [`AMBIENT_WIDTH`] (`2.0` at 480 px
+/// matches `4.0` at 960 px) for dense form views such as Game Settings.
+const AMBIENT_BLUR_SOFT: f32 = 2.0;
 /// How long art counts as just arrived, for views that fade it in.
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
@@ -83,10 +85,10 @@ pub enum Art {
 /// Blur strength for pre-blurred ambient backdrops at [`AMBIENT_WIDTH`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AmbientBlur {
-    /// Standard soft-focus (`2.2` sigma) used by Game Page, Focus, and Library.
+    /// Standard soft-focus (`1.1` sigma at 480 px) used by Game Page, Focus, and Library.
     #[default]
     Standard,
-    /// Softer blur (`4.0` sigma) behind dense form views such as Game Settings.
+    /// Softer blur (`2.0` sigma at 480 px) behind dense form views such as Game Settings.
     Soft,
 }
 
@@ -100,8 +102,8 @@ impl AmbientBlur {
 
     fn cache_suffix(self) -> &'static str {
         match self {
-            AmbientBlur::Standard => "ambient6",
-            AmbientBlur::Soft => "ambient7-soft",
+            AmbientBlur::Standard => "ambient8",
+            AmbientBlur::Soft => "ambient8-soft",
         }
     }
 }
@@ -234,6 +236,10 @@ fn thumb_path(url: &str, width: u32, alpha: bool) -> PathBuf {
         .join(format!("{}-{width}.{ext}", digest(url)))
 }
 
+fn max_thumb_height(width: u32) -> u32 {
+    width.saturating_mul(2)
+}
+
 fn ambient_paths(url: &str, blur: AmbientBlur) -> (PathBuf, PathBuf) {
     let dir = Paths::get().images_dir().join("thumbs");
     let name = format!("{}-{}", digest(url), blur.cache_suffix());
@@ -257,7 +263,10 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
     let legacy3 = format!("{}-ambient3", digest(url));
     let legacy4 = format!("{}-ambient4", digest(url));
     let legacy5 = format!("{}-ambient5", digest(url));
+    let legacy6 = format!("{}-ambient6", digest(url));
     let legacy6_soft = format!("{}-ambient6-soft", digest(url));
+    let legacy7 = format!("{}-ambient7", digest(url));
+    let legacy7_soft = format!("{}-ambient7-soft", digest(url));
     let mut files = vec![
         original_path(url),
         ambient,
@@ -274,8 +283,14 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         legacy_dir.join(format!("{legacy4}.rgb")),
         legacy_dir.join(format!("{legacy5}.jpg")),
         legacy_dir.join(format!("{legacy5}.rgb")),
+        legacy_dir.join(format!("{legacy6}.jpg")),
+        legacy_dir.join(format!("{legacy6}.rgb")),
         legacy_dir.join(format!("{legacy6_soft}.jpg")),
         legacy_dir.join(format!("{legacy6_soft}.rgb")),
+        legacy_dir.join(format!("{legacy7}.jpg")),
+        legacy_dir.join(format!("{legacy7}.rgb")),
+        legacy_dir.join(format!("{legacy7_soft}.jpg")),
+        legacy_dir.join(format!("{legacy7_soft}.rgb")),
     ];
     for width in BUCKETS {
         files.push(thumb_path(url, width, false));
@@ -734,7 +749,7 @@ fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> R
     let Ok((src_w, src_h)) = reader.into_dimensions() else {
         return Ok(false);
     };
-    if src_w == 0 || src_h == 0 || src_w > width {
+    if src_w == 0 || src_h == 0 || src_w > width || src_h > max_thumb_height(width) {
         return Ok(false);
     }
     if let Some(dir) = out.parent() {
@@ -756,13 +771,12 @@ fn write_ambient(
         .with_guessed_format()?
         .decode()
         .with_context(|| format!("decoding {}", source.display()))?;
+    // `thumbnail` downscales in a single pass directly into the small target
+    // buffer without allocating an intermediate `src_width * dst_height` image.
     let small = img
-        .resize(
-            AMBIENT_WIDTH,
-            u32::MAX,
-            image::imageops::FilterType::Triangle,
-        )
+        .thumbnail(AMBIENT_WIDTH, max_thumb_height(AMBIENT_WIDTH))
         .to_rgb8();
+    drop(img);
     let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
     let blurred = image::imageops::fast_blur(&small, blur.sigma());
     let (darkest, lightest) = tonal_range(&blurred);
@@ -866,8 +880,9 @@ fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()>
         .with_guessed_format()?
         .decode()
         .with_context(|| format!("decoding {}", source.display()))?;
-    let img = if img.width() > width {
-        img.resize(width, u32::MAX, image::imageops::FilterType::Triangle)
+    let max_height = max_thumb_height(width);
+    let img = if img.width() > width || img.height() > max_height {
+        img.resize(width, max_height, image::imageops::FilterType::Triangle)
     } else {
         img
     };
@@ -887,6 +902,26 @@ fn resize(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> Result<()>
     Ok(())
 }
 
+/// Evict an `ImageSource::Image` asset from both the GPU sprite atlas (when a
+/// window is available) and GPUI's global `App::loading_assets` table.
+pub fn drop_image_asset(image: Arc<Image>, window: Option<&mut Window>, cx: &mut App) {
+    if let Some(window) = window
+        && let Some(rendered) = image.clone().get_render_image(window, cx)
+    {
+        cx.drop_image(rendered, Some(window));
+    }
+    image.remove_asset(cx);
+}
+
+/// Evict an `ImageSource::Image` asset from a window handle's sprite atlas (if
+/// still open) and from GPUI's global `App::loading_assets` table.
+pub fn drop_image_asset_in(image: Arc<Image>, window: AnyWindowHandle, cx: &mut App) {
+    let _ = window.update(cx, |_, window, cx| {
+        drop_image_asset(image.clone(), Some(window), cx);
+    });
+    image.remove_asset(cx);
+}
+
 /// Image cache that keeps at most `capacity` decoded images, evicting the
 /// least recently used. Attach with `div().image_cache(cache.clone())`.
 pub struct LruImageCache {
@@ -900,7 +935,7 @@ impl LruImageCache {
         let entity = cx.new(|_| Self {
             items: HashMap::new(),
             order: VecDeque::new(),
-            capacity: capacity.max(8),
+            capacity: capacity.max(2),
         });
         cx.observe_release(&entity, |cache, cx| {
             for (_, item) in cache.items.drain() {
@@ -918,7 +953,7 @@ impl LruImageCache {
     /// inside a window update so evicted textures leave the current window's
     /// sprite atlas too.
     pub fn set_capacity(&mut self, capacity: usize, mut window: Option<&mut Window>, cx: &mut App) {
-        self.capacity = capacity.max(8);
+        self.capacity = capacity.max(2);
         while self.items.len() > self.capacity {
             let Some(old) = self.order.pop_front() else {
                 break;

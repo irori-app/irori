@@ -514,7 +514,7 @@ impl NewsSection {
         let cover: AnyElement = match article
             .image_url
             .as_deref()
-            .map(|url| art_image(url, 600, false, cx))
+            .map(|url| art_image(url, 480, false, cx))
         {
             Some(ArtImage::Ready(img)) => img
                 .w_full()
@@ -621,7 +621,7 @@ impl NewsSection {
             .and_then(|c| c.image_url.as_deref())
             .or(article.image_url.as_deref());
         let banner = resolved_image
-            .and_then(|url| art_img(url, 1280, false, cx))
+            .and_then(|url| art_img(url, 960, false, cx))
             .map(|img| {
                 img.w_full()
                     .max_h(rems(24.))

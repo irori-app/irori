@@ -140,10 +140,17 @@ impl RecompStore {
         self.state.read().installed.get(app).cloned()
     }
 
-    /// Currently loaded catalog in memory (or `None` until the user opens the
-    /// Recomp tab or a cached catalog existed on disk).
+    /// Currently loaded catalog in memory (`None` at idle startup when no
+    /// recomp ports are installed, or after `clear_catalog_cache`, until the
+    /// user opens the Recomp tab or resolves an entry).
     pub fn catalog_snapshot(&self) -> Option<Arc<Catalog>> {
         self.state.read().catalog.clone()
+    }
+
+    /// Release the in-memory storefront catalog while keeping installed ports
+    /// and their composed library entries intact.
+    pub fn clear_catalog_cache(&self) {
+        self.state.write().catalog = None;
     }
 
     /// Fetch or refresh the catalog on demand (called lazily when the user opens
@@ -440,7 +447,13 @@ impl Store for RecompStore {
         let (installed, cached_cat) = Self::blocking(move || {
             let installed: records::InstalledMap =
                 json_store::read_or_default(&layout.installed_file());
-            let cat = catalog::load_cached(&layout).map(Arc::new);
+            // Skip reading the storefront catalog when nothing is installed so
+            // idle startups do not retain ~11 MiB of unused catalog data.
+            let cat = if installed.is_empty() {
+                None
+            } else {
+                catalog::load_cached(&layout).map(Arc::new)
+            };
             (installed, cat)
         })
         .await?;

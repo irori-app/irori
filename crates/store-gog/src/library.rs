@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use irori_core::{
-    CloudSaveLocation, DlcInfo, Event, ExtraInfo, GameInfo, InstallPlatform, InstalledInfo, Runner,
+    CloudSaveLocation, DlcInfo, Event, GameInfo, InstallPlatform, InstalledInfo, Runner,
     json_store, util,
 };
 
@@ -134,7 +134,7 @@ pub fn gamesdb_to_game_info(v: &Value) -> Option<MappedRelease> {
         title,
         developer: names(game.get("developers")),
         publisher: names(game.get("publishers")),
-        description: description.clone(),
+        description,
         art_cover: cover,
         art_square: landscape,
         art_background: background,
@@ -145,14 +145,9 @@ pub fn gamesdb_to_game_info(v: &Value) -> Option<MappedRelease> {
         is_mac_native: slugs.contains(&"osx"),
         platforms,
         is_dlc,
-        genres: genres.clone(),
+        genres,
         release_date,
         rating: rating(game.get("aggregated_rating")),
-        extra: Some(ExtraInfo {
-            description,
-            genres,
-            ..Default::default()
-        }),
         ..Default::default()
     };
     Some(MappedRelease {
@@ -218,7 +213,7 @@ pub fn product_to_game_info(p: &Value, app_name: &str) -> GameInfo {
             .unwrap_or_default()
             .trim()
             .to_string(),
-        description: description.clone(),
+        description,
         art_cover: cover,
         art_square: square,
         art_logo: img("logo"),
@@ -237,11 +232,6 @@ pub fn product_to_game_info(p: &Value, app_name: &str) -> GameInfo {
             .pointer("/links/product_card")
             .and_then(Value::as_str)
             .map(str::to_string),
-        extra: Some(ExtraInfo {
-            description,
-            short_description: lead.map(str::to_string),
-            ..Default::default()
-        }),
         ..Default::default()
     }
     .finalize()

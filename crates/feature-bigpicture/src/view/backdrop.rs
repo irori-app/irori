@@ -90,6 +90,7 @@ impl BigPictureView {
     fn sync_active_picture(
         &mut self,
         next: Option<&std::sync::Arc<gpui_kit::Image>>,
+        window: &mut Window,
         cx: &mut App,
     ) {
         let same = match (&self.active_picture, next) {
@@ -101,7 +102,7 @@ impl BigPictureView {
             return;
         }
         if let Some(old) = self.active_picture.take() {
-            old.remove_asset(cx);
+            irori_ui::art::drop_image_asset(old, Some(window), cx);
         }
         self.active_picture = next.cloned();
     }
@@ -109,7 +110,7 @@ impl BigPictureView {
     pub(super) fn render_backdrop(
         &mut self,
         c: Colors,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         let veiled = |d: gpui_kit::Div| {
@@ -131,8 +132,10 @@ impl BigPictureView {
         let base = div().absolute().inset_0().size_full().bg(c.background);
         let theme_bg = self.look.theme().background.clone();
         match &theme_bg {
-            Background::Picture(picture) => self.sync_active_picture(Some(&picture.image), cx),
-            _ => self.sync_active_picture(None, cx),
+            Background::Picture(picture) => {
+                self.sync_active_picture(Some(&picture.image), window, cx)
+            }
+            _ => self.sync_active_picture(None, window, cx),
         }
         match theme_bg {
             Background::Art => {}

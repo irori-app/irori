@@ -270,6 +270,7 @@ impl RenderOnce for ArtBackdrop {
             return base;
         }
         crate::surface::set_backdrop_path(Some(art.backdrop.clone()), cx);
+        let cache = crate::surface::backdrop_cache(cx).or(self.cache);
         let image = img(art.backdrop.clone())
             .absolute()
             .top_0()
@@ -277,7 +278,7 @@ impl RenderOnce for ArtBackdrop {
             .size_full()
             .object_fit(ObjectFit::Cover)
             .opacity(weight)
-            .when_some(self.cache, |i, cache| i.image_cache(&cache));
+            .when_some(cache, |i, cache| i.image_cache(&cache));
         // Fade the art out down the page, so long content ends on the theme's
         // own background rather than on the bottom of the picture.
         let scrim = div()

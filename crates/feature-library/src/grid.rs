@@ -333,14 +333,14 @@ pub fn whole_sizes(aspects: &[Option<f32>], tile_rem: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
-/// Screens of covers the library keeps decoded: the one shown plus one above
-/// and one below, so scrolling back a little never reloads art.
-const SCREENS_CACHED: usize = 3;
+/// Screens of covers the library keeps decoded: the one shown plus one
+/// adjacent screen, so scrolling back a little never reloads art.
+const SCREENS_CACHED: usize = 2;
 /// Fewest decoded images the library keeps, for tiny windows.
 const MIN_CACHED_IMAGES: usize = 24;
 /// Hard ceiling on decoded covers retained in the library's image cache so 4K
 /// / ultrawide viewports with small tiles do not retain hundreds of textures.
-const MAX_CACHED_IMAGES: usize = 128;
+const MAX_CACHED_IMAGES: usize = 64;
 
 /// Decoded images the library's image cache should hold for a viewport
 /// `viewport_rem` tall showing rows `row_rem` tall of `per_row` images, plus

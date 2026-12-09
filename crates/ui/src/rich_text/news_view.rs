@@ -24,7 +24,7 @@ use crate::i18n::{t, t_args};
 use crate::style::visible_size;
 
 /// Physical width bucket requested from `ArtStore` for inline news images.
-const NEWS_INLINE_IMAGE_PX: u32 = 1280;
+const NEWS_INLINE_IMAGE_PX: u32 = 960;
 
 /// Height of a standard 2-column gallery tile in rem.
 const GALLERY_TILE_H_REM: f32 = 16.;

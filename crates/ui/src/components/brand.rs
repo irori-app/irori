@@ -39,7 +39,7 @@ static MARK: Lazy<Arc<Image>> =
 /// cleanly while repeated sidebar frames reuse the same image handle.
 static WORDMARK_CACHE: Mutex<Option<(u32, Arc<Image>)>> = Mutex::new(None);
 
-fn wordmark_image(color: Hsla, cx: &mut App) -> Arc<Image> {
+fn wordmark_image(color: Hsla, window: &mut Window, cx: &mut App) -> Arc<Image> {
     let (r, g, b) = hsla_to_rgb(color);
     let key = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
     let (image, replaced) = {
@@ -60,7 +60,7 @@ fn wordmark_image(color: Hsla, cx: &mut App) -> Arc<Image> {
         (image, replaced)
     };
     if let Some(old) = replaced {
-        old.remove_asset(cx);
+        crate::art::drop_image_asset(old, Some(window), cx);
     }
     image
 }
@@ -109,8 +109,8 @@ impl BrandWordmark {
 }
 
 impl RenderOnce for BrandWordmark {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        img(wordmark_image(self.color, cx))
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        img(wordmark_image(self.color, window, cx))
             .h(self.height)
             .w(self.height * WORDMARK_ASPECT)
             .flex_shrink_0()

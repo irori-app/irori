@@ -80,7 +80,12 @@ type LogoCache = Option<(u32, HashMap<&'static str, Arc<Image>>)>;
 /// Cleared whenever the RGB key changes so memory stays bounded to `LOGOS.len()`.
 static LOGO_CACHE: Mutex<LogoCache> = Mutex::new(None);
 
-fn system_image(entry: &'static SystemSvg, ink: Hsla, cx: &mut App) -> Arc<Image> {
+fn system_image(
+    entry: &'static SystemSvg,
+    ink: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) -> Arc<Image> {
     let (r, g, b) = hsla_to_rgb(ink);
     let key = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
     let (image, evicted) = {
@@ -109,7 +114,7 @@ fn system_image(entry: &'static SystemSvg, ink: Hsla, cx: &mut App) -> Arc<Image
     };
     if let Some(old_map) = evicted {
         for (_, old) in old_map {
-            old.remove_asset(cx);
+            crate::art::drop_image_asset(old, Some(window), cx);
         }
     }
     image
@@ -153,8 +158,8 @@ impl SystemLogo {
 }
 
 impl RenderOnce for SystemLogo {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let image = system_image(self.entry, cx.theme().foreground, cx);
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let image = system_image(self.entry, cx.theme().foreground, window, cx);
         img(image)
             .w(self.width)
             .h(self.height)

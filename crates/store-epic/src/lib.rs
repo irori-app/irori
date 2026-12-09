@@ -953,7 +953,15 @@ impl Store for EpicStore {
 
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {
         let game = self.require_game(app_name)?;
-        let fallback = game.extra.clone().unwrap_or_default();
+        let fallback = game.extra.clone().unwrap_or_else(|| ExtraInfo {
+            description: game.description.clone(),
+            short_description: self
+                .record(app_name)
+                .and_then(|r| r.metadata.short_description.clone())
+                .filter(|s| !s.is_empty()),
+            store_url: game.store_url.clone(),
+            ..Default::default()
+        });
         let Some(namespace) = game.namespace.clone() else {
             return Ok(fallback);
         };

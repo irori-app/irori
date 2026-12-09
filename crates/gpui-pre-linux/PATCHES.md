@@ -111,3 +111,19 @@ Now:
 - `Output::display_bounds()` returns the `xdg-output` logical position and size
   when reported, falling back to `wl_output` physical mode divided by integer
   scale on compositors without `zxdg_output_manager_v1`.
+
+### Cap background worker pool and avoid spinning up `smol`'s global thread pool (`src/linux/dispatcher.rs`, `src/linux/platform.rs`)
+
+Upstream `LinuxDispatcher::new` spawned `available_parallelism().max(2)` worker
+threads (20+ on desktop CPUs), inflating per-thread allocator heaps and
+concurrent image-decode peaks. `LinuxCommon::start_power_listener` also used
+`smol::spawn`, lazily spawning a separate `smol-1` global executor thread solely
+for one `login1` D-Bus signal listener.
+
+Now:
+
+- `LinuxDispatcher::new` (`src/linux/dispatcher.rs`) clamps the background
+  worker pool to `available_parallelism().clamp(2, 4)`.
+- `LinuxCommon::start_power_listener` (`src/linux/platform.rs`) spawns
+  `listen_for_system_power_events` on `self.background_executor` (matching
+  `XDPEventSource`), eliminating the extra `smol-1` thread.

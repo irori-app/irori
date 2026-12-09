@@ -413,4 +413,10 @@ impl DownloadsView {
                 )
         });
     }
+
+    /// Release decoded download-row covers when leaving `Route::Downloads`.
+    pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+    }
 }

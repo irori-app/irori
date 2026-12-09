@@ -81,7 +81,7 @@ use irori_services::{LibrarySnapshot, UserData};
 /// scrolling does not fetch a hero image per cover passed.
 const HERO_DELAY: Duration = Duration::from_millis(250);
 /// Decoded cover images kept in memory.
-const IMAGE_CACHE: usize = 128;
+const IMAGE_CACHE: usize = 48;
 
 /// Big Picture's top-level tabs, switched with the shoulder buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,9 +415,10 @@ impl BigPictureView {
 
         focus.focus(window, cx);
         let look = Look::new(&m.settings.read(cx).app.ui);
-        cx.on_release(|this: &mut Self, cx| {
+        let window_handle = window.window_handle();
+        cx.on_release(move |this: &mut Self, cx| {
             if let Some(img) = this.active_picture.take() {
-                img.remove_asset(cx);
+                irori_ui::art::drop_image_asset_in(img, window_handle, cx);
             }
         })
         .detach();

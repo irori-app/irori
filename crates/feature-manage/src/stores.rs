@@ -294,6 +294,7 @@ impl StoresView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let prev = self.tab;
         match tab {
             StoresTab::Stores => {
                 self.tab = StoresTab::Stores;
@@ -320,7 +321,50 @@ impl StoresView {
             }
             _ => return,
         }
+        if prev != self.tab {
+            self.clear_tab_cache(prev, window, cx);
+        }
         cx.notify();
+    }
+
+    fn clear_tab_cache(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
+        match tab {
+            StoresTab::Stores => {}
+            StoresTab::Deals => {
+                if let Some(deals) = &self.deals {
+                    deals.update(cx, |d, cx| d.clear_image_cache(window, cx));
+                }
+            }
+            StoresTab::News => {
+                if let Some(news) = &self.news {
+                    news.update(cx, |n, cx| n.clear_image_cache(window, cx));
+                }
+                irori_ui::rich_text::clear_image_caches_in(window, cx);
+            }
+            StoresTab::Recomp => {
+                if let Some(recomps) = &self.recomps {
+                    recomps.update(cx, |r, cx| r.clear_image_cache(window, cx));
+                }
+            }
+            StoresTab::Mods => {
+                if let Some(mods) = &self.mod_store {
+                    mods.update(cx, |m, cx| m.clear_image_cache(window, cx));
+                }
+                irori_ui::rich_text::clear_image_caches_in(window, cx);
+            }
+        }
+    }
+
+    /// Release decoded images across every sub-tab when leaving `Route::Stores`.
+    pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for tab in [
+            StoresTab::Deals,
+            StoresTab::News,
+            StoresTab::Recomp,
+            StoresTab::Mods,
+        ] {
+            self.clear_tab_cache(tab, window, cx);
+        }
     }
 
     fn step_tab(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
@@ -356,6 +400,9 @@ impl StoresView {
     fn sync_recomps(&mut self, cx: &mut Context<Self>) {
         if !recomps_shown(cx) {
             let changed = self.recomps.take().is_some() || self.tab == StoresTab::Recomp;
+            if let Some(store) = crate::recomps::recomp_store(cx) {
+                store.clear_catalog_cache();
+            }
             if self.tab == StoresTab::Recomp {
                 self.tab = StoresTab::Stores;
             }

@@ -391,10 +391,10 @@ fn gaming_news_infinite_scroll_only_triggers_near_bottom() {
 
 #[test]
 fn news_image_cache_capacity_stays_bounded_for_virtualized_grids() {
-    assert_eq!(image_cache_capacity_for(20), NEWS_IMAGE_CACHE_CAPACITY);
-    assert_eq!(image_cache_capacity_for(32), NEWS_IMAGE_CACHE_CAPACITY);
-    assert_eq!(image_cache_capacity_for(48), 64);
-    assert_eq!(image_cache_capacity_for(60), 76);
+    assert_eq!(image_cache_capacity_for(4), NEWS_IMAGE_CACHE_CAPACITY);
+    assert_eq!(image_cache_capacity_for(8), NEWS_IMAGE_CACHE_CAPACITY);
+    assert_eq!(image_cache_capacity_for(12), 28);
+    assert_eq!(image_cache_capacity_for(20), 36);
     assert_eq!(image_cache_capacity_for(400), MAX_NEWS_IMAGE_CACHE);
 }
 

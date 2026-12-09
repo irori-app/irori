@@ -7,11 +7,12 @@ use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, IntoElement, ObjectFit, ParentElement as _, SharedString, Styled as _,
+    AnyElement, App, Entity, IntoElement, ObjectFit, ParentElement as _, SharedString, Styled as _,
     StyledImage as _, div, px, rems,
 };
 use irori_core::GameInfo;
 use irori_core::settings::CoverShape;
+use irori_ui::art::LruImageCache;
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::t;
 
@@ -24,15 +25,19 @@ pub(super) fn game_menu_header(
     game: Arc<GameInfo>,
     state: GameState,
     playtime_minutes: u64,
+    images: Entity<LruImageCache>,
 ) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| render_header_inner(&game, &state, playtime_minutes, cx))
-        .disabled(true)
+    PopupMenuItem::element(move |_, cx| {
+        render_header_inner(&game, &state, playtime_minutes, &images, cx)
+    })
+    .disabled(true)
 }
 
 fn render_header_inner(
     game: &Arc<GameInfo>,
     state: &GameState,
     playtime_minutes: u64,
+    images: &Entity<LruImageCache>,
     cx: &mut App,
 ) -> AnyElement {
     let (fg, muted, muted_bg, mono, icon_radius, warning, dot_color) = {
@@ -65,6 +70,8 @@ fn render_header_inner(
                 ArtImage::Ready(img) => Some(img),
                 _ => None,
             });
+    // Popup menus paint inside GPUI `deferred()`, where `window.image_cache_stack`
+    // is empty, so attach the bounded cache directly inside the deferred subtree.
     let thumb: AnyElement = match icon_img {
         Some(img) => div()
             .size(rems(thumb_rem))
@@ -72,12 +79,20 @@ fn render_header_inner(
             .rounded(icon_radius)
             .overflow_hidden()
             .bg(muted_bg)
-            .child(img.size_full().object_fit(ObjectFit::Cover))
+            .child(
+                img.image_cache(images)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
             .into_any_element(),
-        None => GameCover::new(game.clone())
-            .shape(CoverShape::Square)
-            .width(rems(thumb_rem))
-            .radius(icon_radius)
+        None => div()
+            .image_cache(images.clone())
+            .child(
+                GameCover::new(game.clone())
+                    .shape(CoverShape::Square)
+                    .width(rems(thumb_rem))
+                    .radius(icon_radius),
+            )
             .into_any_element(),
     };
 

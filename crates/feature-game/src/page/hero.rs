@@ -34,8 +34,10 @@ use crate::{manage, ops, saves};
 const STICKY_DROP_PX: f32 = 24.0;
 /// Genres shown in the header's line under the title.
 const HEADER_GENRES: usize = 3;
-/// Pixel width decoded for the full-bleed hero banner image.
-const HERO_BANNER_WIDTH: u32 = 1600;
+/// Pixel width decoded for the full-bleed hero banner image on desktop pages.
+const HERO_BANNER_WIDTH: u32 = 1280;
+/// Pixel width decoded for the narrower Focus-mode hero banner.
+const FOCUS_HERO_BANNER_WIDTH: u32 = 960;
 /// Page width (in rem) below which the hero stacks cover above identity and
 /// collapses the KPI strip to 2x2.
 const HERO_COMPACT_REM: f32 = 45.;
@@ -93,7 +95,12 @@ impl GamePage {
         let art_url = (!irori_ui::theme::reduce_transparency(cx))
             .then(|| game.hero_art().or_else(|| game.wide_cover_art()))
             .flatten();
-        let banner_art = art_url.and_then(|u| match art_image(u, HERO_BANNER_WIDTH, false, cx) {
+        let banner_width = if is_focus {
+            FOCUS_HERO_BANNER_WIDTH
+        } else {
+            HERO_BANNER_WIDTH
+        };
+        let banner_art = art_url.and_then(|u| match art_image(u, banner_width, false, cx) {
             ArtImage::Ready(i) => Some(i),
             ArtImage::Loading | ArtImage::Missing => None,
         });

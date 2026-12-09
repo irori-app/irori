@@ -305,7 +305,10 @@ pub struct SettingsView {
     backup: Entity<BackupPanel>,
     about_system: Entity<AboutSystemPanel>,
     preview: Entity<AppearancePreview>,
-    storage: Entity<StoragePanel>,
+    /// Built lazily on first visit to Storage so opening other settings tabs
+    /// never allocates `StoragePanel` or its image cache.
+    storage: Option<Entity<StoragePanel>>,
+    storage_sub: Option<Subscription>,
     wine_view: Option<AnyView>,
     emulators_view: Option<AnyView>,
     nav_focus: gpui_kit::FocusHandle,
@@ -345,7 +348,6 @@ impl SettingsView {
             HudPanel::new(HudPanelScope::Global, None, window, cx).with_pinned_preview(true)
         });
         let log = cx.new(|cx| LogsHubView::new(window, cx));
-        let storage = cx.new(|cx| StoragePanel::new(window, cx));
         let settings_model = models(cx).settings.clone();
         let default_defaults_tab = crate::layout::supported_defaults_tabs()
             .first()
@@ -366,7 +368,8 @@ impl SettingsView {
             backup: cx.new(|cx| BackupPanel::new(window, cx)),
             about_system: cx.new(AboutSystemPanel::new),
             preview: cx.new(AppearancePreview::new),
-            storage: storage.clone(),
+            storage: None,
+            storage_sub: None,
             wine_view: None,
             emulators_view: None,
             nav_focus: cx.focus_handle(),
@@ -375,11 +378,7 @@ impl SettingsView {
             language: LanguageStamp::new(),
             // The header's Rescan button shows the measuring; settings keeps
             // the Advanced summary strip and sub-tab count pills live.
-            _subscriptions: vec![
-                sub,
-                cx.observe(&storage, |_, _, cx| cx.notify()),
-                cx.observe(&settings_model, |_, _, cx| cx.notify()),
-            ],
+            _subscriptions: vec![sub, cx.observe(&settings_model, |_, _, cx| cx.notify())],
         };
         this.open_route_id(&section, true, window, cx);
         this
@@ -447,8 +446,8 @@ impl SettingsView {
             self.open(target, false, window, cx);
             let focus =
                 (id == "storage-caches").then_some(irori_services::storage::CleanupKind::ArtCache);
-            self.storage
-                .update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
+            let storage = self.ensure_storage(window, cx);
+            storage.update(cx, |s, cx| s.open_cleanup_focus(focus, window, cx));
             return;
         }
         if !force
@@ -607,9 +606,32 @@ impl SettingsView {
         &self.backup
     }
 
+    fn ensure_storage(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<StoragePanel> {
+        if let Some(storage) = &self.storage {
+            return storage.clone();
+        }
+        let storage = cx.new(|cx| StoragePanel::new(window, cx));
+        self.storage_sub = Some(cx.observe(&storage, |_, _, cx| cx.notify()));
+        self.storage = Some(storage.clone());
+        storage
+    }
+
+    /// Drop decoded preview and storage images when leaving `Route::Settings`.
+    pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        if let Some(storage) = &self.storage {
+            storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
+        }
+    }
+
     #[cfg(test)]
-    pub(crate) fn storage_panel(&self) -> &Entity<StoragePanel> {
-        &self.storage
+    pub(crate) fn storage_panel(&self) -> Option<&Entity<StoragePanel>> {
+        self.storage.as_ref()
     }
 
     #[cfg(test)]
@@ -651,6 +673,12 @@ impl SettingsView {
         };
         if self.section == SettingsSection::Logs && section != SettingsSection::Logs {
             self.log.update(cx, |l, cx| l.stop(cx));
+        }
+        if self.section == SettingsSection::Storage
+            && section != SettingsSection::Storage
+            && let Some(storage) = &self.storage
+        {
+            storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
         self.section = section;
         if !self.query.is_empty() {
@@ -694,7 +722,8 @@ impl SettingsView {
                     .update(cx, |panel, cx| panel.ensure_loaded(window, cx));
             }
             SettingsSection::Storage => {
-                self.storage.update(cx, |s, cx| s.ensure_loaded(window, cx))
+                let storage = self.ensure_storage(window, cx);
+                storage.update(cx, |s, cx| s.ensure_loaded(window, cx));
             }
             _ => {}
         }
@@ -1047,7 +1076,8 @@ impl SettingsView {
         match self.section {
             SettingsSection::GameDefaults => Some(self.render_game_defaults_header_action(cx)),
             SettingsSection::Storage => {
-                let s = self.storage.read(cx);
+                let storage = self.storage.as_ref()?;
+                let s = storage.read(cx);
                 let freeable = s.selected_cleanup_bytes();
                 let loading = s.loading();
                 let cleaning = s.cleaning();
@@ -1061,7 +1091,8 @@ impl SettingsView {
                                 .label(t("settings.storage.rescan"))
                                 .loading(loading)
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.storage.update(cx, |s, cx| s.load(true, window, cx))
+                                    let storage = this.ensure_storage(window, cx);
+                                    storage.update(cx, |s, cx| s.load(true, window, cx))
                                 })),
                         )
                         .when(freeable > 0, |row| {
@@ -1076,7 +1107,8 @@ impl SettingsView {
                                     .loading(cleaning)
                                     .disabled(cleaning)
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.storage.update(cx, |s, cx| {
+                                        let storage = this.ensure_storage(window, cx);
+                                        storage.update(cx, |s, cx| {
                                             s.confirm_selected_from_header(window, cx)
                                         })
                                     })),
@@ -1254,7 +1286,10 @@ impl Render for SettingsView {
                             .child(render_moved_strip(self.advanced_tab, open_section, cx))
                             .into_any_element()
                     }
-                    SettingsSection::Storage => self.storage.clone().into_any_element(),
+                    SettingsSection::Storage => self
+                        .storage
+                        .clone()
+                        .map_or_else(|| div().into_any_element(), |s| s.into_any_element()),
                     SettingsSection::GameDefaults => self.render_game_defaults_body(cx),
                     SettingsSection::PerformanceHud => self.hud.clone().into_any_element(),
                     SettingsSection::Backup => self.backup.clone().into_any_element(),

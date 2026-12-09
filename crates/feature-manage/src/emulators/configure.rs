@@ -348,8 +348,7 @@ mod tests {
     /// names in English (the catalog tests then cover the other languages).
     #[test]
     fn every_option_has_text() {
-        let en: std::collections::HashMap<String, String> =
-            serde_json::from_str(crate::i18n::CATALOGS[0].1).unwrap();
+        let en = irori_ui::i18n::decode_catalog(crate::i18n::CATALOGS[0].1).unwrap();
         for key in required_keys() {
             assert!(en.contains_key(&key), "en.json lacks {key}");
         }

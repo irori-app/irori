@@ -1,17 +1,18 @@
 use super::*;
 
 #[test]
-fn cached_images_cover_three_screens_with_upper_cap() {
-    // 7 columns of 21.3rem rows in a 48.75rem viewport: 4 partial rows on screen.
-    assert_eq!(cached_images(7, 21.3, 48.75, 0), 84);
+fn cached_images_cover_two_screens_with_upper_cap() {
+    // 7 columns of 21.3rem rows in a 48.75rem viewport: 4 partial rows on screen, 2 screens = 56.
+    assert_eq!(cached_images(7, 21.3, 48.75, 0), 56);
     // Tiny tiles on a 4K screen hit the hard upper ceiling instead of growing unbounded.
     let m = grid_metrics(1920.0 / 16.0 * 2.0 - 3.0, MIN_TILE_REM);
     assert_eq!(
         cached_images(m.columns, m.row_rem, 2160.0 / 16.0, 0),
         MAX_CACHED_IMAGES
     );
-    // Top-section art comes on top, and tiny windows keep a floor.
-    assert_eq!(cached_images(7, 21.3, 48.75, 10), 94);
+    // Top-section art comes on top (clamped at MAX_CACHED_IMAGES), and tiny windows keep a floor.
+    assert_eq!(cached_images(4, 21.3, 48.75, 10), 42);
+    assert_eq!(cached_images(7, 21.3, 48.75, 10), MAX_CACHED_IMAGES);
     assert_eq!(cached_images(1, 3.75, 1.0, 0), MIN_CACHED_IMAGES);
 }
 

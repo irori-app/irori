@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
-use irori_core::{CloudSaveLocation, ExtraInfo, GameInfo, InstallPlatform, Runner, json_store};
+use irori_core::{CloudSaveLocation, GameInfo, InstallPlatform, Runner, json_store};
 
 use crate::auth::{CLIENT_ID, UserData};
 use crate::installed::{InstalledFile, InstalledRecord};
@@ -76,7 +76,7 @@ fn map_heroic_game(h: HeroicGame) -> GameInfo {
         app_name: h.app_name,
         title: h.title,
         developer: h.developer.filter(|d| !d.is_empty()),
-        description: description.clone(),
+        description,
         // Heroic's "cover" is landscape and its "square" is the vertical cover.
         art_cover: h
             .art_square
@@ -101,12 +101,7 @@ fn map_heroic_game(h: HeroicGame) -> GameInfo {
             .and_then(|i| i.get("is_dlc"))
             .and_then(Value::as_bool)
             .unwrap_or(false),
-        genres: genres.clone(),
-        extra: Some(ExtraInfo {
-            description,
-            genres,
-            ..Default::default()
-        }),
+        genres,
         ..Default::default()
     }
     .finalize()

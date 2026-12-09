@@ -336,7 +336,7 @@ impl AppShell {
             pending_placement,
             start_maximized,
             middle_scroll: Default::default(),
-            images: irori_ui::art::LruImageCache::new(32, cx),
+            images: irori_ui::art::LruImageCache::new(12, cx),
             _subscriptions: subs,
         }
     }

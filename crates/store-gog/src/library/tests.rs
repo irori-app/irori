@@ -41,6 +41,7 @@ fn maps_gamesdb_game() {
     assert_eq!(g.genres, vec!["Role-playing (RPG)"]);
     assert_eq!(g.release_date.as_deref(), Some("2020-12-10"));
     assert_eq!(g.rating, Some(75));
+    assert!(g.extra.is_none());
     assert!(!g.is_dlc && g.can_run_offline);
     assert_eq!(m.release_id, "51811581085313589");
 }

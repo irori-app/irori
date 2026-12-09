@@ -28,7 +28,7 @@ pub(super) const VIDEO_CARD_H_REM: f32 = 19.125;
 /// 960px ceiling closely so frames stay crisp without upscaling artifacts).
 const THEATER_MAX_W_REM: f32 = 62.;
 const THEATER_DECODE_WIDTH: u32 = 960;
-const NEWS_VIDEO_THUMB_PX: u32 = 1280;
+const NEWS_VIDEO_THUMB_PX: u32 = 960;
 const DEFAULT_DECODE_WIDTH: u32 = 720;
 const DEFAULT_VOLUME: f32 = 0.7;
 const UNSEEN_FOR: Duration = Duration::from_secs(1);

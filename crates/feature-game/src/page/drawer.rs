@@ -32,7 +32,7 @@ const SHOTS: usize = 4;
 /// Pixel width screenshots are decoded at in the drawer.
 const SHOT_WIDTH: u32 = 480;
 /// Pixel width the hero art is decoded at: drawers stay narrow.
-const HERO_WIDTH: u32 = 960;
+const HERO_WIDTH: u32 = 720;
 /// Height of the logo over the hero art, in rem.
 const LOGO_REM: f32 = 4.;
 
@@ -112,7 +112,7 @@ impl GamePage {
             .art_logo
             .clone()
             .filter(|l| !l.is_empty() && cx.theme().mode.is_dark())
-            .and_then(|url| art_img(&url, 640, true, cx));
+            .and_then(|url| art_img(&url, 480, true, cx));
         let store = game
             .system
             .as_deref()

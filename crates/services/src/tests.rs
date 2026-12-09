@@ -3182,22 +3182,32 @@ fn wait_until_stores_ready_waits_past_early_library_revision() {
     let mut rx = bus_rx.unwrap();
 
     b.runtime().block_on(async {
-        // Wait until the slow store is inside init() and the fast store's
-        // LibraryChanged event has already produced a non-zero library revision.
+        // Wait until the slow store is inside init() and the fast store has
+        // emitted its mid-init LibraryChanged event.
         tokio::time::timeout(std::time::Duration::from_secs(5), slow_started.notified())
             .await
             .expect("slow store started init");
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while b.library().revision == 0 {
-                if let Ok(Event::LibraryUpdated(rev)) = rx.recv().await
-                    && rev > 0
-                {
+            while let Ok(ev) = rx.recv().await {
+                if matches!(ev, Event::LibraryChanged(Runner::Sideload)) {
                     break;
                 }
             }
         })
         .await
-        .expect("fast store triggered early library rebuild");
+        .expect("fast store finished init and emitted LibraryChanged");
+        // Mid-init LibraryChanged events must be suppressed rather than causing
+        // a premature startup rebuild storm.
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        assert_eq!(
+            b.library().revision,
+            0,
+            "mid-init LibraryChanged must not trigger premature rebuild"
+        );
+
+        // An explicit early rebuild (e.g. from settings or user data) before
+        // all stores finish init produces revision > 0 while stores_ready stays false.
+        b.rebuild_library();
 
         assert!(b.library().revision > 0);
         assert!(!b.stores_ready());
@@ -3319,16 +3329,15 @@ fn multi_account_store_reports_signed_in_after_wait_until_stores_ready() {
             .await
             .expect("inner multi-account store entered init");
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while b.library().revision == 0 {
-                if let Ok(Event::LibraryUpdated(rev)) = rx.recv().await
-                    && rev > 0
-                {
+            while let Ok(ev) = rx.recv().await {
+                if matches!(ev, Event::LibraryChanged(Runner::Sideload)) {
                     break;
                 }
             }
         })
         .await
-        .expect("fast store bumped library revision");
+        .expect("fast store finished init");
+        b.rebuild_library();
 
         // Before wait_until_stores_ready finishes, MultiAccountStore has read
         // accounts.json while its inner store is still loading, so accounts()
@@ -3351,6 +3360,75 @@ fn multi_account_store_reports_signed_in_after_wait_until_stores_ready() {
         assert_eq!(ready[0].games, 1);
         assert_eq!(ready[0].installed, 1);
         assert!(b.library().get(&epic_game_id).is_some());
+    });
+}
+
+#[test]
+fn startup_coalesces_mid_init_events_into_single_library_updated() {
+    isolate_paths();
+    let runners = [
+        Runner::Legendary,
+        Runner::Gog,
+        Runner::Nile,
+        Runner::Steam,
+        Runner::Sideload,
+    ];
+    let mut bus_rx = None;
+    let b = Backend::start_headless(|bus, _| {
+        bus_rx = Some(bus.subscribe());
+        runners
+            .iter()
+            .enumerate()
+            .map(|(i, &runner)| {
+                let mut store = FakeStartupStore::new(runner);
+                store.bus = Some(bus.clone());
+                store.pending_games = vec![fake_game(
+                    runner,
+                    &format!("game-{i}"),
+                    &format!("Game {i}"),
+                    true,
+                )];
+                Arc::new(store) as irori_core::DynStore
+            })
+            .collect()
+    })
+    .unwrap();
+    let mut rx = bus_rx.unwrap();
+
+    b.runtime().block_on(async {
+        assert!(
+            b.wait_until_stores_ready(std::time::Duration::from_secs(5))
+                .await
+        );
+        // Wait past the event-loop 30ms coalescing window to catch any stray
+        // follow-up rebuilds caused by trailing mid-init LibraryChanged events.
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+        let mut updates = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let Event::LibraryUpdated(rev) = ev {
+                updates.push(rev);
+            }
+        }
+        assert_eq!(
+            updates.len(),
+            1,
+            "startup must emit exactly one LibraryUpdated broadcast, got {updates:?}"
+        );
+        assert_eq!(b.library().games.len(), runners.len());
+
+        // Post-startup LibraryChanged events still trigger normal rebuilds.
+        b.bus.emit(Event::LibraryChanged(Runner::Sideload));
+        let next_rev = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Ok(Event::LibraryUpdated(rev)) = rx.recv().await {
+                    return rev;
+                }
+            }
+        })
+        .await
+        .expect("post-startup LibraryChanged triggers LibraryUpdated");
+        assert!(next_rev > updates[0]);
     });
 }
 

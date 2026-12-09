@@ -19,7 +19,7 @@ use irori_ui::i18n::{t, t_args};
 use super::GamePage;
 
 /// Pixel width screenshots are decoded at in the filmstrip.
-const THUMB_WIDTH: u32 = 640;
+const THUMB_WIDTH: u32 = 320;
 /// Largest pixel width screenshots are decoded at in the viewer.
 const FULL_WIDTH: u32 = 1920;
 /// Height of a filmstrip thumbnail in the viewer, in rem.

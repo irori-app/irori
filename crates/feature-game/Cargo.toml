@@ -32,6 +32,9 @@ serde_json.workspace = true
 open.workspace = true
 time.workspace = true
 
+[build-dependencies]
+zstd.workspace = true
+
 [dev-dependencies]
 # `gpui-kit/test-support` pulls the optional GPUI Fast crates into the lockfile
 # (see crates/feature-library); enabling GPUI's own test support exposes

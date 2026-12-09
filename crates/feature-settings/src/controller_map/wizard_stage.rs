@@ -155,7 +155,8 @@ impl CalibrationWizard {
         } else {
             let next = Arc::new(Image::from_bytes(ImageFormat::Svg, svg.as_bytes().to_vec()));
             if let Some((_, old)) = self.stage_svg.replace((svg, Arc::clone(&next))) {
-                old.remove_asset(cx);
+                let window_handle = self.window_handle;
+                cx.defer(move |cx| irori_ui::art::drop_image_asset_in(old, window_handle, cx));
             }
             next
         };

@@ -1,9 +1,10 @@
 //! Startup background workers, event-bus library rebuild coalescing, and
 //! periodic connectivity/update tasks for [`Backend`].
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use futures::StreamExt as _;
 use irori_core::{Event, Runner};
 use tokio::sync::broadcast;
 
@@ -48,32 +49,41 @@ impl Backend {
 
         // Subscribe before spawning store init so early startup events are never missed.
         let library_rx = self.subscribe();
+        self.init_in_progress.store(true, Ordering::SeqCst);
 
         // Initialise stores from disk, then build the library.
         let b = self.clone();
         self.spawn(async move {
+            struct InitGuard<'a>(&'a AtomicBool);
+            impl Drop for InitGuard<'_> {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::SeqCst);
+                }
+            }
+            let init_guard = InitGuard(&b.init_in_progress);
             // Read beside the stores: sorting and smart categories count
             // plays from the first library on.
             let plays = b.spawn_blocking(crate::sessions::load_stats);
-            let inits = b.stores.values().map(|s| {
-                let s = s.clone();
-                async move {
-                    let runner = s.runner();
-                    match s.init().await {
-                        Ok(()) => None,
-                        Err(e) => {
-                            let msg = format!("{e:#}");
-                            tracing::warn!("initialising {}: {msg}", runner.store_name());
-                            Some((runner, msg))
-                        }
+            async fn init_store(s: irori_core::DynStore) -> Option<(Runner, String)> {
+                let runner = s.runner();
+                match s.init().await {
+                    Ok(()) => None,
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        tracing::warn!("initialising {}: {msg}", runner.store_name());
+                        Some((runner, msg))
                     }
                 }
-            });
-            let init_errors: Vec<(Runner, String)> = futures::future::join_all(inits)
+            }
+            let futs: Vec<_> = b.stores.values().cloned().map(init_store).collect();
+            let mut init_errors: Vec<(Runner, String)> = futures::stream::iter(futs)
+                .buffer_unordered(4)
+                .collect::<Vec<_>>()
                 .await
                 .into_iter()
                 .flatten()
                 .collect();
+            init_errors.sort_by_key(|(runner, _)| *runner);
             if !init_errors.is_empty() {
                 *b.store_init_errors.lock() = init_errors;
             }
@@ -81,15 +91,17 @@ impl Backend {
                 tracing::warn!("loading session stats: {e}");
             }
             // Before anything that may wait on the network: the first screen
-            // depends on this.
-            b.rebuild_library();
+            // depends on this. Build the initial library, mark stores ready,
+            // and emit a single `LibraryUpdated` broadcast.
             b.restore_queued_statuses();
-            b.stores_ready.store(true, Ordering::Release);
-            b.stores_ready_tx.send_replace(true);
-            b.bus.emit(Event::LibraryUpdated(b.library().revision));
+            b.finish_startup_library();
+            drop(init_guard);
             if !b.isolated {
+                let was_online = b.is_online();
                 b.check_connectivity().await;
-                b.rebuild_library();
+                if b.is_online() != was_online {
+                    b.rebuild_library();
+                }
             }
             b.downloads_wake.notify_one();
             if !interactive || b.isolated {
@@ -185,7 +197,8 @@ impl Backend {
                 };
                 match next {
                     Ok(Event::LibraryChanged(_) | Event::GameChanged(_)) => {
-                        if b.defer_rebuild_to_refresh() {
+                        if b.init_in_progress.load(Ordering::SeqCst) || b.defer_rebuild_to_refresh()
+                        {
                             continue;
                         }
                         // Coalesce bursts of library/game changes while keeping all
@@ -196,7 +209,10 @@ impl Backend {
                             &mut pending,
                             b.last_refresh_rev.load(Ordering::Acquire),
                         );
-                        if should_rebuild && !b.defer_rebuild_to_refresh() {
+                        if should_rebuild
+                            && !b.init_in_progress.load(Ordering::SeqCst)
+                            && !b.defer_rebuild_to_refresh()
+                        {
                             b.rebuild_library();
                         }
                         if closed && pending.is_empty() {
