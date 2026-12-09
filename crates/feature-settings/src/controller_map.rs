@@ -307,6 +307,7 @@ pub(crate) struct ButtonMapPanel {
     pub(super) profile_name_input: Entity<InputState>,
     pub(super) has_mangohud_bin: bool,
     pub(super) base_svgs: HashMap<(Shape, Colours), Arc<Image>>,
+    pub(super) window_handle: gpui_kit::AnyWindowHandle,
     calibrate: CalibrateState,
     telemetry_active: bool,
     telemetry_guard: Option<gamepad::TelemetryGuard>,
@@ -420,9 +421,10 @@ impl ButtonMapPanel {
             PanelMode::Games => Place::Games,
             PanelMode::Test => Place::Calibrate,
         };
-        cx.on_release(|this: &mut Self, cx| {
+        let window_handle = window.window_handle();
+        cx.on_release(move |this: &mut Self, cx| {
             for (_, img) in this.base_svgs.drain() {
-                img.remove_asset(cx);
+                irori_ui::art::drop_image_asset_in(img, window_handle, cx);
             }
         })
         .detach();
@@ -440,6 +442,7 @@ impl ButtonMapPanel {
             profile_name_input,
             has_mangohud_bin,
             base_svgs: HashMap::with_capacity(6),
+            window_handle,
             calibrate: CalibrateState::default(),
             telemetry_active: false,
             telemetry_guard: None,

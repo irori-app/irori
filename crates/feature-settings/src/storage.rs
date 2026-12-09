@@ -35,6 +35,8 @@ use crate::widgets::muted;
 pub(crate) const STORAGE_MAX_WIDTH_REM: f32 = 74.;
 /// Games drawn as their own treemap tile per disk; the rest share one.
 const TREEMAP_TILES: usize = 30;
+/// Bounded decoded-image cache for treemap tiles and visible storage rows.
+const STORAGE_IMAGE_CACHE_CAPACITY: usize = 36;
 /// The treemap's width over its height, for the tiles' shapes.
 const TREEMAP_ASPECT: f64 = 3.1;
 /// Height of the treemap, in rem.
@@ -142,7 +144,7 @@ impl StoragePanel {
             expanded: HashSet::new(),
             already_clean_open: false,
             highlighted_cleanup: None,
-            images: LruImageCache::new(TREEMAP_TILES * 3, cx),
+            images: LruImageCache::new(STORAGE_IMAGE_CACHE_CAPACITY, cx),
             language: LanguageStamp::new(),
             _subscriptions: vec![
                 search_sub,
@@ -169,6 +171,11 @@ impl StoragePanel {
             .as_ref()
             .map(|r| r.cleanups.iter().map(|c| self.selection.bytes(c)).sum())
             .unwrap_or(0)
+    }
+
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
     }
 
     /// Measure on first show; later shows keep what is on screen.

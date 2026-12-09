@@ -47,9 +47,9 @@ pub(crate) enum NewsSubTab {
 }
 
 /// Base image cache capacity for Steam CDN banners and covers inside News.
-pub(crate) const NEWS_IMAGE_CACHE_CAPACITY: usize = 48;
+pub(crate) const NEWS_IMAGE_CACHE_CAPACITY: usize = 24;
 /// Upper bound for dynamic image cache growth across virtualized News grids.
-pub(crate) const MAX_NEWS_IMAGE_CACHE: usize = 80;
+pub(crate) const MAX_NEWS_IMAGE_CACHE: usize = 40;
 
 /// Compute bounded LRU image cache capacity so mounted cards never evict each
 /// other within the same paint pass.
@@ -186,6 +186,11 @@ impl NewsSection {
         };
         section.load_my_games(false, window, cx);
         section
+    }
+
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
     }
 
     /// Switch the library scope dropdown and reload cached + fresh posts.

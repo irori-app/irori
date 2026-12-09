@@ -66,10 +66,11 @@ pub(super) fn game_menu(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
-    let Some(state) = view.upgrade().map(|v| {
+    let Some((state, images)) = view.upgrade().map(|v| {
         let id = game.id();
         v.update(cx, |this, cx| this.check_shortcut(&id, cx));
-        v.read(cx).state_for(game, in_recent, cx)
+        let lib = v.read(cx);
+        (lib.state_for(game, in_recent, cx), lib.images.clone())
     }) else {
         return menu;
     };
@@ -112,6 +113,7 @@ pub(super) fn game_menu(
             game.clone(),
             state.clone(),
             playtime_minutes,
+            images,
         ))
         .separator();
 

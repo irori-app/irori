@@ -1477,13 +1477,18 @@ impl DealsSection {
             visible: Vec::new(),
             grid_width: Rc::new(Cell::new(px(0.))),
             placeholder_language: irori_ui::i18n::language(),
-            images: LruImageCache::new(96, cx),
+            images: LruImageCache::new(36, cx),
             search_debounce: None,
             _subscriptions: subscriptions,
         };
         this.refilter(cx);
         this.schedule_enrichment(window, cx);
         this
+    }
+
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
     }
 
     fn apply_filter_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {

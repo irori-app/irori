@@ -236,7 +236,7 @@ impl RecompsSection {
             search_input,
             origin_select,
             sort_select,
-            images: LruImageCache::new(96, cx),
+            images: LruImageCache::new(36, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             language: irori_ui::i18n::LanguageStamp::new(),
@@ -251,6 +251,11 @@ impl RecompsSection {
         }
         this.fetch_catalog(false, window, cx);
         this
+    }
+
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
     }
 
     fn schedule_search(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {

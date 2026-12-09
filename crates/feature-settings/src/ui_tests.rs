@@ -2010,7 +2010,7 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
     };
 
     vcx.update_window(handle, |_, window, cx| {
-        let storage = view.read(cx).storage_panel().clone();
+        let storage = view.read(cx).storage_panel().unwrap().clone();
         storage.update(cx, |s, cx| s.set_report_for_test(report, cx));
         window.refresh();
         let _ = window.draw(cx);
@@ -2022,7 +2022,7 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
         SettingsSection::Storage
     );
     assert_eq!(
-        vcx.read(|cx| view.read(cx).storage_panel().read(cx).active_tab()),
+        vcx.read(|cx| view.read(cx).storage_panel().unwrap().read(cx).active_tab()),
         StorageTab::Games
     );
     assert!(vcx.debug_bounds("storage-disk-0").is_some());
@@ -2040,12 +2040,13 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
     .unwrap();
 
     assert_eq!(
-        vcx.read(|cx| view.read(cx).storage_panel().read(cx).active_tab()),
+        vcx.read(|cx| view.read(cx).storage_panel().unwrap().read(cx).active_tab()),
         StorageTab::Cleanup
     );
     assert!(vcx.read(|cx| {
         view.read(cx)
             .storage_panel()
+            .unwrap()
             .read(cx)
             .is_cleanup_expanded(CleanupKind::ArtCache)
     }));
@@ -2054,7 +2055,7 @@ fn storage_option_a_tabs_and_advanced_cache_shortcut_render(cx: &mut TestAppCont
     assert!(vcx.debug_bounds("storage-tab-games").is_none());
 
     vcx.update_window(handle, |_, window, cx| {
-        let storage = view.read(cx).storage_panel().clone();
+        let storage = view.read(cx).storage_panel().unwrap().clone();
         storage.update(cx, |s, cx| s.set_tab_for_test(StorageTab::Games, cx));
         window.refresh();
         let _ = window.draw(cx);

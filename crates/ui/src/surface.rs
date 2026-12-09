@@ -33,10 +33,17 @@ struct GlassBackdropCache(Entity<LruImageCache>);
 
 impl Global for GlassBackdropCache {}
 
-/// Install the bounded image cache used by [`glass_panel`].
+/// Install the bounded image cache shared by [`glass_panel`] and
+/// [`crate::components::ArtBackdrop`].
 pub(crate) fn install(cx: &mut App) {
-    let cache = LruImageCache::new(8, cx);
+    let cache = LruImageCache::new(4, cx);
     cx.set_global(GlassBackdropCache(cache));
+}
+
+/// Shared bounded cache for pre-blurred ambient backdrops so page backdrops
+/// and floating glass surfaces never decode duplicate copies.
+pub fn backdrop_cache(cx: &App) -> Option<Entity<LruImageCache>> {
+    cx.try_global::<GlassBackdropCache>().map(|c| c.0.clone())
 }
 
 /// Drop the cached glass backdrop images (e.g. when hiding to the tray).

@@ -297,6 +297,11 @@ impl ModStoreSection {
         this
     }
 
+    pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+    }
+
     fn build_game_choices(
         games: &[Arc<GameInfo>],
         mod_counts: &HashMap<GameId, usize>,

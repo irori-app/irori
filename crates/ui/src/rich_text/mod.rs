@@ -31,5 +31,10 @@ pub fn clear_caches() {
 
 /// Clear the bounded Markdown image cache (e.g. when hiding to the tray).
 pub fn clear_image_caches(cx: &mut gpui_kit::App) {
-    html::clear_markdown_image_cache(cx);
+    html::clear_markdown_image_cache(None, cx);
+}
+
+/// Clear the bounded Markdown image cache and evict its textures from `window`.
+pub fn clear_image_caches_in(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    html::clear_markdown_image_cache(Some(window), cx);
 }

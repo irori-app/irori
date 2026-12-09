@@ -29,7 +29,7 @@ use super::{LibraryView, persist_ui};
 use crate::layouts;
 
 /// Views kept for the active shape, newest last.
-const KEPT: usize = 2;
+const KEPT: usize = 1;
 /// How long the keyboard must rest on a game before its view is made.
 const SETTLE: Duration = Duration::from_millis(140);
 /// Width of the drawer's grab handle, in pixels.
@@ -89,6 +89,14 @@ impl Panels {
     /// The game whose view is shown, if any.
     pub fn shown_game(&self) -> Option<&GameId> {
         self.shown.as_ref().map(|(id, _, _)| id)
+    }
+
+    /// Release kept and active game panel views when leaving the Library route.
+    pub fn clear_views(&mut self) {
+        self.kept.clear();
+        self.shown = None;
+        self.leaving = None;
+        self.settling = None;
     }
 }
 
@@ -593,5 +601,6 @@ mod tests {
         assert_eq!(panel_for(LibraryLayout::Grid, false), None);
         // The list opens pages; it has no drawer.
         assert_eq!(panel_for(LibraryLayout::List, true), None);
+        assert_eq!(KEPT, 1);
     }
 }

@@ -74,7 +74,7 @@ use irori_ui::art::LruImageCache;
 const FAVOURITE_REM: f32 = 8.0;
 /// Decoded images kept by the library's image cache until the first layout
 /// sizes it to the viewport (see [`grid::cached_images`]).
-const IMAGE_CACHE_CAPACITY: usize = 96;
+const IMAGE_CACHE_CAPACITY: usize = 48;
 
 /// The library screen. Create one per window with [`LibraryView::new`] and
 /// render it for `Route::Library`. Emits [`LibraryEvent`]s for actions owned
@@ -1324,6 +1324,14 @@ impl LibraryView {
             .children(focus_page)
             .children(drawer)
             .into_any_element()
+    }
+
+    /// Drop decoded cover textures and kept side-panel game pages when the
+    /// shell switches away from `Route::Library` (scroll and filters stay).
+    pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.panels.clear_views();
     }
 
     /// The background the user chose behind the covers: the focused game's

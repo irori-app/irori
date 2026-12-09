@@ -16,7 +16,7 @@ use std::sync::Arc;
 use gpui_kit::base::TextView;
 use gpui_kit::{
     AnyElement, App, ElementId, Entity, Global, ImageCache as _, ImageSource, IntoElement,
-    Resource, SharedString, SharedUri,
+    Resource, SharedString, SharedUri, Window,
 };
 use irori_core::GameId;
 use once_cell::sync::Lazy;
@@ -31,9 +31,9 @@ use super::detect::{looks_like_html, skip_code_span_or_fence};
 /// same description or changelog avoid repeating regex and HTML conversion.
 const PREPARED_CACHE_CAPACITY: usize = 8;
 /// Physical width bucket requested from `ArtStore` for inline Markdown images.
-const MARKDOWN_IMAGE_PX: u32 = 1280;
+const MARKDOWN_IMAGE_PX: u32 = 960;
 /// Bounded LRU capacity for decoded images rendered inside `TextView::markdown`.
-const MARKDOWN_IMAGE_CACHE_CAPACITY: usize = 24;
+const MARKDOWN_IMAGE_CACHE_CAPACITY: usize = 12;
 
 struct MarkdownImageCache(Entity<LruImageCache>);
 
@@ -44,9 +44,9 @@ pub(super) fn install_markdown_image_cache(cx: &mut App) {
     cx.set_global(MarkdownImageCache(cache));
 }
 
-pub(super) fn clear_markdown_image_cache(cx: &mut App) {
+pub(super) fn clear_markdown_image_cache(window: Option<&mut Window>, cx: &mut App) {
     if let Some(cache) = cx.try_global::<MarkdownImageCache>().map(|c| c.0.clone()) {
-        cache.update(cx, |c, cx| c.clear(None, cx));
+        cache.update(cx, |c, cx| c.clear(window, cx));
     }
 }
 

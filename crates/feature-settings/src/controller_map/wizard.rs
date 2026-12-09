@@ -120,6 +120,7 @@ pub(crate) struct CalibrationWizard {
     capture: Option<gamepad::ButtonCapture>,
     images: Entity<LruImageCache>,
     pub(super) stage_svg: Option<(String, std::sync::Arc<gpui_kit::Image>)>,
+    pub(super) window_handle: gpui_kit::AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -145,9 +146,10 @@ impl CalibrationWizard {
             let nav = nav.0.clone();
             subscriptions.push(cx.observe(&nav, |this, _, cx| this.release_capture(cx)));
         }
-        cx.on_release(|this: &mut Self, cx| {
+        let window_handle = window.window_handle();
+        cx.on_release(move |this: &mut Self, cx| {
             if let Some((_, img)) = this.stage_svg.take() {
-                img.remove_asset(cx);
+                irori_ui::art::drop_image_asset_in(img, window_handle, cx);
             }
         })
         .detach();
@@ -162,6 +164,7 @@ impl CalibrationWizard {
             capture: Some(capture),
             images: LruImageCache::new(12, cx),
             stage_svg: None,
+            window_handle,
             _subscriptions: subscriptions,
         }
     }

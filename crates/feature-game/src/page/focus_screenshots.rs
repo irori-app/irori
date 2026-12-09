@@ -122,7 +122,7 @@ impl GamePage {
                 .take(visible_shots)
                 .enumerate()
                 .map(|(ix, url)| {
-                    let art: AnyElement = match art_image(url, 640, false, cx) {
+                    let art: AnyElement = match art_image(url, 480, false, cx) {
                         ArtImage::Ready(img) => img
                             .image_cache(&self.image_cache)
                             .size_full()

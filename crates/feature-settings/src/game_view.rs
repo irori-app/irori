@@ -396,7 +396,7 @@ impl GameSettingsView {
             hex_patches,
             mods_quick,
             running: HashSet::new(),
-            image_cache: LruImageCache::new(4, cx),
+            image_cache: LruImageCache::new(16, cx),
             language: LanguageStamp::new(),
             on_close: None,
             _subscriptions: [sub, observe].into_iter().chain(mods_changed).collect(),
@@ -980,6 +980,7 @@ impl Render for GameSettingsView {
             .flatten();
         let has_backdrop = backdrop.is_some();
         h_flex()
+            .image_cache(self.image_cache.clone())
             .id("game-settings")
             .relative()
             .size_full()

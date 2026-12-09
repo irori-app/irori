@@ -90,9 +90,13 @@ impl ButtonMapPanel {
         // Keep cache strictly bounded (3 shapes * 2 themes = 6), removing
         // evicted `ImageSource::Image` entries from GPUI's global asset table.
         if self.base_svgs.len() >= 12 {
-            for (_, old) in self.base_svgs.drain() {
-                old.remove_asset(cx);
-            }
+            let window_handle = self.window_handle;
+            let evicted: Vec<Arc<Image>> = self.base_svgs.drain().map(|(_, old)| old).collect();
+            cx.defer(move |cx| {
+                for old in evicted {
+                    irori_ui::art::drop_image_asset_in(old, window_handle, cx);
+                }
+            });
         }
         self.base_svgs.insert(key, Arc::clone(&image));
         image

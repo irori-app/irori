@@ -177,7 +177,7 @@ impl NewsSection {
             &format!("stores-news:{}:{}", entry.app_id, entry.item.gid),
             &prep.blocks,
             rems(26.),
-            None,
+            Some(&self.images),
             Some(&self.news_video),
             cx,
         );
