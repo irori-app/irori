@@ -33,7 +33,10 @@
 
 Stop juggling six launchers just to find what you already own. Irori is a native Rust game launcher rendered directly on your GPU with GPUI for Linux, macOS, and Windows. It unifies 13 stores and sources (Steam, Epic Games, GOG, Amazon Games, itch.io, ZOOM Platform, PlayStation Network read-only, Battle.net, EA app, Ubisoft Connect, Rockstar, Microsoft Store / PC Game Pass, and PC recompilations) with 52 emulated platforms, a built-in PC Mod Store, Deals, News, and Big Picture in one lightweight window with zero Electron bloat.
 
-Click-and-play works out of the box, and deeper tools (Wine/Proton/macOS runtime management, MangoHud Studio, OptiScaler, Frame Generation, ReShade, RenoDX HDR, Hex Patcher, save backups, and sandboxing) stay one click away. Irori collects zero telemetry, analytics, or crash reports; see [SECURITY.md](SECURITY.md) for network endpoints and encrypted credential storage, and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for attributions.
+- Built native in Rust and GPUI: `116.5 MiB` empty, `168.3 MiB` on a real 1,416-game library (`148.9 MiB` at `1280x800`), `0.00%` idle CPU, and `0 MiB` VRAM when hidden to tray.
+- Zero-risk migration: import Heroic (with 15-minute store auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite in one click without modifying your existing setup.
+- Click-and-play by default, power tools one click away: Wine/Proton/macOS runtimes, MangoHud Studio, OptiScaler, Frame Generation, ReShade, RenoDX HDR, Hex Patcher, and unified Diagnostics.
+- Private and open source (GPL-3.0): zero telemetry, analytics, or remote crash reports, with `AES-256-GCM` encrypted credentials (see [SECURITY.md](SECURITY.md) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 ## Download
 
@@ -193,11 +196,16 @@ To build from source, see [Building](#building).
 
 ## Highlights
 
-### One library for every store, deal, and game feed
+### 13 stores, global priority, and one-click migration
 
-- Import existing setups from Heroic (with 15-minute store auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite in one click, connect multiple accounts per store, and drag stores into your global priority order.
-- Switch between Grid, List, and Focus mode (`Alt+1` to `Alt+3`) with card playtime badges, Metacritic/OpenCritic/IGDB score sorting, `Recent activity`, `Viewer mode`, `Ctrl+H` hidden toggle, and `Surprise me`.
-- Track `Free to claim` drops and historical lows across 14 stores in `Deals`, follow Steam patch notes and RSS feeds in `News`, and browse 1,700+ native PC ports in `Recomp`.
+- Native Rust protocols download, update, and repair Epic Games, GOG, Amazon Games, ZOOM Platform, and itch.io directly without running separate store clients, alongside Steam (with automatic multi-account switching and opt-in Aurelia Workshop), Battle.net, EA app, Ubisoft Connect, Rockstar, Linux Xbox / PC Game Pass, and opt-in read-only PlayStation Network (PS4/PS5 library and trophies).
+- Connect multiple accounts per store with 1-click default stars, drag stores into a global priority order so grouped copies always open your preferred store first, and import Heroic (with 15-minute store auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite in one click.
+- Switch between Grid, List, and Focus mode (`Alt+1` to `Alt+3`) with card playtime badges, Metacritic/OpenCritic/IGDB score sorting, `Recent activity`, `Viewer mode`, `Ctrl+H` hidden toggle, `Surprise me`, `Deals` (14 stores + Free to claim), and `News` (patch notes + RSS Reader).
+
+<p align="center">
+  <img src="docs/screenshots/flow-stores-hub.gif" width="100%" alt="Stores Hub showing 13 store sources, PlayStation Network, global store priority drag list, multi-account controls, Steam Aurelia Workshop, and launcher importers"><br>
+  <sub><b>Stores Hub with 13 sources, PlayStation Network, global store priority, multi-account controls, and 1-click importers</b></sub>
+</p>
 
 ### Direct links, torrents, and resumable downloads
 
@@ -209,10 +217,11 @@ To build from source, see [Building](#building).
   <sub><b>Direct HTTP/HTTPS links and opt-in BitTorrent magnets with auto-extract and zero seeding</b></sub>
 </p>
 
-### Built-in tuning: MangoHud, OptiScaler, Frame Gen, ReShade, and Hex Patcher
+### Built-in tuning, unified Diagnostics, and cross-OS runtimes
 
 - Tune every game inside a clean Bento settings panel: live-preview **MangoHud Studio**, **OptiScaler**, unified **Frame Generation** (`LSFG-VK`, `MAKO`, `afmf-linux`, Smooth Motion), surgical **ReShade** + 1-click **RenoDX HDR**, and a built-in **Hex Editor** with automatic backups.
-- Manage Wine, Proton, umu, Winetricks profiles, and macOS Sikarugir/DXMT/GPTK builds in one click, prefetch runtimes with `Prepare for first launch`, and isolate untrusted games in Linux `bubblewrap` or opt-in Windows Sandbox.
+- When a game fails to launch, unified **Diagnostics** replaces raw log hunting with a clear status verdict, a single recommended fix button, one-click **Undo**, and a streamlined `All | Problems` Logs hub that filters Wine noise and redacts home paths automatically.
+- Run Windows games across platforms without guesswork: nine Linux Wine/Proton/umu families with reusable Winetricks profiles and `Prepare for first launch`, macOS **Sikarugir WS12**, **DXMT** (DirectX 10/11-to-Metal + MetalFX), Game Porting Toolkit, CrossOver, and Windows Steam bottles, plus Linux `bubblewrap` and opt-in **Windows Sandbox** isolation (and per-user no-admin installs on Windows).
 
 <p align="center">
   <img src="docs/screenshots/flow-game-settings.gif" width="100%" alt="Per-game Bento Settings switching through MangoHud Split Studio live preview, OptiScaler, Frame Generation selector, ReShade and RenoDX HDR, and Hex Editor"><br>
@@ -239,6 +248,11 @@ To build from source, see [Building](#building).
   <sub><b>Obsidian glass Big Picture mode with custom collection rail, docked OSK search, and 10-foot Game Details</b></sub>
 </p>
 
+### Cloud saves, backups, stats, achievements, and streaming
+
+- Sync Epic Games and GOG cloud saves (with clear conflict prompts before overwriting), install **Ludusavi** in one click for local save backups, and sync installed games automatically to **Sunshine** or **Apollo** for Moonlight streaming.
+- Track playtime, session history, backlog pace, and Year in Review in **Stats**, and view unified achievements across Steam, GOG, PlayStation Network, and RetroAchievements (with live in-game achievement toasts).
+
 For the full feature breakdown across every screen and OS, visit [irori.app/features](https://irori.app/features/).
 
 ## Performance
@@ -255,6 +269,16 @@ Measured on Linux (`Irori 1.6.0`, CachyOS KDE Wayland, RX 9070 XT `radv`, `docs/
 | 1,416 games (real multi-store library) | 168.3 MiB (`148.9 MiB` at `1280x800`) | 1 | 0.00 % |
 
 After browsing 10 game pages, Settings, all 5 Stores tabs, and Downloads on the 1,416-game library, RAM settles at `195.0 MiB` (`0.00%` idle CPU on Wayland and X11/XWayland). See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, VRAM figures, and hardware details.
+
+## Coming from another launcher?
+
+| Launcher | Honest comparison | Migration in Irori |
+| --- | --- | --- |
+| Heroic Games Launcher | [Irori vs Heroic](https://irori.app/compare/heroic/) | 1-click import + 15-minute store auto-sync (Heroic stays untouched) |
+| Lutris | [Irori vs Lutris](https://irori.app/compare/lutris/) | Read-only library import + approved `lutris.net` script runner |
+| Playnite | [Irori vs Playnite](https://irori.app/compare/playnite/) | Read-only Windows library, playtime, favorites, and categories import |
+| LaunchBox | [Irori vs LaunchBox](https://irori.app/compare/launchbox/) | Open-source GPL-3.0 today on Linux, macOS, and Windows |
+| OpenBoxGL | [Irori vs OpenBoxGL](https://irori.app/compare/openboxgl/) | Native GPUI interface with built-in Rust store downloads and Mod Store |
 
 ## Feature Maturity
 
