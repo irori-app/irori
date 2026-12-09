@@ -144,7 +144,8 @@ pub(crate) async fn check_source(
         GuardedFetch::Unchanged => return Ok(None),
         GuardedFetch::NotFound => bail!("could not find {ty} releases"),
     };
-    let gh: GhRelease = serde_json::from_str(&body).context("parsing Sikarugir releases")?;
+    let gh: GhRelease =
+        irori_core::json_store::from_str(&body).context("parsing Sikarugir releases")?;
     match fp {
         Some(f) => state.feeds.insert(ty.into(), f),
         None => state.feeds.remove(ty),

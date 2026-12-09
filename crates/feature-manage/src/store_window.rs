@@ -223,7 +223,7 @@ async fn show(
 /// The page from the helper's `{"external": "..."}` line, when it is a web
 /// address.
 fn parse_external(line: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(line).ok()?;
+    let value: Value = irori_core::json_store::from_str(line).ok()?;
     irori_ui::web_url(value.get("external")?.as_str()?)
 }
 

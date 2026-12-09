@@ -36,7 +36,7 @@ pub(super) fn load_manifest(backup_dir: &Path) -> Result<HexManifest> {
     }
     let text = fs::read_to_string(&path)
         .with_context(|| format!("Cannot read hex patch manifest '{}'", path.display()))?;
-    let manifest: HexManifest = serde_json::from_str(&text)
+    let manifest: HexManifest = irori_core::json_store::from_str(&text)
         .with_context(|| format!("Invalid hex patch manifest '{}'", path.display()))?;
     Ok(manifest)
 }

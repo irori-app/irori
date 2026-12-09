@@ -71,7 +71,7 @@ fn parse_login_input(input: &str) -> Result<Account> {
         username: String,
         api_key: String,
     }
-    let i: Input = serde_json::from_str(input.trim())
+    let i: Input = irori_core::json_store::from_str(input.trim())
         .context("Sign in to RetroAchievements with your username and Web API key")?;
     let account = Account {
         username: i.username.trim().to_string(),

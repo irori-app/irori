@@ -693,10 +693,10 @@ impl XboxStore {
 /// The page's `DAProperty`, from the JSON the sign-in window printed (or
 /// the bare object).
 fn parse_da_property(input: &str) -> Result<DAProperty> {
-    let value: serde_json::Value = serde_json::from_str(input.trim())
+    let value: serde_json::Value = irori_core::json_store::from_str(input.trim())
         .context("The sign-in window returned something unexpected. Try again.")?;
     let value = match value.get("text").and_then(|t| t.as_str()) {
-        Some(text) => serde_json::from_str(text)
+        Some(text) => irori_core::json_store::from_str(text)
             .context("The sign-in window returned something unexpected. Try again.")?,
         None => value,
     };

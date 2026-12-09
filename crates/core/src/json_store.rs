@@ -1,36 +1,34 @@
 //! Small JSON files written atomically (write to a temp file, then rename), so
 //! a crash never leaves a half-written settings or state file.
 
-use std::io::{BufReader, BufWriter, Write as _};
+use std::io::{BufWriter, Write as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context as _, Result};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// Decode JSON from a `&str` via [`serde_json::from_slice`] so `StrRead` and
+/// `SliceRead` callers share one `serde_json::Deserializer` monomorphization.
+pub fn from_str<'a, T: Deserialize<'a>>(s: &'a str) -> serde_json::Result<T> {
+    serde_json::from_slice(s.as_bytes())
+}
 
 /// Read and decode; `Ok(None)` when the file does not exist. On a Mac whose
 /// account was renamed, paths under the old home read as the current one
 /// ([`crate::home_rename`]).
 pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    if crate::home_rename::is_enabled() {
-        return match std::fs::read(path) {
-            Ok(bytes) => {
-                let bytes = crate::home_rename::remap_loaded(&bytes, path).unwrap_or(bytes);
-                Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
-                    format!("invalid JSON in {}", path.display())
-                })?))
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-        };
-    }
-    match std::fs::File::open(path) {
-        Ok(file) => {
-            let reader = BufReader::new(file);
-            Ok(Some(serde_json::from_reader(reader).with_context(
-                || format!("invalid JSON in {}", path.display()),
-            )?))
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let bytes = if crate::home_rename::is_enabled() {
+                crate::home_rename::remap_loaded(&bytes, path).unwrap_or(bytes)
+            } else {
+                bytes
+            };
+            Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
+                format!("invalid JSON in {}", path.display())
+            })?))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),

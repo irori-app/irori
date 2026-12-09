@@ -246,7 +246,7 @@ pub async fn fetch_latest_release(
             bail!("No published releases were found for {owner}/{repo}")
         }
         Ok(GuardedFetch::Updated(body)) => {
-            let json: serde_json::Value = serde_json::from_str(&body)
+            let json: serde_json::Value = irori_core::json_store::from_str(&body)
                 .with_context(|| format!("invalid GitHub releases JSON for {owner}/{repo}"))?;
             let parsed = parse_github_releases(&json)
                 .with_context(|| format!("{owner}/{repo} has no installable releases yet"))?;

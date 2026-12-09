@@ -294,7 +294,7 @@ fn from_github(
     checksums: Option<&str>,
 ) -> Result<Vec<Release>> {
     let list: Vec<GhRelease> =
-        serde_json::from_str(body).context("unexpected answer from GitHub")?;
+        irori_core::json_store::from_str(body).context("unexpected answer from GitHub")?;
     let asset_re = Regex::new(pattern)?;
     let extra_res = extras
         .iter()

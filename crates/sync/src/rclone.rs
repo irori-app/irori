@@ -111,8 +111,8 @@ pub fn is_remote(remote: &str) -> bool {
 
 /// The entries of `lsjson`'s answer.
 pub fn parse_list(json: &str) -> Result<Vec<Entry>> {
-    let entries: Vec<JsonEntry> =
-        serde_json::from_str(json).context("rclone printed something Irori couldn’t read")?;
+    let entries: Vec<JsonEntry> = irori_core::json_store::from_str(json)
+        .context("rclone printed something Irori couldn’t read")?;
     Ok(entries
         .into_iter()
         .map(|e| Entry {

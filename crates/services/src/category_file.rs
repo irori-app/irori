@@ -70,8 +70,8 @@ pub fn categories_file(user: &UserData) -> CategoriesFile {
 
 /// Read a categories file, or the categories of an Irori backup.
 pub fn parse(text: &str) -> Result<CategoriesFile> {
-    let value: serde_json::Value =
-        serde_json::from_str(text).context("This file is not an Irori categories file")?;
+    let value: serde_json::Value = irori_core::json_store::from_str(text)
+        .context("This file is not an Irori categories file")?;
     match value.get("format").and_then(|f| f.as_str()) {
         Some(FORMAT) => {
             let file: CategoriesFile = serde_json::from_value(value)

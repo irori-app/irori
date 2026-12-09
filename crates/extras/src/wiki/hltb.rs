@@ -83,7 +83,7 @@ fn hours(seconds: Option<f64>) -> u32 {
 /// Parse an HLTB game page (`__NEXT_DATA__` JSON).
 pub fn parse_hltb_page(html: &str) -> Option<HowLongToBeat> {
     let json: serde_json::Value =
-        serde_json::from_str(NEXT_DATA.captures(html)?.get(1)?.as_str()).ok()?;
+        irori_core::json_store::from_str(NEXT_DATA.captures(html)?.get(1)?.as_str()).ok()?;
     let game = json.pointer("/props/pageProps/game/data/game/0")?;
     let game_id = game.get("game_id")?.as_u64()?;
     let num = |k: &str| game.get(k).and_then(serde_json::Value::as_f64);

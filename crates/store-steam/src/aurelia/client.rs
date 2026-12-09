@@ -429,7 +429,7 @@ impl AureliaClient {
         let stdout = self
             .run_streaming_op(args, ctx, "workshop subscribe")
             .await?;
-        let resp: WorkshopSubscribedResponse = serde_json::from_str(stdout.trim())
+        let resp: WorkshopSubscribedResponse = irori_core::json_store::from_str(stdout.trim())
             .context("Couldn't parse Aurelia workshop subscribe response")?;
         Ok(resp.subscribed)
     }
@@ -467,7 +467,7 @@ fn handle_progress_line(line: &str, progress: &ProgressSink, step: &(dyn Fn(&str
     if !trimmed.starts_with('{') {
         return;
     }
-    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+    let Ok(val) = irori_core::json_store::from_str::<Value>(trimmed) else {
         return;
     };
     if val.get("event").and_then(Value::as_str) != Some("progress") {
@@ -523,7 +523,7 @@ fn parse_command_json<T: serde::de::DeserializeOwned>(
     if trimmed.is_empty() {
         bail!("Aurelia returned empty output for {what}");
     }
-    serde_json::from_str(trimmed)
+    irori_core::json_store::from_str(trimmed)
         .with_context(|| format!("Couldn't parse Aurelia JSON output for {what}"))
 }
 
@@ -532,7 +532,7 @@ fn extract_error_message(stdout: &str, stderr: &str, code: Option<i32>) -> Strin
         for line in stream.lines().rev() {
             let trimmed = line.trim();
             if trimmed.starts_with('{')
-                && let Ok(v) = serde_json::from_str::<Value>(trimmed)
+                && let Ok(v) = irori_core::json_store::from_str::<Value>(trimmed)
                 && let Some(msg) = v
                     .get("error")
                     .or_else(|| v.get("message"))

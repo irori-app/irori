@@ -732,7 +732,7 @@ fn parse_release_response(
     kind: AssetKind,
     endpoints: &OptiscalerEndpoints,
 ) -> Result<OptiscalerRelease> {
-    let value: Value = serde_json::from_str(body)
+    let value: Value = irori_core::json_store::from_str(body)
         .with_context(|| format!("{} release response is not valid JSON", kind.label()))?;
     let parsed = match &value {
         Value::Array(items) => items
@@ -926,7 +926,7 @@ async fn fetch_cached_github_json(
             .await
             .with_context(|| format!("Could not read GitHub response for {what}"))?;
         // Validate JSON syntax before overwriting cache.
-        serde_json::from_str::<Value>(&body)
+        irori_core::json_store::from_str::<Value>(&body)
             .with_context(|| format!("GitHub returned invalid JSON for {what}"))?;
 
         if github && let Some(fp) = feed_fp {

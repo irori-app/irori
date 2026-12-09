@@ -432,7 +432,7 @@ impl Runner<'_> {
                     let mut base = if merge {
                         std::fs::read_to_string(&p)
                             .ok()
-                            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                            .and_then(|t| irori_core::json_store::from_str::<Value>(&t).ok())
                             .unwrap_or_else(|| Value::Object(Map::new()))
                     } else {
                         Value::Object(Map::new())

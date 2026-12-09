@@ -111,7 +111,7 @@ pub fn read_outcome(stream: TcpStream) -> std::result::Result<(), String> {
     if read.is_err() || line.trim().is_empty() {
         return Err("Irori closed before the session ended".into());
     }
-    let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+    let value: serde_json::Value = irori_core::json_store::from_str(&line).unwrap_or_default();
     match value.get("error").and_then(serde_json::Value::as_str) {
         Some(error) => Err(error.to_string()),
         None => Ok(()),

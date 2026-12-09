@@ -95,7 +95,7 @@ impl Colors {
 /// Read a colours file, whichever tool wrote it. `None` when it holds no
 /// background, text and accent colour.
 pub(crate) fn parse(text: &str) -> Option<Colors> {
-    let doc: Value = serde_json::from_str(text).ok()?;
+    let doc: Value = irori_core::json_store::from_str(text).ok()?;
     if doc.get("special").is_some_and(Value::is_object) {
         return pywal(&doc).map(|palette| {
             let is_dark = palette.dark;

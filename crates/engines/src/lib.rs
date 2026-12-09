@@ -327,7 +327,7 @@ fn load_manifests() -> Vec<Arc<EngineManifest>> {
     let mut out = Vec::new();
     let overrides = read_overrides();
     for (id, json) in BUILT_IN {
-        let mut value: Value = match serde_json::from_str(json) {
+        let mut value: Value = match irori_core::json_store::from_str(json) {
             Ok(v) => v,
             Err(e) => {
                 tracing::error!("built-in engine {id} does not parse: {e}");
@@ -380,7 +380,7 @@ fn read_overrides() -> Vec<(String, Value)> {
             }
             let id = path.file_stem()?.to_str()?.to_string();
             let text = std::fs::read_to_string(&path).ok()?;
-            match serde_json::from_str(&text) {
+            match irori_core::json_store::from_str(&text) {
                 Ok(v) => Some((id, v)),
                 Err(e) => {
                     tracing::warn!("{}: {e}", path.display());

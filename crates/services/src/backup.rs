@@ -368,7 +368,7 @@ impl Backend {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("Cannot read {}", path.display()))?;
         let backup: Backup =
-            serde_json::from_str(&text).context("This file is not an Irori backup")?;
+            irori_core::json_store::from_str(&text).context("This file is not an Irori backup")?;
         if backup.format != FORMAT {
             bail!("This file is not an Irori backup");
         }

@@ -120,7 +120,7 @@ pub struct AudioOutput {
 /// The outputs in `pactl -f json list sinks`, `default` (`pactl
 /// get-default-sink`) marked current. `None` when the text isn't that JSON.
 pub fn parse_sinks_json(text: &str, default: &str) -> Option<Vec<AudioOutput>> {
-    let sinks: Vec<Value> = serde_json::from_str(text).ok()?;
+    let sinks: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
     Some(devices_of(&sinks, default))
 }
 
@@ -129,7 +129,7 @@ pub fn parse_sinks_json(text: &str, default: &str) -> Option<Vec<AudioOutput>> {
 /// which record what an output plays rather than a microphone. `None` when
 /// the text isn't that JSON.
 pub fn parse_sources_json(text: &str, default: &str) -> Option<Vec<AudioOutput>> {
-    let sources: Vec<Value> = serde_json::from_str(text).ok()?;
+    let sources: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
     let microphones: Vec<Value> = sources.into_iter().filter(|s| !is_monitor(s)).collect();
     Some(devices_of(&microphones, default))
 }
@@ -253,7 +253,7 @@ pub struct SinkInput {
 /// not that JSON (older `pactl` versions write broken JSON for some
 /// streams, and then the text form is read instead).
 pub fn parse_sink_inputs_json(text: &str) -> Option<Vec<SinkInput>> {
-    let list: Vec<Value> = serde_json::from_str(text).ok()?;
+    let list: Vec<Value> = irori_core::json_store::from_str(text).ok()?;
     Some(
         list.iter()
             .filter_map(|s| {

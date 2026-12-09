@@ -284,8 +284,8 @@ pub(crate) async fn install_from_api(
         GuardedFetch::Unchanged => bail!("Unexpected empty response from GitHub releases"),
     };
 
-    let release: Release =
-        serde_json::from_str(&body).context("Couldn't read the Aurelia release details")?;
+    let release: Release = irori_core::json_store::from_str(&body)
+        .context("Couldn't read the Aurelia release details")?;
 
     let binary_asset = release
         .assets

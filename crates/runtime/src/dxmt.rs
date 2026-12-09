@@ -194,7 +194,7 @@ async fn fetch_json<T: serde::de::DeserializeOwned>(u: &str, k: &str, l: &str) -
         GuardedFetch::NotFound => bail!("could not find {l}"),
         GuardedFetch::Unchanged => unreachable!("has_cached is false"),
     };
-    serde_json::from_str(&body).with_context(|| format!("unexpected answer for {l}"))
+    irori_core::json_store::from_str(&body).with_context(|| format!("unexpected answer for {l}"))
 }
 
 pub async fn versions() -> Result<Vec<String>> {

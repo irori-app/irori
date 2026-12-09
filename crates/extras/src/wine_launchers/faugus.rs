@@ -129,7 +129,7 @@ pub fn plan(games_file: &Path) -> Result<LutrisPlan> {
 fn plan_with_home(games_file: &Path, home: Option<&Path>) -> Result<LutrisPlan> {
     let raw = std::fs::read_to_string(games_file)
         .with_context(|| format!("reading {}", games_file.display()))?;
-    let list: Vec<Value> = serde_json::from_str(&raw)
+    let list: Vec<Value> = irori_core::json_store::from_str(&raw)
         .with_context(|| format!("{} is not a Faugus game list", games_file.display()))?;
     let mut out = LutrisPlan::default();
     for game in &list {

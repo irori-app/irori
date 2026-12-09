@@ -774,7 +774,7 @@ struct BackupEntry {
 }
 
 fn parse_output(json: &str) -> Result<Output> {
-    serde_json::from_str(json).context("Ludusavi printed something Irori couldn’t read")
+    irori_core::json_store::from_str(json).context("Ludusavi printed something Irori couldn’t read")
 }
 
 /// Ranked titles from `find --api`. An unknown title is no match, not an

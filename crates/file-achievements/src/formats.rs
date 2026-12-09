@@ -107,7 +107,7 @@ fn progress(current: f32, max: f32) -> Option<f32> {
 
 /// The player's unlocks in Goldberg's or gbe_fork's `achievements.json`.
 pub fn goldberg_unlocks(text: &str) -> anyhow::Result<Unlocks> {
-    let v: Value = serde_json::from_str(text)?;
+    let v: Value = irori_core::json_store::from_str(text)?;
     let Value::Object(map) = v else {
         anyhow::bail!("achievements.json is not an object");
     };
@@ -255,7 +255,7 @@ pub fn goldberg_definitions(
     steam_language: &str,
     settings_dir: &Path,
 ) -> anyhow::Result<Vec<Achievement>> {
-    let v: Value = serde_json::from_str(text)?;
+    let v: Value = irori_core::json_store::from_str(text)?;
     let Value::Array(list) = v else {
         anyhow::bail!("steam_settings/achievements.json is not a list");
     };

@@ -178,7 +178,7 @@ fn extract_error(stdout: &str, stderr: &str, code: Option<i32>) -> String {
         for line in stream.lines().rev() {
             let trimmed = line.trim();
             if trimmed.starts_with('{')
-                && let Ok(v) = serde_json::from_str::<Value>(trimmed)
+                && let Ok(v) = irori_core::json_store::from_str::<Value>(trimmed)
                 && let Some(msg) = v
                     .get("error")
                     .or_else(|| v.get("message"))
@@ -223,7 +223,7 @@ async fn run_json<T: serde::de::DeserializeOwned>(
     if output.code != Some(0) {
         bail!(extract_error(&output.stdout, &output.stderr, output.code));
     }
-    serde_json::from_str(output.stdout.trim())
+    irori_core::json_store::from_str(output.stdout.trim())
         .with_context(|| format!("Couldn't parse Aurelia JSON output for {what}"))
 }
 

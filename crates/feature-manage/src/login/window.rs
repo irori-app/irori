@@ -175,8 +175,8 @@ fn parse_output(out: &str) -> Result<String> {
         .rev()
         .find(|l| !l.trim().is_empty())
         .context("the sign-in window reported nothing")?;
-    let value: serde_json::Value =
-        serde_json::from_str(line).context("unexpected output from the sign-in window")?;
+    let value: serde_json::Value = irori_core::json_store::from_str(line)
+        .context("unexpected output from the sign-in window")?;
     value
         .get("text")
         .and_then(serde_json::Value::as_str)

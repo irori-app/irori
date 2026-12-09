@@ -253,7 +253,7 @@ impl Client {
         let response = request.send().await.map_err(|e| self.unreachable(e))?;
         let status = response.status();
         let text = response.text().await.unwrap_or_default();
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let value: Value = irori_core::json_store::from_str(&text).unwrap_or(Value::Null);
         if !status.is_success() {
             return Err(status_error(status, &value));
         }
