@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
+use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
@@ -26,8 +27,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    px, rems,
+    Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Window, div, px, rems,
 };
 use irori_core::settings::same_folder;
 use irori_core::util::format_bytes;
@@ -820,6 +821,15 @@ impl OnboardingView {
     }
 }
 
+/// Maximum height for the scrollable onboarding card viewport inside
+/// `visible_size(window).height`, leaving room for the desktop title bar
+/// (`2.55 rem`, floor `TITLE_BAR_HEIGHT`), outer vertical padding (`py_5`),
+/// stepper, two `gap_4` spacers, and footer controls without clipping.
+pub(super) fn max_body_height(visible_height: Pixels, rem: Pixels) -> Pixels {
+    let title_bar = (rem * 2.55).max(TITLE_BAR_HEIGHT);
+    (visible_height - title_bar - rem * 9.5).max(px(160.))
+}
+
 impl Render for OnboardingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let step = self.step();
@@ -848,7 +858,22 @@ impl Render for OnboardingView {
             }
         });
         let muted = cx.theme().muted_foreground;
-        let max_body_h = (window.viewport_size().height - window.rem_size() * 10.5).max(px(160.));
+        let max_body_h = max_body_height(
+            irori_ui::style::visible_size(window).height,
+            window.rem_size(),
+        );
+        let body_scroll = div()
+            .id(("onboarding-body-scroll", self.ix))
+            .size_full()
+            .overflow_y_scrollbar()
+            .id(("onboarding-body-scroll", self.ix))
+            .child(
+                card(cx)
+                    .debug_selector(|| "onboarding-card".into())
+                    .p_6()
+                    .gap_4()
+                    .child(content),
+            );
         div()
             .id("onboarding")
             .track_focus(&self.focus)
@@ -858,6 +883,7 @@ impl Render for OnboardingView {
             .flex()
             .justify_center()
             .items_start()
+            .overflow_hidden()
             .child(
                 v_flex()
                     .w_full()
@@ -867,18 +893,16 @@ impl Render for OnboardingView {
                     .gap_4()
                     .child(stepper)
                     .child(
-                        div()
-                            .id("onboarding-body")
+                        // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
+                        // retains `max_size` on its inner content element, which caps
+                        // content height to the viewport and disables vertical scroll.
+                        v_flex()
                             .debug_selector(|| "onboarding-body".into())
+                            .w_full()
                             .max_h(max_body_h)
-                            .overflow_y_scrollbar()
-                            .child(
-                                card(cx)
-                                    .debug_selector(|| "onboarding-card".into())
-                                    .p_6()
-                                    .gap_4()
-                                    .child(content),
-                            ),
+                            .child(v_flex().flex_1().w_full().overflow_hidden().child(
+                                div().flex_1().w_full().overflow_hidden().child(body_scroll),
+                            )),
                     )
                     .child(
                         h_flex()

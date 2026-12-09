@@ -31,7 +31,7 @@ fn ambient_round_trips_through_disk() {
         .save(&src)
         .unwrap();
     let (image, rgb) = (dir.join("a.jpg"), dir.join("a.rgb"));
-    let made = write_ambient(&src, &image, &rgb).unwrap();
+    let made = write_ambient(&src, AmbientBlur::Standard, &image, &rgb).unwrap();
     assert_eq!(made.rgb, [200, 60, 30]);
     // JPEG may shift a flat colour by a step or two.
     for tone in [made.darkest, made.lightest] {
@@ -44,6 +44,16 @@ fn ambient_round_trips_through_disk() {
     assert_eq!(image::open(&image).unwrap().width(), AMBIENT_WIDTH);
     assert_eq!(read_ambient(&image, &rgb), Some(made));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn ambient_blur_variants_use_distinct_sigmas_and_cache_suffixes() {
+    assert_eq!(AmbientBlur::Standard.sigma(), 2.2);
+    assert_eq!(AmbientBlur::Soft.sigma(), 4.0);
+    assert_ne!(
+        AmbientBlur::Standard.cache_suffix(),
+        AmbientBlur::Soft.cache_suffix()
+    );
 }
 
 #[test]

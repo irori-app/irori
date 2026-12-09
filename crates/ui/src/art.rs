@@ -47,7 +47,9 @@ const AMBIENT_WIDTH: u32 = 960;
 /// Blur radius (Gaussian sigma) of backdrops at [`AMBIENT_WIDTH`].
 /// Crisp soft-focus keeps game artwork clearly recognizable behind translucent
 /// cards and surfaces while staying gentle behind UI text.
-const AMBIENT_BLUR: f32 = 2.0;
+const AMBIENT_BLUR: f32 = 2.2;
+/// Softer blur radius (Gaussian sigma) for dense form views such as Game Settings.
+const AMBIENT_BLUR_SOFT: f32 = 4.0;
 /// How long art counts as just arrived, for views that fade it in.
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
@@ -78,6 +80,38 @@ pub enum Art {
     Missing,
 }
 
+/// Blur strength for pre-blurred ambient backdrops at [`AMBIENT_WIDTH`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum AmbientBlur {
+    /// Standard soft-focus (`2.2` sigma) used by Game Page, Focus, and Library.
+    #[default]
+    Standard,
+    /// Softer blur (`4.0` sigma) behind dense form views such as Game Settings.
+    Soft,
+}
+
+impl AmbientBlur {
+    pub(crate) fn sigma(self) -> f32 {
+        match self {
+            AmbientBlur::Standard => AMBIENT_BLUR,
+            AmbientBlur::Soft => AMBIENT_BLUR_SOFT,
+        }
+    }
+
+    fn cache_suffix(self) -> &'static str {
+        match self {
+            AmbientBlur::Standard => "ambient6",
+            AmbientBlur::Soft => "ambient7-soft",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct AmbientKey {
+    url: SharedString,
+    blur: AmbientBlur,
+}
+
 /// The blurred backdrop and dominant colour of one image.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ambient {
@@ -101,8 +135,8 @@ pub struct ArtStore {
     /// When thumbnails produced in this session became ready (art already on
     /// disk is not listed: it shows at once and needs no fade).
     arrived: HashMap<ArtKey, Instant>,
-    /// Ambient art by URL; `None` when it could not be produced.
-    ambient: HashMap<SharedString, Option<Ambient>>,
+    /// Ambient art by URL and blur strength; `None` when it could not be produced.
+    ambient: HashMap<AmbientKey, Option<Ambient>>,
     /// Height over width of art by URL, learnt from its thumbnail; `None`
     /// when it could not be read.
     aspects: HashMap<SharedString, Option<f32>>,
@@ -111,7 +145,7 @@ pub struct ArtStore {
     aspect_wanted: HashSet<SharedString>,
     /// The last thumbnail made ready per URL, to read a shape from.
     shown: HashMap<SharedString, Arc<Path>>,
-    ambient_pending: HashSet<SharedString>,
+    ambient_pending: HashSet<AmbientKey>,
     downloads: Arc<Semaphore>,
     last_notify: Option<Instant>,
     notify_scheduled: bool,
@@ -122,10 +156,17 @@ pub struct ArtStore {
 struct ArtStoreHandle(Entity<ArtStore>);
 impl Global for ArtStoreHandle {}
 
-/// The blurred backdrop and colour of `url`, starting their production when
-/// they are not on disk yet. `None` until they are ready or if they fail.
+/// The blurred backdrop and colour of `url` at the standard blur radius,
+/// starting their production when they are not on disk yet. `None` until they
+/// are ready or if they fail.
 pub fn ambient(url: &str, cx: &mut App) -> Option<Ambient> {
-    art_store(cx).update(cx, |s, cx| s.ambient(url, cx))
+    ambient_with_blur(url, AmbientBlur::Standard, cx)
+}
+
+/// The blurred backdrop and colour of `url` at `blur`, starting their
+/// production when they are not on disk yet. `None` until ready or on error.
+pub fn ambient_with_blur(url: &str, blur: AmbientBlur, cx: &mut App) -> Option<Ambient> {
+    art_store(cx).update(cx, |s, cx| s.ambient_with_blur(url, blur, cx))
 }
 
 /// Height over width of `url`'s picture once it is known (see
@@ -193,9 +234,9 @@ fn thumb_path(url: &str, width: u32, alpha: bool) -> PathBuf {
         .join(format!("{}-{width}.{ext}", digest(url)))
 }
 
-fn ambient_paths(url: &str) -> (PathBuf, PathBuf) {
+fn ambient_paths(url: &str, blur: AmbientBlur) -> (PathBuf, PathBuf) {
     let dir = Paths::get().images_dir().join("thumbs");
-    let name = format!("{}-ambient5", digest(url));
+    let name = format!("{}-{}", digest(url), blur.cache_suffix());
     (
         dir.join(format!("{name}.jpg")),
         dir.join(format!("{name}.rgb")),
@@ -208,16 +249,21 @@ fn original_path(url: &str) -> PathBuf {
 
 /// Every file the art store may keep for `url`.
 fn cached_files(url: &str) -> Vec<PathBuf> {
-    let (ambient, rgb) = ambient_paths(url);
+    let (ambient, rgb) = ambient_paths(url, AmbientBlur::Standard);
+    let (ambient_soft, rgb_soft) = ambient_paths(url, AmbientBlur::Soft);
     let legacy_dir = Paths::get().images_dir().join("thumbs");
     let legacy = format!("{}-ambient", digest(url));
     let legacy2 = format!("{}-ambient2", digest(url));
     let legacy3 = format!("{}-ambient3", digest(url));
     let legacy4 = format!("{}-ambient4", digest(url));
+    let legacy5 = format!("{}-ambient5", digest(url));
+    let legacy6_soft = format!("{}-ambient6-soft", digest(url));
     let mut files = vec![
         original_path(url),
         ambient,
         rgb,
+        ambient_soft,
+        rgb_soft,
         legacy_dir.join(format!("{legacy}.jpg")),
         legacy_dir.join(format!("{legacy}.rgb")),
         legacy_dir.join(format!("{legacy2}.jpg")),
@@ -226,6 +272,10 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         legacy_dir.join(format!("{legacy3}.rgb")),
         legacy_dir.join(format!("{legacy4}.jpg")),
         legacy_dir.join(format!("{legacy4}.rgb")),
+        legacy_dir.join(format!("{legacy5}.jpg")),
+        legacy_dir.join(format!("{legacy5}.rgb")),
+        legacy_dir.join(format!("{legacy6_soft}.jpg")),
+        legacy_dir.join(format!("{legacy6_soft}.rgb")),
     ];
     for width in BUCKETS {
         files.push(thumb_path(url, width, false));
@@ -430,13 +480,26 @@ impl ArtStore {
         self.arrived.contains_key(&key)
     }
 
-    /// The blurred backdrop and colour of `url`, or `None` while they are
-    /// produced (observers are notified) or when they cannot be.
+    /// The blurred backdrop and colour of `url` at the standard blur radius.
     pub fn ambient(&mut self, url: &str, cx: &mut Context<Self>) -> Option<Ambient> {
+        self.ambient_with_blur(url, AmbientBlur::Standard, cx)
+    }
+
+    /// The blurred backdrop and colour of `url` at `blur`, or `None` while
+    /// they are produced (observers are notified) or when they cannot be.
+    pub fn ambient_with_blur(
+        &mut self,
+        url: &str,
+        blur: AmbientBlur,
+        cx: &mut Context<Self>,
+    ) -> Option<Ambient> {
         if url.is_empty() {
             return None;
         }
-        let key = SharedString::from(url.to_string());
+        let key = AmbientKey {
+            url: SharedString::from(url.to_string()),
+            blur,
+        };
         if let Some(known) = self.ambient.get(&key) {
             return known.clone();
         }
@@ -444,16 +507,16 @@ impl ArtStore {
             return None;
         }
         irori_services::art_cache::note_used(&digest(url));
-        let (image, rgb) = ambient_paths(url);
+        let (image, rgb) = ambient_paths(url, blur);
         if let Some(found) = read_ambient(&image, &rgb) {
             self.ambient.insert(key, Some(found.clone()));
             return Some(found);
         }
         self.ambient_pending.insert(key.clone());
         let permits = self.downloads.clone();
-        let source = key.to_string();
-        let job =
-            backend(cx).spawn(async move { produce_ambient(&source, image, rgb, permits).await });
+        let source = key.url.to_string();
+        let job = backend(cx)
+            .spawn(async move { produce_ambient(&source, blur, image, rgb, permits).await });
         cx.spawn(async move |this, cx| {
             let result = job.await.map_err(anyhow::Error::from).and_then(|r| r);
             let _ = this.update(cx, |store, cx| {
@@ -463,7 +526,7 @@ impl ArtStore {
                     release_freed_memory(cx);
                 }
                 let ambient = result
-                    .inspect_err(|e| tracing::debug!("ambient art {key}: {e:#}"))
+                    .inspect_err(|e| tracing::debug!("ambient art {}: {e:#}", key.url))
                     .ok();
                 store.ambient.insert(key, ambient);
                 store.notify_batched(flush_now, cx);
@@ -494,7 +557,7 @@ impl ArtStore {
                 let known = |url: &SharedString| urls.contains(url.as_ref());
                 store.ready.retain(|k, _| !known(&k.url));
                 store.failed.retain(|k| !known(&k.url));
-                store.ambient.retain(|k, _| !known(k));
+                store.ambient.retain(|k, _| !known(&k.url));
                 store.aspects.retain(|k, _| !known(k));
                 store.shown.retain(|k, _| !known(k));
                 cx.notify();
@@ -634,13 +697,14 @@ async fn produce(
 /// Download (or read) the original and write its blurred backdrop and colour.
 async fn produce_ambient(
     url: &str,
+    blur: AmbientBlur,
     image: PathBuf,
     rgb: PathBuf,
     downloads: Arc<Semaphore>,
 ) -> Result<Ambient> {
     let source = original(url, &downloads).await?;
     let _decode = DECODES.clone().acquire_owned().await?;
-    tokio::task::spawn_blocking(move || write_ambient(&source, &image, &rgb)).await?
+    tokio::task::spawn_blocking(move || write_ambient(&source, blur, &image, &rgb)).await?
 }
 
 /// Fast path for thumbnails that already match the target format and width:
@@ -682,7 +746,12 @@ fn try_passthrough(source: &Path, width: u32, keep_alpha: bool, out: &Path) -> R
     Ok(true)
 }
 
-fn write_ambient(source: &Path, image: &Path, rgb_path: &Path) -> Result<Ambient> {
+fn write_ambient(
+    source: &Path,
+    blur: AmbientBlur,
+    image: &Path,
+    rgb_path: &Path,
+) -> Result<Ambient> {
     let img = image::ImageReader::open(source)?
         .with_guessed_format()?
         .decode()
@@ -695,7 +764,7 @@ fn write_ambient(source: &Path, image: &Path, rgb_path: &Path) -> Result<Ambient
         )
         .to_rgb8();
     let rgb = dominant_color(&image::imageops::thumbnail(&small, 64, 64));
-    let blurred = image::imageops::fast_blur(&small, AMBIENT_BLUR);
+    let blurred = image::imageops::fast_blur(&small, blur.sigma());
     let (darkest, lightest) = tonal_range(&blurred);
     if let Some(dir) = image.parent() {
         std::fs::create_dir_all(dir)?;

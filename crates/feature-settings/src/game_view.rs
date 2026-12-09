@@ -972,6 +972,7 @@ impl Render for GameSettingsView {
                 Some(
                     ArtBackdrop::new(Some(art))
                         .panel_backed()
+                        .soft_blur()
                         .strength(0.75)
                         .image_cache(&self.image_cache),
                 )

@@ -708,6 +708,7 @@ impl AppShell {
         let open_palette = cx.listener(|this, _, window, cx| {
             this.palette.open(window, cx);
         });
+        let onboarding = *navigator(cx).read(cx).current() == Route::Onboarding;
         let content = crate::title_bar::content(
             window,
             cx,
@@ -719,13 +720,15 @@ impl AppShell {
         if let Some(layout) = desktop {
             return crate::title_bar::DesktopTitleBar::new(layout, content)
                 .flat(chrome_bg)
+                .divider(!onboarding)
                 .into_any_element();
         }
-        let show_right_divider = crate::title_bar::has_kit_right_controls(
-            cfg!(target_os = "macos"),
-            cfg!(target_os = "linux"),
-            is_client_decorated,
-        );
+        let show_right_divider = !onboarding
+            && crate::title_bar::has_kit_right_controls(
+                cfg!(target_os = "macos"),
+                cfg!(target_os = "linux"),
+                is_client_decorated,
+            );
         let mut title_bar = TitleBar::new()
             .h(rems(crate::title_bar::BAR_HEIGHT_REM))
             .min_h(gpui_kit::component::TITLE_BAR_HEIGHT)
@@ -1888,8 +1891,9 @@ pub(crate) mod title_bar_tests {
             "empty title bar space must remain draggable"
         );
 
-        // Sidebarless routes: Onboarding hides brand rail, nav arrows, and search pill;
-        // YearInReview hides only the brand rail while keeping nav arrows and search pill.
+        // Sidebarless routes: Onboarding hides brand rail, nav arrows, search
+        // pill, status/downloads controls, and the orphan right divider;
+        // YearInReview hides only the brand rail while keeping bar controls.
         let rail_hidden = crate::title_bar::RailConfig {
             show: false,
             collapsed: false,
@@ -1904,13 +1908,21 @@ pub(crate) mod title_bar_tests {
         draw(&mut bar_vcx);
         assert!(bar_vcx.debug_bounds("title-bar-brand-rail").is_none());
         assert!(bar_vcx.debug_bounds("nav-back").is_none());
+        assert!(bar_vcx.debug_bounds("nav-forward").is_none());
         assert!(bar_vcx.debug_bounds("open-palette").is_none());
-        assert!(bar_vcx.debug_bounds("title-downloads").is_some());
+        assert!(
+            bar_vcx.debug_bounds("title-downloads").is_none(),
+            "downloads button must stay hidden during first-run onboarding"
+        );
 
         bar_vcx.update(|_, cx| nav::navigate(Route::YearInReview(Some(2025)), cx));
         draw(&mut bar_vcx);
         assert!(bar_vcx.debug_bounds("title-bar-brand-rail").is_none());
         assert!(bar_vcx.debug_bounds("nav-back").is_some());
+        assert!(
+            bar_vcx.debug_bounds("title-downloads").is_some(),
+            "downloads button stays visible outside onboarding"
+        );
         let search = bar_vcx
             .debug_bounds("open-palette")
             .expect("search pill stays visible on YearInReview");

@@ -62,6 +62,7 @@ use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xd
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
+use wayland_protocols::xdg::xdg_output::zv1::client::{zxdg_output_manager_v1, zxdg_output_v1};
 use wayland_protocols::xdg::shell::client::{
     xdg_popup, xdg_positioner, xdg_surface, xdg_toplevel, xdg_wm_base,
 };
@@ -251,6 +252,7 @@ pub struct Globals {
     pub viewporter: Option<wp_viewporter::WpViewporter>,
     pub fractional_scale_manager:
         Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
+    pub xdg_output_manager: Option<zxdg_output_manager_v1::ZxdgOutputManagerV1>,
     pub decoration_manager: Option<zxdg_decoration_manager_v1::ZxdgDecorationManagerV1>,
     pub layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
     pub blur_manager: Option<org_kde_kwin_blur_manager::OrgKdeKwinBlurManager>,
@@ -301,6 +303,7 @@ impl Globals {
                 .context("Wayland compositor does not provide xdg_wm_base")?,
             viewporter: globals.bind(&qh, 1..=1, ()).ok(),
             fractional_scale_manager: globals.bind(&qh, 1..=1, ()).ok(),
+            xdg_output_manager: globals.bind(&qh, 1..=3, ()).ok(),
             decoration_manager: globals.bind(&qh, 1..=1, ()).ok(),
             layer_shell: globals.bind(&qh, 1..=5, ()).ok(),
             blur_manager: globals.bind(&qh, 1..=1, ()).ok(),
@@ -321,6 +324,8 @@ pub struct InProgressOutput {
     scale: Option<i32>,
     position: Option<Point<DevicePixels>>,
     size: Option<Size<DevicePixels>>,
+    logical_position: Option<(i32, i32)>,
+    logical_size: Option<(i32, i32)>,
     subpixel: Option<wl_output::Subpixel>,
     refresh_interval: Option<Duration>,
 }
@@ -333,6 +338,8 @@ impl InProgressOutput {
                 name: self.name.clone(),
                 scale,
                 bounds: Bounds::new(position, size),
+                logical_position: self.logical_position,
+                logical_size: self.logical_size,
                 subpixel: self.subpixel,
                 refresh_interval: self.refresh_interval,
             })
@@ -347,8 +354,28 @@ pub struct Output {
     pub name: Option<String>,
     pub scale: i32,
     pub bounds: Bounds<DevicePixels>,
+    pub logical_position: Option<(i32, i32)>,
+    pub logical_size: Option<(i32, i32)>,
     pub subpixel: Option<wl_output::Subpixel>,
     pub refresh_interval: Option<Duration>,
+}
+
+impl Output {
+    /// Logical display bounds from `xdg-output-unstable-v1` when available,
+    /// falling back to `wl_output` physical mode divided by integer scale.
+    pub fn display_bounds(&self) -> Bounds<Pixels> {
+        if let Some(((x, y), (w, h))) = self
+            .logical_position
+            .zip(self.logical_size)
+            .filter(|(_, (w, h))| *w > 0 && *h > 0)
+        {
+            return Bounds::new(
+                point(px(x as f32), px(y as f32)),
+                size(px(w as f32), px(h as f32)),
+            );
+        }
+        self.bounds.to_pixels(self.scale as f32)
+    }
 }
 
 pub(crate) struct WaylandClientState {
@@ -377,6 +404,7 @@ pub(crate) struct WaylandClientState {
     // changed before the next one.
     in_progress_outputs: HashMap<ObjectId, InProgressOutput>,
     wl_outputs: HashMap<ObjectId, wl_output::WlOutput>,
+    xdg_outputs: HashMap<ObjectId, zxdg_output_v1::ZxdgOutputV1>,
     // Registry global names of the outputs, for `global_remove`.
     output_globals: HashMap<u32, ObjectId>,
     keyboard_layout: LinuxKeyboardLayout,
@@ -1067,6 +1095,15 @@ impl WaylandConnection {
 
         let cursor = Cursor::new(&conn, &globals, 24);
 
+        #[allow(clippy::mutable_key_type)]
+        let mut xdg_outputs = HashMap::default();
+        if let Some(manager) = &globals.xdg_output_manager {
+            for (id, output) in &wl_outputs {
+                let xdg_output = manager.get_xdg_output(output, &qh, id.clone());
+                xdg_outputs.insert(id.clone(), xdg_output);
+            }
+        }
+
         let state = Rc::new(RefCell::new(WaylandClientState {
             serial_tracker: SerialTracker::new(),
             globals,
@@ -1089,6 +1126,7 @@ impl WaylandConnection {
             in_progress_outputs,
             output_globals,
             wl_outputs,
+            xdg_outputs,
             windows: HashMap::default(),
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
@@ -1258,7 +1296,7 @@ impl WaylandConnection {
                 Rc::new(WaylandDisplay {
                     id: id.clone(),
                     name: output.name.clone(),
-                    bounds: output.bounds.to_pixels(output.scale as f32),
+                    bounds: output.display_bounds(),
                     refresh_interval: output.refresh_interval,
                 }) as Rc<dyn PlatformDisplay>
             })
@@ -1635,12 +1673,17 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                         return;
                     };
                     let output = registry.bind::<wl_output::WlOutput, _, _>(name, version, qh, ());
+                    let id = output.id();
 
                     state
                         .in_progress_outputs
-                        .insert(output.id(), InProgressOutput::default());
-                    state.output_globals.insert(name, output.id());
-                    state.wl_outputs.insert(output.id(), output);
+                        .insert(id.clone(), InProgressOutput::default());
+                    state.output_globals.insert(name, id.clone());
+                    if let Some(manager) = &state.globals.xdg_output_manager {
+                        let xdg_output = manager.get_xdg_output(&output, qh, id.clone());
+                        state.xdg_outputs.insert(id.clone(), xdg_output);
+                    }
+                    state.wl_outputs.insert(id, output);
                 }
                 _ => {}
             },
@@ -1650,6 +1693,9 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                 };
                 let was_complete = state.outputs.remove(&id).is_some();
                 state.in_progress_outputs.remove(&id);
+                if let Some(xdg_output) = state.xdg_outputs.remove(&id) {
+                    xdg_output.destroy();
+                }
                 if let Some(output) = state.wl_outputs.remove(&id)
                     && output.version() >= wl_output::REQ_RELEASE_SINCE
                 {
@@ -1677,6 +1723,7 @@ delegate_noop!(WaylandClientStatePtr: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(WaylandClientStatePtr: ignore wl_buffer::WlBuffer);
 delegate_noop!(WaylandClientStatePtr: ignore wl_region::WlRegion);
 delegate_noop!(WaylandClientStatePtr: ignore wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1);
+delegate_noop!(WaylandClientStatePtr: ignore zxdg_output_manager_v1::ZxdgOutputManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(WaylandClientStatePtr: ignore zwlr_layer_shell_v1::ZwlrLayerShellV1);
 delegate_noop!(WaylandClientStatePtr: ignore xdg_positioner::XdgPositioner);
@@ -1818,17 +1865,64 @@ impl Dispatch<wl_output::WlOutput, ()> for WaylandClientStatePtr {
                 }
             }
             wl_output::Event::Done => {
-                let Some(complete) = in_progress_output.complete() else {
-                    return;
-                };
-                let id = output.id();
-                state.outputs.insert(id.clone(), complete.clone());
-                let windows = state.windows.values().cloned().collect::<Vec<_>>();
                 drop(state);
-                for window in windows {
-                    window.handle_output_changed(&id, &complete);
+                commit_output(this, &output.id());
+            }
+            _ => {}
+        }
+    }
+}
+
+fn commit_output(this: &WaylandClientStatePtr, id: &ObjectId) {
+    let client = this.get_client();
+    let mut state = client.borrow_mut();
+    let Some(complete) = state
+        .in_progress_outputs
+        .get(id)
+        .and_then(InProgressOutput::complete)
+    else {
+        return;
+    };
+    state.outputs.insert(id.clone(), complete.clone());
+    let windows = state.windows.values().cloned().collect::<Vec<_>>();
+    drop(state);
+    for window in windows {
+        window.handle_output_changed(id, &complete);
+    }
+    this.report_displays_changed();
+}
+
+impl Dispatch<zxdg_output_v1::ZxdgOutputV1, ObjectId> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &zxdg_output_v1::ZxdgOutputV1,
+        event: zxdg_output_v1::Event,
+        output_id: &ObjectId,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+
+        let Some(in_progress_output) = state.in_progress_outputs.get_mut(output_id) else {
+            return;
+        };
+
+        match event {
+            zxdg_output_v1::Event::LogicalPosition { x, y } => {
+                in_progress_output.logical_position = Some((x, y));
+            }
+            zxdg_output_v1::Event::LogicalSize { width, height } => {
+                in_progress_output.logical_size = Some((width, height));
+            }
+            zxdg_output_v1::Event::Name { name } => {
+                if in_progress_output.name.is_none() {
+                    in_progress_output.name = Some(name);
                 }
-                this.report_displays_changed();
+            }
+            zxdg_output_v1::Event::Done => {
+                drop(state);
+                commit_output(this, output_id);
             }
             _ => {}
         }
@@ -3486,6 +3580,33 @@ mod tests {
         assert_eq!(
             text_input.cursor_rectangles.borrow().as_slice(),
             &[(10, 20, 1, 18)]
+        );
+    }
+
+    #[test]
+    fn output_display_bounds_prefers_xdg_output_logical_geometry() {
+        let mut progress = InProgressOutput {
+            name: Some("DP-1".into()),
+            scale: Some(2),
+            position: Some(point(DevicePixels(0), DevicePixels(0))),
+            size: Some(size(DevicePixels(3440), DevicePixels(1440))),
+            ..Default::default()
+        };
+
+        // Without xdg-output, falls back to physical pixels / integer scale.
+        let fallback = progress.complete().expect("output complete");
+        assert_eq!(
+            fallback.display_bounds(),
+            Bounds::new(point(px(0.0), px(0.0)), size(px(1720.0), px(720.0)))
+        );
+
+        // With xdg-output (3440x1440 at 1.1x fractional scale -> 3128x1310 logical).
+        progress.logical_position = Some((0, 0));
+        progress.logical_size = Some((3128, 1310));
+        let logical = progress.complete().expect("output complete");
+        assert_eq!(
+            logical.display_bounds(),
+            Bounds::new(point(px(0.0), px(0.0)), size(px(3128.0), px(1310.0)))
         );
     }
 }

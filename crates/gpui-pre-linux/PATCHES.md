@@ -93,3 +93,21 @@ Now:
   `builder.hint(notify_rust::Hint::DesktopEntry(desktop_id.to_owned()))` when
   a non-empty identifier is configured (stripping a trailing `.desktop` suffix
   if present).
+
+### Report fractional-scaled Wayland display bounds via `zxdg_output_manager_v1` (`src/linux/wayland/client.rs`)
+
+Upstream `WaylandConnection::displays()` divides `wl_output` physical mode
+dimensions by the integer `wl_output.scale` factor. Under fractional scaling
+(such as 110% or 125% on KDE Plasma, GNOME, or wlroots), compositors report
+`scale = 2`, which halves the logical display bounds reported to callers (for
+example reporting a 3128x1310 ultrawide as 1720x720) and causes initial window
+placement to shrink windows aggressively.
+
+Now:
+
+- `Globals` binds `zxdg_output_manager_v1` (versions `1..=3`), creates a
+  `zxdg_output_v1` per `wl_output` before the initial startup roundtrip (and on
+  hotplug `Global`), and destroys it on `GlobalRemove`.
+- `Output::display_bounds()` returns the `xdg-output` logical position and size
+  when reported, falling back to `wl_output` physical mode divided by integer
+  scale on compositors without `zxdg_output_manager_v1`.

@@ -21,6 +21,14 @@ use irori_core::settings::UiPrefs;
 const MIN: (f32, f32) = (960.0, 600.0);
 /// Hard window minimum matching `WindowOptions::window_min_size`.
 const WINDOW_MIN: (f32, f32) = (800.0, 540.0);
+/// Default uncustomized window size from `UiPrefs::default()`.
+const DEFAULT_SIZE: (f32, f32) = (1440.0, 900.0);
+/// Minimum logical display size to open a larger first-run window (QHD,
+/// ultrawide, 4K) while keeping 1080p at `DEFAULT_SIZE`.
+const LARGE_DISPLAY_MIN: (f32, f32) = (2200.0, 1100.0);
+/// Comfortable first-run window size on large displays so onboarding and the
+/// library open spaciously without crowding panels or triggering auto-maximize.
+const LARGE_DISPLAY_INITIAL: (f32, f32) = (1600.0, 1000.0);
 /// Maximum fraction of a Wayland display's area an unmaximized launch may
 /// request. GNOME Mutter auto-maximizes newly mapped windows whose area is at
 /// least 80% of the monitor work area, and Wayland reports the full output
@@ -103,6 +111,11 @@ pub fn place(
     let area = screen.and_then(|i| screens.get(i)).map(|s| s.visible);
     let (mut w, mut h) = (saved.size.0.max(MIN.0), saved.size.1.max(MIN.1));
     if let Some(area) = area {
+        let fresh_default =
+            saved.display.is_empty() && saved.origin.is_none() && saved.size == DEFAULT_SIZE;
+        if fresh_default && area.w >= LARGE_DISPLAY_MIN.0 && area.h >= LARGE_DISPLAY_MIN.1 {
+            (w, h) = LARGE_DISPLAY_INITIAL;
+        }
         // A display smaller than the window: fit it, below the minimum too.
         w = w.min(area.w);
         h = h.min(area.h);
@@ -399,5 +412,19 @@ mod tests {
         let p_max = place(&max, &screens, None, false);
         assert!(p_max.maximized);
         assert_eq!((p_max.rect.w, p_max.rect.h), (1440.0, 900.0));
+    }
+
+    #[test]
+    fn first_launch_on_large_display_opens_larger_without_overriding_saved_size() {
+        let ultrawide = [screen("dp1", 0.0, 3128.0, 1310.0)];
+        let default = Saved::from_prefs(&UiPrefs::default());
+        let p = place(&default, &ultrawide, None, false);
+        assert_eq!((p.rect.w, p.rect.h), LARGE_DISPLAY_INITIAL);
+
+        // Once the user has a saved display/size, honor their saved dimensions.
+        let mut user_saved = default;
+        user_saved.display = "dp1".into();
+        let p_saved = place(&user_saved, &ultrawide, None, false);
+        assert_eq!((p_saved.rect.w, p_saved.rect.h), DEFAULT_SIZE);
     }
 }
