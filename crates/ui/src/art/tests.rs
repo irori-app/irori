@@ -249,7 +249,7 @@ fn lru_image_cache_honors_small_capacity_and_deferred_does_not_leak_global_asset
     vcx.update(|window, cx| {
         let cache = view.read(cx).cache.clone();
         assert_eq!(
-            cache.read(cx).items.len(),
+            cache.read(cx).len(),
             4,
             "cache should honor capacity 4 after eviction"
         );
@@ -261,7 +261,153 @@ fn lru_image_cache_honors_small_capacity_and_deferred_does_not_leak_global_asset
             );
         }
         cache.update(cx, |c, cx| c.clear(Some(window), cx));
-        assert!(cache.read(cx).items.is_empty());
+        assert!(cache.read(cx).is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn byte_budget_evicts_lru_before_item_capacity(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{Entity, IntoElement, ParentElement as _, Render, Styled as _, div, img};
+
+    let dir = tempfile::tempdir().unwrap();
+    // Each 256x256 PNG decodes to 256 * 256 * 4 = 262_144 bytes (256 KiB).
+    let mut paths: Vec<Arc<Path>> = Vec::new();
+    for i in 0..4u8 {
+        let p = dir.path().join(format!("big-{i}.png"));
+        image::RgbaImage::from_pixel(256, 256, image::Rgba([i * 50, 120, 200, 255]))
+            .save(&p)
+            .unwrap();
+        paths.push(Arc::from(p));
+    }
+
+    struct BudgetView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for BudgetView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    // Item cap is generous (16), but byte budget is 512 KiB (fits at most 2 of the 4 images).
+    let budget = 2 * 256 * 256 * 4;
+    let (view, vcx) = cx.add_window_view(|_, cx| BudgetView {
+        cache: LruImageCache::with_budget(16, budget, cx),
+        paths: paths[..2].to_vec(),
+    });
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 2);
+        assert_eq!(cache.read(cx).total_bytes(), budget);
+    });
+
+    // Load 2 more 256 KiB images; byte budget must evict the older pair so total_bytes <= budget.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = paths[2..4].to_vec();
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    for _ in 0..2 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+    }
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert!(
+            cache.read(cx).total_bytes() <= budget,
+            "expected total_bytes ({}) <= budget ({})",
+            cache.read(cx).total_bytes(),
+            budget
+        );
+        assert_eq!(cache.read(cx).len(), 2);
+    });
+}
+
+#[gpui_kit::test]
+fn clear_bumps_generation_and_discards_inflight_decodes(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::{Entity, IntoElement, ParentElement as _, Render, Styled as _, div, img};
+
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("inflight.png");
+    image::RgbaImage::from_pixel(128, 128, image::Rgba([90, 180, 240, 255]))
+        .save(&p)
+        .unwrap();
+    let path: Arc<Path> = Arc::from(p);
+
+    struct ClearView {
+        cache: Entity<LruImageCache>,
+        show: Option<Arc<Path>>,
+    }
+    impl Render for ClearView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            if let Some(p) = &self.show {
+                root = root.child(img(p.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    let (view, vcx) = cx.add_window_view(|_, cx| ClearView {
+        cache: LruImageCache::with_budget(8, 2 * 1024 * 1024, cx),
+        show: Some(path),
+    });
+
+    // Draw once to kick off the async decode without parking background tasks yet.
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 1);
+        let gen_before = cache.read(cx).generation();
+        // Unmount image and clear cache while decode is still in flight.
+        view.update(cx, |v, cx| {
+            v.show = None;
+            cx.notify();
+        });
+        cache.update(cx, |c, cx| c.clear(Some(window), cx));
+        assert_eq!(cache.read(cx).generation(), gen_before.wrapping_add(1));
+        assert!(cache.read(cx).is_empty());
+        assert_eq!(cache.read(cx).total_bytes(), 0);
+    });
+
+    // Let background workers finish any in-flight decode; cache must remain empty.
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+        let cache = view.read(cx).cache.clone();
+        assert!(
+            cache.read(cx).is_empty(),
+            "stale in-flight decode must not repopulate cache after clear()"
+        );
+        assert_eq!(cache.read(cx).total_bytes(), 0);
     });
 }
 

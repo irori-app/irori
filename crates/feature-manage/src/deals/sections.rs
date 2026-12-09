@@ -331,7 +331,7 @@ impl DealsSection {
             .cover_horizontal
             .clone()
             .or_else(|| p.cover_vertical.clone())
-            .and_then(|url| art_img(&url, physical_width(width, window), false, cx));
+            .and_then(|url| art_img(&url, physical_width(width, window).min(480), false, cx));
         let (muted, muted_bg, hover_border, success) = {
             let theme = cx.theme();
             (
@@ -458,7 +458,7 @@ impl DealsSection {
             .cover_horizontal
             .clone()
             .or_else(|| p.cover_vertical.clone())
-            .and_then(|url| art_img(&url, physical_width(width, window), false, cx));
+            .and_then(|url| art_img(&url, physical_width(width, window).min(480), false, cx));
         let (muted, muted_bg, radius, border, group_box, hover_border, success) = {
             let theme = cx.theme();
             (

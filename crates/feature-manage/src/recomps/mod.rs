@@ -35,7 +35,7 @@ use gpui_kit::{
 };
 use irori_core::settings::RecompStorePrefs;
 use irori_recomp_api::{Catalog, CatalogEntry};
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -238,7 +238,7 @@ impl RecompsSection {
             search_input,
             origin_select,
             sort_select,
-            images: LruImageCache::new(36, cx),
+            images: LruImageCache::with_budget(36, STORES_IMAGE_BUDGET_BYTES, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             language: irori_ui::i18n::LanguageStamp::new(),

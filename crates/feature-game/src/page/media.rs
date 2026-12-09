@@ -243,7 +243,7 @@ impl GamePage {
         let Some(url) = shots.get(ix) else {
             return div().flex_1().into_any_element();
         };
-        let art = self.media_art(url, 1280, cx);
+        let art = self.media_art(url, 960, cx);
         let (rad, muted, border) = (cx.theme().radius, cx.theme().muted, cx.theme().border);
         let mut full = Button::new("media-stage-fullscreen").small().outline();
         full = full.icon(IconName::Maximize2);

@@ -27,7 +27,7 @@ use gpui_kit::{
     div, px, rems,
 };
 use irori_services::{NewsFeedSnapshot, NewsScope};
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::t;
 use irori_ui::rich_text::NewsVideoHost;
@@ -176,7 +176,11 @@ impl NewsSection {
             releases_width: Rc::new(Cell::new(px(0.))),
             gaming_scroll: UniformListScrollHandle::new(),
             releases_scroll: UniformListScrollHandle::new(),
-            images: LruImageCache::new(NEWS_IMAGE_CACHE_CAPACITY, cx),
+            images: LruImageCache::with_budget(
+                NEWS_IMAGE_CACHE_CAPACITY,
+                STORES_IMAGE_BUDGET_BYTES,
+                cx,
+            ),
             news_video,
             image_cache_capacity: NEWS_IMAGE_CACHE_CAPACITY,
             load_gen: 0,

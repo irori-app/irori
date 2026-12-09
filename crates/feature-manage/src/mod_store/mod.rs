@@ -38,7 +38,7 @@ use irori_services::{
     ModStoreSearchPage, ModsView, RemovedModUndo, StoreInstallOutcome, StoreModProviderKind,
     StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, run};
@@ -282,7 +282,7 @@ impl ModStoreSection {
             config_entry_inputs: HashMap::new(),
             config_entry_subs: Vec::new(),
             catalog_scroll: UniformListScrollHandle::new(),
-            images: LruImageCache::new(48, cx),
+            images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             workshop,
             _search_debounce: None,
             _events: events,

@@ -323,7 +323,7 @@ impl ModStoreSection {
         let art = item
             .icon_url
             .as_deref()
-            .and_then(|u| art_img(u, physical_width(banner_w, window), false, cx));
+            .and_then(|u| art_img(u, physical_width(banner_w, window).min(480), false, cx));
 
         let (bg, border, fg, muted, muted_bg, radius, primary) = {
             let theme = cx.theme();

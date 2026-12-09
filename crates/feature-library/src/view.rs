@@ -68,7 +68,7 @@ use crate::{
     SelectRight, SelectUp, ShowFocus, ShowGrid, ShowList, ToggleDrawer, ToggleHiddenGames,
     ToggleModeGroups, ToggleStatusGroups,
 };
-use irori_ui::art::LruImageCache;
+use irori_ui::art::{GRID_IMAGE_BUDGET_BYTES, LruImageCache};
 
 /// Width of a favourite tile in the top row, in rem.
 const FAVOURITE_REM: f32 = 8.0;
@@ -385,7 +385,7 @@ impl LibraryView {
             tabs_manager_open: false,
             tile_slider,
             scroll: VirtualListScrollHandle::new(),
-            images: LruImageCache::new(IMAGE_CACHE_CAPACITY, cx),
+            images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
             games: FilteredGames::default(),
             top: TopCache::default(),
             found_sources: None,

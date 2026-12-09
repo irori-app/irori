@@ -571,6 +571,7 @@ impl SettingsView {
         if let Some(storage) = &self.storage {
             storage.update(cx, |s, cx| s.clear_image_cache(window, cx));
         }
+        crate::frame_gen::drop_cached_logos(window, cx);
     }
 
     #[cfg(test)]

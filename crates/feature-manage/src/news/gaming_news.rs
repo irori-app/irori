@@ -621,7 +621,7 @@ impl NewsSection {
             .and_then(|c| c.image_url.as_deref())
             .or(article.image_url.as_deref());
         let banner = resolved_image
-            .and_then(|url| art_img(url, 960, false, cx))
+            .and_then(|url| art_img(url, 720, false, cx))
             .map(|img| {
                 img.w_full()
                     .max_h(rems(24.))

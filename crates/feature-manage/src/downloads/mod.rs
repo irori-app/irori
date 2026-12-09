@@ -40,7 +40,7 @@ use gpui_kit::{
 };
 use irori_core::util::unix_now;
 use irori_services::{AppUpdateStatus, SelfInstall, WebDownloadId, WebDownloadState};
-use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
@@ -168,7 +168,7 @@ impl DownloadsView {
             install_disks_loaded: false,
             install_disks: Vec::new(),
             viewport_width: Rc::new(Cell::new(px(0.))),
-            images: LruImageCache::new(48, cx),
+            images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             countdown_tick: None,
             _subscriptions: subscriptions,
         };
