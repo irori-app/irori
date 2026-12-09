@@ -146,3 +146,6 @@ Now:
   immediately, bursts/animations pace to the monitor refresh rate while reusing the
   active timer source (`TimeoutAction::ToInstant`), and hidden windows defer pending
   frames until mapped/visible again.
+- `X11Client` releases its `RefCell` borrow before dispatching XDP `WindowAppearance`
+  and `ButtonLayout` callbacks (`set_appearance` / `set_button_layout`) so GPUI
+  callbacks can call `schedule_frame()` re-entrantly without panicking.

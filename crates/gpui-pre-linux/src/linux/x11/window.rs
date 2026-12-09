@@ -1490,7 +1490,7 @@ impl X11WindowStatePtr {
         }
     }
 
-    pub fn set_appearance(&mut self, appearance: WindowAppearance) {
+    pub fn set_appearance(&self, appearance: WindowAppearance) {
         let mut state = self.state.borrow_mut();
         state.appearance = appearance;
         state.update_transparency();

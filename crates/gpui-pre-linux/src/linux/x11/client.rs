@@ -658,8 +658,15 @@ impl X11Client {
                     match event {
                         XDPEvent::WindowAppearance(appearance) => {
                             client.with_common(|common| common.appearance = appearance);
-                            for window in client.0.borrow_mut().windows.values_mut() {
-                                window.window.set_appearance(appearance);
+                            let windows: Vec<_> = client
+                                .0
+                                .borrow()
+                                .windows
+                                .values()
+                                .map(|window| window.window.clone())
+                                .collect();
+                            for window in windows {
+                                window.set_appearance(appearance);
                             }
                         }
                         XDPEvent::ButtonLayout(layout_str) => {
@@ -667,8 +674,15 @@ impl X11Client {
                                 .log_err()
                                 .unwrap_or_else(WindowButtonLayout::linux_default);
                             client.with_common(|common| common.button_layout = layout);
-                            for window in client.0.borrow_mut().windows.values_mut() {
-                                window.window.set_button_layout();
+                            let windows: Vec<_> = client
+                                .0
+                                .borrow()
+                                .windows
+                                .values()
+                                .map(|window| window.window.clone())
+                                .collect();
+                            for window in windows {
+                                window.set_button_layout();
                             }
                         }
                         XDPEvent::CursorTheme(_) | XDPEvent::CursorSize(_) => {
