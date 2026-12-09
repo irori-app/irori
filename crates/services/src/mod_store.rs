@@ -104,7 +104,7 @@ impl Backend {
             })
             .cloned()
             .collect();
-        games.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut games, |a, b| {
             b.is_installed
                 .cmp(&a.is_installed)
                 .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
@@ -484,13 +484,13 @@ impl Backend {
 
         match sort {
             ModSort::Popular | ModSort::Downloads => {
-                cards.sort_by_key(|c| std::cmp::Reverse(c.downloads));
+                irori_core::util::sort_by_key(&mut cards, |c| std::cmp::Reverse(c.downloads));
             }
             ModSort::Endorsements => {
-                cards.sort_by_key(|c| std::cmp::Reverse(c.likes));
+                irori_core::util::sort_by_key(&mut cards, |c| std::cmp::Reverse(c.likes));
             }
             ModSort::Updated => {
-                cards.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+                irori_core::util::sort_by(&mut cards, |a, b| b.updated_at.cmp(&a.updated_at));
             }
         }
 

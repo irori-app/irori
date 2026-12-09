@@ -102,7 +102,9 @@ pub fn compute(
             video: s.video,
         });
     }
-    shots.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| a.path.cmp(&b.path)));
+    irori_core::util::sort_by(&mut shots, |a, b| {
+        b.taken.cmp(&a.taken).then_with(|| a.path.cmp(&b.path))
+    });
     // Shots are newest first, so the first time a game is seen is its latest.
     let mut games: Vec<(GameId, usize)> = Vec::new();
     for s in &shots {
@@ -111,7 +113,7 @@ pub fn compute(
             None => games.push((s.id.clone(), 1)),
         }
     }
-    games.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    irori_core::util::sort_by_key(&mut games, |(_, n)| std::cmp::Reverse(*n));
     Album {
         period,
         shots,

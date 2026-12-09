@@ -383,7 +383,7 @@ pub(super) fn rank_groups(host: Host, mut groups: Vec<ScoredGroup>) -> Vec<Shown
         .into_iter()
         .map(|mut group| {
             // Stable sort keeps registration/library order between equal scores.
-            group.rows.sort_by_key(|(score, _)| Reverse(*score));
+            irori_core::util::sort_by_key(&mut group.rows, |(score, _)| Reverse(*score));
             let best = group.rows.first().map(|(s, _)| *s).unwrap_or(0);
             let group_score = best.saturating_add(group_boost(host, group.kind));
             let cap = group_cap(host, group.kind, sole_group);
@@ -401,7 +401,7 @@ pub(super) fn rank_groups(host: Host, mut groups: Vec<ScoredGroup>) -> Vec<Shown
         })
         .collect();
 
-    ranked.sort_by_key(|(score, tb, _)| (Reverse(*score), *tb));
+    irori_core::util::sort_by_key(&mut ranked, |(score, tb, _)| (Reverse(*score), *tb));
     ranked.into_iter().map(|(_, _, g)| g).collect()
 }
 

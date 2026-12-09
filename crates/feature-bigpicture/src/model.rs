@@ -220,7 +220,7 @@ pub fn build_rows_on(
                 };
                 let mut games: Vec<Arc<GameInfo>> =
                     pick(&|g| added(g).is_some_and(|d| !d.is_empty()));
-                games.sort_by(|a, b| {
+                irori_core::util::sort_by(&mut games, |a, b| {
                     added(b)
                         .cmp(&added(a))
                         .then_with(|| sort_key(a).cmp(&sort_key(b)))
@@ -246,7 +246,7 @@ pub fn build_rows_on(
                         .map_or(0, |p| p.total_minutes)
                 };
                 let mut games = pick(&|g| minutes(g) > 0);
-                games.sort_by(|a, b| {
+                irori_core::util::sort_by(&mut games, |a, b| {
                     minutes(b)
                         .cmp(&minutes(a))
                         .then_with(|| sort_key(a).cmp(&sort_key(b)))
@@ -262,7 +262,7 @@ pub fn build_rows_on(
                 let cutoff = today - chrono::Duration::days(FORGOTTEN_DAYS);
                 let mut games = pick(&|g| g.is_installed && last(g).is_none_or(|d| d < cutoff));
                 // Never played first, then the longest untouched.
-                games.sort_by(|a, b| {
+                irori_core::util::sort_by(&mut games, |a, b| {
                     last(a)
                         .cmp(&last(b))
                         .then_with(|| sort_key(a).cmp(&sort_key(b)))
@@ -281,7 +281,7 @@ pub fn build_rows_on(
                             Some(PlayStatus::Beaten | PlayStatus::Abandoned)
                         )
                 });
-                games.sort_by_key(|g| g.id().key());
+                irori_core::util::sort_by_key(&mut games, |g| g.id().key());
                 // The same game all day, another the next: a day's number
                 // spread over the list.
                 let day = u64::from(chrono::Datelike::num_days_from_ce(&today).unsigned_abs());
@@ -299,7 +299,7 @@ pub fn build_rows_on(
             }
             ShelfKind::Stores => {
                 let mut runners: Vec<Runner> = visible.iter().map(|g| g.id().runner).collect();
-                runners.sort_by_key(|r| store_name(*r));
+                irori_core::util::sort_by_key(&mut runners, |r| store_name(*r));
                 runners.dedup();
                 for runner in runners {
                     rows.push(Row {

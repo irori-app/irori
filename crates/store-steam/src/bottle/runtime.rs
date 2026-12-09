@@ -362,7 +362,7 @@ pub(crate) fn pick_mac_bottle_runtimes(found: &[DiscoveredWine]) -> Vec<WineInst
             Some((score, idx, &item.installation))
         })
         .collect();
-    ranked.sort_by_key(|(s, idx, _)| (*s, *idx));
+    irori_core::util::sort_by_key(&mut ranked, |(s, idx, _)| (*s, *idx));
 
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::with_capacity(ranked.len());

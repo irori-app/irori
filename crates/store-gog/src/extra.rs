@@ -114,7 +114,7 @@ pub fn age_ratings_from_v2(v: &Value) -> Vec<AgeRating> {
             AgeRating::new(system, &rating, descriptors, age)
         })
         .collect();
-    out.sort_by_key(|r| r.system);
+    irori_core::util::sort_by_key(&mut out, |r| r.system);
     out
 }
 

@@ -247,7 +247,7 @@ pub(crate) fn available_terms(library: &irori_services::LibrarySnapshot) -> Vec<
         .into_iter()
         .map(|(k, (name, count))| (k, name, count))
         .collect();
-    out.sort_by(|(ka, na, ca), (kb, nb, cb)| {
+    irori_core::util::sort_by(&mut out, |(ka, na, ca), (kb, nb, cb)| {
         cb.cmp(ca)
             .then_with(|| na.to_lowercase().cmp(&nb.to_lowercase()))
             .then_with(|| ka.cmp(kb))

@@ -83,7 +83,7 @@ impl Backend {
                 .into_iter()
                 .flatten()
                 .collect();
-            init_errors.sort_by_key(|(runner, _)| *runner);
+            irori_core::util::sort_by_key(&mut init_errors, |(runner, _)| *runner);
             if !init_errors.is_empty() {
                 *b.store_init_errors.lock() = init_errors;
             }

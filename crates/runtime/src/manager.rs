@@ -780,7 +780,7 @@ fn keep_cached(r: &Release) -> bool {
 /// first. Keeping `-latest` ahead of newer prereleases ensures update checks,
 /// default downloads, and UI lists treat the tracked stable channel as primary.
 fn sort_releases(releases: &mut [Release]) {
-    releases.sort_by(|a, b| {
+    irori_core::util::sort_by(releases, |a, b| {
         b.is_latest()
             .cmp(&a.is_latest())
             .then_with(|| b.date.cmp(&a.date))

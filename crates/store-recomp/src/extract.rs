@@ -362,7 +362,9 @@ pub fn detect_executable(
 pub fn list_executables(root: &Path, platform: InstallPlatform) -> Vec<PathBuf> {
     let mut found: Vec<(usize, u64, PathBuf)> = Vec::new();
     walk_executables(root, root, 0, platform, &mut found);
-    found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    irori_core::util::sort_by(&mut found, |a, b| {
+        a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2))
+    });
     found.into_iter().map(|(_, _, p)| p).collect()
 }
 

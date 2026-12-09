@@ -231,7 +231,7 @@ impl AccountsView {
             .filter(|c| classify_card(c) == AccountSection::Connected)
             .map(|c| c.runner)
             .collect();
-        connected.sort_by_key(|&r| store_priority_rank(priority, r));
+        irori_core::util::sort_by_key(&mut connected, |&r| store_priority_rank(priority, r));
         connected
     }
 

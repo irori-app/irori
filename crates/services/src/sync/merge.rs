@@ -966,7 +966,9 @@ fn union_sessions(local: &[Session], remotes: &[&Shared]) -> (Vec<Session>, usiz
             }
         }
     }
-    all.sort_by_key(|s| (parse_millis(&s.started).unwrap_or(0), s.game.clone()));
+    irori_core::util::sort_by_key(&mut all, |s| {
+        (parse_millis(&s.started).unwrap_or(0), s.game.clone())
+    });
     (all, added)
 }
 

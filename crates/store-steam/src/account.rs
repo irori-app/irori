@@ -538,7 +538,7 @@ fn merge(owned: Vec<OwnedGame>, shared: Vec<SharedApp>, steamid: u64) -> Vec<Lib
                 has_workshop: false,
             }),
     );
-    games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
     games
 }
 

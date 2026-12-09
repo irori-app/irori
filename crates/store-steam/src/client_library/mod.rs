@@ -347,7 +347,7 @@ pub(crate) fn parse_answer(value: serde_json::Value) -> Result<ClientRead, Clien
             }
         })
         .collect();
-    games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+    irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
     Ok(ClientRead {
         games,
         hidden_known: answer.hidden_known,

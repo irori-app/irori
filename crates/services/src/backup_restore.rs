@@ -20,7 +20,7 @@ use crate::backup_paths::Remap;
 /// automatic ones; within each, the most specific first.
 pub(crate) fn all_remaps(backup: &Backup, user: &[Remap]) -> Vec<Remap> {
     let mut user = user.to_vec();
-    user.sort_by_key(|r| std::cmp::Reverse(r.from.len()));
+    irori_core::util::sort_by_key(&mut user, |r| std::cmp::Reverse(r.from.len()));
     user.extend(backup.automatic_remaps());
     user
 }

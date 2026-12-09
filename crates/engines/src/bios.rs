@@ -472,7 +472,7 @@ fn detect_bios_folders_from(
             });
         }
     }
-    found.sort_by_key(|b| std::cmp::Reverse(b.systems.len()));
+    irori_core::util::sort_by_key(&mut found, |b| std::cmp::Reverse(b.systems.len()));
     found
 }
 

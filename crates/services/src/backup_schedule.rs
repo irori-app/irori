@@ -203,7 +203,9 @@ pub fn list(folder: &Path) -> Vec<BackupEntry> {
             ))
         })
         .collect();
-    out.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.path.cmp(&a.1.path)));
+    irori_core::util::sort_by(&mut out, |a, b| {
+        b.0.cmp(&a.0).then_with(|| b.1.path.cmp(&a.1.path))
+    });
     out.truncate(MAX_LISTED);
     out.into_iter().map(|(_, e)| e).collect()
 }
@@ -223,8 +225,8 @@ fn prune(folder: &Path, keep: usize) -> Result<usize> {
         }
     }
     // Names start with the time they were made.
-    scheduled.sort_by(|a, b| b.cmp(a));
-    before.sort_by(|a, b| b.cmp(a));
+    irori_core::util::sort_by(&mut scheduled, |a, b| b.cmp(a));
+    irori_core::util::sort_by(&mut before, |a, b| b.cmp(a));
     let mut removed = 0;
     let old = scheduled
         .iter()

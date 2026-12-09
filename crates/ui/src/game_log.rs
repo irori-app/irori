@@ -625,7 +625,7 @@ pub fn module_counts(lines: &[ParsedLine]) -> Vec<(SharedString, usize)> {
         *counts.entry(l.module.clone()).or_insert(0) += 1;
     }
     let mut list: Vec<_> = counts.into_iter().collect();
-    list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    irori_core::util::sort_by(&mut list, |a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     list
 }
 

@@ -406,7 +406,7 @@ impl LibraryFilter {
         }
 
         if query.is_some() {
-            out.sort_by(|a, b| {
+            irori_core::util::sort_by(&mut out, |a, b| {
                 b.0.cmp(&a.0)
                     .then_with(|| a.1.sort_title.cmp(&b.1.sort_title))
             });
@@ -522,9 +522,9 @@ fn known_first<K: Ord>(
         .map(|g| (key(&g), g))
         .partition(|(k, _)| k.is_some());
     if ascending {
-        known.sort_by(|a, b| a.0.cmp(&b.0));
+        irori_core::util::sort_by(&mut known, |a, b| a.0.cmp(&b.0));
     } else {
-        known.sort_by(|a, b| b.0.cmp(&a.0));
+        irori_core::util::sort_by(&mut known, |a, b| b.0.cmp(&a.0));
     }
     known.into_iter().chain(unknown).map(|(_, g)| g).collect()
 }
@@ -746,7 +746,7 @@ impl Backend {
         let mut grouped = crate::copies::group(games, &user, ui.group_copies, &store_priority);
         // Edits of a favourite, status or rating reach every copy.
         self.userdata.set_copy_groups(&grouped.groups);
-        grouped.entries.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut grouped.entries, |a, b| {
             a.sort_title
                 .cmp(&b.sort_title)
                 .then(a.runner().cmp(&b.runner()))

@@ -229,7 +229,7 @@ impl Target {
                     let is_dir = entry.file_type().await?.is_dir();
                     out.push(RemoteEntry { name, is_dir });
                 }
-                out.sort_by(|a, b| a.name.cmp(&b.name));
+                irori_core::util::sort_by(&mut out, |a, b| a.name.cmp(&b.name));
                 Ok(out)
             }
             Target::WebDav { url, login } => {
@@ -406,7 +406,7 @@ fn entries_of(xml: &str, dir: &str) -> Vec<RemoteEntry> {
         })
         .filter(|e| !(e.name.is_empty() || e.is_dir && Some(&e.name) == own.as_ref()))
         .collect();
-    out.sort_by(|a, b| a.name.cmp(&b.name));
+    irori_core::util::sort_by(&mut out, |a, b| a.name.cmp(&b.name));
     out.dedup();
     out
 }

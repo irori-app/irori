@@ -199,7 +199,7 @@ fn merge_titles(records: &[&Title], stats: &HashMap<String, TitleStat>) -> Vec<A
     families
         .into_iter()
         .map(|(_, mut list)| {
-            list.sort_by_key(|t| std::cmp::Reverse(played(t)));
+            irori_core::util::sort_by_key(&mut list, |t| std::cmp::Reverse(played(t)));
             let mut game = AccountTitle::from_title(list[0]);
             for older in &list[1..] {
                 let o = AccountTitle::from_title(older);

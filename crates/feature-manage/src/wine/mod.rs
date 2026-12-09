@@ -539,7 +539,7 @@ impl WineManagerView {
                 .into_iter()
                 .filter(|r| r.installed() && available.contains(r.kind.as_str()))
                 .collect();
-            managed.sort_by(|a, b| {
+            irori_core::util::sort_by(&mut managed, |a, b| {
                 b.is_latest()
                     .cmp(&a.is_latest())
                     .then_with(|| {

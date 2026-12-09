@@ -523,7 +523,7 @@ impl SteamStore {
             }
         }
         let mut games: Vec<LibraryGame> = by_app.into_values().collect();
-        games.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+        irori_core::util::sort_by(&mut games, |a, b| a.app_id.cmp(&b.app_id));
         games
     }
 
@@ -642,7 +642,7 @@ impl SteamStore {
                     Arc::new(game)
                 }),
         );
-        games.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut games, |a, b| a.app_name.cmp(&b.app_name));
         let missing_art = games
             .iter()
             .map(|g| g.app_name.clone())

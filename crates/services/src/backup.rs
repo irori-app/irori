@@ -644,7 +644,7 @@ fn merge_sessions(current: Vec<Session>, backup: &[Session]) -> Vec<Session> {
             all.push(s.clone());
         }
     }
-    all.sort_by(|a, b| a.started.cmp(&b.started));
+    irori_core::util::sort_by(&mut all, |a, b| a.started.cmp(&b.started));
     all
 }
 

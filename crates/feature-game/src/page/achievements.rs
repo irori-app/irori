@@ -36,7 +36,7 @@ use gpui_kit::{
     rems, size,
 };
 use irori_core::achievement_sets::{SetProgress, sets};
-use irori_core::util::{parse_rfc3339, unix_now};
+use irori_core::util::{parse_rfc3339, sort_by, sort_by_key, unix_now};
 use irori_core::{Achievement, AchievementGroup};
 use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
@@ -171,7 +171,7 @@ pub fn arrange(list: &[Achievement], filter: AchievementFilter) -> Vec<usize> {
         })
         .map(|(ix, _)| ix)
         .collect();
-    out.sort_by(|&a, &b| {
+    sort_by(&mut out, |&a, &b| {
         let (a, b) = (&list[a], &list[b]);
         match (a.is_unlocked(), b.is_unlocked()) {
             (true, true) => unlock_ts(b).cmp(&unlock_ts(a)),
@@ -212,7 +212,7 @@ pub fn arrange_view(
             out.sort_by(|&a, &b| rarity(&list[a], rarest).total_cmp(&rarity(&list[b], rarest)));
         }
         AchievementSort::Points => {
-            out.sort_by_key(|&ix| std::cmp::Reverse(list[ix].points));
+            sort_by_key(&mut out, |&ix| std::cmp::Reverse(list[ix].points));
         }
     }
     out

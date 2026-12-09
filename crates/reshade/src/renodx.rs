@@ -415,7 +415,7 @@ impl Catalog {
         if mods.is_empty() {
             bail!("RenoDX's catalog offers no mods");
         }
-        mods.sort_by_cached_key(|m| (fold(&m.label()), m.id.clone()));
+        irori_core::util::sort_by_cached_key(&mut mods, |m| (fold(&m.label()), m.id.clone()));
         Ok(Self { mods })
     }
 
@@ -436,7 +436,7 @@ impl Catalog {
                         .is_some_and(|exe| m.exes.iter().any(|e| e.eq_ignore_ascii_case(exe)))
             })
             .collect();
-        found.sort_by_key(|m| m.status.as_deref() != Some("stable"));
+        irori_core::util::sort_by_key(&mut found, |m| m.status.as_deref() != Some("stable"));
         found
     }
 
@@ -460,7 +460,7 @@ impl Catalog {
             .iter()
             .filter(|m| mod_matches_engine(m, engine))
             .collect();
-        generic.sort_by_key(|m| m.status.as_deref() != Some("stable"));
+        irori_core::util::sort_by_key(&mut generic, |m| m.status.as_deref() != Some("stable"));
         if generic.is_empty() {
             (Vec::new(), None)
         } else {

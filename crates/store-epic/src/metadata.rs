@@ -44,7 +44,7 @@ pub(crate) fn age_ratings(gatings: &[AgeGating]) -> Vec<AgeRating> {
             AgeRating::new(system, rating, descriptors, g.age_control)
         })
         .collect();
-    out.sort_by_key(|r| r.system);
+    irori_core::util::sort_by_key(&mut out, |r| r.system);
     out.dedup_by_key(|r| r.system);
     out
 }

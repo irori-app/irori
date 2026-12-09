@@ -235,7 +235,7 @@ pub fn finalize(found: Vec<DiscoveredWine>) -> Vec<DiscoveredWine> {
         })
         .filter(|w| seen.insert(locations::canonical(Path::new(&w.installation.bin))))
         .collect();
-    out.sort_by(compare);
+    irori_core::util::sort_by(&mut out, compare);
     out
 }
 

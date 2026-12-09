@@ -265,7 +265,7 @@ pub fn map_install_info(
             branch: b.branch.clone().filter(|s| !s.is_empty()),
         })
         .collect();
-    builds.sort_by(|a, b| b.date.cmp(&a.date));
+    irori_core::util::sort_by(&mut builds, |a, b| b.date.cmp(&a.date));
     InstallInfo {
         app_name: app_name.to_string(),
         title: title.to_string(),

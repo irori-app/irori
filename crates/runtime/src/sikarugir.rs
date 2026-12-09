@@ -99,7 +99,7 @@ pub(crate) fn releases_from_release(release: GhRelease, engine_list: Option<&str
             u8::from(!v.starts_with("WS12WineSikarugir")),
         )
     };
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         key(&a.version)
             .cmp(&key(&b.version))
             .then_with(|| discovery::version_cmp(&b.version, &a.version))

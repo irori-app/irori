@@ -454,7 +454,7 @@ fn shorten_home(path: &Path, home: Option<&Path>) -> String {
 /// Sort prefixes with recently played games first, then installed-game
 /// prefixes, then launcher/default/former prefixes, then standalone folders.
 fn sort_prefixes(list: &mut [PrefixEntry], recent: &[String]) {
-    list.sort_by_cached_key(|entry| {
+    irori_core::util::sort_by_cached_key(list, |entry| {
         let recent_rank = entry
             .games
             .iter()

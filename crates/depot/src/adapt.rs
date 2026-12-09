@@ -262,7 +262,7 @@ impl Hosts {
             (benched, s.and_then(|s| s.rate).unwrap_or(f64::INFINITY))
         };
         let mut order: Vec<usize> = (0..urls.len()).collect();
-        order.sort_by(|&a, &b| {
+        irori_core::util::sort_by(&mut order, |&a, &b| {
             let ((ba, ra), (bb, rb)) = (key(a), key(b));
             ba.cmp(&bb).then(rb.total_cmp(&ra))
         });

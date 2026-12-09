@@ -693,7 +693,9 @@ pub fn parse_files(v: &Value) -> Vec<ModFile> {
         })
         .unwrap_or_default();
     // Current files first, newest first.
-    files.sort_by_key(|f| (!f.is_current(), std::cmp::Reverse(f.uploaded)));
+    irori_core::util::sort_by_key(&mut files, |f| {
+        (!f.is_current(), std::cmp::Reverse(f.uploaded))
+    });
     files
 }
 

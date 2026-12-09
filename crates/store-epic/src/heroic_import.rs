@@ -156,7 +156,7 @@ pub(crate) fn import_legendary_dir(src: &Path, layout: &Layout) -> Result<Import
     }
     if out.records > 0 {
         let mut list: Vec<GameRecord> = records.into_values().collect();
-        list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         state::write_library(layout, &list)?;
     }
 

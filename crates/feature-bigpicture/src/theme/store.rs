@@ -141,7 +141,7 @@ pub fn load(dir: &Path) -> Vec<UserTheme> {
             }
         })
         .collect();
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         a.theme
             .name
             .to_lowercase()

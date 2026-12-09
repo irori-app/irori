@@ -250,7 +250,7 @@ fn needs(rows: &[Requirement]) -> (Option<String>, Vec<Need>) {
             }
         }
     }
-    out.sort_by_key(|(k, _, _)| *k as u8);
+    irori_core::util::sort_by_key(&mut out, |(k, _, _)| *k as u8);
     (system, out)
 }
 

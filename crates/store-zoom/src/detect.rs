@@ -24,7 +24,7 @@ fn walk(root: &Path, max_depth: usize, out: &mut Vec<PathBuf>) {
             return;
         };
         let mut entries: Vec<_> = rd.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
         for e in entries {
             let Ok(ty) = e.file_type() else { continue };
             if ty.is_dir() {

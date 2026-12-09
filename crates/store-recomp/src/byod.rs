@@ -192,7 +192,7 @@ pub fn find_rom_candidates_with_extras(
             &mut out,
         );
     }
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         b.exact_match
             .cmp(&a.exact_match)
             .then_with(|| a.label.cmp(&b.label))

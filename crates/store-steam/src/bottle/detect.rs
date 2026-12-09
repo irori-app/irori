@@ -180,7 +180,7 @@ pub fn detect_bottles_in(roots: &BottleScanRoots) -> Vec<DetectedBottle> {
         }
     }
 
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         kind_order(a.kind).cmp(&kind_order(b.kind)).then_with(|| {
             a.name
                 .to_ascii_lowercase()
@@ -237,6 +237,6 @@ fn sorted_subdirs(dir: &Path) -> Vec<(String, PathBuf)> {
         .filter(|e| e.path().is_dir())
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
         .collect();
-    dirs.sort_by(|a, b| a.0.cmp(&b.0));
+    irori_core::util::sort_by(&mut dirs, |a, b| a.0.cmp(&b.0));
     dirs
 }

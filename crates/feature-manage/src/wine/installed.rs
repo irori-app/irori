@@ -156,7 +156,7 @@ pub(crate) fn group(
         }
     }
     for (_, list) in &mut groups {
-        list.sort_by(|a, b| natural_desc(&a.name, &b.name));
+        irori_core::util::sort_by(list, |a, b| natural_desc(&a.name, &b.name));
     }
     groups.retain(|(_, list)| !list.is_empty());
     groups

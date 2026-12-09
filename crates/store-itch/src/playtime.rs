@@ -444,7 +444,7 @@ impl ItchStore {
         let mut installed = Vec::new();
         let mut uninstalled = Vec::new();
         let mut keys: Vec<_> = state.keys.iter().collect();
-        keys.sort_by_key(|(a, _)| *a);
+        irori_core::util::sort_by_key(&mut keys, |(a, _)| *a);
         for (app, key) in keys {
             let game_id = key.game.as_ref().map_or(key.game_id, |g| g.id);
             if game_id == 0 {

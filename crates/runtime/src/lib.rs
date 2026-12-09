@@ -1802,7 +1802,9 @@ pub fn prefixes_in(root: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.is_dir() && is_prefix(p))
         .collect();
-    found.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    irori_core::util::sort_by_key(&mut found, |p| {
+        p.file_name().map(|n| n.to_string_lossy().to_lowercase())
+    });
     found
 }
 

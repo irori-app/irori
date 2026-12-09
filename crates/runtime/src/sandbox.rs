@@ -344,7 +344,7 @@ pub fn bwrap_args(bwrap: &str, host: &HostLayout, plan: &SandboxPlan) -> Vec<Str
         mounts.push(Mount::same("--bind", dir));
     }
     // A shallower mount first, so a deeper one isn't hidden under it.
-    mounts.sort_by_key(|m| m.dest.components().count());
+    irori_core::util::sort_by_key(&mut mounts, |m| m.dest.components().count());
     let mut seen = std::collections::HashSet::new();
     mounts.retain(|m| seen.insert(m.dest.clone()));
     for m in mounts {
@@ -446,7 +446,7 @@ fn read_root(root: &Path) -> Vec<RootEntry> {
             }
         })
         .collect();
-    out.sort_by(|a, b| root_name(a).cmp(root_name(b)));
+    irori_core::util::sort_by(&mut out, |a, b| root_name(a).cmp(root_name(b)));
     out
 }
 

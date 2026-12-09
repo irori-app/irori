@@ -1403,7 +1403,7 @@ fn collect_files(root: &Path) -> Result<Vec<(PathBuf, PathBuf)>> {
             }
         }
     }
-    out.sort_by(|a, b| a.0.cmp(&b.0));
+    irori_core::util::sort_by(&mut out, |a, b| a.0.cmp(&b.0));
     Ok(out)
 }
 

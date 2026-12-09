@@ -113,7 +113,7 @@ pub async fn users(steam: &Path) -> Result<Vec<SteamUser>> {
             userdata.display()
         );
     }
-    out.sort_by(|a, b| a.id.cmp(&b.id));
+    irori_core::util::sort_by(&mut out, |a, b| a.id.cmp(&b.id));
     Ok(out)
 }
 

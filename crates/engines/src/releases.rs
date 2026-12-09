@@ -232,7 +232,9 @@ async fn fetch_checked(
         }
         _ => unreachable!("only managed sources have assets"),
     };
-    releases.sort_by(|a, b| compare_versions(&b.version, &a.version));
+    irori_core::util::sort_by(&mut releases, |a, b| {
+        compare_versions(&b.version, &a.version)
+    });
     releases.dedup_by(|a, b| a.version == b.version);
     releases.truncate(KEEP);
     if releases.is_empty() {

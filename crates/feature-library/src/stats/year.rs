@@ -44,7 +44,7 @@ pub fn timed(sessions: Vec<Session>, local: impl Fn(&str) -> Option<NaiveDateTim
             })
         })
         .collect();
-    list.sort_by_key(|t| t.start);
+    irori_core::util::sort_by_key(&mut list, |t| t.start);
     list
 }
 
@@ -337,7 +337,7 @@ pub fn compute(
             days: days.len() as u32,
         })
         .collect();
-    games.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut games, |a, b| {
         b.seconds
             .cmp(&a.seconds)
             .then_with(|| a.id.key().cmp(&b.id.key()))
@@ -377,7 +377,9 @@ pub fn compute(
             }
         }
     }
-    comebacks.sort_by(|a, b| b.rested.cmp(&a.rested).then(a.back.cmp(&b.back)));
+    irori_core::util::sort_by(&mut comebacks, |a, b| {
+        b.rested.cmp(&a.rested).then(a.back.cmp(&b.back))
+    });
     comebacks.truncate(MAX_COMEBACKS);
 
     // New: the first session ever is this year, and the playtime record
@@ -406,12 +408,18 @@ pub fn compute(
         .filter_map(|(key, r)| Some((game_id(key)?, rfc3339_day(&r.since)?)))
         .filter(|(_, day)| day.year() == year)
         .collect();
-    beaten.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.key().cmp(&b.0.key())));
+    irori_core::util::sort_by(&mut beaten, |a, b| {
+        a.1.cmp(&b.1).then_with(|| a.0.key().cmp(&b.0.key()))
+    });
 
     let mut stores: Vec<(Runner, u64)> = stores.into_iter().collect();
-    stores.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.id().cmp(b.0.id())));
+    irori_core::util::sort_by(&mut stores, |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.id().cmp(b.0.id()))
+    });
     let mut systems: Vec<(String, u64)> = systems.into_iter().collect();
-    systems.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    irori_core::util::sort_by(&mut systems, |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
 
     YearReview {
         year,

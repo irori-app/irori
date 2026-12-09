@@ -706,13 +706,13 @@ impl Render for BiosDialog {
                 other_systems.push(sys);
             }
         }
-        installed_systems.sort_by_key(|sys| {
+        irori_core::util::sort_by_key(&mut installed_systems, |sys| {
             let needs_bios = self.bios.get(&sys.id).is_some_and(|b| {
                 matches!(b.state, SystemState::Missing | SystemState::Unrecognized)
             });
             (!needs_bios, showcase_rank(&sys.id))
         });
-        other_systems.sort_by_key(|sys| {
+        irori_core::util::sort_by_key(&mut other_systems, |sys| {
             let has_own = per_system
                 .get(&sys.id)
                 .is_some_and(|s| !s.trim().is_empty());

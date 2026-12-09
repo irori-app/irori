@@ -165,7 +165,7 @@ pub fn suggestions(entries: &[UmuEntry], query: &str, limit: usize) -> Vec<UmuEn
             words.iter().all(|w| title.contains(w.as_str()))
         })
         .collect();
-    found.sort_by_key(|e| {
+    irori_core::util::sort_by_key(&mut found, |e| {
         (
             fold(&e.title) != whole,
             e.title.len(),

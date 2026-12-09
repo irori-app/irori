@@ -320,7 +320,7 @@ pub(super) fn titles_in_prefix(
         .filter(|(_, theirs)| theirs == prefix)
         .map(|(title, _)| title)
         .collect();
-    titles.sort_by_key(|t| t.to_lowercase());
+    irori_core::util::sort_by_key(&mut titles, |t| t.to_lowercase());
     titles.dedup();
     titles
 }

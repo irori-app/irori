@@ -261,7 +261,7 @@ impl GogStore {
                 missing_tool,
             });
         }
-        found.sort_by(|a, b| a.path.cmp(&b.path));
+        irori_core::util::sort_by(&mut found, |a, b| a.path.cmp(&b.path));
         Ok(found)
     }
 

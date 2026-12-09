@@ -320,7 +320,7 @@ fn uninstalled_gog_games(library: &irori_services::LibrarySnapshot) -> Vec<(Stri
         .filter(|g| g.runner() == Runner::Gog && !g.is_installed)
         .map(|g| (g.app_name.clone(), g.title.clone()))
         .collect();
-    games.sort_by_key(|g| g.1.to_lowercase());
+    irori_core::util::sort_by_key(&mut games, |g| g.1.to_lowercase());
     games
 }
 

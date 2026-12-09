@@ -691,7 +691,7 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
         findings.push(f);
     }
 
-    findings.sort_by_key(|f| (!f.confirmed, f.hint));
+    irori_core::util::sort_by_key(&mut findings, |f| (!f.confirmed, f.hint));
 
     let mut fixes: Vec<OfferedFix> = Vec::new();
     for fix in findings.iter().flat_map(|f| &f.fixes) {
@@ -717,7 +717,7 @@ pub fn diagnose(facts: &Facts, tried: &HashSet<String>) -> Diagnosis {
             });
         }
     }
-    fixes.sort_by_key(|o| o.tried);
+    irori_core::util::sort_by_key(&mut fixes, |o| o.tried);
     Diagnosis {
         exit_code: facts.exit_code,
         output_offset: facts.output_offset,

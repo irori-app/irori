@@ -191,7 +191,7 @@ impl UserData {
                 .filter_map(|(k, r)| Some((k, r.last_played.as_deref()?)))
                 .collect();
             // RFC 3339 timestamps in one offset sort chronologically as text.
-            played.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+            irori_core::util::sort_by(&mut played, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
             played.into_iter().map(|(k, _)| k.clone()).collect()
         } else {
             self.recent.clone()
@@ -391,7 +391,7 @@ impl UserData {
                     .map(|(id, c)| (CategoryRef::Smart(id.clone()), c.name.clone())),
             )
             .collect();
-        all.sort_by_cached_key(|(r, name)| {
+        irori_core::util::sort_by_cached_key(&mut all, |(r, name)| {
             (
                 !self.category_look(r).pinned,
                 name.to_lowercase(),

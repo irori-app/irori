@@ -283,7 +283,7 @@ pub(crate) async fn download_text_bounded(
 }
 
 fn dedup_and_sort(mut articles: Vec<FeedArticle>) -> Vec<FeedArticle> {
-    articles.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut articles, |a, b| {
         b.published_at
             .cmp(&a.published_at)
             .then_with(|| a.title.cmp(&b.title))

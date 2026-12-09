@@ -64,7 +64,7 @@ pub(crate) fn from_people(people: Vec<Person>) -> Vec<XboxFriend> {
             favorite: p.favorite,
         })
         .collect();
-    list.sort_by(order);
+    irori_core::util::sort_by(&mut list, order);
     list
 }
 

@@ -48,7 +48,7 @@ fn find_story_in_dir(root: &Path) -> Option<PathBuf> {
             continue;
         };
         let mut entries: Vec<_> = read.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
         for entry in entries {
             visited += 1;
             if visited > MAX_SCAN_ENTRIES {
@@ -71,7 +71,9 @@ fn find_story_in_dir(root: &Path) -> Option<PathBuf> {
         }
     }
 
-    candidates.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    irori_core::util::sort_by(&mut candidates, |a, b| {
+        a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2))
+    });
     candidates.into_iter().next().map(|(_, _, path)| path)
 }
 

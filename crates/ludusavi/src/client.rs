@@ -790,7 +790,7 @@ pub fn parse_find(json: &str) -> Result<Vec<TitleMatch>> {
         })
         .collect();
     // Exact matches (no score) first, then by score.
-    matches.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut matches, |a, b| {
         let key = |m: &TitleMatch| m.score.unwrap_or(f64::INFINITY);
         key(b)
             .total_cmp(&key(a))

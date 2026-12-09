@@ -240,7 +240,7 @@ fn new_nonempty_subdirs(dir: &Path, existing: &HashSet<PathBuf>) -> Vec<PathBuf>
 }
 
 fn sort_by_title(dirs: &mut [PathBuf], wanted: &str) {
-    dirs.sort_by(|a, b| {
+    irori_core::util::sort_by(dirs, |a, b| {
         title_similarity(wanted, &folder_name(b))
             .cmp(&title_similarity(wanted, &folder_name(a)))
             .then_with(|| a.cmp(b))

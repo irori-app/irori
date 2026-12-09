@@ -107,7 +107,7 @@ fn stamp_of(installation: &Installation, game: &GameFile) -> Result<Stamp> {
             }
         }
     }
-    modules.sort_by(|a, b| a.0.cmp(&b.0));
+    irori_core::util::sort_by(&mut modules, |a, b| a.0.cmp(&b.0));
     Ok(Stamp {
         engine: FileStamp::of(&installation.program)?,
         program: FileStamp::of(&game.path)?,

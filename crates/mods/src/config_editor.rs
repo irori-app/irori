@@ -181,7 +181,7 @@ pub fn list_config_files(lib: &ModLibrary, game_dir: Option<&Path>) -> Vec<Confi
             }
         }
     }
-    out.sort_by(|a, b| a.label.cmp(&b.label));
+    irori_core::util::sort_by(&mut out, |a, b| a.label.cmp(&b.label));
     out
 }
 

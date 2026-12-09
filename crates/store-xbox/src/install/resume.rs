@@ -356,7 +356,7 @@ impl Journal {
             .iter()
             .map(|(name, f)| (name, f.offset, f.length, f.keep_encrypted, &f.data_hashs))
             .collect();
-        layout.sort_by(|a, b| a.0.cmp(b.0));
+        irori_core::util::sort_by(&mut layout, |a, b| a.0.cmp(b.0));
         let mut digest = irori_msixvc::streaming::ResumeDigest::default();
         {
             let mut writer = std::io::BufWriter::with_capacity(64 * 1024, &mut digest);

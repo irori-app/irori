@@ -267,7 +267,7 @@ fn scope_games(
     }
 
     // Prioritize installed games, then recent playtime, then title order.
-    picked.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut picked, |a, b| {
         b.is_installed
             .cmp(&a.is_installed)
             .then_with(|| {
@@ -676,7 +676,7 @@ fn assemble_entries(targets: &[ResolvedTarget]) -> Vec<GameNewsEntry> {
             });
         }
     }
-    entries.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut entries, |a, b| {
         b.item
             .date
             .cmp(&a.item.date)

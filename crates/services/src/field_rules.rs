@@ -225,7 +225,7 @@ pub fn values(games: &[Arc<GameInfo>], field: Field) -> Vec<FieldValue> {
             FieldValue { value, games }
         })
         .collect();
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         b.games
             .cmp(&a.games)
             .then_with(|| a.value.to_lowercase().cmp(&b.value.to_lowercase()))

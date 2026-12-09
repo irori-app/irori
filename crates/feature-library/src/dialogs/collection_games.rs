@@ -169,8 +169,8 @@ pub(crate) fn build_unified_rows(
         }
     }
 
-    active.sort_by_cached_key(row_sort_key);
-    excluded.sort_by_cached_key(row_sort_key);
+    irori_core::util::sort_by_cached_key(&mut active, row_sort_key);
+    irori_core::util::sort_by_cached_key(&mut excluded, row_sort_key);
 
     let active_count = active.len();
     let mut rows = active;
@@ -199,7 +199,7 @@ pub(crate) fn build_search_rows(
         .map(std::sync::Arc::as_ref)
         .filter(|g| g.title.to_lowercase().contains(query_lower))
         .collect();
-    matches.sort_by_cached_key(|g| {
+    irori_core::util::sort_by_cached_key(&mut matches, |g| {
         let lower = g.title.to_lowercase();
         (!lower.starts_with(query_lower), lower)
     });

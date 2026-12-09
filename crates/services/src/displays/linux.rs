@@ -120,7 +120,7 @@ pub(super) fn connectors(drm: &Path) -> Vec<Display> {
             ))
         })
         .collect();
-    found.sort_by(|a, b| a.0.cmp(&b.0));
+    irori_core::util::sort_by(&mut found, |a, b| a.0.cmp(&b.0));
     found.into_iter().map(|(_, d)| d).collect()
 }
 

@@ -81,7 +81,7 @@ pub fn automatic_remaps(origin: &BackupOrigin, here: &BackupOrigin) -> Vec<Remap
     .map(|(from, to)| Remap::new(from.as_str(), to.as_str()))
     .collect();
     // Longest first, so a folder inside another is matched before it.
-    out.sort_by_key(|r| std::cmp::Reverse(r.from.len()));
+    irori_core::util::sort_by_key(&mut out, |r| std::cmp::Reverse(r.from.len()));
     out
 }
 

@@ -226,7 +226,7 @@ pub fn available_mods(install_path: &Path) -> Vec<String> {
         .filter(|e| e.path().join("info.json").is_file())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    mods.sort_by_key(|m| m.to_lowercase());
+    irori_core::util::sort_by_key(&mut mods, |m| m.to_lowercase());
     mods
 }
 

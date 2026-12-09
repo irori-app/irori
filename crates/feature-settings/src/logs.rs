@@ -752,7 +752,7 @@ fn scan_sources(
                 Some((mtime, p))
             })
             .collect();
-        files.sort_by_key(|b| std::cmp::Reverse(b.0));
+        irori_core::util::sort_by_key(&mut files, |b| std::cmp::Reverse(b.0));
         for (ix, (_, path)) in files.into_iter().take(MAX_RECENT_GAME_LOGS).enumerate() {
             let (id, title, is_install) = if let Some((id, title, is_install)) = game_map.get(&path)
             {

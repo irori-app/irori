@@ -102,6 +102,6 @@ pub fn find(mods: &[(&str, &[String])], game_has: impl Fn(&str) -> bool) -> Conf
             out.by_mod.entry(id.to_string()).or_default().hidden = true;
         }
     }
-    out.files.sort_by(|a, b| a.path.cmp(&b.path));
+    irori_core::util::sort_by(&mut out.files, |a, b| a.path.cmp(&b.path));
     out
 }

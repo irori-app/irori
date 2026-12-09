@@ -288,7 +288,7 @@ pub fn link_dlcs(entries: &mut [MappedRelease]) {
     }
     for e in entries.iter_mut() {
         if e.info.dlcs.len() > 1 {
-            e.info.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(&mut e.info.dlcs, |a, b| a.app_name.cmp(&b.app_name));
         }
     }
 }
@@ -312,7 +312,7 @@ fn keep_failed(
         tracing::warn!("keeping the last known GOG metadata of {id}");
         let kept = if old.dlcs.len() > 1 && !old.dlcs.is_sorted_by_key(|d| d.app_name.as_str()) {
             let mut canonical = (**old).clone();
-            canonical.dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(&mut canonical.dlcs, |a, b| a.app_name.cmp(&b.app_name));
             Arc::new(canonical)
         } else {
             old.clone()
@@ -333,7 +333,7 @@ fn keep_failed(
         {
             let dlcs = &mut Arc::make_mut(new_base).dlcs;
             dlcs.push(dlc.clone());
-            dlcs.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(dlcs, |a, b| a.app_name.cmp(&b.app_name));
         }
     }
 }
@@ -668,7 +668,7 @@ impl GogStore {
 
     async fn save_catalogue(&self, catalogue: &HashMap<String, Arc<GameInfo>>) -> Result<()> {
         let mut list: Vec<Arc<GameInfo>> = catalogue.values().cloned().collect();
-        list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         let path = self.paths.library_cache();
         irori_core::task::spawn_blocking(move || json_store::write(&path, &list))
             .await
@@ -722,7 +722,7 @@ pub(crate) fn catalogue_digest(catalogue: &HashMap<String, Arc<GameInfo>>) -> Op
     }
 
     let mut list: Vec<&GameInfo> = catalogue.values().map(Arc::as_ref).collect();
-    list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+    irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
     let mut writer = HashWriter(Sha256::new());
     serde_json::to_writer(&mut writer, &list).ok()?;
     Some(writer.0.finalize().into())

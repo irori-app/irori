@@ -117,7 +117,9 @@ pub(crate) fn detect_portable_executable(games_dir: &Path, title: &str) -> Porta
         })
         .collect();
 
-    scored.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+    irori_core::util::sort_by(&mut scored, |a, b| {
+        b.3.cmp(&a.3).then_with(|| a.0.cmp(&b.0))
+    });
 
     let primary_count = scored.iter().filter(|(_, is_tool, _, _)| !*is_tool).count();
     if primary_count == 1 {

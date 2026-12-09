@@ -307,7 +307,7 @@ impl ModStoreSection {
         mod_counts: &HashMap<GameId, usize>,
     ) -> Vec<GameChoice> {
         let mut sorted: Vec<&Arc<GameInfo>> = games.iter().collect();
-        sorted.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut sorted, |a, b| {
             let ca = mod_counts.get(&a.id()).copied().unwrap_or(0);
             let cb = mod_counts.get(&b.id()).copied().unwrap_or(0);
             cb.cmp(&ca)

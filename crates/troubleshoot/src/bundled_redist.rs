@@ -208,7 +208,7 @@ pub fn scan(
         });
     }
 
-    out.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut out, |a, b| {
         a.already_installed
             .cmp(&b.already_installed)
             .then(a.match_kind.cmp(&b.match_kind))
@@ -282,7 +282,7 @@ fn walk_for_redists(
         return;
     };
     let mut entries: Vec<_> = rd.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
+    irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
     for entry in entries {
         if *visited >= MAX_WALK_ENTRIES {
             break;

@@ -178,7 +178,7 @@ pub fn compute(
             })
             .collect()
     };
-    games.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut games, |a, b| {
         b.seconds
             .cmp(&a.seconds)
             .then_with(|| a.id.key().cmp(&b.id.key()))
@@ -244,7 +244,9 @@ fn chart(history: &History, period: Period, games: &[PeriodGame], today: NaiveDa
         ranked.extend(seconds);
         let order: HashMap<&GameId, usize> =
             games.iter().enumerate().map(|(i, g)| (&g.id, i)).collect();
-        ranked.sort_by_key(|(id, s)| (std::cmp::Reverse(*s), order.get(id).copied()));
+        irori_core::util::sort_by_key(&mut ranked, |(id, s)| {
+            (std::cmp::Reverse(*s), order.get(id).copied())
+        });
     }
     let mut series: Vec<Option<GameId>> = ranked
         .iter()
@@ -302,7 +304,7 @@ fn parallel(
     let order: HashMap<&GameId, usize> =
         games.iter().enumerate().map(|(i, g)| (&g.id, i)).collect();
     let mut list: Vec<GameId> = best.into_iter().cloned().collect();
-    list.sort_by_key(|id| order.get(id).copied().unwrap_or(usize::MAX));
+    irori_core::util::sort_by_key(&mut list, |id| order.get(id).copied().unwrap_or(usize::MAX));
     Some(Parallel {
         count: list.len(),
         games: list,

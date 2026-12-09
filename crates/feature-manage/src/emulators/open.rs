@@ -57,7 +57,7 @@ pub(crate) fn openable_of(statuses: &[EngineStatus]) -> Vec<OpenableEngine> {
             name: s.manifest.name.clone().into(),
         })
         .collect();
-    list.sort_by_key(|e| e.name.to_lowercase());
+    irori_core::util::sort_by_key(&mut list, |e| e.name.to_lowercase());
     list
 }
 

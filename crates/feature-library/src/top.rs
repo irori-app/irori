@@ -68,7 +68,7 @@ pub fn top_games(
                 .filter(visible)
                 .collect();
             let order = recency_ranks(user);
-            games.sort_by(|a, b| {
+            irori_core::util::sort_by(&mut games, |a, b| {
                 let rank = |g: &Arc<GameInfo>| order.get(&g.id().key()).copied();
                 match (rank(a), rank(b)) {
                     (Some(x), Some(y)) => x.cmp(&y),
@@ -91,7 +91,7 @@ fn played_by_recency(user: &UserData) -> Vec<String> {
         .filter_map(|(k, r)| Some((k, r.last_played.as_deref()?)))
         .collect();
     // RFC 3339 timestamps in one offset sort chronologically as text.
-    played.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    irori_core::util::sort_by(&mut played, |a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     played.into_iter().map(|(k, _)| k.clone()).collect()
 }
 

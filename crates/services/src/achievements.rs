@@ -85,7 +85,9 @@ impl GameAchievements {
             hardcore: a.hardcore_unlocked_at.is_some(),
         };
         let mut unlocked: Vec<&Achievement> = list.iter().filter(|a| a.is_unlocked()).collect();
-        unlocked.sort_by_key(|a| std::cmp::Reverse(a.unlock_time().and_then(parse_rfc3339)));
+        irori_core::util::sort_by_key(&mut unlocked, |a| {
+            std::cmp::Reverse(a.unlock_time().and_then(parse_rfc3339))
+        });
         let rarest = unlocked
             .iter()
             .filter(|a| a.rarity > 0.0)
@@ -207,7 +209,9 @@ impl AchievementIndex {
                 t.rarest = Some((key.clone(), r.clone()));
             }
         }
-        all_recent.sort_by_key(|(_, u)| std::cmp::Reverse(parse_rfc3339(&u.at)));
+        irori_core::util::sort_by_key(&mut all_recent, |(_, u)| {
+            std::cmp::Reverse(parse_rfc3339(&u.at))
+        });
         all_recent.truncate(recent);
         t.recent = all_recent;
         t
@@ -597,7 +601,9 @@ impl Backend {
 /// `fresh` in the order they were unlocked (undated ones last).
 fn oldest_first<'a>(fresh: &[&'a Achievement]) -> Vec<&'a Achievement> {
     let mut out = fresh.to_vec();
-    out.sort_by_key(|a| a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MAX));
+    irori_core::util::sort_by_key(&mut out, |a| {
+        a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MAX)
+    });
     out
 }
 

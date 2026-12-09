@@ -194,7 +194,7 @@ fn live_games(cx: &App) -> Vec<(GameId, StatusKind)> {
         .filter(|s| !b.concealed(&s.id))
         .map(|s| (s.id.clone(), s.kind))
         .collect();
-    live.sort_by_key(|(id, _)| id.key());
+    irori_core::util::sort_by_key(&mut live, |(id, _)| id.key());
     live
 }
 

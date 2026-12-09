@@ -228,7 +228,7 @@ pub(crate) fn import_into(heroic: &Path, dst: &GogPaths) -> Result<()> {
             .map(|g| (g.app_name.clone(), g))
             .collect();
         let mut list: Vec<GameInfo> = map.into_values().collect();
-        list.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+        irori_core::util::sort_by(&mut list, |a, b| a.app_name.cmp(&b.app_name));
         json_store::write(&dst.library_cache(), &list)?;
     }
     tracing::info!("imported GOG data from Heroic ({installs} installed games)");

@@ -167,7 +167,7 @@ pub fn group(
             out.entries.push(games[copies[0]].clone());
             continue;
         }
-        copies.sort_by_key(|&i| {
+        irori_core::util::sort_by_key(&mut copies, |&i| {
             (
                 !games[i].is_installed,
                 !chosen(i),

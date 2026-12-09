@@ -40,7 +40,7 @@ pub(crate) fn store_priority_rank(priority: &[Runner], runner: Runner) -> usize 
 
 /// Sort connected store cards to match the user's effective store priority.
 pub(crate) fn sort_connected_by_priority(cards: &mut [StoreCard], priority: &[Runner]) {
-    cards.sort_by_key(|c| store_priority_rank(priority, c.runner));
+    irori_core::util::sort_by_key(cards, |c| store_priority_rank(priority, c.runner));
 }
 
 /// Build the full store priority order after dropping `from` onto `to` inside

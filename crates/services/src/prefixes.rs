@@ -115,10 +115,10 @@ fn entries(sources: Sources, exists: impl Fn(&Path) -> bool) -> Vec<PrefixEntry>
     }
     let mut list: Vec<PrefixEntry> = by_path.into_values().collect();
     for e in &mut list {
-        e.games.sort_by_key(|(_, t)| t.to_lowercase());
-        e.former.sort_by_key(|t| t.to_lowercase());
+        irori_core::util::sort_by_key(&mut e.games, |(_, t)| t.to_lowercase());
+        irori_core::util::sort_by_key(&mut e.former, |t| t.to_lowercase());
     }
-    list.sort_by_key(|e| e.name().to_lowercase());
+    irori_core::util::sort_by_key(&mut list, |e| e.name().to_lowercase());
     list
 }
 

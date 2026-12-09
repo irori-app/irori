@@ -56,7 +56,7 @@ impl History {
                 })
             })
             .collect();
-        list.sort_by_key(|p| (p.day, p.hour));
+        irori_core::util::sort_by_key(&mut list, |p| (p.day, p.hour));
         let mut first_session = HashMap::new();
         let mut day_seconds: BTreeMap<NaiveDate, u64> = BTreeMap::new();
         for p in &list {

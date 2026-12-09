@@ -118,7 +118,9 @@ pub(crate) fn find_with(
         .iter()
         .filter(|m| m.program.exists())
         .collect();
-    managed.sort_by(|a, b| crate::releases::compare_versions(&b.version, &a.version));
+    irori_core::util::sort_by(&mut managed, |a, b| {
+        crate::releases::compare_versions(&b.version, &a.version)
+    });
     for m in managed {
         out.push(Installation {
             version: Some(m.version.clone()),
@@ -232,7 +234,7 @@ pub fn locate_program(dir: &Path, names: &[String]) -> Option<PathBuf> {
     }
     fn walk(dir: &Path, pattern: &str, depth: usize) -> Option<PathBuf> {
         let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
         for e in &entries {
             let name = e.file_name();
             if matches(pattern, &name.to_string_lossy()) {

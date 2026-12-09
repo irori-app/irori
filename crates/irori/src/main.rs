@@ -19,6 +19,7 @@ mod export;
 mod external_launch;
 mod headless;
 mod helpers;
+mod icons;
 mod import;
 mod instance;
 mod launcher_sync;
@@ -181,7 +182,7 @@ fn main() -> Result<()> {
         })?;
     }
 
-    let application = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    let application = gpui_kit::application().with_assets(icons::IroriAssets);
     let url_tx = tx.clone();
     application.on_open_urls(move |urls| {
         let _ = url_tx.unbounded_send(ShellCommand::Args(urls));

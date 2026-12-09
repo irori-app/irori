@@ -270,7 +270,7 @@ impl Backend {
                 (!has_direct_steam, !game.is_installed, fallback_title, game)
             })
             .collect();
-        keyed.sort_by(|a, b| {
+        irori_core::util::sort_by(&mut keyed, |a, b| {
             let ta = a.2.as_deref().unwrap_or(a.3.sort_title.as_str());
             let tb = b.2.as_deref().unwrap_or(b.3.sort_title.as_str());
             a.0.cmp(&b.0)

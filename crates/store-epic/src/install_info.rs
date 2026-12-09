@@ -96,7 +96,7 @@ pub(crate) fn owned_dlcs<'a>(
             owned: true,
         })
         .collect();
-    out.sort_by_key(|d| d.title.to_lowercase());
+    irori_core::util::sort_by_key(&mut out, |d| d.title.to_lowercase());
     out
 }
 

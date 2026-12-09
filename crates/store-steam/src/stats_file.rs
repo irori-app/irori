@@ -140,7 +140,7 @@ pub(crate) fn schema_achievements(
     };
     let mut out = Vec::new();
     let mut ids: Vec<(&String, &Kv)> = stats.iter().collect();
-    ids.sort_by_key(|(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
+    irori_core::util::sort_by_key(&mut ids, |(k, _)| k.parse::<u64>().unwrap_or(u64::MAX));
     for (stat_id, stat) in ids {
         let kind = stat.get("type");
         let is_bits =
@@ -152,7 +152,7 @@ pub(crate) fn schema_achievements(
             continue;
         };
         let mut bits: Vec<(&String, &Kv)> = bits.iter().collect();
-        bits.sort_by_key(|(k, _)| k.parse::<u32>().unwrap_or(u32::MAX));
+        irori_core::util::sort_by_key(&mut bits, |(k, _)| k.parse::<u32>().unwrap_or(u32::MAX));
         for (bit_key, bit) in bits {
             let bit_no = bit
                 .get("bit")

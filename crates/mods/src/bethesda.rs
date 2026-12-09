@@ -254,7 +254,7 @@ pub fn mod_plugins(mods: &[Vec<String>], data: &str) -> Vec<String> {
                 2
             }
         };
-        plugins.sort_by_key(|n| (rank(n), n.to_ascii_lowercase()));
+        irori_core::util::sort_by_key(&mut plugins, |n| (rank(n), n.to_ascii_lowercase()));
         for name in plugins {
             // A later mod providing the same plugin wins its place.
             out.retain(|p| !p.eq_ignore_ascii_case(name));

@@ -713,7 +713,7 @@ pub async fn free_games(region: &DealsRegion) -> (Vec<FreeGame>, Vec<&'static st
             failed.push("GamerPower");
         }
     }
-    combined.sort_by_key(|g| g.upcoming);
+    irori_core::util::sort_by_key(&mut combined, |g| g.upcoming);
     let mut seen = HashSet::new();
     combined.retain(|g| {
         let key = (g.store, irori_core::sort_key(&g.title));

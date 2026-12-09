@@ -378,7 +378,7 @@ pub fn route(
             .flat_map(|r| r.extensions.iter().map(move |e| (r, e)))
             .collect();
         // `.mm.dll` before `.dll`.
-        by_ending.sort_by_key(|(_, e)| std::cmp::Reverse(e.len()));
+        irori_core::util::sort_by_key(&mut by_ending, |(_, e)| std::cmp::Reverse(e.len()));
         if let Some((rule, _)) = by_ending.iter().find(|(_, e)| lower.ends_with(e.as_str())) {
             return Some(place(rule, rel));
         }

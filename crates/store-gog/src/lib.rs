@@ -236,7 +236,7 @@ impl GogStore {
         let file = {
             let st = self.state.read();
             let mut installed: Vec<InstalledRecord> = st.installed.values().cloned().collect();
-            installed.sort_by(|a, b| a.app_name.cmp(&b.app_name));
+            irori_core::util::sort_by(&mut installed, |a, b| a.app_name.cmp(&b.app_name));
             InstalledFile { installed }
         };
         save_json(self.paths.installed_file(), file).await?;

@@ -166,7 +166,7 @@ pub fn compute(
     today: NaiveDate,
 ) -> Discoveries {
     let mut findings = findings(history, overview, user, today);
-    findings.sort_by(|a, b| b.score.total_cmp(&a.score));
+    irori_core::util::sort_by(&mut findings, |a, b| b.score.total_cmp(&a.score));
     let (reached, next) = milestones(history, user, &is_game, today);
     Discoveries {
         findings,
@@ -443,7 +443,7 @@ pub fn milestones(
             });
         }
     }
-    reached.sort_by_key(|m| std::cmp::Reverse(m.day));
+    irori_core::util::sort_by_key(&mut reached, |m| std::cmp::Reverse(m.day));
     (reached, next)
 }
 
@@ -465,7 +465,9 @@ pub fn memories(
         }
     }
     let mut games: Vec<(GameId, u64)> = games.into_iter().collect();
-    games.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.key().cmp(&b.0.key())));
+    irori_core::util::sort_by(&mut games, |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.key().cmp(&b.0.key()))
+    });
     let notes: Vec<(GameId, NaiveDate, String)> = irori_services::journal::all(&user.journal)
         .into_iter()
         .filter(|(_, day, _)| (from..=to).contains(day))
@@ -499,7 +501,7 @@ pub fn arranged<'a>(
         .iter()
         .filter(|f| !hidden.iter().any(|h| h == f.finding.kind()))
         .collect();
-    list.sort_by(|a, b| match (rank(a), rank(b)) {
+    irori_core::util::sort_by(&mut list, |a, b| match (rank(a), rank(b)) {
         (Some(x), Some(y)) => x.cmp(&y),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,

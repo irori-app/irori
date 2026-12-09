@@ -200,12 +200,12 @@ pub(super) fn discover_candidates(
         }
     }
 
-    exes.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut exes, |a, b| {
         b.recommended
             .cmp(&a.recommended)
             .then_with(|| b.size_bytes.cmp(&a.size_bytes))
     });
-    dlls.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
+    irori_core::util::sort_by_key(&mut dlls, |b| std::cmp::Reverse(b.size_bytes));
 
     let mut out = Vec::new();
     for item in exes.into_iter().take(20) {

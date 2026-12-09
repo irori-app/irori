@@ -289,7 +289,7 @@ pub fn related_games(
                     }
                 }
             }
-            shared_tags.sort_by(|a, b| b.0.total_cmp(&a.0));
+            irori_core::util::sort_by(&mut shared_tags, |a, b| b.0.total_cmp(&a.0));
             let tag_weight: f32 = shared_tags.iter().take(4).map(|(w, _)| *w).sum();
             let strong_tags = shared_tags.len() >= 2 && tag_weight >= 1.2;
 
@@ -379,7 +379,7 @@ pub fn related_games(
         .collect();
 
     // Sort strongest first, breaking ties by personal relevance instead of A..Z.
-    candidates.sort_by(|a, b| {
+    irori_core::util::sort_by(&mut candidates, |a, b| {
         b.score
             .cmp(&a.score)
             .then_with(|| b.specific_hits.cmp(&a.specific_hits))

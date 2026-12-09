@@ -503,7 +503,7 @@ fn common_windows_dir(dirs: &[String]) -> Option<String> {
             groups.push((key, vec![dir]));
         }
     }
-    groups.sort_by_key(|(_, list)| std::cmp::Reverse(list.len()));
+    irori_core::util::sort_by_key(&mut groups, |(_, list)| std::cmp::Reverse(list.len()));
     for (_, group) in groups {
         if let Some(dir) = common_windows_dir_single_group(&group) {
             return Some(dir);

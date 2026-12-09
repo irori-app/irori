@@ -1057,7 +1057,7 @@ impl Store for EmulationStore {
             // Prefer files inside the system's own BIOS folder when both a
             // per-system folder and the shared folder contain matching files.
             if let Some(pref) = &preferred_root {
-                index.files.sort_by_key(|f| !f.path.starts_with(pref));
+                irori_core::util::sort_by_key(&mut index.files, |f| !f.path.starts_with(pref));
             }
             let system = systems::get(&sys_id).context("unknown system")?;
             BiosMissing::check(system, &index)?;
