@@ -588,7 +588,7 @@ impl Backend {
             if fomod::install(&root, &items, &built)? == 0 {
                 bail!("the choices install no files");
             }
-            let prefix = layout::data_dir(&game_dir).unwrap_or_default();
+            let prefix = fomod_target_prefix(&built, &game_dir);
             layout::import(&built, &tree, &game_dir, |rel| {
                 Some(layout::prefixed(&prefix, rel))
             })?;
@@ -1527,6 +1527,13 @@ fn add_proxy_overrides(dlls: &[String], env: &mut std::collections::BTreeMap<Str
     let add: Vec<(&str, &str)> = dlls.iter().map(|d| (d.as_str(), "n,b")).collect();
     let value = irori_runtime::env::add_dll_overrides(env.get(&key).map(String::as_str), &add);
     env.insert(key, value);
+}
+
+/// Prefix applied to files built by a FOMOD installer: Bethesda FOMODs always
+/// target `Data`, while other games fall back to [`layout::target_prefix`] so
+/// loose `.psarc` or Unreal packages still land in their mod folder.
+fn fomod_target_prefix(built: &Path, game_dir: &Path) -> String {
+    layout::data_dir(game_dir).unwrap_or_else(|| layout::target_prefix(built, game_dir))
 }
 
 /// Every enabled mod's files, lower-cased.

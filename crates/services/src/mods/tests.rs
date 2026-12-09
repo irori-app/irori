@@ -99,3 +99,32 @@ fn nxm_registration_avoids_nix_store_paths_and_quotes_windows_commands() {
         r#""C:\Program Files\Irori\irori.exe" "%1""#
     );
 }
+
+#[test]
+fn fomod_target_prefix_falls_back_to_layout_rules_for_non_bethesda_games() {
+    let tmp = tempfile::tempdir().unwrap();
+    let touch = |root: &Path, rel: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    };
+
+    let bethesda = tmp.path().join("skyrim");
+    touch(&bethesda, "Data/Skyrim.esm");
+    let bethesda_built = tmp.path().join("skyrim_built");
+    touch(&bethesda_built, "custom/file.ini");
+    assert_eq!(fomod_target_prefix(&bethesda_built, &bethesda), "Data");
+
+    let tsushima = tmp.path().join("tsushima");
+    touch(&tsushima, "cache_pc/psarc/base.psarc");
+    let loose_built = tmp.path().join("tsushima_loose");
+    touch(&loose_built, "gapack_bitmaps_z_Colorful_maps.psarc");
+    assert_eq!(
+        fomod_target_prefix(&loose_built, &tsushima),
+        "cache_pc/psarc"
+    );
+
+    let mirrored_built = tmp.path().join("tsushima_mirrored");
+    touch(&mirrored_built, "cache_pc/psarc/mod.psarc");
+    assert_eq!(fomod_target_prefix(&mirrored_built, &tsushima), "");
+}

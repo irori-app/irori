@@ -3,9 +3,9 @@
 //! Archives wrap their files in all sorts of ways: a folder named after the
 //! mod, a version folder, the game's own folders, or loose files meant for
 //! the game's data folder (Bethesda games load mods from `Data`, Unreal
-//! Engine games load `.pak` mods from `<Project>/Content/Paks/~mods`). The
-//! rules here turn what an archive holds into paths relative to the game
-//! folder.
+//! Engine games load `.pak` mods from `<Project>/Content/Paks/~mods`, and
+//! Ghost of Tsushima loads `.psarc` mods from `cache_pc/psarc`). The rules
+//! here turn what an archive holds into paths relative to the game folder.
 
 use std::path::{Path, PathBuf};
 
@@ -179,6 +179,52 @@ fn unreal_prefix(top: &[(String, bool)], game_dir: &Path) -> Option<String> {
     }
 }
 
+/// Files PlayStation PC ports such as Ghost of Tsushima load as archives.
+fn is_psarc(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".psarc")
+}
+
+/// Sidecar documentation files that archives often ship next to loose
+/// packages without changing where the packages belong.
+fn is_doc_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "readme" | "license" | "changelog" | "credits"
+    ) || [".txt", ".md", ".rtf", ".pdf"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// The game's `.psarc` archive folder when it uses `cache_pc/psarc` (Ghost
+/// of Tsushima). Returned as the game folder spells both segments.
+pub fn psarc_dir(game_dir: &Path) -> Option<String> {
+    let (cache, _) = entries(game_dir)
+        .into_iter()
+        .find(|(n, dir)| *dir && n.eq_ignore_ascii_case("cache_pc"))?;
+    let (psarc, _) = entries(&game_dir.join(&cache))
+        .into_iter()
+        .find(|(n, dir)| *dir && n.eq_ignore_ascii_case("psarc"))?;
+    Some(format!("{cache}/{psarc}"))
+}
+
+/// Where loose `.psarc` mods go when the game keeps its archives under
+/// `cache_pc/psarc`: every top-level entry must be a `.psarc` file or a
+/// sidecar readme/doc file, with at least one `.psarc` file.
+fn psarc_prefix(top: &[(String, bool)], game_dir: &Path) -> Option<String> {
+    let dir = psarc_dir(game_dir)?;
+    let has_psarc = top.iter().any(|(n, is_dir)| !is_dir && is_psarc(n));
+    if has_psarc
+        && top
+            .iter()
+            .all(|(n, is_dir)| !is_dir && (is_psarc(n) || is_doc_file(n)))
+    {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
 /// The one folder of the game holding every folder `top` starts with, when
 /// the game folder itself holds none of them: a mod made for a game whose
 /// files sit one level down (`<Game>/Mods`, `bin/plugins`).
@@ -209,11 +255,15 @@ fn marker_prefix(top: &[(String, bool)], game_dir: &Path) -> Option<String> {
 /// Where the files in `content` go, relative to the game folder: `""` when
 /// they already mirror the game folder, the game's data folder for
 /// Bethesda mods made of plugins and data folders, the project's package
-/// folders for Unreal Engine mods, or the one folder of the game that holds
-/// every folder the mod starts with.
+/// folders for Unreal Engine mods, `cache_pc/psarc` for loose `.psarc`
+/// mods, or the one folder of the game that holds every folder the mod
+/// starts with.
 pub fn target_prefix(content: &Path, game_dir: &Path) -> String {
     let top = entries(content);
     if let Some(prefix) = unreal_prefix(&top, game_dir) {
+        return prefix;
+    }
+    if let Some(prefix) = psarc_prefix(&top, game_dir) {
         return prefix;
     }
     let Some(data) = data_dir(game_dir) else {
@@ -351,5 +401,72 @@ mod tests {
         touch(&game, "Other/Mods/readme.txt");
         assert_eq!(p("c", &["Mods/Cool/mod.lua", "notes.txt"]), "");
         assert!(unreal_project(&game).is_none());
+    }
+
+    #[test]
+    fn psarc_mods_go_to_cache_pc_psarc() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("tsushima");
+        touch(&game, "GhostOfTsushima.exe");
+        touch(&game, "cache_pc/psarc/base.psarc");
+        assert_eq!(psarc_dir(&game).as_deref(), Some("cache_pc/psarc"));
+        let p = |name: &str, files: &[&str]| place(tmp.path(), &game, name, files);
+
+        // Loose .psarc at archive root (issue #621).
+        assert_eq!(
+            p("loose", &["gapack_bitmaps_z_Colorful_maps_Water_Fog.psarc"]),
+            "cache_pc/psarc"
+        );
+        // Wrapped in a mod folder, with multiple archives and sidecar docs.
+        assert_eq!(
+            p(
+                "wrapped",
+                &[
+                    "Colorful Maps/a.psarc",
+                    "Colorful Maps/b.psarc",
+                    "Colorful Maps/README.txt",
+                    "Colorful Maps/changelog.md",
+                    "Colorful Maps/LICENSE",
+                ]
+            ),
+            "cache_pc/psarc"
+        );
+        // Already mirrored from the game root (bare or wrapped).
+        assert_eq!(p("mirrored", &["cache_pc/psarc/mod.psarc"]), "");
+        assert_eq!(
+            p("wrapped_mirrored", &["Wrapper/cache_pc/psarc/mod.psarc"]),
+            ""
+        );
+        // Partial `psarc/` wrapper: unwrapped by content_root when alone, or
+        // placed under `cache_pc` by marker_prefix when paired with a readme.
+        assert_eq!(p("psarc_dir_only", &["psarc/mod.psarc"]), "cache_pc/psarc");
+        assert_eq!(
+            p("psarc_dir_with_doc", &["psarc/mod.psarc", "readme.txt"]),
+            "cache_pc"
+        );
+        // Non-.psarc or mixed root files stay at the game root.
+        assert_eq!(p("dll_only", &["dinput8.dll"]), "");
+        assert_eq!(p("mixed", &["mod.psarc", "dinput8.dll"]), "");
+
+        // Games without cache_pc/psarc leave loose .psarc files at the root.
+        let plain = tmp.path().join("plain");
+        touch(&plain, "Game.exe");
+        assert!(psarc_dir(&plain).is_none());
+        assert_eq!(place(tmp.path(), &plain, "plain_psarc", &["a.psarc"]), "");
+
+        // Preserves the game folder's casing and imports to the aligned path.
+        let cased = tmp.path().join("cased");
+        touch(&cased, "Cache_PC/PSARC/base.psarc");
+        let unpacked = tmp.path().join("cased_mod");
+        touch(&unpacked, "MOD.PSARC");
+        touch(&unpacked, "ReadMe.MD");
+        let root = content_root(&unpacked, &cased);
+        let prefix = target_prefix(&root, &cased);
+        assert_eq!(prefix, "Cache_PC/PSARC");
+        let tree = tmp.path().join("cased_tree");
+        let moved = import(&root, &tree, &cased, |rel| Some(prefixed(&prefix, rel))).unwrap();
+        assert_eq!(moved, 2);
+        assert!(tree.join("Cache_PC/PSARC/MOD.PSARC").is_file());
+        assert!(tree.join("Cache_PC/PSARC/ReadMe.MD").is_file());
     }
 }
