@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(target_os = "linux")]
 use futures::channel::mpsc::UnboundedSender;
 use irori_core::fs_watch::notify::event::ModifyKind;
 use irori_core::fs_watch::{Event, EventKind, RecursiveMode, WatchGuard, WatchHub};
 use parking_lot::Mutex;
 
+#[cfg(target_os = "linux")]
 use super::{Message, SharedConfig, reader};
 
 /// Linux `input-event-codes.h` button bit range for joysticks (`BTN_JOYSTICK`..=`BTN_DEAD`).
@@ -23,7 +25,9 @@ const BTN_JOYSTICK_END: usize = 0x12f;
 const BTN_GAMEPAD_START: usize = 0x130;
 const BTN_GAMEPAD_END: usize = 0x13e;
 
+#[cfg(target_os = "linux")]
 const INPUT_DIR: &str = "/dev/input";
+#[cfg(target_os = "linux")]
 const SYS_INPUT_DIR: &str = "/sys/class/input";
 
 /// Keeps the `/dev/input` watch registered until a controller connects or the
