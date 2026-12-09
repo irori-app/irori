@@ -192,6 +192,12 @@ const TRAY_RECLAIM_DELAY: Duration = Duration::from_millis(150);
 /// worker in the pool is busy, avoiding deadlocks and busy-waiting.
 const WORKER_RENDEZVOUS_TIMEOUT: Duration = Duration::from_millis(25);
 const MIN_WORKER_SWEEP: usize = 2;
+/// Matches `crates/gpui-pre-linux/src/linux/dispatcher.rs`'s `MAX_THREADS = 4`
+/// on Linux so the tray-hide rendezvous completes immediately without waiting
+/// for `WORKER_RENDEZVOUS_TIMEOUT`.
+#[cfg(target_os = "linux")]
+const MAX_WORKER_SWEEP: usize = 4;
+#[cfg(not(target_os = "linux"))]
 const MAX_WORKER_SWEEP: usize = 32;
 
 fn worker_sweep_count() -> usize {
@@ -520,5 +526,7 @@ mod tests {
     fn worker_sweep_count_is_bounded() {
         let count = worker_sweep_count();
         assert!((MIN_WORKER_SWEEP..=MAX_WORKER_SWEEP).contains(&count));
+        #[cfg(target_os = "linux")]
+        assert!(count <= 4);
     }
 }

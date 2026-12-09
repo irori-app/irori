@@ -411,7 +411,7 @@ impl Backend {
         let rt: &'static Runtime = Box::leak(Box::new(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(3)
-                .max_blocking_threads(16)
+                .max_blocking_threads(6)
                 .thread_name("irori-io")
                 .enable_all()
                 .build()?,
