@@ -30,6 +30,40 @@ fn reads_ps5_titles_from_param_json() {
 }
 
 #[test]
+fn folders_named_after_their_game_give_no_title_file_title() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps3 = get("ps3").unwrap();
+    assert_eq!(
+        ps3.named_folder_stem("Disgaea 3 (USA).PS3"),
+        Some("Disgaea 3 (USA)")
+    );
+    assert_eq!(ps3.named_folder_stem("Flower.ps3"), Some("Flower"));
+    for name in [
+        "BLUS30443",
+        "Flower (USA)",
+        "Bloodborne.ps4",
+        ".ps3",
+        " .ps3",
+    ] {
+        assert_eq!(ps3.named_folder_stem(name), None, "{name}");
+    }
+    assert_eq!(
+        get("ps4").unwrap().named_folder_stem("Bloodborne.ps4"),
+        Some("Bloodborne")
+    );
+    assert_eq!(get("ps5").unwrap().named_folder_stem("Astro.ps5"), None);
+
+    let game = dir.path().join("Disgaea 3 (USA).ps3");
+    std::fs::create_dir_all(game.join("PS3_GAME")).unwrap();
+    std::fs::write(
+        game.join("PS3_GAME/PARAM.SFO"),
+        sfo::build(&[("TITLE", "Disgaea3")]),
+    )
+    .unwrap();
+    assert!(folder_title(ps3, &game).is_none());
+}
+
+#[test]
 fn reads_ps3_and_ps4_titles_from_param_sfo() {
     let dir = tempfile::tempdir().unwrap();
     let ps3 = get("ps3").unwrap();

@@ -142,6 +142,12 @@ pub struct System {
     /// (`PS3_GAME`, `USRDIR`, `sce_sys`) and so never name the game.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layout_folders: Vec<String>,
+    /// For folder games: the extension of a game folder named after its game,
+    /// as ES-DE names them (`Disgaea 3 (USA).ps3`). Such a folder's name gives
+    /// the title, region and revision, in place of the [`System::folder_title`]
+    /// files, whose titles publishers often fill carelessly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_extension: Option<String>,
     /// Files count as this system's games only inside one of its folders
     /// (arcade `.zip` sets, Xbox `.iso` images), never by extension alone.
     #[serde(default)]
@@ -174,6 +180,15 @@ impl System {
         self.layout_folders
             .iter()
             .any(|f| f.eq_ignore_ascii_case(name))
+    }
+
+    /// The folder name `name` without the system's
+    /// [`System::folder_extension`], when it ends with it: the name of the
+    /// game the folder holds.
+    pub fn named_folder_stem<'a>(&self, name: &'a str) -> Option<&'a str> {
+        let ext = self.folder_extension.as_deref()?;
+        let (stem, found) = name.rsplit_once('.')?;
+        (found.eq_ignore_ascii_case(ext) && !stem.trim().is_empty()).then_some(stem)
     }
 
     /// Whether `path` may be a disc image this system recognises by its
@@ -501,8 +516,13 @@ const TITLE_FILE_MAX: u64 = 1 << 20;
 
 /// The title the game folder `folder` gives itself through the system's
 /// [`System::folder_title`] files, the first that names one. Files bigger
-/// than [`TITLE_FILE_MAX`] are skipped unread. Blocking.
+/// than [`TITLE_FILE_MAX`] are skipped unread. None for a folder named after
+/// its game ([`System::named_folder_stem`]): its name says more. Blocking.
 pub fn folder_title(system: &System, folder: &Path) -> Option<String> {
+    let name = folder.file_name()?.to_string_lossy();
+    if system.named_folder_stem(&name).is_some() {
+        return None;
+    }
     system.folder_title.iter().find_map(|rel| {
         let path = folder.join(rel);
         if std::fs::metadata(&path).ok()?.len() > TITLE_FILE_MAX {

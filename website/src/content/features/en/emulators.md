@@ -48,7 +48,7 @@ Drop individual BIOS files straight onto the dialog or a console card to import 
 
 Point Irori at watched ROM folders (including EmuDeck, RetroDECK and `Games/ROMs`), add a single console game through **+ Add game › Emulator** with 31-system search, or run **Scan folder** to discover both PC games and console ROMs with clickable cover previews.
 
-Irori identifies system, region and revision from filenames (excluding `.tar.*` archives while preserving `.iso.gz` PS2 discs), reads PS3 and PS4 titles from `PARAM.SFO` and PS5 titles from `param.json`, and surfaces everything in a contextual **Emulated** Library tab with inline console chips. Click **Get box art** for opt-in regional LaunchBox covers framed with ambient-backdrop `Contain` scaling so horizontal and square boxes are never cropped inside portrait tiles.
+Irori identifies system, region and revision from filenames (excluding `.tar.*` archives while preserving `.iso.gz` PS2 discs), names PS3 and PS4 games from ES-DE style folders (`Disgaea 3 (USA).ps3`) by the folder name, reads the titles of other PS3 and PS4 folders from `PARAM.SFO` and PS5 titles from `param.json`, and surfaces everything in a contextual **Emulated** Library tab with inline console chips. Click **Get box art** for opt-in regional LaunchBox covers framed with ambient-backdrop `Contain` scaling so horizontal and square boxes are never cropped inside portrait tiles.
 
 ## Classic DOOM IWADs and local eXo collections
 

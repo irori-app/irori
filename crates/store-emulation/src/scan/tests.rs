@@ -222,6 +222,73 @@ fn names_playstation_folder_games_from_param_sfo() {
 }
 
 #[test]
+fn names_es_de_playstation_folders_from_their_name() {
+    use irori_engines::sfo;
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    // ES-DE names each game folder after its game, with the system's
+    // extension; its PARAM.SFO title is often careless.
+    let disgaea = roms.join("PS3/Disgaea 3 - Absence of Justice (USA).ps3");
+    touch(&disgaea.join("PS3_GAME/USRDIR/EBOOT.BIN"), b"x");
+    touch(
+        &disgaea.join("PS3_GAME/PARAM.SFO"),
+        &sfo::build(&[("TITLE", "Disgaea3")]),
+    );
+    // No region in the name: the title is the whole name.
+    touch(&roms.join("PS3/Flower.PS3/USRDIR/EBOOT.BIN"), b"x");
+    touch(
+        &roms.join("PS3/Flower.PS3/PARAM.SFO"),
+        &sfo::build(&[("TITLE", "flOwer (TM)")]),
+    );
+    // A folder named by its title id keeps the PARAM.SFO title.
+    touch(&roms.join("PS3/BLUS30443/PS3_GAME/USRDIR/EBOOT.BIN"), b"x");
+    touch(
+        &roms.join("PS3/BLUS30443/PS3_GAME/PARAM.SFO"),
+        &sfo::build(&[("TITLE", "Demon's Souls")]),
+    );
+    touch(&roms.join("PS4/Bloodborne (Europe).ps4/eboot.bin"), b"x");
+    touch(
+        &roms.join("PS4/Bloodborne (Europe).ps4/sce_sys/param.sfo"),
+        &sfo::build(&[("TITLE", "BLOODBORNE")]),
+    );
+
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &ScanCache::new(),
+        &dir.path().join("playlists"),
+        &|_| {},
+    );
+    let got: Vec<(&str, &str, &str, Vec<String>)> = found
+        .entries
+        .iter()
+        .map(|e| {
+            let tags = e.tags.clone();
+            (e.system.as_str(), e.title.as_str(), e.stem.as_str(), tags)
+        })
+        .collect();
+    let usa = vec!["USA".to_owned()];
+    let europe = vec!["Europe".to_owned()];
+    assert_eq!(
+        got,
+        [
+            ("ps4", "Bloodborne", "Bloodborne (Europe)", europe),
+            ("ps3", "Demon's Souls", "Demon's Souls", vec![]),
+            (
+                "ps3",
+                "Disgaea 3 - Absence of Justice",
+                "Disgaea 3 - Absence of Justice (USA)",
+                usa
+            ),
+            ("ps3", "Flower", "Flower", vec![]),
+        ]
+    );
+    // The id still comes from the folder's path, as before, so playtime,
+    // favourites and custom titles stay with the game.
+    assert_eq!(found.entries[2].app_name, app_name_of("ps3", &disgaea));
+}
+
+#[test]
 fn finds_playstation_3_disc_images_and_dumps() {
     use irori_engines::{iso9660, sfo};
     let dir = tempfile::tempdir().unwrap();
