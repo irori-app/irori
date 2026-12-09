@@ -98,22 +98,13 @@ jobs:
         run: cargo build --locked --release -p irori-sign-in
       - name: Build PGO-optimized irori binary
         run: |
-          pgo_dir="$RUNNER_TEMP/pgo"
-          mkdir -p "$pgo_dir/profraw"
-          CARGO_TARGET_DIR="$RUNNER_TEMP/target-pgo-gen" \
-          CARGO_PROFILE_RELEASE_LTO=thin \
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-          RUSTFLAGS="-C profile-generate=$pgo_dir/profraw -C link-arg=-fuse-ld=lld" \
-            cargo build --locked --release -p irori
-          python3 scripts/pgo_train.py \
-            --binary "$RUNNER_TEMP/target-pgo-gen/release/irori" \
-            --output "$pgo_dir/merged.profdata" \
+          python3 scripts/pgo_build.py \
+            --target-dir target \
+            --gen-target-dir "$RUNNER_TEMP/target-pgo-gen" \
             --games 300 \
             --settle 5 \
+            --no-dt-relr \
             --software-vulkan
-          rm -rf "$RUNNER_TEMP/target-pgo-gen"
-          RUSTFLAGS="-C profile-use=$pgo_dir/merged.profdata -C llvm-args=-pgo-warn-missing-function -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe -C link-arg=-Wl,--call-graph-profile-sort" \
-            cargo build --locked --release -p irori
       # Pinned and checked, so a release never packs a runtime nobody reviewed.
       - name: AppImage tools
         env:

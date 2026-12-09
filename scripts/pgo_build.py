@@ -47,10 +47,13 @@ def glibc_supports_dt_relr(version: tuple[int, int] | None) -> bool:
 
 
 def resolve_lld_link_args(shim_dir: Path) -> list[str]:
-    """Return rustc `-C link-arg=...` flags selecting `ld.lld` (system or rustc bundled)."""
-    if shutil.which("ld.lld"):
-        return ["-C", "link-arg=-fuse-ld=lld"]
+    """Return rustc `-C link-arg=...` flags selecting `ld.lld`.
 
+    Prefers rustc's bundled `rust-lld` (version-matched to rustc's LLVM so
+    `--bp-startup-sort=function`, `--irpgo-profile`, and `--call-graph-profile-sort=cdsort`
+    are consistently supported even on older distros like Ubuntu 22.04), falling
+    back to system `ld.lld` if bundled `rust-lld` is unavailable.
+    """
     try:
         sysroot = subprocess.check_output(
             ["rustc", "--print", "sysroot"], text=True, stderr=subprocess.DEVNULL
@@ -82,7 +85,10 @@ def resolve_lld_link_args(shim_dir: Path) -> list[str]:
     except (OSError, subprocess.SubprocessError):
         pass
 
-    raise FileNotFoundError("neither system ld.lld nor rustc's bundled rust-lld was found")
+    if shutil.which("ld.lld"):
+        return ["-C", "link-arg=-fuse-ld=lld"]
+
+    raise FileNotFoundError("neither rustc's bundled rust-lld nor system ld.lld was found")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,9 +121,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--gen-lto",
-        default="thin",
+        default="fat",
         choices=("thin", "fat", "off"),
-        help="LTO mode for stage-1 instrumented build (default: thin).",
+        help="LTO mode for stage-1 instrumented build (default: fat for 100%% CGU symbol match).",
     )
     parser.add_argument(
         "--dt-relr",
@@ -153,21 +159,28 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="irori-pgo-build-") as tmp:
         work = Path(tmp)
         lld_args = resolve_lld_link_args(work / "lld-shim")
-        profraw_dir = work / "profraw"
-        profdata = work / "merged.profdata"
-        profraw_dir.mkdir()
+        gen_target_dir = args.gen_target_dir.resolve()
+        profraw_dir = gen_target_dir / "pgo-profraw"
+        profdata = gen_target_dir / "merged.profdata"
+        profraw_dir.mkdir(parents=True, exist_ok=True)
 
-        # Stage 1: Instrumented build (unset RUSTC_WRAPPER to prevent sccache PGO mismatches).
+        # Stage 1: Instrumented build with temporal profiling so lld's
+        # `--bp-startup-sort=function` can pack 1-call startup functions too.
         gen_env = dict(os.environ)
         gen_env["RUSTC_WRAPPER"] = ""
-        gen_env["CARGO_TARGET_DIR"] = str(args.gen_target_dir.resolve())
+        gen_env["LLVM_PROFILE_FILE"] = os.devnull
+        gen_env["CARGO_TARGET_DIR"] = str(gen_target_dir)
         gen_env["CARGO_PROFILE_RELEASE_LTO"] = args.gen_lto
         if args.gen_lto != "fat":
             gen_env["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] = "16"
-        gen_flags = [f"-C profile-generate={profraw_dir}", *lld_args]
+        gen_flags = [
+            f"-C profile-generate={profraw_dir}",
+            "-C llvm-args=-pgo-temporal-instrumentation",
+            *lld_args,
+        ]
         gen_env["RUSTFLAGS"] = " ".join(gen_flags)
 
-        print(f"[1/3] Building instrumented irori (lto={args.gen_lto})...")
+        print(f"[1/3] Building instrumented irori (lto={args.gen_lto}, temporal PGO)...")
         subprocess.run(
             ["cargo", "build", "--locked", "--release", "-p", "irori"],
             cwd=ROOT,
@@ -181,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             sys.executable,
             str(ROOT / "scripts" / "pgo_train.py"),
             "--binary",
-            str(args.gen_target_dir.resolve() / "release" / "irori"),
+            str(gen_target_dir / "release" / "irori"),
             "--output",
             str(profdata),
             "--games",
@@ -193,16 +206,17 @@ def main(argv: list[str] | None = None) -> int:
             train_cmd.append("--software-vulkan")
         subprocess.run(train_cmd, cwd=ROOT, check=True)
 
-        # Stage 3: Final PGO-optimized + lld call-graph sorted release build.
+        # Stage 3: Final PGO-optimized + lld balanced-partitioning startup sort + cdsort build.
         use_env = dict(os.environ)
         use_env["RUSTC_WRAPPER"] = ""
         use_env["CARGO_TARGET_DIR"] = str(args.target_dir.resolve())
         use_flags = [
             f"-C profile-use={profdata}",
-            "-C llvm-args=-pgo-warn-missing-function",
             *lld_args,
             "-C link-arg=-Wl,--icf=safe",
-            "-C link-arg=-Wl,--call-graph-profile-sort",
+            f"-C link-arg=-Wl,--irpgo-profile={profdata}",
+            "-C link-arg=-Wl,--bp-startup-sort=function",
+            "-C link-arg=-Wl,--call-graph-profile-sort=cdsort",
         ]
         if use_dt_relr:
             use_flags.append("-C link-arg=-Wl,-z,pack-relative-relocs")
