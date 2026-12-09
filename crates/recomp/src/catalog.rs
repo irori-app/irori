@@ -107,6 +107,7 @@ pub struct CatalogEntry {
     pub origin: Option<String>,
     pub repo: Option<String>,
     pub gitlab: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub server: Option<String>,
     pub version: Option<String>,
     pub tag: Option<String>,
@@ -500,6 +501,18 @@ where
     })
 }
 
+/// Deserializer that keeps strings and drops any other JSON type to `None`,
+/// so one entry with a stray boolean or number cannot fail the whole catalog.
+fn opt_string_lenient<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::String(s) => Some(s),
+        _ => None,
+    })
+}
+
 /// Deserializer for `assets` that accepts a JSON object or PHP's `[]` empty array.
 fn lenient_string_map<'de, D>(
     deserializer: D,
@@ -578,6 +591,20 @@ mod tests {
 
         let with_non_games = catalog.grouped_entries(true);
         assert_eq!(with_non_games.len(), 3);
+    }
+
+    #[test]
+    fn tolerates_non_string_server_field() {
+        let json = br#"{
+            "apps": [
+                {"id": "flagged", "name": "Flagged", "repo": "a/b", "server": true},
+                {"id": "hosted", "name": "Hosted", "repo": "c/d", "server": "codeberg.org"}
+            ]
+        }"#;
+        let catalog = parse_bytes(json).unwrap();
+        assert_eq!(catalog.apps[0].server, None);
+        assert_eq!(catalog.apps[0].github_repo(), Some(("a", "b")));
+        assert_eq!(catalog.apps[1].server.as_deref(), Some("codeberg.org"));
     }
 
     #[test]
