@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img alt="Irori 1.6.0 overview tour switching between Library Grid and Focus mode, then browsing Stores Hub, Deals, News, PC Recompilations, and the built-in PC Mod Store" src="docs/screenshots/flow-hero-overview.gif" width="100%">
+  <img alt="Irori 1.6.0 quick intro tour: multi-store library grid, custom collections, Display popover, revamped Focus mode, built-in PC Mod Store, News and Releases calendar, Deals, and Stores Hub" src="docs/screenshots/flow-hero-overview.gif" width="100%">
 </p>
 
 Stop juggling six launchers just to find what you already own. Irori is a native Rust game launcher rendered directly on your GPU with GPUI for Linux, macOS, and Windows. It unifies 13 stores and sources (Steam, Epic Games, GOG, Amazon Games, itch.io, ZOOM Platform, PlayStation Network read-only, Battle.net, EA app, Ubisoft Connect, Rockstar, Microsoft Store / PC Game Pass, and PC recompilations) with 52 emulated platforms, a built-in PC Mod Store, Deals, News, and Big Picture in one lightweight window with zero Electron bloat.
