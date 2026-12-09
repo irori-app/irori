@@ -549,7 +549,10 @@ fn follow<T: PartialEq + Send + 'static>(
     desktop: Desktop,
     read: fn() -> Option<T>,
     themes: impl Fn(&T) -> Option<DesktopThemes> + 'static,
-    watch: Option<(notify::RecommendedWatcher, mpsc::UnboundedReceiver<()>)>,
+    watch: Option<(
+        irori_core::fs_watch::WatchGuard,
+        mpsc::UnboundedReceiver<()>,
+    )>,
     cx: &mut App,
 ) {
     let mut shown = read();

@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc;
 use gpui_kit::{Rgba, rgb};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
+use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
 use serde_json::Value;
 
 use crate::desktop_theme::{DesktopThemes, Palette, mix, on};
@@ -313,7 +313,7 @@ fn material_palette(role: &dyn Fn(&[&str]) -> Option<Rgba>) -> Option<Palette> {
 /// A watch on a colours file's folder, or on the folder above while the tool
 /// hasn't made it yet.
 pub(crate) struct Watch {
-    watcher: RecommendedWatcher,
+    watcher: WatchGuard,
     dir: PathBuf,
     watching_dir: bool,
 }
@@ -329,10 +329,7 @@ impl Watch {
             .map(|name| name.to_os_string())
             .collect::<Vec<_>>();
         let (tx, rx) = mpsc::unbounded();
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            let Ok(event) = event else {
-                return;
-            };
+        let watcher = fs_watch::subscribe(move |event| {
             // pywal writes a few dozen files at once; only its colours matter.
             let ours = event.paths.iter().any(|path| {
                 path.file_name()

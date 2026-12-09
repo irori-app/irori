@@ -16,10 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
+use irori_core::fs_watch::{self, RecursiveMode};
 use irori_core::{GameId, Notice, NoticeLevel};
 use irori_mods::nexus::ModFile;
 use irori_mods::{ModEntry, ModSource};
-use notify::Watcher as _;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
@@ -263,20 +263,17 @@ async fn run_watcher(backend: Backend, download_dir: PathBuf) {
     let _guard = ResetGuard;
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let mut watcher =
-        match notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if res.is_ok() {
-                let _ = tx.send(());
-            }
-        }) {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("could not start Downloads watcher for Nexus mods: {e}");
-                return;
-            }
-        };
+    let mut watcher = match fs_watch::subscribe(move |_| {
+        let _ = tx.send(());
+    }) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!("could not start Downloads watcher for Nexus mods: {e}");
+            return;
+        }
+    };
 
-    if let Err(e) = watcher.watch(&download_dir, notify::RecursiveMode::NonRecursive) {
+    if let Err(e) = watcher.watch(&download_dir, RecursiveMode::NonRecursive) {
         tracing::warn!(
             "could not watch {} for Nexus downloads: {e}",
             download_dir.display()

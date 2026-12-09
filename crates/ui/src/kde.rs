@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc;
 use gpui_kit::{Rgba, rgb};
+use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
 use irori_core::paths::sanitize;
-use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use crate::desktop_theme::{DesktopThemes, Palette, mix, on};
 
@@ -125,7 +125,7 @@ pub(crate) fn read() -> Option<Files> {
 /// Watch for colour scheme changes. KDE replaces `kdeglobals` instead of
 /// writing to it, so what can be watched is the folder holding it. That folder
 /// is a busy one, but its other files stop at the check here.
-pub(crate) fn watch() -> Option<(RecommendedWatcher, mpsc::UnboundedReceiver<()>)> {
+pub(crate) fn watch() -> Option<(WatchGuard, mpsc::UnboundedReceiver<()>)> {
     let user = user_config_dirs();
     let defaults: Vec<PathBuf> = user.iter().map(|dir| dir.join(DEFAULTS_DIR)).collect();
     let dirs: Vec<PathBuf> = user
@@ -137,21 +137,17 @@ pub(crate) fn watch() -> Option<(RecommendedWatcher, mpsc::UnboundedReceiver<()>
         return None;
     }
     let (tx, rx) = mpsc::unbounded();
-    let mut watcher =
-        match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            let Ok(event) = event else {
-                return;
-            };
-            if !event.kind.is_access() && event.paths.iter().any(|path| is_globals(path)) {
-                let _ = tx.unbounded_send(());
-            }
-        }) {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("watching KDE's colours: {e}");
-                return None;
-            }
-        };
+    let mut watcher = match fs_watch::subscribe(move |event| {
+        if !event.kind.is_access() && event.paths.iter().any(|path| is_globals(path)) {
+            let _ = tx.unbounded_send(());
+        }
+    }) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!("watching KDE's colours: {e}");
+            return None;
+        }
+    };
     for dir in &dirs {
         if let Err(e) = watcher.watch(dir, RecursiveMode::NonRecursive) {
             tracing::warn!("watching {}: {e}", dir.display());

@@ -163,7 +163,7 @@ pub struct SteamStore {
     me: std::sync::Weak<SteamStore>,
     achievement_cache: irori_core::achievement_cache::AchievementCache,
     /// Watches Steam's library folders (the ones in the key).
-    watcher: Mutex<Option<(Vec<PathBuf>, notify::RecommendedWatcher)>>,
+    watcher: Mutex<Option<(Vec<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
     /// Debounce quiet window for filesystem watch events, in milliseconds.
     watch_settle_ms: AtomicU64,
     runtime: Mutex<Option<tokio::runtime::Handle>>,

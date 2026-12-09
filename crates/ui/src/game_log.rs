@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui_kit::SharedString;
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use irori_core::fs_watch::{self, EventKind, RecursiveMode, WatchGuard};
 
 /// Bytes read from the end of a log file.
 pub const TAIL_BYTES: u64 = 1024 * 1024;
@@ -756,7 +756,7 @@ pub async fn stamp(path: &Path) -> Option<LogStamp> {
 /// Handle keeping a `notify` filesystem watcher alive for one log file.
 /// Dropping the handle stops OS watching cleanly with zero idle CPU.
 pub struct LogWatcher {
-    _watcher: RecommendedWatcher,
+    _watcher: WatchGuard,
 }
 
 /// Watch `path`'s parent directory with OS notifications and signal `tx`
@@ -770,21 +770,18 @@ pub fn watch_log_file(
     }
     let target_name = path.file_name()?.to_os_string();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| match res {
-        Ok(ev) => {
-            if matches!(
-                ev.kind,
-                EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_)
-            ) && (ev.paths.is_empty()
-                || ev
-                    .paths
-                    .iter()
-                    .any(|p| p.file_name() == Some(target_name.as_os_str())))
-            {
-                let _ = tx.send(());
-            }
+    let mut watcher = fs_watch::subscribe(move |ev| {
+        if matches!(
+            ev.kind,
+            EventKind::Modify(_) | EventKind::Create(_) | EventKind::Remove(_)
+        ) && (ev.paths.is_empty()
+            || ev
+                .paths
+                .iter()
+                .any(|p| p.file_name() == Some(target_name.as_os_str())))
+        {
+            let _ = tx.send(());
         }
-        Err(e) => tracing::debug!("log watcher error: {e}"),
     })
     .ok()?;
     watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;

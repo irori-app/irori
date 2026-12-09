@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use futures::channel::mpsc;
 use gpui_kit::{Rgba, rgb};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
+use irori_core::fs_watch::{self, RecursiveMode, WatchGuard};
 use serde::Deserialize;
 
 use crate::desktop_theme::{DesktopThemes, Frost, Palette, mix};
@@ -123,24 +123,20 @@ pub(crate) fn read() -> Option<Files> {
 
 /// Watch for theme changes. The whole folder is watched because a theme's
 /// folder only appears once the user first changes something.
-pub(crate) fn watch() -> Option<(RecommendedWatcher, mpsc::UnboundedReceiver<()>)> {
+pub(crate) fn watch() -> Option<(WatchGuard, mpsc::UnboundedReceiver<()>)> {
     let root = user_root().filter(|root| root.is_dir())?;
     let (tx, rx) = mpsc::unbounded();
-    let mut watcher =
-        match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            let Ok(event) = event else {
-                return;
-            };
-            if !event.kind.is_access() && event.paths.iter().any(|path| is_theme_path(path)) {
-                let _ = tx.unbounded_send(());
-            }
-        }) {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("watching COSMIC's theme: {e}");
-                return None;
-            }
-        };
+    let mut watcher = match fs_watch::subscribe(move |event| {
+        if !event.kind.is_access() && event.paths.iter().any(|path| is_theme_path(path)) {
+            let _ = tx.unbounded_send(());
+        }
+    }) {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::warn!("watching COSMIC's theme: {e}");
+            return None;
+        }
+    };
     if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
         tracing::warn!("watching {}: {e}", root.display());
     }

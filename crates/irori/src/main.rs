@@ -172,7 +172,7 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::unbounded::<ShellCommand>();
     {
         let tx = tx.clone();
-        instance::serve(listener, move |args, waiter| {
+        instance::serve(listener, backend.runtime().handle(), move |args, waiter| {
             let command = match waiter {
                 Some(waiter) => ShellCommand::Wait(args, Arc::new(waiter)),
                 None => ShellCommand::Args(args),

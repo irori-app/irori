@@ -604,16 +604,15 @@ fn oldest_first<'a>(fresh: &[&'a Achievement]) -> Vec<&'a Achievement> {
 fn watch_files(
     files: &[PathBuf],
     tx: tokio::sync::mpsc::Sender<()>,
-) -> Option<notify::RecommendedWatcher> {
-    use notify::Watcher as _;
+) -> Option<irori_core::fs_watch::WatchGuard> {
+    use irori_core::fs_watch::{self, RecursiveMode};
     // By name: the store may reach the folder through a link.
     let names: HashSet<std::ffi::OsString> = files
         .iter()
         .filter_map(|f| f.file_name().map(|n| n.to_os_string()))
         .collect();
-    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(event) = res
-            && !event.kind.is_access()
+    let mut watcher = fs_watch::subscribe(move |event| {
+        if !event.kind.is_access()
             && event
                 .paths
                 .iter()
@@ -630,7 +629,7 @@ fn watch_files(
         .collect();
     let mut watched = false;
     for dir in folders {
-        match watcher.watch(&dir, notify::RecursiveMode::NonRecursive) {
+        match watcher.watch(&dir, RecursiveMode::NonRecursive) {
             Ok(()) => watched = true,
             Err(e) => tracing::debug!("watching {}: {e}", dir.display()),
         }

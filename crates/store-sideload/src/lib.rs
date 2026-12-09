@@ -160,7 +160,7 @@ pub struct SideloadStore {
     /// The runtime `init` ran on, for the folder watcher's rechecks.
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// Folders holding the programs, and their watcher.
-    watcher: Mutex<Option<(BTreeSet<PathBuf>, notify::RecommendedWatcher)>>,
+    watcher: Mutex<Option<(BTreeSet<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
 }
 
 impl SideloadStore {
@@ -455,7 +455,7 @@ impl SideloadStore {
     /// gone, the nearest one still there) and recheck after changes
     /// settle. Re-armed when the folders change.
     fn watch(&self) {
-        use notify::{RecursiveMode, Watcher as _};
+        use irori_core::fs_watch::{self, RecursiveMode};
         let folders: BTreeSet<PathBuf> = self
             .state
             .read()
@@ -476,18 +476,17 @@ impl SideloadStore {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let mut watcher =
-            match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if event.is_ok_and(|e| !e.kind.is_access()) {
-                    let _ = tx.send(());
-                }
-            }) {
-                Ok(w) => w,
-                Err(e) => {
-                    tracing::warn!("watching added apps' folders: {e}");
-                    return;
-                }
-            };
+        let mut watcher = match fs_watch::subscribe(move |event| {
+            if !event.kind.is_access() {
+                let _ = tx.send(());
+            }
+        }) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!("watching added apps' folders: {e}");
+                return;
+            }
+        };
         for folder in &folders {
             if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
                 tracing::debug!("watching {}: {e}", folder.display());

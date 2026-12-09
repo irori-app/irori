@@ -102,7 +102,7 @@ pub struct EmulationStore {
     /// One scan at a time.
     scan_lock: tokio::sync::Mutex<()>,
     scanning: AtomicBool,
-    watcher: Mutex<Option<(Vec<PathBuf>, notify::RecommendedWatcher)>>,
+    watcher: Mutex<Option<(Vec<PathBuf>, irori_core::fs_watch::WatchGuard)>>,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     retro: retro::Retro,
     launchbox: launchbox::Covers,
@@ -541,7 +541,7 @@ impl EmulationStore {
     /// Watch the ROM folders and rescan after changes settle. Re-armed when
     /// the folders change.
     fn watch(&self) {
-        use notify::{RecursiveMode, Watcher as _};
+        use irori_core::fs_watch::{self, RecursiveMode};
         let folders = self.folders();
         let mut slot = self.watcher.lock();
         if slot.as_ref().is_some_and(|(f, _)| *f == folders) {
@@ -555,18 +555,17 @@ impl EmulationStore {
             return;
         };
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let mut watcher =
-            match notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-                if event.is_ok_and(|e| !e.kind.is_access()) {
-                    let _ = tx.send(());
-                }
-            }) {
-                Ok(w) => w,
-                Err(e) => {
-                    tracing::warn!("watching ROM folders: {e}");
-                    return;
-                }
-            };
+        let mut watcher = match fs_watch::subscribe(move |event| {
+            if !event.kind.is_access() {
+                let _ = tx.send(());
+            }
+        }) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!("watching ROM folders: {e}");
+                return;
+            }
+        };
         for folder in &folders {
             if exo::contains_exo_roots(folder) {
                 for dir in exo::watch_dirs(folder) {

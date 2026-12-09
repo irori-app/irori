@@ -46,7 +46,7 @@ irori-game.workspace = true
 once_cell.workspace = true
 gpui-kit.workspace = true
 anyhow.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
 futures.workspace = true
 parking_lot.workspace = true
 serde.workspace = true

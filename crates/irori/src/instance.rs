@@ -12,7 +12,9 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use irori_services::{SteamLaunch, StreamClient};
 
@@ -248,22 +250,21 @@ fn acquire_in(dir: &Path, args: &[String], waiting: Option<Caller>) -> Result<Ac
     bail!("Another Irori instance is starting or is not responding")
 }
 
-fn receive(mut stream: TcpStream, token: &str) -> Option<(Vec<String>, Option<Waiter>)> {
-    stream
-        .set_write_timeout(Some(Duration::from_secs(2)))
-        .ok()?;
+async fn receive_async(
+    mut stream: tokio::net::TcpStream,
+    token: &str,
+) -> Option<(Vec<String>, Option<Waiter>)> {
     // One deadline for the whole message: connections are served one at a
     // time, and a client trickling bytes must not hold up the links behind it.
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return None;
-        }
-        stream.set_read_timeout(Some(left)).ok()?;
-        match std::io::Read::read(&mut stream, &mut buffer).ok()? {
+        let read = tokio::time::timeout_at(deadline, stream.read(&mut buffer))
+            .await
+            .ok()?
+            .ok()?;
+        match read {
             0 => break,
             n if bytes.len() + n > 64 * 1024 => return None,
             n => bytes.extend_from_slice(&buffer[..n]),
@@ -277,32 +278,50 @@ fn receive(mut stream: TcpStream, token: &str) -> Option<(Vec<String>, Option<Wa
     if invocation.token != token {
         return None;
     }
-    stream.write_all(&[1]).ok()?;
-    let waiter = invocation.wait.then(|| Waiter {
-        stream,
-        caller: Caller {
-            stream: invocation.stream,
-            steam: invocation.steam,
-        },
-    });
+    tokio::time::timeout(Duration::from_secs(2), stream.write_all(&[1]))
+        .await
+        .ok()?
+        .ok()?;
+    let waiter = if invocation.wait {
+        let std_stream = stream.into_std().ok()?;
+        std_stream.set_nonblocking(false).ok()?;
+        Some(Waiter {
+            stream: std_stream,
+            caller: Caller {
+                stream: invocation.stream,
+                steam: invocation.steam,
+            },
+        })
+    } else {
+        None
+    };
     Some((invocation.args, waiter))
 }
 
 pub fn serve(
     instance: Instance,
+    runtime: &tokio::runtime::Handle,
     on_args: impl Fn(Vec<String>, Option<Waiter>) + Send + 'static,
 ) -> Result<()> {
-    std::thread::Builder::new()
-        .name("irori-instance".into())
-        .spawn(move || {
-            let _lock = instance._lock;
-            for stream in instance.listener.incoming().flatten() {
-                if let Some((args, waiter)) = receive(stream, &instance.token) {
-                    on_args(args, waiter);
-                }
+    instance
+        .listener
+        .set_nonblocking(true)
+        .context("Could not configure Irori's instance listener")?;
+    let listener = {
+        let _enter = runtime.enter();
+        tokio::net::TcpListener::from_std(instance.listener)
+            .context("Could not start Irori's instance listener")?
+    };
+    let lock = instance._lock;
+    let token = instance.token;
+    runtime.spawn(async move {
+        let _lock = lock;
+        while let Ok((stream, _)) = listener.accept().await {
+            if let Some((args, waiter)) = receive_async(stream, &token).await {
+                on_args(args, waiter);
             }
-        })
-        .context("Could not start Irori's instance listener")?;
+        }
+    });
     Ok(())
 }
 
@@ -313,6 +332,18 @@ pub fn release() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn receive(stream: TcpStream, token: &str) -> Option<(Vec<String>, Option<Waiter>)> {
+        stream.set_nonblocking(true).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let stream = tokio::net::TcpStream::from_std(stream).unwrap();
+            receive_async(stream, token).await
+        })
+    }
     #[test]
     fn forwards_arguments_without_losing_spaces_or_empty_values() {
         let dir = tempfile::tempdir().unwrap();
@@ -439,5 +470,60 @@ mod tests {
             .unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
         assert!(receive(listener.accept().unwrap().0, "secret").is_none());
+    }
+
+    #[test]
+    fn async_serve_forwards_args_waiters_and_rejects_bad_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let primary = primary(dir.path());
+        let port = primary.listener.local_addr().unwrap().port();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        serve(primary, rt.handle(), move |args, waiter| {
+            let _ = tx.send((args, waiter));
+        })
+        .unwrap();
+
+        // Unauthenticated connection is rejected and does not stall the listener.
+        let mut bad = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        bad.write_all(br#"{"token":"wrong","args":["irori://bad"]}"#)
+            .unwrap();
+        bad.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut ack = [0u8; 1];
+        assert!(bad.read_exact(&mut ack).is_err());
+
+        // Normal deep-link / argument forwarding succeeds.
+        let deep_link = vec!["irori://launch/gog/42".to_string()];
+        assert!(matches!(
+            acquire_in(dir.path(), &deep_link, None).unwrap(),
+            Acquired::Forwarded(Forwarded::Sent)
+        ));
+        let (received, waiter) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(received, deep_link);
+        assert!(waiter.is_none());
+
+        // Waiting invocation stays open until the running instance calls finish().
+        let wait_args = vec!["--launch".to_string(), "gog/42".to_string()];
+        let Acquired::Forwarded(Forwarded::Waiting(stream)) = acquire_in(
+            dir.path(),
+            &wait_args,
+            Some(Caller {
+                stream: Some(deck()),
+                steam: None,
+            }),
+        )
+        .unwrap() else {
+            panic!("expected waiting stream");
+        };
+        let (received, waiter) = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(received, wait_args);
+        let waiter = waiter.unwrap();
+        assert_eq!(waiter.client(), Some(&deck()));
+        waiter.finish(None);
+        assert_eq!(read_outcome(stream), Ok(()));
     }
 }

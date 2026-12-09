@@ -156,7 +156,7 @@ pub struct LaunchersStore {
     /// The account's expiry was announced.
     expiry_told: std::sync::atomic::AtomicBool,
     /// Watches local launcher state files/folders for installs, removals and logins.
-    watcher: Mutex<Option<(watch::WatchMap, notify::RecommendedWatcher)>>,
+    watcher: Mutex<Option<(watch::WatchMap, irori_core::fs_watch::WatchGuard)>>,
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     me: Weak<Self>,
 }

@@ -13,6 +13,7 @@ pub mod dll_override;
 pub mod events;
 pub mod fs_guard;
 pub mod fs_part;
+pub mod fs_watch;
 pub mod game;
 pub mod game_mode;
 pub mod github_releases;
