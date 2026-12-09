@@ -193,6 +193,32 @@ fn recognises_disc_images_by_their_marker_files() {
 }
 
 #[test]
+fn es_de_folder_names_name_their_systems() {
+    for (folder, system) in [
+        ("pcenginecd", "pcecd"),
+        ("tg-cd", "pcecd"),
+        ("cdimono1", "cdi"),
+        ("megadrivejp", "genesis"),
+        ("megacdjp", "segacd"),
+        ("saturnjp", "saturn"),
+        ("neogeocdjp", "neogeocd"),
+        ("sega32xjp", "32x"),
+        ("sega32xna", "32x"),
+        ("snesna", "snes"),
+        ("mark3", "sms"),
+        ("multivision", "sg1000"),
+        ("wonderswancolor", "wonderswan"),
+        ("cps", "arcade"),
+    ] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some(system),
+            "ES-DE folder {folder}"
+        );
+    }
+}
+
+#[test]
 fn folders_name_systems_including_redump_and_no_intro() {
     let cases = [
         ("SNES", "snes"),

@@ -75,7 +75,8 @@
         "sfc",
         "super nintendo",
         "super nintendo entertainment system",
-        "super famicom"
+        "super famicom",
+        "snesna"
       ],
       "engines": [
         "retroarch:snes9x",
@@ -355,7 +356,8 @@
         "sms",
         "master system",
         "mastersystem",
-        "mark iii"
+        "mark iii",
+        "mark3"
       ],
       "engines": [
         "retroarch:genesis_plus_gx"
@@ -382,7 +384,8 @@
         "genesis",
         "megadrive",
         "mega drive",
-        "md"
+        "md",
+        "megadrivejp"
       ],
       "headers": [
         {
@@ -446,7 +449,8 @@
         "megacd",
         "mega cd",
         "mega-cd",
-        "mega cd & sega cd"
+        "mega cd & sega cd",
+        "megacdjp"
       ],
       "bios": {
         "rule": "anyOf",
@@ -776,7 +780,8 @@
         "neogeo",
         "cps1",
         "cps2",
-        "cps3"
+        "cps3",
+        "cps"
       ],
       "folderOnly": true,
       "engines": [
@@ -1246,7 +1251,8 @@
       "multiDisc": true,
       "folders": [
         "saturn",
-        "sega saturn"
+        "sega saturn",
+        "saturnjp"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1298,7 +1304,9 @@
         "turbografx cd",
         "turbografx-cd",
         "tgcd",
-        "pc engine cd & turbografx cd"
+        "pc engine cd & turbografx cd",
+        "pcenginecd",
+        "tg-cd"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1385,7 +1393,8 @@
         "cdi",
         "cd-i",
         "philips cdi",
-        "philips cd-i"
+        "philips cd-i",
+        "cdimono1"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1422,7 +1431,8 @@
         "neogeocd",
         "neogeo cd",
         "neo geo cd",
-        "ngcd"
+        "ngcd",
+        "neogeocdjp"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1486,7 +1496,9 @@
       "folders": [
         "32x",
         "sega32x",
-        "sega 32x"
+        "sega 32x",
+        "sega32xjp",
+        "sega32xna"
       ],
       "headers": [
         {
@@ -1515,7 +1527,8 @@
       "folders": [
         "sg1000",
         "sg-1000",
-        "sg 1000"
+        "sg 1000",
+        "multivision"
       ],
       "engines": [
         "retroarch:genesis_plus_gx"
@@ -1675,7 +1688,8 @@
         "wonderswan color",
         "wswan",
         "ws",
-        "wsc"
+        "wsc",
+        "wonderswancolor"
       ],
       "engines": [
         "retroarch:mednafen_wswan"
