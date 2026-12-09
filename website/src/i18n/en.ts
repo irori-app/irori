@@ -287,9 +287,9 @@ export const en = {
         languages: 'languages, switchable live',
       },
       versus: 'Memory with the window open',
-      irori: 'Irori (measured 1.1.0), one process',
+      irori: 'Irori 1.6.0, one process (empty; 172.9 MiB with 1,416 real games)',
       heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
-      note: 'Measured on Linux (1.1.0 on CachyOS, Wayland, RX 9070 XT): 122.4 MiB empty, 147.7 MiB with 1,000 seeded games, and 385.1 MiB on a 1,440-game real library. 1.6.0 adds cross-OS RAM, GPU and CPU reductions, Windows D3D11 detach on tray hide, Linux minimize VRAM release, bounded image caches and mimalloc worker sweeps. Heroic figure is from the 0.2.0 empty-profile baseline.',
+      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py): 141.5 MiB empty, 151.7 MiB with 300 games, 156.6 MiB with 1,000 games, and 172.9 MiB on a real 1,416-game library (0.00% idle CPU, 161.8 MiB hidden to tray, 92.4 MiB stripped release binary). Heroic figure is from the 0.2.0 empty-profile baseline.',
       link: 'How Irori stays fast',
     },
     platforms: {

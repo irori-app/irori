@@ -296,18 +296,18 @@ For the full feature reference across all screens and platforms, visit [irori.ap
 
 ## Performance
 
-Irori runs as a single native Rust process with virtualized grids (Library, Mod Store, Art Picker, Gaming News, and Releases), event-driven OS wakeups (`pidfd_open` and `poll` on Linux), idle-sleeping controller workers, and bounded `LruImageCache` disk/GPU caches. Shipped release builds use `mimalloc` as the default global allocator and thin LTO (`codegen-units = 16`). Closing windows to tray releases both Linux Vulkan and Windows D3D11 GPU contexts, clears volatile UI caches, and sweeps `mimalloc` thread-local heaps across GPUI background workers back to the OS, while isolating global `MANGOHUD` from Irori itself and keeping child inheritance intact for games.
+Irori runs as a single native Rust process with virtualized grids (Library, Mod Store, Art Picker, Gaming News, and Releases), event-driven OS wakeups (`pidfd_open` and `poll` on Linux), idle-sleeping controller workers, lazy catalog loading, and bounded `LruImageCache` disk/GPU caches. In 1.6.0, disabling `mimalloc` transparent huge pages (THP), capping worker pools, right-sizing image decodes, trimming inactive caches, and enabling `fat` LTO with `opt-level = "s"` defaults and zstd locales cut the stripped Linux release binary from `200.5 MiB` to `92.4 MiB` (`-53.9%`, crash backtraces preserved) and cut real-library open-window memory by `59.3%`. Closing windows to tray releases both Linux Vulkan and Windows D3D11 GPU contexts and sweeps `mimalloc` worker heaps back to the OS.
 
-Measured on Linux (`Irori 1.1.0`, CachyOS, KDE Wayland, AMD Radeon RX 9070 XT, Mesa `26.3.1`, `108.1 MB` binary, `--settle 45 --idle 30`, host overlays disabled):
+Measured on Linux (`Irori 1.6.0`, CachyOS, KDE Wayland, AMD Radeon RX 9070 XT `radv`, `92.4 MiB` stripped binary, `docs/benchmarks/compare.py --rounds 2 --settle 45 --idle 30`, host overlays disabled):
 
 | Scenario | Memory PSS (median) | Processes | Idle CPU (median) |
 | --- | --- | --- | --- |
-| 0 games (synthetic empty) | 122.4 MiB | 1 | 0.02 % |
-| 300 games (rich synthetic + art) | 146.8 MiB | 1 | 0.00 % |
-| 1,000 games (rich synthetic + art) | 147.7 MiB | 1 | 0.02 % |
-| 1,440 games (real multi-store library) | 385.1 MiB | 1 | 0.03 % |
+| 0 games (synthetic empty) | 141.5 MiB | 1 | 0.00 % |
+| 300 games (rich synthetic + art) | 151.7 MiB | 1 | 0.00 % |
+| 1,000 games (rich synthetic + art) | 156.6 MiB | 1 | 0.00 % |
+| 1,416 games (real multi-store library) | 172.9 MiB | 1 | 0.00 % |
 
-In the historical `0.2.0` empty-profile comparison (`--settle 45`, `--idle 30`), Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, screenshots, hardware details, and limits, and [AGENTS.md](AGENTS.md) for runtime footprint rules and profiling commands.
+Even after navigating 10 game pages, Game Settings, Stores, and Downloads on the same 1,413-game real library, open-window memory stays at `199.3 MiB` (`161.8 MiB` hidden to tray, peak `VmHWM` `247.5 MiB`). In the historical `0.2.0` empty-profile comparison (`--settle 45`, `--idle 30`), Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, screenshots, hardware details, and limits, and [AGENTS.md](AGENTS.md) for runtime footprint rules and profiling commands.
 
 ## Building
 

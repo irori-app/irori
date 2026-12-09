@@ -17,10 +17,10 @@ export const SPONSORS = {
   buyMeACoffee: 'https://buymeacoffee.com/radooku',
 } as const
 
-/** Measured performance figures highlighted on the home page (see docs/BENCHMARKS.md). Heroic from 0.2.0 comparison baseline. */
+/** Measured performance figures highlighted on the home page (1.6.0 Wayland compare.py; Heroic from 0.2.0 comparison baseline). */
 export const MEASURED = {
-  memoryMiB: 150,
-  idleCpu: 0.1,
+  memoryMiB: 142,
+  idleCpu: 0.0,
   languages: 19,
   heroicMiB: 478,
   heroicProcesses: 7,
