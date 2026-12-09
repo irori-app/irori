@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Liczba uruchomień",
   "game.focus.hide_trailer": "Ukryj zwiastun",
   "game.focus.on_this_pc": "Na tym komputerze",
-  "game.focus.watch_trailer": "Obejrzyj zwiastun"
+  "game.focus.watch_trailer": "Obejrzyj zwiastun",
+  "game.menu.diagnostics": "Diagnostyka",
+  "game.diagnostics.title": "Diagnostyka — {title}",
+  "game.diagnostics.title_plain": "Diagnostyka"
 }

@@ -1213,5 +1213,8 @@
   "game.mods.workshop.unsubscribe_failed": "Couldn't unsubscribe from Workshop item",
   "game.focus.hide_trailer": "Hide trailer",
   "game.focus.on_this_pc": "On this PC",
-  "game.focus.watch_trailer": "Watch trailer"
+  "game.focus.watch_trailer": "Watch trailer",
+  "game.menu.diagnostics": "Diagnostics",
+  "game.diagnostics.title": "Diagnostics — {title}",
+  "game.diagnostics.title_plain": "Diagnostics"
 }

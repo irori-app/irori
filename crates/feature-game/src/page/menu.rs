@@ -194,10 +194,11 @@ pub(crate) fn build_menu(
             );
             if id.runner.manages_installs() {
                 let i = id.clone();
-                menu =
-                    menu.item(item("game.menu.open_log", IconName::ScrollText).on_click(
-                        move |_, window, cx| crate::open_log_sheet(i.clone(), window, cx),
-                    ));
+                menu = menu.item(
+                    item("game.menu.diagnostics", IconName::Stethoscope).on_click(
+                        move |_, window, cx| crate::open_diagnostics(i.clone(), window, cx),
+                    ),
+                );
             }
         }
     } else if !game.is_installed && client {
@@ -443,14 +444,8 @@ pub(crate) fn build_menu(
         if id.runner.manages_installs() {
             let i = id.clone();
             menu = menu.item(
-                item("game.menu.open_log", IconName::ScrollText)
-                    .on_click(move |_, window, cx| crate::open_log_sheet(i.clone(), window, cx)),
-            );
-            let i = id.clone();
-            menu = menu.item(
-                item("game.menu.troubleshoot", IconName::Stethoscope).on_click(
-                    move |_, window, cx| crate::open_troubleshooter(i.clone(), window, cx),
-                ),
+                item("game.menu.diagnostics", IconName::Stethoscope)
+                    .on_click(move |_, window, cx| crate::open_diagnostics(i.clone(), window, cx)),
             );
         }
         if crate::sync_saves::offers_sync(&game, cx) {

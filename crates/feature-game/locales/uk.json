@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Кількість запусків",
   "game.focus.hide_trailer": "Приховати трейлер",
   "game.focus.on_this_pc": "На цьому ПК",
-  "game.focus.watch_trailer": "Дивитися трейлер"
+  "game.focus.watch_trailer": "Дивитися трейлер",
+  "game.menu.diagnostics": "Діагностика",
+  "game.diagnostics.title": "Діагностика — {title}",
+  "game.diagnostics.title_plain": "Діагностика"
 }

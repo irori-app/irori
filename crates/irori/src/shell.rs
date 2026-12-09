@@ -491,7 +491,7 @@ impl AppShell {
         if let Some(id) =
             crate::playing::log_to_open(enabled, playing.as_ref(), self.log_shown_for.as_ref())
         {
-            irori_game::open_log_sheet(id, window, cx);
+            irori_game::open_diagnostics(id, window, cx);
         }
         self.log_shown_for = playing;
     }

@@ -774,10 +774,10 @@ impl GamePage {
                     Button::new("running-log")
                         .large()
                         .ghost()
-                        .icon(IconName::ScrollText)
-                        .label(t("game.menu.open_log"))
+                        .icon(IconName::Stethoscope)
+                        .label(t("game.menu.diagnostics"))
                         .on_click(cx.listener(|this, _, window, cx| {
-                            crate::open_log_sheet(this.id.clone(), window, cx)
+                            crate::open_diagnostics(this.id.clone(), window, cx)
                         })),
                 )
                 .into_any_element(),

@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Nombre de parties",
   "game.focus.hide_trailer": "Masquer la bande-annonce",
   "game.focus.on_this_pc": "Sur ce PC",
-  "game.focus.watch_trailer": "Voir la bande-annonce"
+  "game.focus.watch_trailer": "Voir la bande-annonce",
+  "game.menu.diagnostics": "Diagnostic",
+  "game.diagnostics.title": "Diagnostic — {title}",
+  "game.diagnostics.title_plain": "Diagnostic"
 }

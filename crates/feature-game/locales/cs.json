@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Počet spuštění",
   "game.focus.hide_trailer": "Skrýt upoutávku",
   "game.focus.on_this_pc": "Na tomto PC",
-  "game.focus.watch_trailer": "Přehrát upoutávku"
+  "game.focus.watch_trailer": "Přehrát upoutávku",
+  "game.menu.diagnostics": "Diagnostika",
+  "game.diagnostics.title": "Diagnostika — {title}",
+  "game.diagnostics.title_plain": "Diagnostika"
 }

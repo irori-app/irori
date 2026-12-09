@@ -249,8 +249,7 @@ pub fn hooks() -> Hooks {
         })),
         resolve_launch_error: Some(Arc::new(irori_game::resolve_recomp_launch_error)),
         install: Some(Arc::new(crate::shell::install_game)),
-        troubleshoot: Some(Arc::new(irori_game::open_troubleshooter)),
-        open_log_sheet: Some(Arc::new(irori_game::open_log_sheet)),
+        open_diagnostics: Some(Arc::new(irori_game::open_diagnostics)),
         open_mod_store: Some(Arc::new(|id, _w, cx| {
             irori_manage::request_mod_store(Some(id), cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);

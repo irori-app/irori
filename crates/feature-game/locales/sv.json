@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Antal spelningar",
   "game.focus.hide_trailer": "Dölj trailer",
   "game.focus.on_this_pc": "På den här datorn",
-  "game.focus.watch_trailer": "Se trailer"
+  "game.focus.watch_trailer": "Se trailer",
+  "game.menu.diagnostics": "Diagnostik",
+  "game.diagnostics.title": "Diagnostik — {title}",
+  "game.diagnostics.title_plain": "Diagnostik"
 }

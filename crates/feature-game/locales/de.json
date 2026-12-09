@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Anzahl Starts",
   "game.focus.hide_trailer": "Trailer ausblenden",
   "game.focus.on_this_pc": "Auf diesem PC",
-  "game.focus.watch_trailer": "Trailer ansehen"
+  "game.focus.watch_trailer": "Trailer ansehen",
+  "game.menu.diagnostics": "Diagnose",
+  "game.diagnostics.title": "Diagnose — {title}",
+  "game.diagnostics.title_plain": "Diagnose"
 }

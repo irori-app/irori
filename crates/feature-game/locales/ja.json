@@ -1154,5 +1154,8 @@
   "game.info.play_count": "プレイ回数",
   "game.focus.hide_trailer": "トレーラーを隠す",
   "game.focus.on_this_pc": "このPC",
-  "game.focus.watch_trailer": "トレーラーを見る"
+  "game.focus.watch_trailer": "トレーラーを見る",
+  "game.menu.diagnostics": "診断",
+  "game.diagnostics.title": "診断 — {title}",
+  "game.diagnostics.title_plain": "診断"
 }

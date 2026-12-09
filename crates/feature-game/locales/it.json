@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Avvii",
   "game.focus.hide_trailer": "Nascondi trailer",
   "game.focus.on_this_pc": "Su questo PC",
-  "game.focus.watch_trailer": "Guarda trailer"
+  "game.focus.watch_trailer": "Guarda trailer",
+  "game.menu.diagnostics": "Diagnostica",
+  "game.diagnostics.title": "Diagnostica — {title}",
+  "game.diagnostics.title_plain": "Diagnostica"
 }

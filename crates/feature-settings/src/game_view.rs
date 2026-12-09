@@ -173,7 +173,7 @@ impl GameSection {
                 "hex patch editor binary exe ultrawide 21:9 32:9 aspect ratio fov black bars backup restore"
             }
             GameSection::Tools => "tools prefix winecfg winetricks run exe kill dxvk vkd3d",
-            GameSection::Log => "log logs output launcher debug crash",
+            GameSection::Log => "log logs diagnostics troubleshoot fix output launcher debug crash",
             _ => "",
         }
     }
@@ -194,7 +194,7 @@ impl GameSection {
             GameSection::CloudSaves => IconName::Cloud,
             GameSection::Artwork => IconName::Images,
             GameSection::Tools => IconName::Hammer,
-            GameSection::Log => IconName::ScrollText,
+            GameSection::Log => IconName::Stethoscope,
         }
     }
 
@@ -291,7 +291,7 @@ impl GameSettingsView {
                 Some(log_name.into()),
                 LogViewerOptions {
                     compact: false,
-                    show_action_bar: true,
+                    show_header_actions: true,
                     game_id: Some(id.clone()),
                 },
                 window,

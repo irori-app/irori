@@ -1154,5 +1154,8 @@
   "game.info.play_count": "游玩次数",
   "game.focus.hide_trailer": "隐藏预告片",
   "game.focus.on_this_pc": "在此电脑上",
-  "game.focus.watch_trailer": "观看预告片"
+  "game.focus.watch_trailer": "观看预告片",
+  "game.menu.diagnostics": "诊断",
+  "game.diagnostics.title": "诊断 — {title}",
+  "game.diagnostics.title_plain": "诊断"
 }

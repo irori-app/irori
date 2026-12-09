@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Oynama sayısı",
   "game.focus.hide_trailer": "Fragmanı gizle",
   "game.focus.on_this_pc": "Bu bilgisayarda",
-  "game.focus.watch_trailer": "Fragmanı izle"
+  "game.focus.watch_trailer": "Fragmanı izle",
+  "game.menu.diagnostics": "Tanılama",
+  "game.diagnostics.title": "Tanılama — {title}",
+  "game.diagnostics.title_plain": "Tanılama"
 }

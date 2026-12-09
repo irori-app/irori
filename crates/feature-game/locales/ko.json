@@ -1154,5 +1154,8 @@
   "game.info.play_count": "플레이 횟수",
   "game.focus.hide_trailer": "트레일러 숨기기",
   "game.focus.on_this_pc": "이 PC에서",
-  "game.focus.watch_trailer": "트레일러 보기"
+  "game.focus.watch_trailer": "트레일러 보기",
+  "game.menu.diagnostics": "진단",
+  "game.diagnostics.title": "진단 — {title}",
+  "game.diagnostics.title_plain": "진단"
 }

@@ -612,6 +612,38 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
     .help("settings.field.allow_installation_broken_anticheat.help")
     .tooltip("settings.field.allow_installation_broken_anticheat.tip")
     .keywords(&["anticheat", "eac", "battleye", "denied"]),
+    app(
+        "disableLogs",
+        "settings.logs.write_diagnostic",
+        Advanced,
+        "settings.group.diagnostics",
+        Toggle,
+    )
+    .inverted()
+    .tooltip("settings.logs.write_diagnostic_tip")
+    .keywords(&[
+        "logs",
+        "diagnostic",
+        "disablelogs",
+        "write diagnostic logs",
+        "logging",
+    ]),
+    app(
+        "iroriShowLogOnLaunch",
+        "settings.field.show_log_on_launch.label",
+        Advanced,
+        "settings.group.diagnostics",
+        Toggle,
+    )
+    .tooltip("settings.field.show_log_on_launch.tip")
+    .keywords(&[
+        "log",
+        "diagnostics",
+        "launch",
+        "show",
+        "game starts",
+        "output",
+    ]),
 ];
 
 pub(super) const SAVES: &[FieldSpec] = &[

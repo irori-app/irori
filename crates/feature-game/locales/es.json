@@ -1154,5 +1154,8 @@
   "game.info.play_count": "Veces jugado",
   "game.focus.hide_trailer": "Ocultar tráiler",
   "game.focus.on_this_pc": "En este PC",
-  "game.focus.watch_trailer": "Ver tráiler"
+  "game.focus.watch_trailer": "Ver tráiler",
+  "game.menu.diagnostics": "Diagnóstico",
+  "game.diagnostics.title": "Diagnóstico — {title}",
+  "game.diagnostics.title_plain": "Diagnóstico"
 }

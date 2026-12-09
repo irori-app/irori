@@ -28,7 +28,6 @@ mod igdb_match;
 mod import_installers;
 mod install;
 mod launch_options;
-mod launch_problem;
 mod links;
 mod load;
 mod logs;
@@ -67,9 +66,8 @@ pub use install::{
 };
 pub use irori_services::troubleshoot::{LaunchHint, game_output_start, launch_hints};
 pub use launch_options::open_launch_options_dialog;
-pub use launch_problem::{open_launch_problem_sheet, open_troubleshooter};
 pub use links::open_links_dialog;
-pub use logs::{LineLevel, LogTail, LogViewer, open_log_sheet, parse_tail};
+pub use logs::{LineLevel, LogTail, LogViewer, open_diagnostics, parse_tail};
 pub use manage::{
     ImportForm, UninstallOptions, open_cancel_download_dialog, open_import_dialog,
     open_move_dialog, open_uninstall_dialog,
@@ -118,17 +116,6 @@ gpui_kit::actions!(
         PrevInfoTab,
     ]
 );
-
-/// Whether Irori manages a Wine prefix and Wine version for `runner` on `host`.
-/// External launchers (Steam, third-party launchers) own their own prefixes and
-/// compatibility layers.
-pub(crate) fn manages_wine(
-    runner: irori_core::Runner,
-    platform: Option<irori_core::InstallPlatform>,
-    host: irori_core::HostPlatform,
-) -> bool {
-    runner.manages_installs() && platform.is_some_and(|p| host.needs_wine(p))
-}
 
 /// Register the game page's translations and key bindings. Call once after
 /// `gpui_kit::init`.

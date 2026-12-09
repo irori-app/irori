@@ -424,6 +424,8 @@ fn general_redesign_relocations_and_inverted_toggles() {
         "iroriCrossoverBottlesPath",
         "defaultSteamPath",
         "action.open-windows-files",
+        "disableLogs",
+        "iroriShowLogOnLaunch",
     ] {
         assert_eq!(
             find(path).unwrap().section,
@@ -437,7 +439,6 @@ fn general_redesign_relocations_and_inverted_toggles() {
     );
     for removed in [
         "defaultInstallPath",
-        "iroriShowLogOnLaunch",
         "iroriUi.stores.epic",
         "iroriUi.stores.gog",
         "iroriUi.stores.amazon",
