@@ -2,8 +2,9 @@
 //!
 //! Each crate with user-facing text owns its catalogs: flat JSON objects
 //! (`"library.search.placeholder": "Search library"`) in
-//! `crates/<crate>/locales/<code>.json`, embedded with `include_str!` and
-//! handed to [`register`] from the crate's `init`. Keys are namespaced by
+//! `crates/<crate>/locales/<code>.json`, compressed with Zstandard at build
+//! time into `OUT_DIR/locales/<code>.json.zst`, embedded with `include_bytes!`,
+//! and handed to [`register`] from the crate's `init`. Keys are namespaced by
 //! crate (`library.`, `game.`, `settings.`, `manage.`, `bigpicture.`, `shell.`,
 //! `ui.`), so catalogs never collide.
 //!
@@ -116,25 +117,82 @@ pub const LANGUAGES: &[Language] = &[
 
 /// Catalogs of this crate (`ui.` keys: statuses, progress, shared components).
 pub static CATALOGS: Catalogs = &[
-    ("en", include_str!("../locales/en.json")),
-    ("cs", include_str!("../locales/cs.json")),
-    ("de", include_str!("../locales/de.json")),
-    ("es", include_str!("../locales/es.json")),
-    ("fr", include_str!("../locales/fr.json")),
-    ("it", include_str!("../locales/it.json")),
-    ("nl", include_str!("../locales/nl.json")),
-    ("pl", include_str!("../locales/pl.json")),
-    ("pt", include_str!("../locales/pt.json")),
-    ("pt_BR", include_str!("../locales/pt_BR.json")),
-    ("ro", include_str!("../locales/ro.json")),
-    ("sv", include_str!("../locales/sv.json")),
-    ("tr", include_str!("../locales/tr.json")),
-    ("ru", include_str!("../locales/ru.json")),
-    ("uk", include_str!("../locales/uk.json")),
-    ("ja", include_str!("../locales/ja.json")),
-    ("ko", include_str!("../locales/ko.json")),
-    ("zh_Hans", include_str!("../locales/zh_Hans.json")),
-    ("zh_Hant", include_str!("../locales/zh_Hant.json")),
+    (
+        "en",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.json.zst")),
+    ),
+    (
+        "cs",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.json.zst")),
+    ),
+    (
+        "de",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.json.zst")),
+    ),
+    (
+        "es",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.json.zst")),
+    ),
+    (
+        "fr",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.json.zst")),
+    ),
+    (
+        "it",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.json.zst")),
+    ),
+    (
+        "nl",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.json.zst")),
+    ),
+    (
+        "pl",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.json.zst")),
+    ),
+    (
+        "pt",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.json.zst")),
+    ),
+    (
+        "pt_BR",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.json.zst")),
+    ),
+    (
+        "ro",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.json.zst")),
+    ),
+    (
+        "sv",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.json.zst")),
+    ),
+    (
+        "tr",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.json.zst")),
+    ),
+    (
+        "ru",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.json.zst")),
+    ),
+    (
+        "uk",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.json.zst")),
+    ),
+    (
+        "ja",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.json.zst")),
+    ),
+    (
+        "ko",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.json.zst")),
+    ),
+    (
+        "zh_Hans",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.json.zst")),
+    ),
+    (
+        "zh_Hant",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.json.zst")),
+    ),
 ];
 
 /// Translated label of a game status.
@@ -160,10 +218,26 @@ pub fn status_label(kind: irori_core::StatusKind) -> SharedString {
     })
 }
 
-/// `(language code, JSON catalog)` pairs of one crate.
-pub type Catalogs = &'static [(&'static str, &'static str)];
+/// `(language code, catalog bytes)` pairs of one crate.
+///
+/// Payloads are Zstandard-compressed UTF-8 JSON produced by each crate's
+/// `build.rs` (or raw UTF-8 JSON bytes in unit tests).
+pub type Catalogs = &'static [(&'static str, &'static [u8])];
 
 type Catalog = HashMap<String, String>;
+
+/// RFC 8878 Zstandard frame magic bytes (cannot start valid UTF-8 JSON).
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+/// Decompress (if Zstandard-framed) and parse a single embedded JSON catalog.
+pub fn decode_catalog(raw: &[u8]) -> Result<HashMap<String, String>, String> {
+    if raw.starts_with(&ZSTD_MAGIC) {
+        let json = zstd::stream::decode_all(raw).map_err(|e| format!("zstd decode: {e}"))?;
+        serde_json::from_slice(&json).map_err(|e| e.to_string())
+    } else {
+        serde_json::from_slice(raw).map_err(|e| e.to_string())
+    }
+}
 
 struct State {
     code: String,
@@ -217,8 +291,8 @@ impl State {
 
 static STATE: Lazy<RwLock<State>> = Lazy::new(|| RwLock::new(State::new()));
 
-fn parse(json: &str) -> Catalog {
-    match serde_json::from_str::<Catalog>(json) {
+fn parse(raw: &[u8]) -> Catalog {
+    match decode_catalog(raw) {
         Ok(c) => c,
         Err(e) => {
             tracing::error!("invalid translation catalog: {e}");
@@ -230,9 +304,9 @@ fn parse(json: &str) -> Catalog {
 fn load(sources: &[Catalogs], code: &str) -> Catalog {
     let mut out = Catalog::new();
     for catalogs in sources {
-        for (c, json) in catalogs.iter() {
+        for (c, raw) in catalogs.iter() {
             if *c == code {
-                out.extend(parse(json));
+                out.extend(parse(raw));
             }
         }
     }
@@ -420,9 +494,9 @@ mod tests {
     static TEST: Catalogs = &[
         (
             "en",
-            r#"{"i18n.test.hello": "Hello {name}", "i18n.test.only_en": "Only", "i18n.test.only_en_args": "Play {title}"}"#,
+            br#"{"i18n.test.hello": "Hello {name}", "i18n.test.only_en": "Only", "i18n.test.only_en_args": "Play {title}"}"#,
         ),
-        ("de", r#"{"i18n.test.hello": "Hallo {name}"}"#),
+        ("de", br#"{"i18n.test.hello": "Hallo {name}"}"#),
     ];
 
     fn placeholders(text: &str) -> BTreeSet<String> {
@@ -444,12 +518,12 @@ mod tests {
     }
 
     fn validate_catalogs(catalogs: Catalogs, namespace: &str) -> Result<(), String> {
-        let (_, en_json) = catalogs
+        let (_, en_raw) = catalogs
             .iter()
             .find(|(code, _)| *code == "en")
             .ok_or_else(|| "missing en catalog".to_string())?;
         let en: Catalog =
-            serde_json::from_str(en_json).map_err(|e| format!("en.json does not parse: {e}"))?;
+            decode_catalog(en_raw).map_err(|e| format!("en.json does not parse: {e}"))?;
         if en.is_empty() {
             return Err("en.json is empty".to_string());
         }
@@ -461,9 +535,9 @@ mod tests {
                 return Err(format!("en: {key} is empty"));
             }
         }
-        for (code, json) in catalogs {
-            let catalog: Catalog = serde_json::from_str(json)
-                .map_err(|e| format!("{code}.json does not parse: {e}"))?;
+        for (code, raw) in catalogs {
+            let catalog: Catalog =
+                decode_catalog(raw).map_err(|e| format!("{code}.json does not parse: {e}"))?;
             let mut extra: Vec<&String> = catalog.keys().filter(|k| !en.contains_key(*k)).collect();
             extra.sort();
             if !extra.is_empty() {
@@ -486,6 +560,10 @@ mod tests {
         let codes: Vec<&str> = CATALOGS.iter().map(|(c, _)| *c).collect();
         let expected: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
         assert_eq!(codes, expected);
+        assert!(
+            CATALOGS.iter().all(|(_, raw)| raw.starts_with(&ZSTD_MAGIC)),
+            "embedded catalogs must be zstd-compressed"
+        );
         assert_eq!(validate_catalogs(CATALOGS, "ui."), Ok(()));
     }
 
@@ -522,13 +600,16 @@ mod tests {
     #[test]
     fn validation_allows_missing_non_english_keys_but_rejects_defects() {
         static ORPHAN: Catalogs = &[
-            ("en", r#"{"ui.ok": "OK"}"#),
-            ("de", r#"{"ui.ok": "OK", "ui.orphan": "Orphan"}"#),
+            ("en", br#"{"ui.ok": "OK"}"#),
+            ("de", br#"{"ui.ok": "OK", "ui.orphan": "Orphan"}"#),
         ];
-        static BLANK: Catalogs = &[("en", r#"{"ui.ok": "OK"}"#), ("de", r#"{"ui.ok": "   "}"#)];
+        static BLANK: Catalogs = &[
+            ("en", br#"{"ui.ok": "OK"}"#),
+            ("de", br#"{"ui.ok": "   "}"#),
+        ];
         static BAD_PLACEHOLDER: Catalogs = &[
-            ("en", r#"{"ui.hi": "Hi {name}"}"#),
-            ("de", r#"{"ui.hi": "Hallo {user}"}"#),
+            ("en", br#"{"ui.hi": "Hi {name}"}"#),
+            ("de", br#"{"ui.hi": "Hallo {user}"}"#),
         ];
         assert!(validate_catalogs(ORPHAN, "ui.").is_err());
         assert!(validate_catalogs(BLANK, "ui.").is_err());

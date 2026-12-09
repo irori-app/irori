@@ -146,47 +146,110 @@ gilrs = { path = "crates/gilrs" }
 gilrs-core = { path = "crates/gilrs-core" }
 
 [profile.release]
-lto = "thin"
-codegen-units = 16
-opt-level = 3
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
 panic = "abort"
 strip = true
 
-# Optimize cold, non-rendering / non-streaming dependencies for size so release
-# binaries stay lean without slowing down GPUI rendering, image decoding,
-# decompression, or download throughput (which stay at `opt-level = 3`).
-[profile.release.package.zbus]
-opt-level = "s"
-[profile.release.package.zbus_names]
-opt-level = "s"
-[profile.release.package.zvariant]
-opt-level = "s"
-[profile.release.package.ashpd]
-opt-level = "s"
-[profile.release.package.ksni]
-opt-level = "s"
-[profile.release.package.zbus-secret-service-keyring-store]
-opt-level = "s"
-[profile.release.package.plist]
-opt-level = "s"
-[profile.release.package.serde_yaml_ng]
-opt-level = "s"
-[profile.release.package.rusqlite]
-opt-level = "s"
-[profile.release.package.libsqlite3-sys]
-opt-level = "s"
-[profile.release.package.prost]
-opt-level = "s"
-[profile.release.package.rsa]
-opt-level = "s"
-[profile.release.package.quick-xml]
-opt-level = "s"
-[profile.release.package.resvg]
-opt-level = "s"
-[profile.release.package.usvg]
-opt-level = "s"
-[profile.release.package.tiny-skia]
-opt-level = "s"
+# Optimize hot rendering, layout, font shaping, image decoding, decompression,
+# hashing, and allocator crates for speed while keeping cold UI, store,
+# service, and protocol crates at `opt-level = "s"` to control binary size and
+# `RssFile`.
+[profile.release.package.gpui-pre]
+opt-level = 3
+[profile.release.package.gpui-pre-linux]
+opt-level = 3
+[profile.release.package.gpui-pre-windows]
+opt-level = 3
+[profile.release.package.gpui-pre-macos]
+opt-level = 3
+[profile.release.package.gpui-pre-wgpu]
+opt-level = 3
+[profile.release.package.gpui-pre-platform]
+opt-level = 3
+[profile.release.package.gpui-base]
+opt-level = 3
+[profile.release.package.taffy]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.zune-core]
+opt-level = 3
+[profile.release.package.image-webp]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.fdeflate]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.weezl]
+opt-level = 3
+[profile.release.package.cosmic-text]
+opt-level = 3
+[profile.release.package.swash]
+opt-level = 3
+[profile.release.package.read-fonts]
+opt-level = 3
+[profile.release.package.skrifa]
+opt-level = 3
+[profile.release.package.harfrust]
+opt-level = 3
+[profile.release.package.rustybuzz]
+opt-level = 3
+[profile.release.package.ttf-parser]
+opt-level = 3
+[profile.release.package.pathfinder_geometry]
+opt-level = 3
+[profile.release.package.pathfinder_simd]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.zlib-rs]
+opt-level = 3
+[profile.release.package.zstd]
+opt-level = 3
+[profile.release.package.zstd-safe]
+opt-level = 3
+[profile.release.package.zstd-sys]
+opt-level = 3
+[profile.release.package.xz2]
+opt-level = 3
+[profile.release.package.lzma-sys]
+opt-level = 3
+[profile.release.package.lzma-rs]
+opt-level = 3
+[profile.release.package.bzip2]
+opt-level = 3
+[profile.release.package.sevenz-rust2]
+opt-level = 3
+[profile.release.package.brotli]
+opt-level = 3
+[profile.release.package.brotli-decompressor]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.sha1]
+opt-level = 3
+[profile.release.package.md-5]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.mimalloc]
+opt-level = 3
+[profile.release.package.libmimalloc-sys]
+opt-level = 3
 
 [profile.dev]
 opt-level = 1

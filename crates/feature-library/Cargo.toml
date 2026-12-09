@@ -31,6 +31,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
+[build-dependencies]
+zstd.workspace = true
+
 [dev-dependencies]
 regex.workspace = true
 # `gpui-kit/test-support` cannot be enabled: its weak `gpui-fast?/…` features pull

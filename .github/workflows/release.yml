@@ -69,7 +69,7 @@ jobs:
             libwayland-dev libvulkan-dev libfontconfig-dev libfreetype-dev libxcb1-dev \
             libx11-xcb-dev libudev-dev libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev clang lld
-          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       # Intentionally skip rust-cache on release builds so tag cuts never evict
       # the PR CI caches under GitHub's 10 GiB repo cache limit (aria2c cache stays).

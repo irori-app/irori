@@ -2,33 +2,90 @@
 
 use std::collections::HashMap;
 
-use irori_ui::i18n::Catalogs;
+use irori_ui::i18n::{Catalogs, decode_catalog};
 use once_cell::sync::Lazy;
 
 pub static CATALOGS: Catalogs = &[
-    ("en", include_str!("../locales/en.json")),
-    ("cs", include_str!("../locales/cs.json")),
-    ("de", include_str!("../locales/de.json")),
-    ("es", include_str!("../locales/es.json")),
-    ("fr", include_str!("../locales/fr.json")),
-    ("it", include_str!("../locales/it.json")),
-    ("nl", include_str!("../locales/nl.json")),
-    ("pl", include_str!("../locales/pl.json")),
-    ("pt", include_str!("../locales/pt.json")),
-    ("pt_BR", include_str!("../locales/pt_BR.json")),
-    ("ro", include_str!("../locales/ro.json")),
-    ("sv", include_str!("../locales/sv.json")),
-    ("tr", include_str!("../locales/tr.json")),
-    ("ru", include_str!("../locales/ru.json")),
-    ("uk", include_str!("../locales/uk.json")),
-    ("ja", include_str!("../locales/ja.json")),
-    ("ko", include_str!("../locales/ko.json")),
-    ("zh_Hans", include_str!("../locales/zh_Hans.json")),
-    ("zh_Hant", include_str!("../locales/zh_Hant.json")),
+    (
+        "en",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/en.json.zst")),
+    ),
+    (
+        "cs",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/cs.json.zst")),
+    ),
+    (
+        "de",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/de.json.zst")),
+    ),
+    (
+        "es",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/es.json.zst")),
+    ),
+    (
+        "fr",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/fr.json.zst")),
+    ),
+    (
+        "it",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/it.json.zst")),
+    ),
+    (
+        "nl",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/nl.json.zst")),
+    ),
+    (
+        "pl",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pl.json.zst")),
+    ),
+    (
+        "pt",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt.json.zst")),
+    ),
+    (
+        "pt_BR",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/pt_BR.json.zst")),
+    ),
+    (
+        "ro",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ro.json.zst")),
+    ),
+    (
+        "sv",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/sv.json.zst")),
+    ),
+    (
+        "tr",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/tr.json.zst")),
+    ),
+    (
+        "ru",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ru.json.zst")),
+    ),
+    (
+        "uk",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/uk.json.zst")),
+    ),
+    (
+        "ja",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ja.json.zst")),
+    ),
+    (
+        "ko",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/ko.json.zst")),
+    ),
+    (
+        "zh_Hans",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hans.json.zst")),
+    ),
+    (
+        "zh_Hant",
+        include_bytes!(concat!(env!("OUT_DIR"), "/locales/zh_Hant.json.zst")),
+    ),
 ];
 
 static ENGLISH: Lazy<HashMap<String, String>> = Lazy::new(|| {
-    serde_json::from_str(include_str!("../locales/en.json")).unwrap_or_else(|e| {
+    decode_catalog(CATALOGS[0].1).unwrap_or_else(|e| {
         tracing::error!("invalid English shell catalog: {e}");
         HashMap::new()
     })
@@ -47,8 +104,9 @@ mod tests {
     use super::CATALOGS;
     use irori_ui::i18n::LANGUAGES;
 
-    fn parse(code: &str, json: &str) -> HashMap<String, String> {
-        serde_json::from_str(json).unwrap_or_else(|e| panic!("{code}.json does not parse: {e}"))
+    fn parse(code: &str, raw: &[u8]) -> HashMap<String, String> {
+        irori_ui::i18n::decode_catalog(raw)
+            .unwrap_or_else(|e| panic!("{code}.json does not parse: {e}"))
     }
 
     fn placeholders(text: &str) -> BTreeSet<String> {
@@ -85,8 +143,7 @@ mod tests {
 
     #[test]
     fn every_used_key_exists() {
-        let en: std::collections::HashMap<String, String> =
-            serde_json::from_str(CATALOGS[0].1).unwrap();
+        let en = parse("en", CATALOGS[0].1);
         let re = regex::Regex::new(r#""(shell\.[a-z0-9_.]+)""#).unwrap();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let services = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../services/src");

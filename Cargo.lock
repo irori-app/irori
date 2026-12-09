@@ -2076,28 +2076,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cryptoki"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "625cf4599c43d69a16996ce2573fc80745a0b0300c962f0bfa11d55b6cab2b2d"
-dependencies = [
- "bitflags 2.13.2",
- "cryptoki-sys",
- "libloading 0.8.9",
- "log",
- "secrecy",
-]
-
-[[package]]
-name = "cryptoki-sys"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1fd850498411e4057f1cba79e6e2bc7cbe960544c1046ab46d4685c403a1121"
-dependencies = [
- "libloading 0.8.9",
-]
-
-[[package]]
 name = "cssparser"
 version = "0.29.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5129,6 +5107,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "winresource",
  "zbus",
+ "zstd",
 ]
 
 [[package]]
@@ -5232,6 +5211,7 @@ dependencies = [
  "tracing",
  "which 8.0.6",
  "windows-sys 0.61.2",
+ "zstd",
 ]
 
 [[package]]
@@ -5471,6 +5451,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "zstd",
 ]
 
 [[package]]
@@ -5646,6 +5627,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -5705,6 +5687,7 @@ dependencies = [
  "tokio",
  "tracing",
  "which 8.0.6",
+ "zstd",
 ]
 
 [[package]]
@@ -6078,6 +6061,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "zstd",
 ]
 
 [[package]]
@@ -6250,6 +6234,7 @@ dependencies = [
  "wayland-protocols",
  "windows 0.62.2",
  "x11rb",
+ "zstd",
 ]
 
 [[package]]
@@ -6637,7 +6622,6 @@ dependencies = [
  "aes-kw",
  "cbc 0.2.1",
  "crypto-bigint 0.7.10",
- "cryptoki",
  "des 0.9.0",
  "digest 0.10.7",
  "dsa",
@@ -10136,15 +10120,6 @@ dependencies = [
  "der 0.8.3",
  "hybrid-array",
  "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "secrecy"
-version = "0.10.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e891af845473308773346dc847b2c23ee78fe442e0472ac50e22a18a93d3ae5a"
-dependencies = [
  "zeroize",
 ]
 

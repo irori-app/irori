@@ -27,6 +27,9 @@ tracing.workspace = true
 once_cell.workspace = true
 url.workspace = true
 
+[build-dependencies]
+zstd.workspace = true
+
 [dev-dependencies]
 # gpui-kit/test-support pulls the GPUI Fast crates, which conflict with gpui-pre in the
 # lockfile; GPUI's own test support exposes the test harness through `gpui_kit::*`.
