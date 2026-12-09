@@ -143,11 +143,17 @@ pub(crate) struct Covers {
 }
 
 impl Covers {
-    /// Lookups in `dir`, downloading from `url` when there is one.
+    /// Lookups in `dir`, downloading from `url` when there is one. The app's
+    /// store (LaunchBox's own address) also fetches MAME 2003-Plus's machine
+    /// list; a test's server does not.
     pub(crate) fn new(dir: PathBuf, url: Option<String>) -> Self {
         let online = url.is_some();
+        let index = match url {
+            Some(url) if url == irori_extras::launchbox::METADATA_URL => Index::new(dir),
+            url => Index::with_url(dir, url.unwrap_or_default()),
+        };
         Self {
-            index: Index::with_url(dir, url.unwrap_or_default()),
+            index,
             online,
             checked: RwLock::new(HashMap::new()),
             machines: RwLock::new(Arc::default()),
