@@ -682,3 +682,256 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
     );
     assert_eq!(got_ruled.genres, vec!["Roguelike"]);
 }
+
+#[test]
+fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
+    use std::path::Path;
+
+    use anyhow::{Result, bail};
+    use irori_core::{
+        AgeRating, ControllerSupport, ExtraInfo, GameMode, InstallInfo, InstallInfoQuery,
+        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RatingSystem,
+        RemoveArgs, ReviewScores, Store, UpdateRequest, UserInfo, async_trait,
+    };
+
+    crate::tests::isolate_paths();
+
+    let steam_a = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "620".into(),
+            title: "Portal 2".into(),
+            description: Some("A long store description that must not be cloned".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let steam_b = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "400".into(),
+            title: "Portal".into(),
+            description: Some("Another long store description".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "Fowl".into(),
+            title: "Epic Game".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    struct MultiStore(Runner, Vec<Arc<GameInfo>>);
+    #[async_trait]
+    impl Store for MultiStore {
+        fn runner(&self) -> Runner {
+            self.0
+        }
+        async fn init(&self) -> Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            Some(UserInfo::default())
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> Result<UserInfo> {
+            bail!("not supported")
+        }
+        async fn logout(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.1.clone()
+        }
+        fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
+            self.1.iter().find(|g| g.app_name == app).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> Result<InstallInfo> {
+            bail!("not supported")
+        }
+        async fn updatable_games(&self) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+            bail!("not supported")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+            bail!("not supported")
+        }
+        async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+            bail!("not supported")
+        }
+    }
+
+    let steam_games = vec![Arc::clone(&steam_a), Arc::clone(&steam_b)];
+    let epic_games = vec![Arc::clone(&epic)];
+    let backend = crate::Backend::start_for_tests(move |_, _| {
+        vec![
+            Arc::new(MultiStore(Runner::Steam, steam_games)),
+            Arc::new(MultiStore(Runner::Legendary, epic_games)),
+        ]
+    })
+    .expect("backend");
+
+    // Seed all three enrichment services: steam_tags, facts, and store_facts.
+    backend
+        .steam_tags
+        .seed(620, &[1, 2], "english", &[(1, "Puzzle"), (2, "Co-op")]);
+    backend
+        .steam_tags
+        .seed(400, &[1], "english", &[(1, "Puzzle"), (2, "Co-op")]);
+    backend
+        .facts
+        .seed("legendary:Fowl", Some("2021-06-15"), Some(84));
+    backend.store_facts.seed(
+        "steam:620",
+        crate::store_facts::Learned {
+            age_ratings: vec![AgeRating::new(RatingSystem::Pegi, "12", Vec::new(), None).unwrap()],
+            game_modes: vec![GameMode::Single, GameMode::Coop],
+            score: Some(95),
+            scores: ReviewScores {
+                metacritic: Some(95),
+                opencritic: Some(93),
+                igdb: Some(91),
+            },
+            controller: Some(ControllerSupport::Full),
+            ..Default::default()
+        },
+    );
+    backend.rebuild_library();
+
+    let lib = backend.library();
+    let got_a = lib.get(&steam_a.id()).expect("steam_a in snapshot");
+    let got_b = lib.get(&steam_b.id()).expect("steam_b in snapshot");
+    let got_epic = lib.get(&epic.id()).expect("epic in snapshot");
+
+    // Zero GameInfo cloning: snapshot reuses the exact store Arc<GameInfo> pointers.
+    assert!(Arc::ptr_eq(&steam_a, got_a));
+    assert!(Arc::ptr_eq(&steam_b, got_b));
+    assert!(Arc::ptr_eq(&epic, got_epic));
+
+    // Enriched overlays are visible via LibrarySnapshot accessors.
+    let tags_a = lib.store_tags(got_a);
+    let tags_b = lib.store_tags(got_b);
+    assert_eq!(
+        tags_a.iter().map(Arc::as_ref).collect::<Vec<_>>(),
+        ["Puzzle", "Co-op"]
+    );
+    assert_eq!(
+        tags_b.iter().map(Arc::as_ref).collect::<Vec<_>>(),
+        ["Puzzle"]
+    );
+    // Interned tag strings share a single Arc<str> allocation across games.
+    assert!(Arc::ptr_eq(&tags_a[0], &tags_b[0]));
+
+    assert_eq!(lib.release_date(got_epic), Some("2021-06-15"));
+    assert_eq!(lib.rating(got_epic), Some(84));
+    assert_eq!(lib.rating(got_a), Some(95));
+    assert_eq!(lib.scores(got_a).metacritic, Some(95));
+    assert_eq!(lib.game_modes(got_a), &[GameMode::Single, GameMode::Coop]);
+    assert_eq!(lib.controller_support(got_a), Some(ControllerSupport::Full));
+    assert_eq!(lib.age_ratings(got_a).len(), 1);
+
+    // Filter + sort read overlays cleanly.
+    let user = UserData::default();
+    let none = HashSet::new();
+    let tagged = LibraryFilter {
+        query: "tag:co-op mode:coop".into(),
+        ..Default::default()
+    }
+    .apply(&lib, &user, &none);
+    assert_eq!(tagged.len(), 1);
+    assert_eq!(tagged[0].id(), steam_a.id());
+
+    let by_mc = LibraryFilter {
+        sort: LibrarySort::Score,
+        score_provider: ScoreProvider::Metacritic,
+        ..Default::default()
+    }
+    .apply(&lib, &user, &none);
+    assert_eq!(by_mc[0].id(), steam_a.id());
+
+    // Smart category evaluation sees enriched tags, modes, age ratings, scores, and dates.
+    let mut smart_user = UserData::default();
+    let mut smart_cat = crate::smart_categories::SmartCategory::default();
+    smart_cat.name = "Co-op Puzzle".into();
+    smart_cat.matching = crate::smart_categories::Match::All;
+    smart_cat.rules = vec![
+        crate::smart_categories::Condition::new(crate::smart_categories::Rule::Tags {
+            tags: vec!["Puzzle".into()],
+        }),
+        crate::smart_categories::Condition::new(crate::smart_categories::Rule::Mode {
+            modes: [GameMode::Coop].into(),
+        }),
+        crate::smart_categories::Condition::new(crate::smart_categories::Rule::Controller {
+            full: true,
+        }),
+        crate::smart_categories::Condition::new(crate::smart_categories::Rule::Score {
+            min_score: Some(90),
+            max_score: None,
+        }),
+    ];
+    smart_user
+        .smart_categories
+        .insert("coop-puzzle".into(), smart_cat);
+    let idx = crate::smart_categories::CategoryIndex::build(
+        crate::smart_categories::IndexKey::default(),
+        &lib,
+        &smart_user,
+        &crate::smart_categories::Inputs::default(),
+        &chrono::Utc,
+    );
+    assert!(idx.contains("coop-puzzle", &steam_a.id()));
+    assert!(!idx.contains("coop-puzzle", &steam_b.id()));
+
+    // Related games read enriched tags without cloning the whole library.
+    let rel = crate::related::related_games(got_a, &[], &lib, &user, 5);
+    assert_eq!(rel.len(), 1);
+    assert_eq!(rel[0].game.id(), steam_b.id());
+
+    // Single-game materialization (`Backend::game` / `LibrarySnapshot::enriched`) populates fields.
+    let page_game = backend.game(&steam_a.id()).expect("materialized game");
+    assert_eq!(
+        page_game
+            .store_tags
+            .iter()
+            .map(Arc::as_ref)
+            .collect::<Vec<_>>(),
+        ["Puzzle", "Co-op"]
+    );
+    assert_eq!(page_game.rating, Some(95));
+    assert_eq!(page_game.scores.metacritic, Some(95));
+    assert_eq!(page_game.game_modes, vec![GameMode::Single, GameMode::Coop]);
+    assert_eq!(page_game.controller_support, Some(ControllerSupport::Full));
+    assert_eq!(page_game.age_ratings.len(), 1);
+}

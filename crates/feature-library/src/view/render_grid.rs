@@ -602,7 +602,8 @@ impl LibraryView {
                 self.frame.groups.first().is_some_and(|g| {
                     matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
                 });
-            crate::format::card_metadata(
+            crate::format::card_metadata_in(
+                &lib.snapshot,
                 crate::format::CardMetadataOptions {
                     sort,
                     score_provider,

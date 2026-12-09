@@ -1,5 +1,8 @@
 //! The aggregated library across stores, and its filtering/sorting.
 
+mod enrichment;
+pub use enrichment::{GameEnrichment, ScoreProvider};
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,6 +36,10 @@ pub struct LibrarySnapshot {
     /// Account ids owning each game, for stores with several signed-in
     /// accounts (see [`irori_core::Store::game_owners`]).
     pub owners: HashMap<GameId, Vec<String>>,
+    /// Per-game metadata overlays (Steam tags, GamesDB facts, store-page facts,
+    /// and game-mode overrides) kept out-of-line so store `Arc<GameInfo>`
+    /// allocations stay shared without deep-cloning on library rebuilds.
+    enrichment: HashMap<GameId, GameEnrichment>,
     /// Folded search fields, built on the first search of this revision and
     /// cleared on minimize, game launch, or tray hide.
     search: parking_lot::RwLock<Option<Arc<SearchIndex>>>,
@@ -47,6 +54,16 @@ impl LibrarySnapshot {
         revision: u64,
         grouped: crate::copies::Grouped,
         owners: HashMap<GameId, Vec<String>>,
+    ) -> Self {
+        Self::with_enrichment(revision, grouped, owners, HashMap::new())
+    }
+
+    /// A snapshot of `grouped` entries with pre-built metadata overlays.
+    pub fn with_enrichment(
+        revision: u64,
+        grouped: crate::copies::Grouped,
+        owners: HashMap<GameId, Vec<String>>,
+        enrichment: HashMap<GameId, GameEnrichment>,
     ) -> Self {
         let crate::copies::Grouped {
             entries,
@@ -75,6 +92,7 @@ impl LibrarySnapshot {
             copy_index,
             copies,
             owners,
+            enrichment,
             search: Default::default(),
             hidden_locked: false,
         }
@@ -211,65 +229,6 @@ impl LibrarySort {
     }
 }
 
-/// Which review score source to sort and display when sorting by score.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ScoreProvider {
-    Metacritic,
-    OpenCritic,
-    Igdb,
-    /// Existing aggregated score (`GameInfo::rating`). Last so unknown values
-    /// written by a newer Irori fall back cleanly.
-    #[default]
-    #[serde(other)]
-    Default,
-}
-
-impl ScoreProvider {
-    pub const ALL: [ScoreProvider; 4] = [
-        ScoreProvider::Default,
-        ScoreProvider::Metacritic,
-        ScoreProvider::OpenCritic,
-        ScoreProvider::Igdb,
-    ];
-
-    pub fn is_default(&self) -> bool {
-        *self == ScoreProvider::Default
-    }
-
-    /// Score for `game` under this provider. Specific providers never fall
-    /// back to `GameInfo::rating` or other providers.
-    pub fn score_of(self, game: &GameInfo) -> Option<u8> {
-        match self {
-            ScoreProvider::Default => game.rating,
-            ScoreProvider::Metacritic => game.scores.metacritic,
-            ScoreProvider::OpenCritic => game.scores.opencritic,
-            ScoreProvider::Igdb => game.scores.igdb,
-        }
-    }
-
-    /// Short badge prefix shown on grid cards and list rows for specific
-    /// providers (`"MC"`, `"OC"`, `"IGDB"`).
-    pub fn short_label(self) -> Option<&'static str> {
-        match self {
-            ScoreProvider::Default => None,
-            ScoreProvider::Metacritic => Some("MC"),
-            ScoreProvider::OpenCritic => Some("OC"),
-            ScoreProvider::Igdb => Some("IGDB"),
-        }
-    }
-
-    /// Untranslated provider brand name (or `"Any"` for [`Self::Default`]).
-    pub fn brand_name(self) -> &'static str {
-        match self {
-            ScoreProvider::Default => "Any",
-            ScoreProvider::Metacritic => "Metacritic",
-            ScoreProvider::OpenCritic => "OpenCritic",
-            ScoreProvider::Igdb => "IGDB",
-        }
-    }
-}
-
 /// Library view criteria. Persisted by the UI between sessions.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -381,7 +340,9 @@ impl LibraryFilter {
             if self.updates_only && !updates.contains(&g.id()) {
                 continue;
             }
-            if !parsed.modes_match(&g.game_modes) || !parsed.tags_match(&g.store_tags) {
+            if !parsed.modes_match(library.game_modes(g))
+                || !parsed.tags_match(library.store_tags(g))
+            {
                 continue;
             }
             // An entry is in a category when any of its copies is.
@@ -440,8 +401,8 @@ impl LibraryFilter {
                 .map(|d| d.chars().take(19).collect::<String>())
         };
         let released = |g: &GameInfo| {
-            g.release_date
-                .as_deref()
+            library
+                .release_date(g)
                 .map(|d| d.chars().take(10).collect::<String>())
         };
         let mut games: Vec<Arc<GameInfo>> = out.into_iter().map(|(_, g)| g).collect();
@@ -455,7 +416,7 @@ impl LibraryFilter {
             LibrarySort::DateAdded => return known_first(games, self.descending, added),
             LibrarySort::Score => {
                 let provider = self.score_provider;
-                return known_first(games, self.descending, |g| provider.score_of(g));
+                return known_first(games, self.descending, |g| provider.score_in(library, g));
             }
             // Never played and unrated games come last either way.
             LibrarySort::TimesPlayed => {
@@ -536,9 +497,10 @@ impl Backend {
     }
 
     /// Look up any game, including DLCs (which the library hides).
+    /// Materializes enriched metadata for this single game when present.
     pub fn game(&self, id: &GameId) -> Option<Arc<GameInfo>> {
-        if let Some(g) = self.library.read().get(id) {
-            return Some(g.clone());
+        if let Some(g) = self.library.read().enriched(id) {
+            return Some(g);
         }
         self.store(id.runner)?.game(&id.app_name)
     }
@@ -572,12 +534,6 @@ impl Backend {
             .values()
             .flat_map(|s| s.games())
             .filter(|g| !g.is_dlc)
-            .map(|g| {
-                let mut g = (*g).clone();
-                self.facts.complete(&mut g);
-                self.store_facts.complete(&mut g);
-                Arc::new(g)
-            })
             .collect();
         crate::field_rules::values(&games, field)
     }
@@ -597,13 +553,15 @@ impl Backend {
         let program_icons = self.settings.app().ui.program_icon_art;
         let tag_limit = self.settings.app().steam_tag_limit;
         let has_field_rules = !user.field_rules.is_empty();
+        let mut enrichment: HashMap<GameId, GameEnrichment> = HashMap::new();
         let games: Vec<Arc<GameInfo>> = self
             .stores
             .values()
             .flat_map(|s| s.games())
             .filter(|g| !g.is_dlc)
             .map(|g| {
-                let key = g.id().key();
+                let id = g.id();
+                let key = id.key();
                 let override_entry = user.overrides.get(&key);
                 let mut owned: Option<GameInfo> = override_entry
                     .filter(|o| o.would_change_display(g.as_ref()))
@@ -635,16 +593,6 @@ impl Backend {
                     });
 
                 let current = owned.as_ref().unwrap_or(g.as_ref());
-                if self.facts.would_complete(&key, current) {
-                    self.facts
-                        .complete(owned.get_or_insert_with(|| (*g).clone()));
-                }
-                let current = owned.as_ref().unwrap_or(g.as_ref());
-                if self.store_facts.would_complete(&key, current) {
-                    self.store_facts
-                        .complete(owned.get_or_insert_with(|| (*g).clone()));
-                }
-                let current = owned.as_ref().unwrap_or(g.as_ref());
                 if has_field_rules && user.field_rules.would_apply(current) {
                     user.field_rules
                         .apply(owned.get_or_insert_with(|| (*g).clone()));
@@ -655,28 +603,6 @@ impl Backend {
                     // After what was learned elsewhere: the user's details win.
                     o.apply_metadata(owned.get_or_insert_with(|| (*g).clone()));
                 }
-                let app = self
-                    .steam_links
-                    .linked(owned.as_ref().unwrap_or(g.as_ref()))
-                    .app_id();
-                let current = owned.as_ref().unwrap_or(g.as_ref());
-                if self
-                    .steam_tags
-                    .would_complete(current, tag_language, app, tag_limit)
-                {
-                    self.steam_tags.complete(
-                        owned.get_or_insert_with(|| (*g).clone()),
-                        tag_language,
-                        app,
-                        tag_limit,
-                    );
-                }
-                if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
-                    let normalized = irori_core::game_mode::normalized(modes.clone());
-                    if normalized != owned.as_ref().unwrap_or(g.as_ref()).game_modes {
-                        owned.get_or_insert_with(|| (*g).clone()).game_modes = normalized;
-                    }
-                }
                 if program_icons {
                     let current = owned.as_ref().unwrap_or(g.as_ref());
                     if self.program_icons.would_complete(&key, current) {
@@ -685,7 +611,7 @@ impl Backend {
                     }
                 }
 
-                match owned {
+                let final_game = match owned {
                     Some(mut modified) => {
                         let expected = irori_core::sort_key(&modified.title);
                         if modified.sort_title != expected {
@@ -705,7 +631,38 @@ impl Backend {
                             Arc::new(modified)
                         }
                     }
+                };
+
+                // Attach enrichment (GamesDB facts, store-page facts, Steam tags,
+                // and game-mode overrides) out-of-line so store `Arc<GameInfo>`
+                // allocations remain shared across the snapshot.
+                let mut overlay = GameEnrichment::default();
+                self.facts.apply_enrichment(&key, &final_game, &mut overlay);
+                self.store_facts
+                    .apply_enrichment(&key, &final_game, &mut overlay);
+                let app = self.steam_links.linked(&final_game).app_id();
+                overlay.store_tags =
+                    self.steam_tags
+                        .resolve(&final_game, tag_language, app, tag_limit);
+                if let Some(modes) = override_entry.and_then(|o| o.game_modes.as_ref()) {
+                    let normalized = irori_core::game_mode::normalized(modes.clone());
+                    let current_modes = overlay
+                        .game_modes
+                        .as_deref()
+                        .unwrap_or(&final_game.game_modes);
+                    if normalized.as_slice() != current_modes {
+                        overlay.game_modes = if normalized == final_game.game_modes {
+                            None
+                        } else {
+                            Some(Arc::from(normalized))
+                        };
+                    }
                 }
+                if !overlay.is_empty() {
+                    enrichment.insert(id, overlay);
+                }
+
+                final_game
             })
             .collect();
         self.userdata.sync_library(&games);
@@ -743,7 +700,13 @@ impl Backend {
         let app = self.settings.app();
         let ui = &app.ui;
         let store_priority = ui.effective_store_priority();
-        let mut grouped = crate::copies::group(games, &user, ui.group_copies, &store_priority);
+        let mut grouped = crate::copies::group_with_enrichment(
+            games,
+            &user,
+            ui.group_copies,
+            &store_priority,
+            &enrichment,
+        );
         // Edits of a favourite, status or rating reach every copy.
         self.userdata.set_copy_groups(&grouped.groups);
         irori_core::util::sort_by(&mut grouped.entries, |a, b| {
@@ -769,7 +732,7 @@ impl Backend {
             .filter(|(id, _)| known.contains(id))
             .collect();
         let revision = REVISION.fetch_add(1, Ordering::Relaxed) + 1;
-        let mut snapshot = LibrarySnapshot::new(revision, grouped, owners);
+        let mut snapshot = LibrarySnapshot::with_enrichment(revision, grouped, owners, enrichment);
         snapshot.hidden_locked = self.hidden_locked();
         *self.library.write() = Arc::new(snapshot);
         if mark_stores_ready {

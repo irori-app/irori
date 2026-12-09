@@ -228,7 +228,7 @@ pub fn game_info(entry: &Entry) -> GameInfo {
         release_date: product.release_date.clone(),
         age_ratings: ratings,
         store_tags: match entry.access {
-            Access::GamePass => vec!["Game Pass".to_string()],
+            Access::GamePass => vec!["Game Pass".into()],
             Access::Owned => Vec::new(),
         },
         ..Default::default()

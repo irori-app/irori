@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Task, div, rems,
 };
 use irori_core::process::CancellationToken;
@@ -30,33 +30,36 @@ const ESTIMATE_MIN_GAMES: usize = 40;
 /// Iterate over `games` that lack a score for `provider` and have not already
 /// been attempted for `provider` in this session (zero `Vec` allocation).
 fn missing_score_iter<'a>(
+    library: &'a irori_services::LibrarySnapshot,
     games: &'a [Arc<GameInfo>],
     attempted: &'a HashSet<(GameId, ScoreProvider)>,
     provider: ScoreProvider,
 ) -> impl Iterator<Item = &'a Arc<GameInfo>> {
     let slice = if provider.is_default() { &[] } else { games };
     slice.iter().filter(move |g| {
-        provider.score_of(g).is_none()
+        provider.score_in(library, g).is_none()
             && (attempted.is_empty() || !attempted.contains(&(g.id(), provider)))
     })
 }
 
 /// Count games in `games` missing `provider`'s score without allocating a `Vec`.
 fn missing_score_count_in(
+    library: &irori_services::LibrarySnapshot,
     games: &[Arc<GameInfo>],
     attempted: &HashSet<(GameId, ScoreProvider)>,
     provider: ScoreProvider,
 ) -> usize {
-    missing_score_iter(games, attempted, provider).count()
+    missing_score_iter(library, games, attempted, provider).count()
 }
 
 /// Collect games in `games` missing `provider`'s score.
 fn missing_score_games_in(
+    library: &irori_services::LibrarySnapshot,
     games: &[Arc<GameInfo>],
     attempted: &HashSet<(GameId, ScoreProvider)>,
     provider: ScoreProvider,
 ) -> Vec<Arc<GameInfo>> {
-    missing_score_iter(games, attempted, provider)
+    missing_score_iter(library, games, attempted, provider)
         .cloned()
         .collect()
 }
@@ -153,14 +156,30 @@ impl LibraryView {
     /// Count of visible games that lack a score for `provider` and have not
     /// already been attempted for `provider` in this session (zero `Vec`
     /// allocation).
-    pub(super) fn missing_score_count(&self, provider: ScoreProvider) -> usize {
-        missing_score_count_in(&self.frame.games, &self.score_fetch_attempted, provider)
+    pub(super) fn missing_score_count(&self, provider: ScoreProvider, cx: &App) -> usize {
+        let lib = irori_ui::models(cx).library.read(cx);
+        missing_score_count_in(
+            &lib.snapshot,
+            &self.frame.games,
+            &self.score_fetch_attempted,
+            provider,
+        )
     }
 
     /// Games currently shown that lack a score for `provider` and have not
     /// already been attempted for `provider` in this session.
-    pub(super) fn missing_score_games(&self, provider: ScoreProvider) -> Vec<Arc<GameInfo>> {
-        missing_score_games_in(&self.frame.games, &self.score_fetch_attempted, provider)
+    pub(super) fn missing_score_games(
+        &self,
+        provider: ScoreProvider,
+        cx: &App,
+    ) -> Vec<Arc<GameInfo>> {
+        let lib = irori_ui::models(cx).library.read(cx);
+        missing_score_games_in(
+            &lib.snapshot,
+            &self.frame.games,
+            &self.score_fetch_attempted,
+            provider,
+        )
     }
 
     /// Start a polite, rate-limited, cancellable bulk fetch for visible games
@@ -169,7 +188,7 @@ impl LibraryView {
         if provider.is_default() || backend(cx).working_offline() {
             return;
         }
-        let games = self.missing_score_games(provider);
+        let games = self.missing_score_games(provider, cx);
         if games.is_empty() {
             return;
         }
@@ -315,7 +334,7 @@ impl LibraryView {
             );
         }
 
-        let missing = self.missing_score_count(provider);
+        let missing = self.missing_score_count(provider, cx);
         if missing == 0 {
             return None;
         }
@@ -403,29 +422,30 @@ mod tests {
             },
         );
         let games = vec![g1, g2.clone(), g3.clone(), g4];
+        let lib = irori_services::LibrarySnapshot::default();
         let mut attempted = HashSet::new();
 
         for provider in ScoreProvider::ALL {
             assert_eq!(
-                missing_score_count_in(&games, &attempted, provider),
-                missing_score_games_in(&games, &attempted, provider).len(),
+                missing_score_count_in(&lib, &games, &attempted, provider),
+                missing_score_games_in(&lib, &games, &attempted, provider).len(),
                 "mismatch for {provider:?} before attempts"
             );
         }
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::Default),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Default),
             0
         );
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::Metacritic),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Metacritic),
             2
         );
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::OpenCritic),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::OpenCritic),
             2
         );
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::Igdb),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Igdb),
             3
         );
 
@@ -434,21 +454,21 @@ mod tests {
         attempted.insert((g3.id(), ScoreProvider::OpenCritic));
         for provider in ScoreProvider::ALL {
             assert_eq!(
-                missing_score_count_in(&games, &attempted, provider),
-                missing_score_games_in(&games, &attempted, provider).len(),
+                missing_score_count_in(&lib, &games, &attempted, provider),
+                missing_score_games_in(&lib, &games, &attempted, provider).len(),
                 "mismatch for {provider:?} after attempts"
             );
         }
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::Metacritic),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Metacritic),
             1
         );
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::OpenCritic),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::OpenCritic),
             1
         );
         assert_eq!(
-            missing_score_count_in(&games, &attempted, ScoreProvider::Igdb),
+            missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Igdb),
             3
         );
     }

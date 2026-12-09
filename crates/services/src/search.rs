@@ -374,9 +374,9 @@ impl ParsedQuery {
     }
 
     /// Whether a game with `store_tags` passes every `tag:` term.
-    pub fn tags_match(&self, store_tags: &[String]) -> bool {
+    pub fn tags_match<S: AsRef<str>>(&self, store_tags: &[S]) -> bool {
         self.tags.is_empty() || {
-            let keys: Vec<String> = store_tags.iter().map(|t| tag_key(t)).collect();
+            let keys: Vec<String> = store_tags.iter().map(|t| tag_key(t.as_ref())).collect();
             self.tags
                 .iter()
                 .all(|any| any.iter().any(|k| keys.contains(k)))
@@ -631,7 +631,7 @@ mod tests {
         let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(q.tags_match(&tags(&["Roguelike", "Open World"])));
         assert!(!q.tags_match(&tags(&["Roguelike"])));
-        assert!(ParsedQuery::new("portal").tags_match(&[]));
+        assert!(ParsedQuery::new("portal").tags_match::<&str>(&[]));
         // An empty term stays text.
         assert_eq!(ParsedQuery::new("tag: x").text, "tag: x");
     }
