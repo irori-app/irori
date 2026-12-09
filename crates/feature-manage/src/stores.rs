@@ -327,68 +327,83 @@ impl StoresView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let allowed = match tab {
+            StoresTab::Stores => true,
+            StoresTab::Deals => deals_shown(cx),
+            StoresTab::News => news_shown(cx),
+            StoresTab::Recomp => recomps_shown(cx),
+            StoresTab::Mods => mod_store_shown(cx),
+        };
+        if !allowed {
+            return;
+        }
         let prev = self.tab;
+        if prev != tab {
+            self.evict_tab(prev, window, cx);
+        }
+        self.tab = tab;
         match tab {
             StoresTab::Stores => {
-                self.tab = StoresTab::Stores;
                 if let Some(runner) = runner {
                     self.accounts
                         .update(cx, |a, cx| a.select_store_runner(runner, cx));
                 }
             }
-            StoresTab::Deals if deals_shown(cx) => {
-                self.tab = StoresTab::Deals;
-                self.ensure_deals(window, cx);
-            }
-            StoresTab::News if news_shown(cx) => {
-                self.tab = StoresTab::News;
-                self.ensure_news(window, cx);
-            }
-            StoresTab::Recomp if recomps_shown(cx) => {
-                self.tab = StoresTab::Recomp;
-                self.ensure_recomps(window, cx);
-            }
-            StoresTab::Mods if mod_store_shown(cx) => {
-                self.tab = StoresTab::Mods;
-                self.ensure_mod_store(game, window, cx);
-            }
-            _ => return,
-        }
-        if prev != self.tab {
-            self.clear_tab_cache(prev, window, cx);
+            StoresTab::Deals => self.ensure_deals(window, cx),
+            StoresTab::News => self.ensure_news(window, cx),
+            StoresTab::Recomp => self.ensure_recomps(window, cx),
+            StoresTab::Mods => self.ensure_mod_store(game, window, cx),
         }
         cx.notify();
     }
 
-    fn clear_tab_cache(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
+    /// Clear decoded images, drop the inactive sub-tab entity, and purge its
+    /// auxiliary caches before another heavy sub-tab is built so Deals, News,
+    /// Recomp, and Mods never stack in RAM simultaneously.
+    fn evict_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
         match tab {
             StoresTab::Stores => {}
             StoresTab::Deals => {
-                if let Some(deals) = &self.deals {
+                if let Some(deals) = self.deals.take() {
                     deals.update(cx, |d, cx| d.clear_image_cache(window, cx));
+                    drop(deals);
                 }
+                crate::deals::clear_deals_cache(cx);
+                irori_extras::anticheat::clear_cache();
+                irori_core::util::release_freed_memory();
             }
             StoresTab::News => {
-                if let Some(news) = &self.news {
+                if let Some(news) = self.news.take() {
                     news.update(cx, |n, cx| n.clear_image_cache(window, cx));
+                    drop(news);
                 }
+                irori_ui::rich_text::clear_caches();
                 irori_ui::rich_text::clear_image_caches_in(window, cx);
+                irori_core::util::release_freed_memory();
             }
             StoresTab::Recomp => {
-                if let Some(recomps) = &self.recomps {
+                if let Some(recomps) = self.recomps.take() {
                     recomps.update(cx, |r, cx| r.clear_image_cache(window, cx));
+                    drop(recomps);
                 }
+                if let Some(store) = crate::recomps::recomp_store(cx) {
+                    store.clear_catalog_cache();
+                }
+                irori_core::util::release_freed_memory();
             }
             StoresTab::Mods => {
-                if let Some(mods) = &self.mod_store {
+                if let Some(mods) = self.mod_store.take() {
                     mods.update(cx, |m, cx| m.clear_image_cache(window, cx));
+                    drop(mods);
                 }
+                irori_ui::rich_text::clear_caches();
                 irori_ui::rich_text::clear_image_caches_in(window, cx);
+                irori_core::util::release_freed_memory();
             }
         }
     }
 
-    /// Release decoded images across every sub-tab when leaving `Route::Stores`.
+    /// Release decoded images and inactive sub-tabs when leaving `Route::Stores`.
     pub fn clear_inactive_caches(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for tab in [
             StoresTab::Deals,
@@ -396,7 +411,7 @@ impl StoresView {
             StoresTab::Recomp,
             StoresTab::Mods,
         ] {
-            self.clear_tab_cache(tab, window, cx);
+            self.evict_tab(tab, window, cx);
         }
     }
 
@@ -737,3 +752,7 @@ impl Render for StoresView {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[path = "stores_tests.rs"]
+mod tests;

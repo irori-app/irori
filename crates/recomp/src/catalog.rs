@@ -483,14 +483,35 @@ pub fn parse_bytes(bytes: &[u8]) -> Result<Catalog> {
     serde_json::from_slice(bytes).context("could not parse the Recomp catalog JSON")
 }
 
-/// Deserialize `apps` directly into `Arc<CatalogEntry>` so grouping shares
-/// entries by pointer without deep-cloning every catalog item.
+/// Deserialize `apps` directly into `Arc<CatalogEntry>` via a streaming
+/// `SeqAccess` visitor so large catalogs avoid building an intermediate
+/// `Vec<CatalogEntry>` alongside the raw JSON bytes and target `Vec<Arc<_>>`.
 fn de_arc_entries<'de, D>(deserializer: D) -> std::result::Result<Vec<Arc<CatalogEntry>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let raw: Vec<CatalogEntry> = Vec::deserialize(deserializer)?;
-    Ok(raw.into_iter().map(Arc::new).collect())
+    struct ArcEntriesVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for ArcEntriesVisitor {
+        type Value = Vec<Arc<CatalogEntry>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a sequence of recomp catalog entries")
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+            while let Some(entry) = seq.next_element::<CatalogEntry>()? {
+                out.push(Arc::new(entry));
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_seq(ArcEntriesVisitor)
 }
 
 fn ser_arc_entries<S>(
@@ -700,5 +721,30 @@ mod tests {
             grouped[0].primary.files["linux"].sha256.as_deref(),
             Some("abc")
         );
+    }
+
+    #[test]
+    fn de_arc_entries_streams_empty_and_multiple_entries_with_roundtrip() {
+        let empty = parse_bytes(br#"{"apps": []}"#).unwrap();
+        assert!(empty.apps.is_empty());
+
+        let json = br#"{
+            "catalogVersion": 1,
+            "apps": [
+                {"id": "a", "name": "Alpha", "origin": "n64"},
+                {"id": "b", "name": "Beta", "origin": "ps2", "stars": 42}
+            ]
+        }"#;
+        let parsed = parse_bytes(json).unwrap();
+        assert_eq!(parsed.apps.len(), 2);
+        assert_eq!(parsed.apps[0].id, "a");
+        assert_eq!(parsed.apps[1].id, "b");
+        assert_eq!(parsed.apps[1].stars, Some(42));
+
+        let encoded = serde_json::to_vec(&parsed).unwrap();
+        let reparsed = parse_bytes(&encoded).unwrap();
+        assert_eq!(reparsed.apps.len(), 2);
+        assert_eq!(reparsed.apps[0].name, "Alpha");
+        assert_eq!(reparsed.apps[1].name, "Beta");
     }
 }

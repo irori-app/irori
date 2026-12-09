@@ -82,6 +82,9 @@ fn clear_store_auxiliary_caches(window: &mut Window, cx: &mut App) {
     irori_ui::rich_text::clear_caches();
     irori_ui::rich_text::clear_image_caches_in(window, cx);
     irori_ui::surface::clear_backdrop_cache_in(window, cx);
+    irori_ui::components::clear_wordmark_cache(cx);
+    irori_ui::components::clear_system_logo_cache(cx);
+    irori_ui::backend(cx).clear_volatile_caches();
     irori_extras::anticheat::clear_cache();
 }
 
