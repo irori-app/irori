@@ -36,7 +36,7 @@ rows:
     irori: Yes, with every step shown and approved first
     rival: Yes
   - feature: Emulators
-    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
+    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
     rival: Yes, as runners
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install

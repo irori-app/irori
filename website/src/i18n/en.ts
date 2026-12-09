@@ -115,7 +115,7 @@ export const en = {
     },
     emulators: {
       title: 'Emulators',
-      caption: 'Visual 36-console grid with vector platform logos, Lichii Switch 1 & 2, managed downloads, Linux Flathub installs, per-console BIOS folders and full eXo packs.',
+      caption: 'Visual 52-console grid with vector platform logos, Lichii Switch 1 & 2, pure-Rust CHD v5/RVZ scanning, per-folder overrides, BIOS folders and full eXo packs.',
     },
     stats: {
       title: 'Stats',
@@ -164,7 +164,7 @@ export const en = {
       word: 'noun.',
       meaning: 'The sunken hearth of a Japanese house; the place everyone gathers.',
       title: 'Every game you own, around one fire.',
-      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with thirteen stores, a built-in PC Mod Store, 36 emulated platforms, recompilations, deals, news and tuning tools in one fast window.',
+      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with thirteen stores, a built-in PC Mod Store, 52 emulated platforms, recompilations, deals, news and tuning tools in one fast window.',
       explore: 'Explore features',
       ticks: ['Built with Rust', 'Free and open source, GPL-3.0', 'No account needed', 'No ads, no telemetry'],
       pause: 'Pause motion',
@@ -287,9 +287,9 @@ export const en = {
         languages: 'languages, switchable live',
       },
       versus: 'Memory with the window open',
-      irori: 'Irori 1.6.0, one process (empty; 172.9 MiB with 1,416 real games)',
+      irori: 'Irori 1.6.0, one process (116.5 MiB empty; 148.9 MiB on 1,416 real games at 1280x800)',
       heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
-      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py): 141.5 MiB empty, 151.7 MiB with 300 games, 156.6 MiB with 1,000 games, and 172.9 MiB on a real 1,416-game library (0.00% idle CPU, 161.8 MiB hidden to tray, 92.4 MiB stripped release binary). Heroic figure is from the 0.2.0 empty-profile baseline.',
+      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py 3 rounds): 116.5 MiB empty, 132.4 MiB with 300 games, 136.6 MiB with 1,000 games, and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800 Steam Deck, 0.00% idle CPU across Wayland and X11/XWayland, 157.2 MiB and 0 MiB VRAM in tray, 81.1 MiB release binary / 77.8 MiB Flatpak & Nix). Heroic figure is from the 0.2.0 empty-profile baseline.',
       link: 'How Irori stays fast',
     },
     platforms: {
@@ -484,7 +484,7 @@ export const en = {
     description:
       'Irori’s features: unified library, native stores, PC Mod Store, Controller Hub, deals, news, recompilations, MangoHud, OptiScaler, Wine, emulators and Big Picture.',
     h1: 'Everything Irori does',
-    lede: 'A native Rust launcher that brings thirteen stores, a PC Mod Store, 36 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Frame Generation, Hex Patcher, Controller Hub and Big Picture into one fast window.',
+    lede: 'A native Rust launcher that brings thirteen stores, a PC Mod Store, 52 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Frame Generation, Hex Patcher, Controller Hub and Big Picture into one fast window.',
     read: 'Read more',
     gallery: {
       tag: 'Screenshots',

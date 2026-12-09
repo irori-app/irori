@@ -33,7 +33,7 @@ rows:
     irori: Wine, Proton, Winetricks profiles, CrossOver, Sikarugir, DXMT and Game Porting Toolkit
     rival: Not applicable
   - feature: Emulators
-    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
+    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
     rival: Yes, set up by the user
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click install (Linux)
@@ -72,7 +72,7 @@ Playnite organizes the store launchers you already keep installed. Irori acts as
 - Playnite runs on Windows 10 and 11 only. Irori runs natively on Linux, macOS and Windows, running Windows games on Linux and macOS through Wine, Proton, CrossOver or Game Porting Toolkit.
 - Irori ships a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD wizards, a visual Config Editor and cross-drive NTFS hard-link staging on Windows; Playnite leaves mod management to external tools such as Vortex or Mod Organizer 2 (with community extensions limited to store links).
 - **Prepare for first launch** and offline **Run Installer** handle prefix setup, PE redistributable detection and automatic executable detection after standalone `.exe` or `.msi` installs.
-- Both launchers support emulation, while Irori downloads and updates standalone emulators and RetroArch cores directly across 36 platforms and detects existing BIOS folders automatically.
+- Both launchers support emulation, while Irori downloads and updates standalone emulators and RetroArch cores directly across 52 platforms and detects existing BIOS folders automatically.
 - Irori opens Obsidian glass Big Picture automatically in Steam Deck Game Mode, supports multiple accounts per store in one library and syncs your installed games directly into Sunshine or Apollo for Moonlight streaming.
 
 ## Where Playnite is ahead

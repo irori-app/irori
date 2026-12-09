@@ -1,32 +1,32 @@
 ---
-title: 36 emulated platforms, set up once
-seoTitle: 'Emulator launcher for 36 consoles with RetroArch, Lichii, PCSX2, BIOS and eXo'
-description: 'Set up 36 consoles from one visual grid with vector logos, curated 1-click emulators, Lichii Switch 1 & 2, BIOS folders, ROM scanning and full eXo packs.'
+title: 52 emulated platforms, set up once
+seoTitle: 'Emulator launcher for 52 consoles with RetroArch, Lichii, CHD v5, BIOS and eXo'
+description: 'Set up 52 consoles from one visual grid with vector logos, curated 1-click emulators, pure-Rust CHD v5/RVZ scanning, per-folder overrides, BIOS and eXo packs.'
 tag: Emulators
-summary: Visual 36-console grid with curated 1-click emulators, Lichii Switch 1 & 2, BIOS folders, ROM scanning and full eXo packs.
+summary: Visual 52-console grid with curated 1-click emulators, Lichii Switch 1 & 2, CHD v5/RVZ scanning, BIOS folders and eXo packs.
 icon: joystick
 screen: emulators
 order: 7
-updated: 2026-12-08
+updated: 2026-12-09
 related: [recomp, library, bigpicture]
 highlights:
-  - title: Unified 36-console grid
-    body: Browse all 36 consoles and retro computers with vector platform logos, manufacturer filters and a curated 1-click launcher picker.
+  - title: Unified 52-console grid
+    body: Browse all 52 consoles and retro computers with vector platform logos, manufacturer filters and a curated 1-click launcher picker.
+  - title: Redump, No-Intro, CHD v5 and RVZ
+    body: Normalize Redump/No-Intro folders, inspect .chd (pure-Rust CHD v5 + RetroAchievements hashing), .rvz/.wia, Genesis .bin and .zip/.7z without extracting.
+  - title: Per-folder overrides and diagnostics
+    body: See auto-resolved systems and unrecognized-file reasons per folder or subfolder and set manual system overrides directly in Emulators setup.
   - title: Curated 1-click builds and Flathub
     body: Download managed standalone builds (including Lichii for Switch 1 & 2 and cross-OS RPCS3), RetroArch cores or Linux Flathub emulators.
   - title: Scrollable per-console BIOS folders
-    body: Auto-detect EmuDeck, RetroDECK, ES-DE, RetroArch, PCSX2 and DuckStation BIOS directories or drop single BIOS files directly.
-  - title: Unified ROM and box art import
-    body: Scan PC games and console ROMs from one modal, filter in the Library Emulated tab and fetch LaunchBox box art without cropping.
+    body: Auto-detect EmuDeck, RetroDECK, ES-DE, RetroArch, PCSX2 and DuckStation BIOS directories and link subdirectory BIOS files automatically.
   - title: Complete local eXo preservation suite
     body: Auto-discover eXoDOS, eXoWin3x, eXoWin9x, eXoAppleIIGS, eXoDREAMM, eXoScummVM, eXoIF, eXoDemoscene and RLP from one parent folder.
-  - title: RetroAchievements built in
-    body: Track emulator achievements alongside your store trophies from the same top bar and game pages.
 ---
 
-## One visual grid for 36 platforms
+## One visual grid for 52 platforms
 
-The **Emulators** screen brings consoles, standalone engines, RetroArch cores and RetroAchievements together in one visual grid with 36 bundled vector platform logos (including Nintendo Switch 2, Win9x, Apple IIGS, DREAMM and Interactive Fiction). Filter by manufacturer, search across consoles and engines, group by **Your platforms** and **All platforms**, and spot missing emulators or BIOS files right from the attention strip.
+The **Emulators** screen brings consoles, standalone engines, RetroArch cores and RetroAchievements together in one visual grid with 52 bundled vector platform logos (including Nintendo Switch 2, Sega Saturn, PC Engine CD / TurboGrafx-CD, 3DO, Philips CD-i, Neo Geo CD, Sega 32X, SG-1000, Atari 2600/7800/Lynx/Jaguar, Virtual Boy, WonderSwan, Neo Geo Pocket, MSX, ColecoVision, Win9x, Apple IIGS, DREAMM and Interactive Fiction). Filter by manufacturer, search across consoles and engines, group by **Your platforms** and **All platforms**, and spot missing emulators or BIOS files right from the attention strip.
 
 Click any console card to open its focused launcher dialog backed by a curated 1-click catalog (1 to 2 verified engines per system): install or update compatible standalone emulators and RetroArch cores, switch the default engine for that system, check BIOS status, launch the emulator directly or point it at your ROM folders. **Update all**, **Cores** and **Achievements** stay one click away in the compact top bar.
 
@@ -44,11 +44,11 @@ Irori never downloads or distributes copyrighted BIOS files or ROMs. Instead, th
 
 Drop individual BIOS files straight onto the dialog or a console card to import them, hash-verify only plausible BIOS images, and link them under the names each emulator expects before launch. If a game needs a BIOS and an emulator, missing-BIOS setup chains straight into emulator installation so you only walk through setup once.
 
-## ROM scanning, Emulated library tab and box art
+## ROM scanning, CHD v5 / RVZ detection, overrides and box art
 
-Point Irori at watched ROM folders (including EmuDeck, RetroDECK and `Games/ROMs`), add a single console game through **+ Add game › Emulator** with 36-system search, or run **Scan folder** to discover both PC games and console ROMs with clickable cover previews.
+Point Irori at watched ROM folders (including EmuDeck, RetroDECK, `Games/ROMs` and Redump/No-Intro hierarchies like `<Maker> <System>/<Region>/<Game>`), add a single console game through **+ Add game › Emulator** with 52-system search, or run **Scan folder** to discover both PC games and console ROMs with clickable cover previews.
 
-Irori identifies system, region and revision from filenames (excluding `.tar.*` archives while preserving `.iso.gz` PS2 discs), reads PS3 and PS4 titles from `PARAM.SFO` and PS5 titles from `param.json`, and surfaces everything in a contextual **Emulated** Library tab with inline console chips. Click **Get box art** for opt-in regional LaunchBox covers framed with ambient-backdrop `Contain` scaling so horizontal and square boxes are never cropped inside portrait tiles.
+Irori inspects `.chd` discs natively with a pure-Rust CHD v5 reader (powering both disc detection and RetroAchievements CHD hashing), detects `.rvz`/`.wia` GameCube and Wii headers, Genesis `.bin` headers and single-ROM `.zip`/`.7z` central directories without extracting, links subdirectory BIOS files (`same_cdi/bios`, `neocd`), and shows auto-resolved systems, unrecognized-file counts/reasons and per-folder system override selectors right inside Emulators setup. Irori also reads PS3 and PS4 titles from `PARAM.SFO` and PS5 titles from `param.json`, surfacing everything in a contextual **Emulated** Library tab with inline console chips and opt-in regional LaunchBox box art framed with ambient-backdrop `Contain` scaling.
 
 ## Classic DOOM IWADs and complete local eXo collections
 

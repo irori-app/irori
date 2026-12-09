@@ -33,7 +33,7 @@ rows:
     irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Discovers Proton runtimes and custom Wine prefixes on Linux
   - feature: Emulators and metadata
-    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
+    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
     rival: 44 YAML emulator definitions, Flathub installs, LaunchBox DB, ScreenScraper and RetroAchievements
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install

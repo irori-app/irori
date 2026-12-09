@@ -150,7 +150,7 @@ export const ROWS: Row[] = [
     feature: 'Emulators',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders' },
+      irori: { v: 'yes', note: '52 platforms (Switch 2, Saturn, 3DO, CD-i, Atari, eXo), CHD v5/RVZ scanning and BIOS folders' },
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },

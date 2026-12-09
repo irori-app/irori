@@ -1,9 +1,9 @@
 ---
 title: Fast, light and quiet
-seoTitle: 'A lightweight native Rust game launcher: 141 MiB empty, 173 MiB on 1,416 games'
-description: 'One native Rust GPU process: 141.5 MiB empty, 172.9 MiB on a 1,416-game real library, 0.00% idle CPU, and a 92.4 MiB stripped release binary.'
+seoTitle: 'A lightweight native Rust game launcher: 116 MiB empty, 81 MiB binary'
+description: 'One native Rust GPU process: 116.5 MiB empty, 148.9 MiB on 1,416 games at 1280x800, 0.00% idle CPU, and an 81.1 MiB release binary (77.8 MiB Flatpak/Nix).'
 tag: Performance
-summary: 'One native Rust GPU process: 141.5 MiB empty, 172.9 MiB on 1,416 real games, 0.00% idle CPU, 92.4 MiB binary.'
+summary: 'One native Rust GPU process: 116.5 MiB empty, 148.9 MiB on 1,416 games (Deck), 0.00% idle CPU, 81.1 MiB binary.'
 icon: gauge
 screen: library-list
 order: 15
@@ -14,10 +14,10 @@ highlights:
     body: Rendered directly on your GPU with GPUI, with zero Chromium or Electron browser processes inside the window.
   - title: Cross-OS tray GPU release
     body: Closing windows to tray releases Linux Vulkan and Windows D3D11 GPU contexts and drops minimized VRAM textures.
-  - title: mimalloc, fat LTO and 92.4 MiB binary
-    body: Disables mimalloc THP, uses fat LTO with opt-level=s defaults and zstd locales, cutting the stripped binary by 53.9% to 92.4 MiB.
-  - title: Event-driven idle loop
-    body: Uses pidfd_open and poll on Linux, cached network monitors and idle-sleeping controller threads to keep idle CPU near zero.
+  - title: mimalloc, fat LTO and 81.1 MiB binary
+    body: Disables mimalloc THP, uses fat LTO, opt-level=s defaults, --icf=safe and key-split zstd locales, cutting the binary by 59.5% to 81.1 MiB (77.8 MiB Flatpak/Nix).
+  - title: 0.00% idle CPU and low VRAM
+    body: Demand-driven Wayland and X11/XWayland frames, consolidated WatchHub and tighter VRAM slabs cut desktop VRAM up to 79.8% minimized and idle threads to 17-21.
   - title: Bounded art and virtual grids
     body: Covers decode once to disk thumbnails inside bounded LRU image caches across every view, dialog, mod grid and news feed.
   - title: Memory-safe by default
@@ -26,16 +26,16 @@ highlights:
 
 ## The numbers
 
-Measured on Irori 1.6.0 on Linux (CachyOS, KDE Plasma Wayland, AMD Radeon RX 9070 XT `radv`, `92.41 MiB` stripped release binary, official `docs/benchmarks/compare.py --rounds 2 --settle 45 --idle 30`, host overlays disabled; full method and historical 1.1.0 reference in [docs/BENCHMARKS.md](https://github.com/irori-app/irori/blob/main/docs/BENCHMARKS.md)):
+Measured on Irori 1.6.0 on Linux (CachyOS, KDE Plasma Wayland, AMD Radeon RX 9070 XT `radv`, `81.12 MiB` stripped release binary / `77.77 MiB` Flatpak & Nix, official `docs/benchmarks/compare.py` 3 rounds with cool binary cache, `--settle 45 --idle 30`, host overlays disabled; full method and historical 1.1.0 reference in [docs/BENCHMARKS.md](https://github.com/irori-app/irori/blob/main/docs/BENCHMARKS.md)):
 
 | Scenario | Memory PSS (median) | Processes | Idle CPU (median) | Binary size |
 | --- | --- | --- | --- | --- |
-| 0 games (synthetic empty) | 141.5 MiB | 1 | 0.00 % | 92.4 MiB |
-| 300 games (rich synthetic + art) | 151.7 MiB | 1 | 0.00 % | 92.4 MiB |
-| 1,000 games (rich synthetic + art) | 156.6 MiB | 1 | 0.00 % | 92.4 MiB |
-| 1,416 games (real multi-store library) | 172.9 MiB | 1 | 0.00 % | 92.4 MiB |
+| 0 games (synthetic empty) | 116.5 MiB | 1 | 0.00 % | 81.1 MiB |
+| 300 games (rich synthetic + art) | 132.4 MiB | 1 | 0.00 % | 81.1 MiB |
+| 1,000 games (rich synthetic + art) | 136.6 MiB | 1 | 0.00 % | 81.1 MiB |
+| 1,416 games (real multi-store library) | 168.3 MiB (`148.9 MiB` at `1280x800`) | 1 | 0.00 % | 81.1 MiB |
 
-In five-state runtime testing on the same real library (`1,413` active games, `SwapPss = 0.0 MiB`), open-window memory stays at `199.3 MiB` even after navigating 10 game pages, Game Settings, Stores and Downloads (down `66.0%` from `585.7 MiB` before the 1.6.0 optimization pass), drops to `161.8 MiB` (`0.00%` CPU) when hidden to tray, and keeps peak `VmHWM` at `247.5 MiB` (down `63.3%` from `673.5 MiB`).
+In five-state runtime testing on the same real library (`1,416` games, XWayland RADV, `SwapPss = 0.00 MiB`), open-window memory stays at `198.6 MiB` after navigating 10 game pages, Game Settings, App Settings, all 5 Stores tabs and Downloads (`195.0 MiB` after 60s open idle with `21` threads and `0.000%` CPU, down `66.1%` from `585.7 MiB` before the 1.6.0 optimization passes), drops to `157.2 MiB` (`17` threads, `0.000%` CPU, `0 MiB` VRAM) when hidden to tray, and keeps peak `VmHWM` at `245.7 MiB` (`212.0 MiB` before opening the 2,445-entry Recomp catalog, down `63.5%` from `673.5 MiB`). Desktop VRAM drops from `170.8 / 234.9 MiB` to `78.8 / 78.8 MiB` at 1080p Grid and post-resize (`-53.9% / -66.5%`), from `145.6 MiB` to `29.5 MiB` minimized (`-79.8%`), and to `52.1 MiB` on `1280x800` Steam Deck Game Page (`-31.0%`).
 
 Historical 0.2.0 empty-profile baseline (`--settle 45 --idle 30`, Nobara Linux, RX 7900 XTX):
 
@@ -50,13 +50,13 @@ Historical 0.2.0 empty-profile baseline (`--settle 45 --idle 30`, Nobara Linux, 
 
 Irori is written in Rust with GPUI and renders directly on your graphics card with no Electron or embedded web view in the main window. The optional `irori-sign-in` helper runs only while you sign in to a store and exits right after.
 
-In shipped 1.6.0 release builds, Irori enables `mimalloc` with transparent huge pages (THP) disabled, caps background worker pools, builds with `fat` LTO and `opt-level = "s"` defaults (keeping rendering, decompression and download hot paths at full speed), compresses embedded locales with zstd and trims unused dependency features. That cuts the stripped Linux binary from `200.5 MiB` down to `92.4 MiB` (`-53.9%`, with crash backtraces kept enabled) and cuts real-library open-window memory by `59.3%` (`424.8 MiB` to `172.9 MiB`).
+In shipped 1.6.0 release builds, Irori enables `mimalloc` with transparent huge pages (THP) disabled, caps background worker pools, builds with `fat` LTO, `opt-level = "s"` defaults (keeping rendering, decompression and download hot paths at full speed) and `--icf=safe` (plus `DT_RELR` on Flatpak and Nix), stores locales in key-split zstd catalogs and trims unused symbols and dependency features. That cuts the stripped Linux binary from `200.5 MiB` down to `81.1 MiB` (`77.8 MiB` on Flatpak/Nix, `-59.5%` to `-61.2%` with crash backtraces kept enabled) and cuts real-library open-window memory by `60.4%` (`424.8 MiB` to `168.3 MiB`, `148.9 MiB` at `1280x800`).
 
-Irori 1.6.0 cuts cross-OS RAM, GPU and CPU usage further:
+Irori 1.6.0 cuts cross-OS RAM, VRAM, thread count and CPU usage further:
 
-- Bounded `LruImageCache` instances cover the shell, dialogs, Mod Store, Art Picker, News feeds and remote Markdown images, right-sizing image decodes and dropping GPU textures immediately when panels or media players reset.
-- Volatile UI caches (Deals, Steam store details, kept game panels) clear on tray hide while a coordinated single-flight sweep drains `mimalloc` thread-local heaps across idle GPUI background workers, the main thread and Tokio blocking pools.
-- The Recomp catalog loads lazily on demand, startup library rebuild storms are eliminated, store caches deduplicate and stream JSON cleanly, linked GOG DLCs sort deterministically, HTTP clients are shared, and global `MANGOHUD` is isolated from Irori itself while preserving child inheritance for games.
+- Byte-budgeted `LruImageCache` instances cover the shell, dialogs, Mod Store, Art Picker, News feeds and remote Markdown images, capping non-fullscreen decode widths, downsampling cached thumbnails and dropping GPU textures immediately when panels or media players reset.
+- Inactive Stores, Settings and Downloads pages, Deals, Recomp catalog and Steam details evict automatically on route leave, window minimize and game launch while zero-timer executor sweeps drain `mimalloc` thread-local heaps across main, GPUI workers and Tokio pools.
+- Linux X11 and XWayland frame loops run demand-driven via `schedule_frame` (`0.000%` idle CPU), 11 `notify-rs` watchers consolidate into one `WatchHub`, `irori-instance` runs as an async Tokio task, Linux gamepad initialization stays lazy via `/dev/input` watch (`17` tray threads, `20-21` open idle), and `gpui-pre-wgpu` uses lazy path MSAA, tighter VRAM slabs and minimize atlas clearing.
 
 ## Releases your GPU in the tray on Linux and Windows
 

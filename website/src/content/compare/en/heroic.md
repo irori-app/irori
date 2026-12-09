@@ -1,7 +1,7 @@
 ---
 title: Irori vs Heroic Games Launcher
 seoTitle: 'Irori vs Heroic Games Launcher: an honest comparison'
-description: 'Irori and Heroic compared: built-in Rust store protocols, Steam, PSN, itch.io, PC Mod Store, 36 emulated platforms, Prepare for first launch and lower memory.'
+description: 'Irori and Heroic compared: built-in Rust store protocols, Steam, PSN, itch.io, PC Mod Store, 52 emulated platforms, Prepare for first launch and lower memory.'
 rival: Heroic
 summary: The same stores without Electron or helper tools, plus Steam, PSN, itch.io, PC Mod Store, emulators and first-launch prep.
 order: 1
@@ -48,7 +48,7 @@ rows:
     irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Linux builds, plus GPTK, Wine-Crossover and Wine-Staging on macOS
   - feature: Emulators and ROM library
-    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
+    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
     rival: No
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
@@ -93,8 +93,8 @@ Irori also reads Heroic’s settings with Heroic’s own names, which is why [mo
 ## Where Irori differs
 
 - Irori compiles Rust ports of the required legendary, gogdl and nile protocols straight into the app instead of driving separate command-line helpers.
-- Irori runs as one native Rust GPU process with no Electron. In the 0.2.0 empty-profile comparison on the same Linux PC, Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes; in 1.6.0, Irori uses 141.5 MiB empty and 172.9 MiB on a real 1,416-game library (0.00% idle CPU, 92.4 MiB stripped binary) and releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray.
-- One library covers Steam (with optional Aurelia Workshop and macOS Windows Steam bottles), itch.io (enabled by default with playtime sync), PlayStation Network (read-only), Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 36 emulated platforms (including Switch 2 and the full eXo suite) and 1,700+ PC recompilations, grouping multi-store copies using your global store priority order.
+- Irori runs as one native Rust GPU process with no Electron. In the 0.2.0 empty-profile comparison on the same Linux PC, Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes; in 1.6.0, Irori uses 116.5 MiB empty and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800, 0.00% idle CPU, 81.1 MiB release binary or 77.8 MiB Flatpak/Nix) and releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray.
+- One library covers Steam (with optional Aurelia Workshop and macOS Windows Steam bottles), itch.io (enabled by default with playtime sync), PlayStation Network (read-only), Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 52 emulated platforms (including Switch 2 and the full eXo suite) and 1,700+ PC recompilations, grouping multi-store copies using your global store priority order.
 - Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each support multiple signed-in accounts with 1-click default stars and a compact account switcher beside Play.
 - **Stores › Mods** builds Thunderstore, GameBanana and Nexus Mods management (profiles, Play Vanilla, FOMOD installers, visual Config Editor and Big Picture toggles) straight into the launcher, whereas Heroic relies on external mod managers.
 - **Prepare for first launch** prefetches runtimes while online and detects bundled Windows redistributables via PE imports, and **Run Installer** automatically detects the installed game executable when a standalone `.exe` or `.msi` setup finishes. Heroic’s **Run Installer First** requires selecting the final game executable and installing winetricks components manually afterward.

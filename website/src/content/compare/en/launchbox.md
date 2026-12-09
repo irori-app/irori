@@ -33,7 +33,7 @@ rows:
     irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Automated Proton selection and prefix setup announced for Linux 2027
   - feature: Emulators and retro database
-    irori: 36 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, BIOS folders
+    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
     rival: 150+ platforms, automatic emulator downloads and 180,000+ title LaunchBox Games DB
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
@@ -77,7 +77,7 @@ LaunchBox is a proprietary product with a freemium model on Windows (free deskto
 
 ## Where LaunchBox is ahead
 
-- LaunchBox supports 150+ platforms and matches artwork, videos, manuals and metadata against the LaunchBox Games Database of 180,000+ titles, far beyond Irori’s 36 emulated platforms.
+- LaunchBox supports 150+ platforms and matches artwork, videos, manuals and metadata against the LaunchBox Games Database of 180,000+ titles, far beyond Irori’s 52 emulated platforms.
 - LaunchBox’s Windows and Big Box ecosystem has years of community themes, spinning 3D box art, EmuMovies integration, arcade marquee support and dedicated cabinet hardware features (with light guns, spinners, trackballs and MAME software lists on the Linux beta roadmap too).
 - LaunchBox ships a dedicated Android app and focuses heavily on very large retro collections (50,000+ games) with multi-disc, archive and DOS folder handling.
 

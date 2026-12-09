@@ -39,7 +39,7 @@ updated directly by Irori; Steam, read locally with optional owned library, Fami
 Windows Steam bottles and opt-in Aurelia Steam Workshop; Battle.net, the EA app, Ubisoft Connect
 and Rockstar Games Launcher in their own Wine prefixes; Microsoft Store and PC Game Pass on Linux
 (and Xbox app detection on Windows); PlayStation Network as an opt-in read-only PS4/PS5 library
-source; plus over 1,700 open-source PC recompilations and 36 emulated platforms.
+source; plus over 1,700 open-source PC recompilations and 52 emulated platforms.
 
 ## Can I use more than one account per store?
 
