@@ -5,7 +5,7 @@ description: 'Import your Heroic accounts, installed games, per-game settings, f
 summary: One click brings your logins, installs, settings, favourites and categories along.
 platforms: [linux, macos, windows]
 order: 8
-updated: 2026-11-03
+updated: 2026-12-08
 related: [move-from-lutris, epic-games-on-linux, gog-on-linux]
 ---
 
@@ -41,4 +41,7 @@ The command imports the same things without opening the window.
 
 - Your games play from where Heroic installed them. Check one or two to see that their Wine
   builds came across, and pick a build in the Wine manager where one is missing.
+- Keep **Heroic Auto-sync** enabled if you still install games in Heroic: every 15 minutes Irori
+  picks up newly installed Epic Games, GOG, Amazon Games, ZOOM Platform and sideloaded Heroic
+  titles whose folders exist on disk, without restoring entries you removed from Irori.
 - Links made for Heroic keep working: Irori understands `heroic://launch/...` links.

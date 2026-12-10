@@ -25,6 +25,8 @@ const features = defineCollection({
     summary: z.string(),
     icon: z.string(),
     screen: z.string().optional(),
+    /** Optional looping clip stem under `/flows/<flow>.{webm,mp4}` with `-poster.webp`. */
+    flow: z.string().optional(),
     highlights: z.array(z.object({ title: z.string(), body: z.string() })).default([]),
   }),
 })

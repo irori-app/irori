@@ -4,7 +4,7 @@ seoTitle: 'Irori keyboard shortcuts'
 description: 'Every keyboard shortcut in Irori: the command palette, pages, refresh, sidebar, fullscreen, Big Picture and a random game, on Linux, Windows and macOS.'
 summary: The command palette, page jumps, Big Picture and the rest.
 order: 3
-updated: 2026-11-03
+updated: 2026-12-08
 related: [getting-started, links-and-cli, faq]
 ---
 
@@ -15,15 +15,18 @@ button, a menu entry and a line in the command palette.
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>P</kbd> | Open the command palette |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>P</kbd> | Open the command palette (games, settings, Viewer mode, hidden games) |
+| <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> | Open Quick Launcher |
 | <kbd>Ctrl</kbd> <kbd>1</kbd> | Library |
 | <kbd>Ctrl</kbd> <kbd>2</kbd> | Downloads |
 | <kbd>Ctrl</kbd> <kbd>3</kbd> | Stores |
 | <kbd>Ctrl</kbd> <kbd>4</kbd> | Wine manager |
-| <kbd>Ctrl</kbd> <kbd>5</kbd> | Accounts |
+| <kbd>Ctrl</kbd> <kbd>5</kbd> | Accounts / Stores Hub |
 | <kbd>Ctrl</kbd> <kbd>6</kbd> | Stats |
 | <kbd>Ctrl</kbd> <kbd>7</kbd> | Emulators |
 | <kbd>Ctrl</kbd> <kbd>,</kbd> | Settings |
+| <kbd>Alt</kbd> <kbd>1</kbd> to <kbd>Alt</kbd> <kbd>3</kbd> | Switch Library between Grid, List and Focus views |
+| <kbd>Ctrl</kbd> <kbd>H</kbd> | Toggle hidden games in the Library |
 | <kbd>Ctrl</kbd> <kbd>R</kbd> or <kbd>F5</kbd> | Refresh the library |
 | <kbd>Ctrl</kbd> <kbd>B</kbd> | Show or hide the sidebar |
 | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd> | Big Picture |

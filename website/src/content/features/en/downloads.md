@@ -6,8 +6,9 @@ tag: Downloads
 summary: Store installs, updates, direct HTTP/HTTPS links and zero-seeding torrents with checkpointed resume and auto-extract.
 icon: download
 screen: downloads
+flow: downloads
 order: 13
-updated: 2026-12-03
+updated: 2026-12-08
 related: [stores, wine, performance]
 highlights:
   - title: Checkpointed parallel resume
@@ -30,7 +31,7 @@ The **Downloads** screen combines active transfers, queued store installs, avail
 
 When no transfers or updates are waiting, clicking the top-bar Downloads pill opens **+ Add download** directly so you can drop in a web link without extra navigation; when updates are ready, clicking the pill takes you straight to **Downloads**.
 
-Store downloads run across parallel streams with verified mid-file checkpoints across Epic Games, GOG, Amazon Games, ZOOM Platform, itch.io and Xbox, so pausing, losing internet (with OS-native offline auto-pause) or restarting Irori picks up right where it left off. Adjust live bandwidth limits on the fly, promote any item with **Download now** or schedule a post-download power action.
+Store downloads run across parallel streams with verified mid-file checkpoints across Epic Games (including v3/v4 chunk header headroom), GOG, Amazon Games (including 0-byte manifest files), ZOOM Platform, itch.io and Xbox, so pausing, losing internet (with OS-native offline auto-pause) or restarting Irori picks up right where it left off. Adjust live bandwidth limits on the fly, promote any item with **Download now** or schedule a post-download power action.
 
 ## Direct HTTP/HTTPS, .torrent and magnet downloads
 

@@ -5,7 +5,7 @@ description: 'Set up Battle.net, the EA app, Ubisoft Connect or the Rockstar Gam
 summary: Each launcher in a Wine prefix of its own, its games in your library, your login never seen.
 platforms: [linux, steamdeck]
 order: 7
-updated: 2026-11-03
+updated: 2026-12-08
 related: [epic-games-on-linux, steam-deck, move-from-lutris]
 ---
 
@@ -21,15 +21,17 @@ install one in the Wine manager first if you have none.
 ## 2. Set up a launcher
 
 Choose **Set up Battle.net** (or the EA app, Ubisoft Connect or the Rockstar Games Launcher).
-Irori creates a prefix named after the launcher, downloads the vendor’s official installer and
-runs it; follow the installer as you would on Windows. Turn on **Show their games** so the games
-appear in your library.
+Before starting setup, each launcher’s detail view lets you keep the default prefix folder or pick
+a custom Wine prefix path on another drive. Irori creates the prefix, downloads the vendor’s
+official installer and runs it; follow the installer as you would on Windows. Turn on **Show their
+games** so the games appear in your library.
 
 ## 3. Sign in and install games in the launcher
 
 Use **Open** to start the launcher, sign in and install games there, as usual. Irori never sees
-your login. It reads the launcher’s own records of what is installed and lists those games; use
-**Look for games** after installing something new.
+your login. Event-driven file watchers pick up newly installed, updated or removed games
+automatically (and Ubisoft Connect also lists owned uninstalled titles with Install and Uninstall
+actions); **Look for games** stays available whenever you want an immediate manual rescan.
 
 ## 4. Play from Irori
 
