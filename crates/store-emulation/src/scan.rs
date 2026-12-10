@@ -696,7 +696,8 @@ fn naming_folder<'a>(system: &System, folder: &'a Path, top: &Path) -> &'a Path 
 
 /// A game folder (DOS, ScummVM, PlayStation 3, 4 and 5), found inside the
 /// system folder `top`. Its title is the one its own files give it
-/// ([`systems::folder_title`]), else its folder's name.
+/// ([`systems::folder_title`]), else its folder's name, which also wins when
+/// it carries the system's [`System::folder_extension`].
 fn folder_game(system: &System, folder: &Path, top: &Path, root: &Path) -> Option<RomEntry> {
     let path = if system.id == "dos" {
         dos_program(folder)?
@@ -714,8 +715,17 @@ fn folder_game(system: &System, folder: &Path, top: &Path, root: &Path) -> Optio
     };
     let named_by = naming_folder(system, folder, top);
     let mut stem = named_by.file_name()?.to_string_lossy().into_owned();
+    // Named after its game, as ES-DE names them (`Disgaea 3 (USA).ps3`):
+    // the name says more than the title file.
+    let named = system.named_folder_stem(&stem).map(str::to_owned);
+    let own_title = if let Some(game) = named {
+        stem = game;
+        None
+    } else {
+        systems::folder_title(system, folder)
+    };
     let mut name = names::parse(&stem);
-    if let Some(title) = systems::folder_title(system, folder) {
+    if let Some(title) = own_title {
         // Thumbnails are looked up by name: a folder named like the game
         // (with its region) says more than the title, a title id less.
         if !name.title.eq_ignore_ascii_case(&title) {
