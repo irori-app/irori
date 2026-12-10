@@ -146,7 +146,11 @@ impl GamePage {
         if two_col {
             content_w -= side_w + TRACK_GAP_REM;
         }
-        let hltb_w = (content_w - TRACK_GAP_REM * (cols as f32 - 1.)) / cols as f32;
+        let hltb_w = if cols == 2 && count % 2 == 1 {
+            content_w
+        } else {
+            (content_w - TRACK_GAP_REM * (cols as f32 - 1.)) / cols as f32
+        };
         let cards: Vec<AnyElement> = [
             Some(self.render_bento_playtime(cx)),
             Some(self.render_bento_achievements(cx)),
@@ -373,28 +377,35 @@ impl GamePage {
     pub(super) fn render_path_pills(
         &self,
         game: &Arc<GameInfo>,
+        show_location: bool,
+        show_prefix: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !game.is_installed {
+        if !game.is_installed || (!show_location && !show_prefix) {
             return None;
         }
-        let install_pill = game.install_path().map(|path| {
-            let id = self.id.clone();
-            path_pill(
-                "setup-open-folder",
-                "setup-copy-folder",
-                IconName::FolderOpen,
-                &path,
-                false,
-                None,
-                move |_, w, cx| ops::open_install_folder(&id, w, cx),
-                cx,
-            )
-        });
+        let install_pill = show_location
+            .then(|| game.install_path())
+            .flatten()
+            .map(|path| {
+                let id = self.id.clone();
+                path_pill(
+                    "setup-open-folder",
+                    "setup-copy-folder",
+                    IconName::FolderOpen,
+                    &path,
+                    false,
+                    None,
+                    move |_, w, cx| ops::open_install_folder(&id, w, cx),
+                    cx,
+                )
+            });
         let b = backend(cx);
         // Irori's own prefix for Wine games; Steam's Proton prefix for Steam's.
         let proton = cfg!(target_os = "linux") && self.id.runner == irori_core::Runner::Steam;
-        let prefix = if super::menu::offers_wine_submenu(
+        let prefix = if !show_prefix {
+            None
+        } else if super::menu::offers_wine_submenu(
             self.id.runner,
             game.installed_platform(),
             irori_core::HostPlatform::current(),

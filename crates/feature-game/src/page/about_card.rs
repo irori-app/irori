@@ -49,8 +49,12 @@ impl GamePage {
         let measured = self.about_height.clone();
         let measure = canvas(
             move |bounds, window, _| {
-                if measured.get() != Some(bounds.size.height) {
-                    measured.set(Some(bounds.size.height));
+                let height = bounds.size.height;
+                let changed = measured
+                    .get()
+                    .is_none_or(|prev| (prev - height).abs() > px(0.5));
+                if changed {
+                    measured.set(Some(height));
                     window.refresh();
                 }
             },

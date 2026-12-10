@@ -26,11 +26,12 @@ const FULL_WIDTH: u32 = 1920;
 const FILMSTRIP_REM: f32 = 4.5;
 
 impl GamePage {
+    pub(super) fn screenshots_slice(&self) -> &[String] {
+        self.extra.ready().map_or(&[], |e| e.screenshots.as_slice())
+    }
+
     pub(super) fn screenshots(&self) -> Vec<String> {
-        self.extra
-            .ready()
-            .map(|e| e.screenshots.clone())
-            .unwrap_or_default()
+        self.screenshots_slice().to_vec()
     }
 
     pub(super) fn open_screenshot(
@@ -53,7 +54,7 @@ impl GamePage {
 
     /// Move the viewer by `step` screenshots, wrapping around.
     fn step_viewer(&mut self, step: isize, cx: &mut Context<Self>) {
-        let count = self.screenshots().len() as isize;
+        let count = self.screenshots_slice().len() as isize;
         if let (Some(index), true) = (self.viewer, count > 0) {
             self.show_in_viewer((index as isize + step).rem_euclid(count) as usize, cx);
         }

@@ -136,6 +136,7 @@ pub(crate) fn build_menu(
     };
     // Folders and pages to open, gathered into one group.
     let mut open = Vec::new();
+    let mut has_leading = false;
     if viewer {
         if game.is_installed {
             let i = id.clone();
@@ -151,9 +152,11 @@ pub(crate) fn build_menu(
                         move |_, window, cx| crate::open_diagnostics(i.clone(), window, cx),
                     ),
                 );
+                has_leading = true;
             }
         }
     } else if !game.is_installed && client {
+        has_leading = true;
         let i = id.clone();
         menu = menu.item(
             in_client("game.menu.install_in_client", IconName::Download).on_click(
@@ -168,6 +171,7 @@ pub(crate) fn build_menu(
             );
         }
     } else if !game.is_installed && ubisoft_launcher {
+        has_leading = true;
         let i = id.clone();
         menu = menu.item(
             PopupMenuItem::new(t_args(
@@ -181,6 +185,7 @@ pub(crate) fn build_menu(
         );
     } else if !game.is_installed {
         if sideload && game.browser_url.is_none() {
+            has_leading = true;
             let i = id.clone();
             menu = menu.item(
                 item("game.menu.locate_program", IconName::FolderSearch)
@@ -189,6 +194,7 @@ pub(crate) fn build_menu(
             );
         }
         if !sideload && manages_installs {
+            has_leading = true;
             let i = id.clone();
             menu = menu.item(
                 item("game.common.install_ellipsis", IconName::Download)
@@ -224,6 +230,7 @@ pub(crate) fn build_menu(
             }
         }
     } else {
+        has_leading = true;
         let playable = matches!(
             PrimaryAction::from_inputs(&ActionInputs::from_game(
                 &game,
@@ -592,8 +599,11 @@ pub(crate) fn build_menu(
             .on_click(move |_, window, cx| ops::client_action(&i, ClientAction::Show, window, cx)),
         );
     }
+    if has_leading {
+        menu = menu.separator();
+    }
     menu = group(
-        menu.separator(),
+        menu,
         IconName::FolderOpen,
         t("game.menu.group_open"),
         open,

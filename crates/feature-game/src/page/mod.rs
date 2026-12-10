@@ -612,6 +612,7 @@ impl GamePage {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.extra = Load::from_result(result);
+                this.about_height.set(None);
                 this.refresh_pc_check();
                 this.sync_trailer(Some(window), cx);
                 cx.notify();
@@ -1021,8 +1022,8 @@ impl Render for GamePage {
             );
         };
         // Not the banner's art, so the banner stands out from the blur.
-        let art = game.backdrop_art().map(str::to_owned);
         if self.panel == Some(GamePanel::Drawer) {
+            let art = game.backdrop_art().map(str::to_owned);
             let reduce_t = irori_ui::theme::reduce_transparency(cx);
             self.ink =
                 BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);
@@ -1039,11 +1040,11 @@ impl Render for GamePage {
         }
         // The full page can use a screenshot; the library draws Focus mode's
         // backdrop from `backdrop_art` itself.
-        let shots = self.screenshots();
         let art = match self.panel {
-            None => screenshots::backdrop_art(&game, &shots).map(str::to_owned),
-            Some(_) => art,
-        };
+            None => screenshots::backdrop_art(&game, self.screenshots_slice()),
+            Some(_) => game.backdrop_art(),
+        }
+        .map(str::to_owned);
         let reduce_t = irori_ui::theme::reduce_transparency(cx);
         self.ink =
             BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);

@@ -232,11 +232,11 @@ impl GamePage {
     ) -> AnyElement {
         let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
         // The path pills below the title stand in for these two rows.
-        let paths = self.render_path_pills(game, cx);
-        let has_paths = paths.is_some();
+        let show_location = DetailRow::Location.shown_in(&hidden);
+        let show_prefix = DetailRow::Prefix.shown_in(&hidden);
+        let paths = self.render_path_pills(game, show_location, show_prefix, cx);
         let shows = |row: DetailRow| {
-            row.shown_in(&hidden)
-                && !(has_paths && matches!(row, DetailRow::Location | DetailRow::Prefix))
+            row.shown_in(&hidden) && !matches!(row, DetailRow::Location | DetailRow::Prefix)
         };
         let mut rows = self.install_rows(game, muted, &shows, cx);
         if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)

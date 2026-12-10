@@ -27,11 +27,8 @@ impl GamePage {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let shots = self.screenshots();
-        let videos = self
-            .extra
-            .ready()
-            .map_or_else(Vec::new, |e| e.videos.clone());
+        let shots = self.screenshots_slice();
+        let videos = self.extra.ready().map_or(&[][..], |e| e.videos.as_slice());
         if shots.is_empty() && videos.is_empty() {
             return None;
         }

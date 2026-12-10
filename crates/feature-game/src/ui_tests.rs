@@ -781,6 +781,18 @@ fn a_store_pages_trailer_gets_a_stage(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn toggle_trailer_action_expands_collapsed_stage(cx: &mut TestAppContext) {
+    let steam = steam_game().id();
+    let (_b, handle, _page) = open_page(cx, steam);
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("focus-trailer-stage").is_none());
+    vcx.dispatch_action(crate::ToggleTrailer);
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("focus-trailer-stage").is_some());
+}
+
+#[gpui_kit::test]
 fn a_page_without_trailers_has_no_stage(cx: &mut TestAppContext) {
     let gog = test_game().id();
     let (_b, handle, page) = open_page(cx, gog.clone());
