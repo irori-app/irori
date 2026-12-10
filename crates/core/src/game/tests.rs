@@ -1,6 +1,26 @@
 use super::*;
 
 #[test]
+fn backdrop_art_differs_from_the_banner_when_other_art_exists() {
+    let mut game = GameInfo {
+        art_cover: Some("cover".into()),
+        art_wide: Some("wide".into()),
+        art_background: Some("hero".into()),
+        ..Default::default()
+    };
+    assert_eq!(game.hero_art(), Some("hero"));
+    assert_eq!(game.backdrop_art(), Some("wide"));
+    // Only a hero and a cover: the cover, not the banner again.
+    game.art_wide = Some("hero".into());
+    assert_eq!(game.backdrop_art(), Some("cover"));
+    // The cover is the banner too when it is the only art.
+    game.art_background = None;
+    game.art_wide = None;
+    assert_eq!(game.hero_art(), Some("cover"));
+    assert_eq!(game.backdrop_art(), Some("cover"));
+}
+
+#[test]
 fn wide_cover_art_prefers_wide_then_background_then_fallbacks() {
     let mut game = GameInfo {
         art_cover: Some("cover".into()),

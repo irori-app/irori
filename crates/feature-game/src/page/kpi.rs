@@ -1,28 +1,15 @@
-//! Glanceable 4-cell personal KPI strip under the Hero action bar, including
-//! the revamped two-tone HowLongToBeat progress widget shared with Focus mode.
-
-use std::sync::Arc;
+//! The two-tone HowLongToBeat progress widget of the HowLongToBeat card,
+//! and the milestone it is working toward.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, point, px, relative, rems,
+    AnyElement, App, BoxShadow, Hsla, IntoElement, ParentElement as _, SharedString, Styled as _,
+    div, point, px, relative, rems,
 };
-use irori_core::GameInfo;
-use irori_services::userdata::MAX_RATING;
-use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
-use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::i18n::t;
 
-use super::{GamePage, InfoTab};
-use crate::detail_rows::DetailRow;
 use crate::hooks::HowLongToBeat;
-use crate::i18n::playtime_label;
-use crate::state::completion_percent;
 
 /// Progress state of the user's playtime against a game's HowLongToBeat milestones.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -226,38 +213,34 @@ pub(super) fn hltb_kpi_body(
                     .into_any_element()
             };
             let val_color = if done { success } else { text };
-            let mut pill = v_flex()
+            // One line, like the Focus cards' capsules: dot, hours, label.
+            let mut pill = h_flex()
                 .min_w_0()
                 .flex_1()
-                .px_2()
-                .py_1()
-                .rounded(rems(0.5))
+                .h(rems(super::focus_body::CAPSULE_ROW_REM))
+                .items_center()
+                .gap_1()
+                .px_2p5()
+                .rounded(rems(0.6))
                 .bg(if is_active { active_bg } else { pill_bg })
                 .border_1()
                 .border_color(if is_active { active_border } else { hairline })
+                .child(indicator)
                 .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .min_w_0()
-                        .child(indicator)
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_xs()
-                                .font_bold()
-                                .font_family(mono.clone())
-                                .text_color(val_color)
-                                .child(super::compat::hours(Some(value))),
-                        ),
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .font_bold()
+                        .font_family(mono.clone())
+                        .text_color(val_color)
+                        .child(super::compat::hours(Some(value))),
                 );
             if wide {
                 pill = pill.child(
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(rems(0.64))
+                        .text_size(rems(0.66))
                         .text_color(muted)
                         .child(t(key)),
                 );
@@ -283,193 +266,6 @@ pub(super) fn hltb_kpi_body(
             )
             .into_any_element(),
     )
-}
-
-impl GamePage {
-    pub(super) fn render_kpi_strip(
-        &self,
-        game: &Arc<GameInfo>,
-        page_rem: f32,
-        compact: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (pm, tx) = (self.ink.panel_muted, self.ink.text);
-        let mono = cx.theme().mono_font_family.clone();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let wide = page_rem >= super::ULTRAWIDE_REM;
-        let right = |s: SharedString| {
-            let d = div()
-                .min_w_0()
-                .truncate()
-                .text_xs()
-                .font_family(mono.clone())
-                .text_color(pm);
-            d.child(s).into_any_element()
-        };
-        let val = |s: SharedString, muted: bool| {
-            let mut d = div()
-                .min_w_0()
-                .truncate()
-                .text_sm()
-                .font_bold()
-                .font_family(mono.clone());
-            d = d.text_color(if muted { pm } else { tx }).child(s);
-            d.into_any_element()
-        };
-        let cell = |id: &'static str, lbl: SharedString, r, v, divider: bool| {
-            let mut l = div().min_w_0().truncate().text_xs().font_semibold();
-            l = l.text_color(pm).child(lbl);
-            let mut h = h_flex().w_full().min_w_0().items_center().justify_between();
-            h = h.gap_2().child(l).child(r);
-            let mut c = v_flex()
-                .min_w_0()
-                .overflow_hidden()
-                .px_3p5()
-                .py_2p5()
-                .gap_1()
-                .child(h)
-                .child(v);
-            if divider {
-                c = c.border_l_1().border_color(hairline);
-            }
-            c.id(id).debug_selector(move || id.into())
-        };
-        let hbg = irori_ui::surface::hover_wash(cx);
-        type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
-        let click = |mut c: Stateful<gpui_kit::Div>, aria, f: OnClick, cx: &Context<Self>| {
-            c = c.role(Role::Button).aria_label(aria).keyboard_focusable(cx);
-            c = c.cursor_pointer().hover(move |s| s.bg(hbg));
-            c.on_click(move |e, w, cx| f(e, w, cx)).into_any_element()
-        };
-        let lib = models(cx).library.read(cx);
-        let rec = lib.user.playtime.get(&self.id.key());
-        let mins = rec.map_or(0, |r| r.total_minutes);
-        let played = rec.is_some_and(|r| r.last_played.is_some());
-        let (pt_id, tip) = (self.id.clone(), t("game.menu.edit_playtime"));
-        let mut edit = Button::new("kpi-edit-playtime").ghost().xsmall();
-        edit = edit.icon(IconName::Pencil).accessibility_label(tip.clone());
-        edit = edit.tooltip(tip).on_click(move |_, w, cx| {
-            crate::playtime_edit::open_playtime_dialog(pt_id.clone(), w, cx);
-        });
-        let pt_v = val(playtime_label(mins, played), false);
-        let pt_c = cell(
-            "kpi-playtime",
-            t("game.info.playtime"),
-            edit.into_any_element(),
-            pt_v,
-            false,
-        );
-        let list = self.achievements.ready().filter(|a| !a.is_empty());
-        let (pct_s, ach_v): (SharedString, AnyElement) = match list {
-            Some(items) => {
-                let done = items.iter().filter(|a| a.is_unlocked()).count();
-                let pct = completion_percent(done, items.len());
-                let mut cnt = div()
-                    .flex_shrink_0()
-                    .text_sm()
-                    .font_bold()
-                    .font_family(mono.clone());
-                cnt = cnt
-                    .text_color(tx)
-                    .child(format!("{done} / {}", items.len()));
-                let bar = Progress::new("kpi-ach-bar").value(pct as f32);
-                let bar = div().flex_1().min_w(rems(3.)).child(bar);
-                let row = h_flex().w_full().min_w_0().items_center().gap_2();
-                (
-                    format!("{pct}%").into(),
-                    row.child(cnt).child(bar).into_any_element(),
-                )
-            }
-            None => ("—".into(), val(t("game.kpi.no_achievements"), true)),
-        };
-        let ach_lbl = t("game.header.achievements");
-        let ach_c = cell(
-            "kpi-achievements",
-            ach_lbl.clone(),
-            right(pct_s),
-            ach_v,
-            !compact,
-        );
-        let ach_el = if list.is_some() {
-            let f = cx.listener(|this, _, w, cx| this.select_tab(InfoTab::Achievements, w, cx));
-            click(ach_c, ach_lbl, Box::new(f), cx)
-        } else {
-            ach_c.into_any_element()
-        };
-        let show_hltb = DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::hidden(cx));
-        let h_el = show_hltb.then(|| {
-            let compat_ready = self.compat.ready().is_some();
-            let h_ref = self
-                .compat
-                .ready()
-                .and_then(|c| c.how_long_to_beat.as_ref());
-            let played_h = mins as f32 / 60.;
-            let body =
-                h_ref.and_then(|h| hltb_kpi_body(h, played_h, wide, self.ink.panel, pm, tx, cx));
-            let (h_r_lbl, h_v) = match (body, h_ref) {
-                (Some(el), Some(h)) => (
-                    hltb_status_text(h, played_h).unwrap_or_else(|| t("game.hltb.change_match")),
-                    el,
-                ),
-                (Some(el), None) => (t("game.hltb.change_match"), el),
-                (None, _) if compat_ready => {
-                    (t("game.hltb.find"), val(t("game.hltb.none_found"), true))
-                }
-                (None, _) => (t("game.kpi.hltb_legend"), val("—".into(), true)),
-            };
-            let h_c = cell(
-                "kpi-hltb",
-                "HowLongToBeat".into(),
-                right(h_r_lbl),
-                h_v,
-                !compact,
-            );
-            if compat_ready {
-                let (page, id, title) =
-                    (cx.entity().downgrade(), self.id.clone(), game.title.clone());
-                let f = move |_: &ClickEvent, w: &mut Window, cx: &mut gpui_kit::App| {
-                    let p = page.clone();
-                    let cb: crate::hltb_match::OnChosen = std::rc::Rc::new(move |w, cx| {
-                        p.update(cx, |this, cx| this.reload_compat(w, cx)).ok();
-                    });
-                    crate::hltb_match::open_hltb_match_dialog(id.clone(), title.clone(), cb, w, cx);
-                };
-                click(h_c, t("game.hltb.change_match"), Box::new(f), cx)
-            } else {
-                h_c.into_any_element()
-            }
-        });
-        let (cur, stars) = self.rating_stars("kpi-rating-star", &[self.ink.panel], cx);
-        let badge = if cur > 0 {
-            let (r, m) = (cur.to_string(), MAX_RATING.to_string());
-            t_args("game.kpi.rating_value", &[("rating", &r), ("max", &m)])
-        } else {
-            t("game.kpi.unrated")
-        };
-        let (rl, rr) = (t("game.rating.label"), right(badge));
-        let rt_c = cell("kpi-rating", rl, rr, stars, !compact);
-        let cols = if compact {
-            2
-        } else if show_hltb {
-            4
-        } else {
-            3
-        };
-        let mut g = div().id("game-kpi-strip");
-        g = g.debug_selector(|| "game-kpi-strip".into());
-        g = g
-            .w_full()
-            .min_w_0()
-            .grid()
-            .grid_cols(cols)
-            .rounded(rems(0.75))
-            .overflow_hidden()
-            .bg(self.ink.panel)
-            .border_1()
-            .border_color(hairline);
-        g = g.child(pt_c).child(ach_el).children(h_el);
-        g.child(rt_c).into_any_element()
-    }
 }
 
 #[cfg(test)]

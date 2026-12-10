@@ -1,5 +1,6 @@
 //! The page's trailer player ([`irori_ui::trailer`]), created once the store
-//! page names trailers and kept alive across re-renders for [`super::media`].
+//! page names trailers and kept alive across re-renders for the inline trailer
+//! stage in [`super::focus_screenshots`].
 
 use gpui_kit::{AppContext as _, Context, Window};
 use irori_ui::trailer::TrailerPlayer;
@@ -32,10 +33,18 @@ impl GamePage {
             .is_some_and(|p| !p.read(cx).is_empty())
     }
 
-    /// Play or pause the trailer (the menu, the palette, the keyboard).
+    /// Play or pause the trailer (the palette, the keyboard), expanding the
+    /// inline trailer stage when it is collapsed so playback is visible.
     pub(super) fn toggle_trailer(&mut self, cx: &mut Context<Self>) {
         if let Some(player) = &self.trailer {
+            let expanding = !self.focus_trailer_expanded;
+            if expanding {
+                self.focus_trailer_expanded = true;
+            }
             player.update(cx, |p, cx| p.toggle(cx));
+            if expanding {
+                cx.notify();
+            }
         }
     }
 
@@ -60,7 +69,6 @@ impl GamePage {
                 self.trailer_index = index;
             }
         }
-        self.media_selection = super::media::MediaSelection::Trailer(index);
         cx.notify();
     }
 }

@@ -449,6 +449,18 @@ pub fn open_captures_folder(id: &GameId, window: &mut Window, cx: &mut App) {
 }
 
 /// Open the Wine prefix of a game in the file manager.
+/// Steam's own Proton prefix for a Steam game (`compatdata/<app id>/pfx`).
+pub fn proton_prefix(id: &GameId, cx: &App) -> Option<PathBuf> {
+    let game = backend(cx).game(id)?;
+    irori_runtime::protontricks::prefix_of(&game.install_path()?, &id.app_name)
+}
+
+pub fn open_proton_prefix(id: &GameId, window: &mut Window, cx: &mut App) {
+    if let Some(prefix) = proton_prefix(id, cx) {
+        open_path(prefix, window, cx);
+    }
+}
+
 pub fn open_prefix_folder(id: &GameId, window: &mut Window, cx: &mut App) {
     let b = backend(cx);
     let Some(game) = b.game(id) else { return };
