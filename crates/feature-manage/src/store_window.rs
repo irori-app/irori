@@ -157,15 +157,15 @@ async fn show(
     let mut command = tokio::process::Command::new(&helper.program);
     // `irori-sign-in` is a console program; its output comes through pipes.
     irori_core::process::hide_console(command.as_std_mut());
-    let mut child = command
+    command
         .args(helper.args)
         .arg(STORE_FLAG)
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
+        .kill_on_drop(true);
+    let mut child = irori_core::process::spawn_command(&mut command)
         .with_context(|| format!("starting {}", helper.program.display()))?;
     let mut stdin = child.stdin.take().context("no input to the store window")?;
     let mut out = BufReader::new(
