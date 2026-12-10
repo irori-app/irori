@@ -26,6 +26,11 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import pgo_train  # noqa: E402
 
 
 def detect_host_glibc() -> tuple[int, int] | None:
@@ -199,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="irori-pgo-build-") as tmp:
         work = Path(tmp)
         lld_args = resolve_lld_link_args(work / "lld-shim")
+        llvm_profdata = pgo_train.find_llvm_profdata()
         gen_target_dir = args.gen_target_dir.resolve()
         profraw_dir = work / "pgo-profraw"
         profdata = work / "merged.profdata"
@@ -235,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
             str(gen_target_dir / "release" / "irori"),
             "--output",
             str(profdata),
+            "--llvm-profdata",
+            str(llvm_profdata),
             "--games",
             str(args.games),
             "--settle",

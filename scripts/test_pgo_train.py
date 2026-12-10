@@ -123,6 +123,7 @@ class PgoTrainTests(unittest.TestCase):
 
             with (
                 mock.patch.object(pgo_build, "resolve_lld_link_args", return_value=["-C", "link-arg=-fuse-ld=lld"]),
+                mock.patch.object(pgo_train, "find_llvm_profdata", return_value=Path("/usr/bin/llvm-profdata")),
                 mock.patch.object(pgo_build.subprocess, "run", side_effect=fake_run),
                 mock.patch.dict("os.environ", {"RUSTFLAGS": "-C link-arg=-fuse-ld=lld"}, clear=False),
             ):
@@ -144,6 +145,18 @@ class PgoTrainTests(unittest.TestCase):
                     ("stage3", False, False),
                 ],
             )
+
+    def test_pgo_build_fails_fast_when_llvm_profdata_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with (
+                mock.patch.object(pgo_build, "resolve_lld_link_args", return_value=["-C", "link-arg=-fuse-ld=lld"]),
+                mock.patch.object(pgo_train, "find_llvm_profdata", side_effect=FileNotFoundError("missing llvm-profdata")),
+                mock.patch.object(pgo_build.subprocess, "run") as run_mock,
+            ):
+                with self.assertRaises(FileNotFoundError):
+                    pgo_build.main(["--target-dir", str(root / "target"), "--no-dt-relr"])
+            run_mock.assert_not_called()
 
     def test_start_xvfb_reads_displayfd_and_reports_startup_errors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
