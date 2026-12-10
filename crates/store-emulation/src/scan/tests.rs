@@ -528,6 +528,20 @@ fn playlists_own_discs_in_subfolders() {
         b"x",
     );
     touch(&roms.join("x68000/dim/Cyber Core.dim"), b"x");
+    // The same with the disks in a hidden folder, as in Amstrad CPC sets.
+    touch(
+        &roms.join("amstradcpc/3D Pool (1989).m3u"),
+        b".3D Pool (1989)/3D Pool (1989)(Disk 1 of 2).dsk\n\
+          .3D Pool (1989)/3D Pool (1989)(Disk 2 of 2).dsk\n",
+    );
+    for disk in ["Disk 1 of 2", "Disk 2 of 2"] {
+        touch(
+            &roms.join(format!(
+                "amstradcpc/.3D Pool (1989)/3D Pool (1989)({disk}).dsk"
+            )),
+            b"MV - CPCEMU Disk-File",
+        );
+    }
     let playlists = dir.path().join("playlists");
 
     let found = scan(
@@ -546,8 +560,11 @@ fn playlists_own_discs_in_subfolders() {
     assert_eq!(
         paths,
         [
+            PathBuf::from("amstradcpc/3D Pool (1989).m3u"),
             PathBuf::from("x68000/Akumajou Dracula.m3u"),
             PathBuf::from("x68000/dim/Cyber Core.dim"),
         ]
     );
+    let pool = found.entries.iter().find(|e| e.system == "amstradcpc");
+    assert_eq!(pool.unwrap().title, "3D Pool");
 }

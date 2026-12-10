@@ -2003,7 +2003,8 @@
       "extensions": [
         "dsk",
         "cdt",
-        "cpr"
+        "cpr",
+        "m3u"
       ],
       "folders": [
         "amstradcpc",
