@@ -161,6 +161,19 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   before compiling Rust (never commit mockups or PNGs): desktop mockups use `assets/themes/irori.json`
   (`Manrope` / `Noto Sans Mono`, `1 rem = 18 px`); `website/` mockups use `website/src/styles/global.css`.
 
+### Minimal, low-noise UI design ("Less is more")
+
+- Let visual hierarchy, labels, icons, and live values carry meaning; omit section intros, decorative
+  subtitles, and helper paragraphs whenever a control or screen is self-evident.
+- Keep buttons, tabs, and field labels to 1 to 3 words (verb or verb + noun) and avoid repeating the
+  same concept across heading, subtitle, tooltip, and status badge.
+- Add at most one short plain-language sentence of helper copy only when a setting is non-obvious;
+  push secondary detail into tooltips, disclosures, or sub-dialogs instead of cluttering the main view.
+- Limit empty states and inline banners to one short line plus an optional single action (no walls of
+  text, onboarding prose, or marketing filler).
+- Keep explicit, concise consequence copy on destructive actions (uninstall, delete saves/prefixes),
+  script consent, and actionable errors (what failed and the recovery step).
+
 ## Localization Across All 19 Languages (i18n)
 
 - Shipped locales in `irori_ui::i18n::LANGUAGES` (`crates/ui/src/i18n.rs`), in exact order: `en`, `cs`,
@@ -172,7 +185,7 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   - Pass static key literals directly inside `irori_ui::i18n::{t,t_args}` (`t("game.uninstall.title")`,
     and `if count == 1 { t_args("..._one", ...) } else { t_args("..._other", ...) }`), never `format!`
     keys or `let key = ...` bindings (`crates/feature-manage/src/i18n.rs` scans `t("...")`/`t_args("...", ...)` calls directly).
-  - Use complete sentences (no fragment concatenation), `snake_case` `{placeholder}` tokens, and
+  - Use complete localized templates (no fragment concatenation), `snake_case` `{placeholder}` tokens, and
     unaltered brand/tool names (`Steam`, `GOG`, `Proton`, `Wine`, `DXVK`).
   - Route backend notices in `crates/services` via `irori_core::Notice` `.keys("shell.notice....", ...)`
     (`crates/core/src/events.rs`), translated across all 19 `crates/irori/locales/*.json` files.
