@@ -75,7 +75,7 @@ rows:
     irori: '19'
     rival: About 40
   - feature: Memory, window open, empty profile
-    irori: About 88 MiB (0.2.0 baseline), 1 process
+    irori: 116.5 MiB (1.6.0; 95.6 MiB cold-cache PGO), 1 process
     rival: About 478 MiB (2.22.4), 7 processes
   - feature: Licence
     irori: GPL-3.0
@@ -93,7 +93,7 @@ Irori also reads Heroic’s settings with Heroic’s own names, which is why [mo
 ## Where Irori differs
 
 - Irori compiles Rust ports of the required legendary, gogdl and nile protocols straight into the app instead of driving separate command-line helpers.
-- Irori runs as one native Rust GPU process with no Electron. In the 0.2.0 empty-profile comparison on the same Linux PC, Irori used 87.5 MiB across 1 process while Heroic 2.22.4 used 478.2 MiB across 7 processes; in 1.6.0, Irori uses 116.5 MiB empty and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800, 0.00% idle CPU, 81.1 MiB release binary or 77.8 MiB Flatpak/Nix) and releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray.
+- Irori runs as one native Rust GPU process with no Electron. In 1.6.0, Irori uses 116.5 MiB empty (`95.6 MiB` in cold-cache PGO launches) and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800, 0.00% idle CPU, 81.1 MiB release binary or 77.8 MiB Flatpak/Nix) across 1 process and releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray; for comparison, Heroic 2.22.4 used 478.2 MiB across 7 processes with an empty profile in `docs/BENCHMARKS.md`.
 - One library covers Steam (with optional Aurelia Workshop and macOS Windows Steam bottles), itch.io (enabled by default with playtime sync), PlayStation Network (read-only), Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 52 emulated platforms (including Switch 2 and the full eXo suite) and 1,700+ PC recompilations, grouping multi-store copies using your global store priority order.
 - Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each support multiple signed-in accounts with 1-click default stars and a compact account switcher beside Play.
 - **Stores › Mods** builds Thunderstore, GameBanana and Nexus Mods management (profiles, Play Vanilla, FOMOD installers, visual Config Editor and Big Picture toggles) straight into the launcher, whereas Heroic relies on external mod managers.

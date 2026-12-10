@@ -295,8 +295,8 @@ export const en = {
       },
       versus: 'Memory with the window open',
       irori: 'Irori 1.6.0, one process (116.5 MiB empty; 148.9 MiB on 1,416 real games at 1280x800)',
-      heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
-      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py 3 rounds): 116.5 MiB empty, 132.4 MiB with 300 games, 136.6 MiB with 1,000 games, and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800 Steam Deck, 0.00% idle CPU across Wayland and X11/XWayland, 157.2 MiB and 0 MiB VRAM in tray, 81.1 MiB release binary / 77.8 MiB Flatpak & Nix), with Linux temporal LLVM PGO and vendored gpui-pre patches cutting another 10.0 to 14.3 MiB in cold-cache launches. Heroic figure is from the 0.2.0 empty-profile baseline.',
+      heroic: 'Heroic 2.22.4, seven processes (empty profile)',
+      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py 3 rounds): 116.5 MiB empty, 132.4 MiB with 300 games, 136.6 MiB with 1,000 games, and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800 Steam Deck, 0.00% idle CPU across Wayland and X11/XWayland, 157.2 MiB and 0 MiB VRAM in tray, 81.1 MiB release binary / 77.8 MiB Flatpak & Nix), with Linux temporal LLVM PGO and vendored gpui-pre patches cutting another 10.0 to 14.3 MiB in cold-cache launches. Heroic 2.22.4 figure is from the empty-profile Linux benchmark in docs/BENCHMARKS.md.',
       link: 'How Irori stays fast',
     },
     platforms: {

@@ -39,14 +39,14 @@ In five-state runtime testing on the same real library (`1,416` games, XWayland 
 
 On top of that, Round 3 adds Linux temporal LLVM PGO with `rust-lld` startup code ordering (`--bp-startup-sort=function`, `--call-graph-profile-sort=cdsort`), vendored `gpui-pre 0.3.9` layout and text memory patches, and out-of-line `GameEnrichment` overlays with interned `Arc<str>` Steam tags. In side-by-side cold-cache Linux x86_64 Wayland benchmarks (`POSIX_FADV_DONTNEED`, 10s settle + 15s idle), `Pss` drops another `-10.03 MiB` empty (`105.60 -> 95.57 MiB`), `-13.36 MiB` on 300 games (`121.60 -> 108.24 MiB`, `VmHWM` `-18.09 MiB`), and `-14.27 MiB` on 1,000 games (`124.94 -> 110.67 MiB`, `VmHWM` `-18.23 MiB`), while resident `.text` drops from `69.0%` to `50.0%` (`-12.54 MiB`) and ELF `.text` shrinks another `-1.20 MiB` with `.eh_frame` crash backtraces intact.
 
-Historical 0.2.0 empty-profile baseline (`--settle 45 --idle 30`, Nobara Linux, RX 7900 XTX):
+Empty-profile comparison (`--settle 45 --idle 30`; Irori 1.6.0 measured on CachyOS Wayland RX 9070 XT, Heroic 2.22.4 reference from Nobara Linux RX 7900 XTX in `docs/BENCHMARKS.md`):
 
-| | Irori 0.2.0 | Heroic Games Launcher 2.22.4 |
+| | Irori 1.6.0 | Heroic Games Launcher 2.22.4 |
 | --- | --- | --- |
-| Memory | 87.5 MiB | 478.2 MiB |
-| Processes | 1 | 7 |
-| CPU while idle | 0.0 % | 6.6 % (median) |
-| Program size | 76 MB | 368 MB |
+| Memory (empty profile) | `116.5 MiB` (`95.6 MiB` cold-cache PGO) | `478.2 MiB` |
+| Processes | `1` | `7` |
+| CPU while idle | `0.00 %` | `6.6 %` (median) |
+| Program size | `81.1 MiB` (`77.8 MiB` Flatpak/Nix) | `368 MB` |
 
 ## Built to stay out of your game’s way
 
