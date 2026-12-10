@@ -12,7 +12,7 @@
 //! the machine list of such a core (MAME 2003-Plus's), whose descriptions
 //! hold the name and the version together: `Three Wonders (US 910520)`.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::io::{BufReader, Read};
 
 use anyhow::{Context as _, Result};
@@ -37,7 +37,7 @@ pub struct MameName {
 }
 
 /// Machines by short name.
-pub type MameNames = BTreeMap<String, MameName>;
+pub type MameNames = HashMap<String, MameName>;
 
 /// A short name as MAME gives it: lower-case letters, digits and `_`.
 fn short_name(name: &str) -> bool {
@@ -192,12 +192,13 @@ pub fn read(input: impl Read) -> Result<MameNames> {
                 {
                     // A field at the cap was cut: better nothing than a wrong name.
                     if value.len() < MAX_FIELD {
-                        let v = value.trim().to_string();
-                        match f {
-                            0 => file = v,
-                            1 => name = v,
-                            _ => version = v,
-                        }
+                        let target = match f {
+                            0 => &mut file,
+                            1 => &mut name,
+                            _ => &mut version,
+                        };
+                        target.clear();
+                        target.push_str(value.trim());
                     }
                 } else if depth == 2
                     && machine

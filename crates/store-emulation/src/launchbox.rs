@@ -152,6 +152,25 @@ pub(crate) struct Covers {
     downloading: AtomicBool,
 }
 
+/// Look up the MAME machine `entry` is in `machines`, when it is an arcade
+/// set still titled by its file name.
+fn lookup_machine<'a>(machines: &'a MameNames, entry: &RomEntry) -> Option<&'a MameName> {
+    if machines.is_empty() || !MACHINE_SYSTEMS.contains(&entry.system.as_str()) {
+        return None;
+    }
+    // Fast path for plain MAME stems (`3countb`, `sf2t`): avoid full name parsing.
+    let default_title = (!entry.stem.contains(['(', '[']) && entry.title == entry.stem)
+        || entry.title == names::parse(&entry.stem).title;
+    if !default_title {
+        return None;
+    }
+    if entry.stem.bytes().any(|b| b.is_ascii_uppercase()) {
+        machines.get(&entry.stem.to_ascii_lowercase())
+    } else {
+        machines.get(&entry.stem)
+    }
+}
+
 impl Covers {
     /// Lookups in `dir`, downloading from `url` when there is one. The app's
     /// store (LaunchBox's own address) also fetches MAME 2003-Plus's machine
@@ -185,25 +204,27 @@ impl Covers {
     /// The MAME machine `entry` is, when it is an arcade set still titled
     /// by its file name.
     pub(crate) fn machine(&self, entry: &RomEntry) -> Option<MameName> {
-        if !MACHINE_SYSTEMS.contains(&entry.system.as_str())
-            || entry.title != names::parse(&entry.stem).title
-        {
-            return None;
-        }
-        self.machines
-            .read()
-            .get(&entry.stem.to_ascii_lowercase())
-            .cloned()
+        let machines = self.machines.read();
+        lookup_machine(&machines, entry).cloned()
     }
 
     /// What the library shows for `entry`: its LaunchBox box, and when it
     /// is a MAME machine ([`Self::machine`]), the machine's name, with its
     /// version as tags.
     pub(crate) fn game_info(&self, entry: &RomEntry) -> GameInfo {
-        let mut info = crate::game_info(entry, self.cover(entry));
         let Some(machine) = self.machine(entry) else {
-            return info;
+            return crate::game_info(entry, self.cover(entry));
         };
+        let cover = if machine.version.is_empty() {
+            self.cover(entry)
+        } else if entry.tags.is_empty() {
+            self.cover_with_tags(entry, &machine.version)
+        } else {
+            let mut tags = entry.tags.clone();
+            tags.extend(machine.version.iter().cloned());
+            self.cover_with_tags(entry, &tags)
+        };
+        let mut info = crate::game_info(entry, cover);
         info.title = machine.name;
         info.tags.extend(machine.version);
         // The sort key follows the name.
@@ -222,8 +243,12 @@ impl Covers {
 
     /// The cover of `entry`: its region's box.
     pub(crate) fn cover(&self, entry: &RomEntry) -> Option<String> {
+        self.cover_with_tags(entry, &entry.tags)
+    }
+
+    fn cover_with_tags(&self, entry: &RomEntry, tags: &[String]) -> Option<String> {
         let game = self.game(entry)?;
-        launchbox::best(&game.boxes, &entry.tags).map(BoxArt::url)
+        launchbox::best(&game.boxes, tags).map(BoxArt::url)
     }
 
     /// Look up the entries not looked up against the current index yet.
@@ -263,6 +288,7 @@ impl Covers {
         for entry in todo {
             by_system.entry(&entry.system).or_default().push(entry);
         }
+        let machines = self.machines.read().clone();
         let mut found = Vec::new();
         for (system, entries) in by_system {
             let index = state
@@ -273,9 +299,9 @@ impl Covers {
                 .flatten();
             let lookup = index.as_ref().map(Lookup::new);
             for entry in entries {
-                let machine = self.machine(entry);
+                let machine = lookup_machine(&machines, entry);
                 changed |= machine.is_some();
-                let title = machine.as_ref().map_or(entry.title.as_str(), |m| &m.name);
+                let title = machine.map_or(entry.title.as_str(), |m| m.name.as_str());
                 let game = lookup
                     .as_ref()
                     .and_then(|l| l.find(title))

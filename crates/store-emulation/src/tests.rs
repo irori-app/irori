@@ -435,6 +435,13 @@ async fn arcade_sets_take_their_machines_game_name_and_box() {
     <DatabaseID>20</DatabaseID>
     <FileName>bout-box.jpg</FileName>
     <Type>Box - Front</Type>
+    <Region>North America</Region>
+  </GameImage>
+  <GameImage>
+    <DatabaseID>20</DatabaseID>
+    <FileName>bout-box-jp.jpg</FileName>
+    <Type>Box - Front</Type>
+    <Region>Japan</Region>
   </GameImage>
 </LaunchBox>"#;
     const MAME: &str = r#"<?xml version="1.0" standalone="yes"?>
@@ -442,7 +449,7 @@ async fn arcade_sets_take_their_machines_game_name_and_box() {
   <MameFile><FileName>3countb</FileName><Name>3 Count Bout</Name></MameFile>
   <MameFile>
     <FileName>fswords</FileName><Name>3 Count Bout</Name>
-    <CloneOf>3countb</CloneOf><Version>(Korean release)</Version>
+    <CloneOf>3countb</CloneOf><Version>(Japan)</Version>
   </MameFile>
   <MameFile><FileName>mslug</FileName><Name>Metal Slug</Name></MameFile>
 </LaunchBox>"#;
@@ -482,13 +489,17 @@ async fn arcade_sets_take_their_machines_game_name_and_box() {
     .await;
     assert!(bout.tags.is_empty(), "{:?}", bout.tags);
     assert_eq!(bout.sort_title, irori_core::sort_key("3 Count Bout"));
-    // A clone shares the name and says what sets it apart.
+    // A clone shares the name, says what sets it apart, and picks its region's box.
     let clone = s
         .games()
         .into_iter()
-        .find(|g| g.tags.iter().any(|t| t == "Korean release"))
+        .find(|g| g.tags.iter().any(|t| t == "Japan"))
         .unwrap();
     assert_eq!(clone.title, "3 Count Bout");
+    assert_eq!(
+        clone.art_cover.as_deref(),
+        Some("https://images.launchbox-app.com/bout-box-jp.jpg")
+    );
     // A set MAME doesn't know keeps its file name.
     assert!(s.games().iter().any(|g| g.title == "unknownset"));
 
