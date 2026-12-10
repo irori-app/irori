@@ -337,9 +337,9 @@ pub fn init() {
     }
 }
 
-/// Read mimalloc's process statistics JSON directly from `libmimalloc-sys`
-/// using platform `c_char` (avoiding `mimalloc` 0.1.52's `NonNull<i8>` bug on
-/// `aarch64-pc-windows-msvc` where `c_char` is `u8`).
+/// Read mimalloc's process statistics JSON directly from `libmimalloc-sys`,
+/// casting to `std::ffi::c_char` because `libmimalloc-sys` binds `c_char` as
+/// `u8` on ARM64 while `std::ffi::c_char` is `i8` on `aarch64-pc-windows-msvc`.
 #[cfg(feature = "mimalloc")]
 fn mimalloc_stats_json() -> Result<String, &'static str> {
     // SAFETY: `mi_stats_get_json(0, null)` allocates a NUL-terminated JSON string
@@ -349,7 +349,7 @@ fn mimalloc_stats_json() -> Result<String, &'static str> {
         if ptr.is_null() {
             return Err("failed to call mi_stats_get_json");
         }
-        let result = std::ffi::CStr::from_ptr(ptr)
+        let result = std::ffi::CStr::from_ptr(ptr.cast::<std::ffi::c_char>())
             .to_str()
             .map(str::to_owned)
             .map_err(|_| "mimalloc stats were not valid UTF-8");
