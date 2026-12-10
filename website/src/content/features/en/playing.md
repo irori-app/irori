@@ -1,7 +1,7 @@
 ---
 title: One click to play, zero-guesswork setup
 seoTitle: 'Game pages, Prepare for first launch, Run Installer and per-game tuning'
-description: 'Revamped Bento game settings, 1-click Hex Patcher, Prepare for first launch, offline Run Installer, Easy logs, replay clips and Linux or Windows sandboxing.'
+description: 'Revamped Bento game settings, 1-click Hex Patcher, Prepare for first launch, offline Run Installer, unified Diagnostics, replay clips and Linux/Windows sandboxing.'
 tag: Play
 summary: Fluid game pages, revamped Bento game settings, Hex Patcher, Prepare for first launch and cross-OS sandboxing.
 icon: gamepad
@@ -19,8 +19,8 @@ highlights:
     body: Prefetch runtimes while online, set up prefixes with Winetricks profiles and detect bundled VC++, DirectX or PhysX redistributables.
   - title: Offline Run Installer
     body: Unpack native Linux archives directly or install Windows .exe/.msi setups with automatic executable detection when setup ends.
-  - title: Easy and Raw launch logs
-    body: Plain-English failure causes with one-click missing dependency installs, crash toasts and sanitized Settings › Logs.
+  - title: Unified Diagnostics and Logs
+    body: Clear launch status verdict, single recommended fix button with 1-click Undo, streamlined All | Problems logs and automatic home-path redaction.
   - title: Linux and Windows sandboxing
     body: Run untrusted games isolated via Linux bubblewrap or opt-in Windows Sandbox restricted local user, with 1-click Play menu launch.
 ---
@@ -51,14 +51,13 @@ Each game opens to a two-column layout that adapts cleanly from compact laptops 
 
 Below, an inline Cinema trailer and screenshot rail pairs with specular inspector cards, overhauled single-row **Related games**, parallelized ProtonDB and Steam Deck compatibility lookups (hiding the Compatibility tab automatically when no extra details exist) and capsule info tabs (**About**, **Achievements**, **Compatibility**, **Requirements**, **News** and **Mods**) that you can cycle with controller shoulder buttons.
 
-## Easy and Raw launch logs
+## Unified Diagnostics and streamlined Logs
 
-When a game crashes or fails to open, Irori reads the log and opens an **Easy** view that explains the likely cause in plain English alongside the exact log lines behind it, with a toggle for the full **Raw** log and a sanitized bug-report copy button.
+When a game crashes or fails to open, per-game logs and launch troubleshooting now meet in a single **Diagnostics** view (`open_diagnostics`) instead of two separate windows. At the top sits a clear status verdict and a single recommended fix button; whenever a fix changes a game setting, Irori shows a one-click **Undo** notice right away.
 
-- Missing runtime DLLs under Wine or Proton offer one-click installs (`vcrun2022`, `d3dcompiler_47`, `dotnet48`, Media Foundation, OpenAL, WebView2 or Wine fonts) and an **Install & retry** toast action.
-- Anticheat blocks explain whether the title refuses Wine or needs the EAC or BattlEye runtime on Linux.
-- Low `vm.max_map_count` values on Linux show the exact commands to copy without Irori ever invoking `sudo`.
-- Recent app logs, game logs and crash reports stay searchable inside **Settings › Logs** with home-path redaction on by default.
+- Missing runtime DLLs under Wine or Proton offer one-click installs (`vcrun2022`, `d3dcompiler_47`, `dotnet48`, Media Foundation, OpenAL, WebView2 or Wine fonts) and an **Install & retry** action.
+- Anticheat blocks explain whether the title refuses Wine or needs the EAC or BattlEye runtime on Linux, and low `vm.max_map_count` values show the exact commands to copy without Irori ever invoking `sudo`.
+- The **Logs** hub is streamlined to Search, `[All | Problems]`, Share and a native `⋯` menu, with inline row expansion (`±2` context lines and copy snippet), automatic bottom-pinning (`↓ N new` pill), friendly module labels, automatic filtering of Wine `fixme:` noise and known harmless entries (missing store art or Epic metadata 404s no longer trigger false error badges), automatic home-path redaction in issue bundles, and OS-native TLS verification (`rustls-platform-verifier`) so log uploads to `dpaste.com` work reliably.
 
 ## Revamped per-game Bento settings and Hex Patcher
 

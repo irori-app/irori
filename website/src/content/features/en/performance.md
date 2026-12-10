@@ -14,8 +14,8 @@ highlights:
     body: Rendered directly on your GPU with GPUI, with zero Chromium or Electron browser processes inside the window.
   - title: Cross-OS tray GPU release
     body: Closing windows to tray releases Linux Vulkan and Windows D3D11 GPU contexts and drops minimized VRAM textures.
-  - title: mimalloc, fat LTO and 81.1 MiB binary
-    body: Disables mimalloc THP, uses fat LTO, opt-level=s defaults, --icf=safe and key-split zstd locales, cutting the binary by 59.5% to 81.1 MiB (77.8 MiB Flatpak/Nix).
+  - title: Linux temporal PGO, LTO and 81.1 MiB binary
+    body: Uses fat LTO, opt-level=s defaults, --icf=safe, key-split zstd locales and Linux temporal LLVM PGO with startup code ordering, cutting binary size by 59.5% and resident .text to 50%.
   - title: 0.00% idle CPU and low VRAM
     body: Demand-driven Wayland and X11/XWayland frames, consolidated WatchHub and tighter VRAM slabs cut desktop VRAM up to 79.8% minimized and idle threads to 17-21.
   - title: Bounded art and virtual grids
@@ -37,6 +37,8 @@ Measured on Irori 1.6.0 on Linux (CachyOS, KDE Plasma Wayland, AMD Radeon RX 907
 
 In five-state runtime testing on the same real library (`1,416` games, XWayland RADV, `SwapPss = 0.00 MiB`), open-window memory stays at `198.6 MiB` after navigating 10 game pages, Game Settings, App Settings, all 5 Stores tabs and Downloads (`195.0 MiB` after 60s open idle with `21` threads and `0.000%` CPU, down `66.1%` from `585.7 MiB` before the 1.6.0 optimization passes), drops to `157.2 MiB` (`17` threads, `0.000%` CPU, `0 MiB` VRAM) when hidden to tray, and keeps peak `VmHWM` at `245.7 MiB` (`212.0 MiB` before opening the 2,445-entry Recomp catalog, down `63.5%` from `673.5 MiB`). Desktop VRAM drops from `170.8 / 234.9 MiB` to `78.8 / 78.8 MiB` at 1080p Grid and post-resize (`-53.9% / -66.5%`), from `145.6 MiB` to `29.5 MiB` minimized (`-79.8%`), and to `52.1 MiB` on `1280x800` Steam Deck Game Page (`-31.0%`).
 
+On top of that, Round 3 adds Linux temporal LLVM PGO with `rust-lld` startup code ordering (`--bp-startup-sort=function`, `--call-graph-profile-sort=cdsort`), vendored `gpui-pre 0.3.9` layout and text memory patches, and out-of-line `GameEnrichment` overlays with interned `Arc<str>` Steam tags. In side-by-side cold-cache Linux x86_64 Wayland benchmarks (`POSIX_FADV_DONTNEED`, 10s settle + 15s idle), `Pss` drops another `-10.03 MiB` empty (`105.60 -> 95.57 MiB`), `-13.36 MiB` on 300 games (`121.60 -> 108.24 MiB`, `VmHWM` `-18.09 MiB`), and `-14.27 MiB` on 1,000 games (`124.94 -> 110.67 MiB`, `VmHWM` `-18.23 MiB`), while resident `.text` drops from `69.0%` to `50.0%` (`-12.54 MiB`) and ELF `.text` shrinks another `-1.20 MiB` with `.eh_frame` crash backtraces intact.
+
 Historical 0.2.0 empty-profile baseline (`--settle 45 --idle 30`, Nobara Linux, RX 7900 XTX):
 
 | | Irori 0.2.0 | Heroic Games Launcher 2.22.4 |
@@ -57,6 +59,7 @@ Irori 1.6.0 cuts cross-OS RAM, VRAM, thread count and CPU usage further:
 - Byte-budgeted `LruImageCache` instances cover the shell, dialogs, Mod Store, Art Picker, News feeds and remote Markdown images, capping non-fullscreen decode widths, downsampling cached thumbnails and dropping GPU textures immediately when panels or media players reset.
 - Inactive Stores, Settings and Downloads pages, Deals, Recomp catalog and Steam details evict automatically on route leave, window minimize and game launch while zero-timer executor sweeps drain `mimalloc` thread-local heaps across main, GPUI workers and Tokio pools.
 - Linux X11 and XWayland frame loops run demand-driven via `schedule_frame` (`0.000%` idle CPU), 11 `notify-rs` watchers consolidate into one `WatchHub`, `irori-instance` runs as an async Tokio task, Linux gamepad initialization stays lazy via `/dev/input` watch (`17` tray threads, `20-21` open idle), and `gpui-pre-wgpu` uses lazy path MSAA, tighter VRAM slabs and minimize atlas clearing.
+- Vendored `gpui-pre 0.3.9` releases retained `taffy` measure closures and shrinks oversized layout trees past `1,024` nodes, lowers `WrappedLine` `decoration_runs` capacity from `32` to `1`/`0`, drops unused `exr`/`tiff` decoders, and Linux release pipelines use 3-stage offline temporal LLVM PGO with clean `SIGTERM` exit and `lld` startup sorting so cold code pages never load at startup.
 
 ## Releases your GPU in the tray on Linux and Windows
 

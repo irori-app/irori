@@ -200,10 +200,17 @@ export const en = {
     flows: {
       tag: 'In motion',
       title: 'See real workflows end to end',
-      body: 'Looping captures from Irori 1.6.0 on Linux. Switch tabs to watch Focus mode, Game Settings, Stores Hub, Viewer mode, PC modding, downloads and controller tuning in action.',
+      body: 'Looping captures from Irori 1.6.0 on Linux. Start with the quick tour or switch tabs to watch Focus mode, Bento Game Settings, Stores Hub, Viewer mode, PC modding, live magnet downloads and controller tuning.',
       pause: 'Pause video',
       play: 'Play video',
       items: [
+        {
+          id: 'hero-overview' as const,
+          tab: 'Quick tour',
+          title: 'Multi-store library, collections, Focus mode, Mods, News, Deals and Stores',
+          caption: 'A fast ultrawide tour of Irori 1.6.0 across a real 1,400+ game library: custom smart collections, Display sizing, Focus mode, built-in PC Mod Store, News and Releases calendar, Deals and Stores Hub.',
+          href: '/features/',
+        },
         {
           id: 'library-focus' as const,
           tab: 'Focus & Library',
@@ -214,8 +221,8 @@ export const en = {
         {
           id: 'game-settings' as const,
           tab: 'Game Settings',
-          title: 'Bento settings, Hex Patcher, Frame Gen and Winetricks profiles',
-          caption: 'Tune games in a grouped full-width Bento layout with a 1-click Hex Patcher, surgical ReShade.ini controls, RenoDX HDR auto-detection, LSFG-VK/MAKO/AFMF/Smooth Motion and reusable Winetricks prefix presets.',
+          title: 'MangoHud Studio, OptiScaler, Frame Gen, ReShade and Hex Editor',
+          caption: 'Tune games in a grouped full-width Bento layout with live-preview MangoHud Studio, OptiScaler, unified Frame Generation (LSFG-VK, MAKO, AFMF, Smooth Motion), surgical ReShade.ini, 1-click RenoDX HDR and a custom Hex Editor.',
           href: '/features/playing/',
         },
         {
@@ -289,7 +296,7 @@ export const en = {
       versus: 'Memory with the window open',
       irori: 'Irori 1.6.0, one process (116.5 MiB empty; 148.9 MiB on 1,416 real games at 1280x800)',
       heroic: 'Heroic 2.22.4, seven processes (0.2.0 baseline)',
-      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py 3 rounds): 116.5 MiB empty, 132.4 MiB with 300 games, 136.6 MiB with 1,000 games, and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800 Steam Deck, 0.00% idle CPU across Wayland and X11/XWayland, 157.2 MiB and 0 MiB VRAM in tray, 81.1 MiB release binary / 77.8 MiB Flatpak & Nix). Heroic figure is from the 0.2.0 empty-profile baseline.',
+      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py 3 rounds): 116.5 MiB empty, 132.4 MiB with 300 games, 136.6 MiB with 1,000 games, and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800 Steam Deck, 0.00% idle CPU across Wayland and X11/XWayland, 157.2 MiB and 0 MiB VRAM in tray, 81.1 MiB release binary / 77.8 MiB Flatpak & Nix), with Linux temporal LLVM PGO and vendored gpui-pre patches cutting another 10.0 to 14.3 MiB in cold-cache launches. Heroic figure is from the 0.2.0 empty-profile baseline.',
       link: 'How Irori stays fast',
     },
     platforms: {
