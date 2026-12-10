@@ -228,7 +228,9 @@ fn names_es_de_playstation_folders_from_their_name() {
     let roms = dir.path().join("roms");
     // ES-DE names each game folder after its game, with the system's
     // extension; its PARAM.SFO title is often careless.
-    let disgaea = roms.join("PS3/Disgaea 3 - Absence of Justice (USA).ps3");
+    let disgaea = roms
+        .join("PS3")
+        .join("Disgaea 3 - Absence of Justice (USA).ps3");
     touch(&disgaea.join("PS3_GAME/USRDIR/EBOOT.BIN"), b"x");
     touch(
         &disgaea.join("PS3_GAME/PARAM.SFO"),

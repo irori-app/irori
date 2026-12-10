@@ -519,8 +519,10 @@ const TITLE_FILE_MAX: u64 = 1 << 20;
 /// than [`TITLE_FILE_MAX`] are skipped unread. None for a folder named after
 /// its game ([`System::named_folder_stem`]): its name says more. Blocking.
 pub fn folder_title(system: &System, folder: &Path) -> Option<String> {
-    let name = folder.file_name()?.to_string_lossy();
-    if system.named_folder_stem(&name).is_some() {
+    if folder
+        .file_name()
+        .is_some_and(|n| system.named_folder_stem(&n.to_string_lossy()).is_some())
+    {
         return None;
     }
     system.folder_title.iter().find_map(|rel| {
