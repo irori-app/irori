@@ -49,7 +49,7 @@ fn ambient_round_trips_through_disk() {
 #[test]
 fn ambient_blur_variants_use_distinct_sigmas_and_cache_suffixes() {
     assert_eq!(AmbientBlur::Standard.sigma(), 1.1);
-    assert_eq!(AmbientBlur::Soft.sigma(), 2.0);
+    assert_eq!(AmbientBlur::Soft.sigma(), 4.0);
     assert_ne!(
         AmbientBlur::Standard.cache_suffix(),
         AmbientBlur::Soft.cache_suffix()
@@ -717,4 +717,148 @@ fn burst_drain_hook_fires_once_on_one_to_zero_edge_and_zero_when_idle(
 
     cx.run_until_parked();
     assert_eq!(HOOK_CALLS.load(Ordering::SeqCst), 1);
+}
+
+#[gpui_kit::test]
+fn active_frame_exceeding_capacity_does_not_thrash_and_evicts_once_off_frame(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{Entity, IntoElement, ParentElement as _, Render, Styled as _, div, img};
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<Arc<Path>> = (0..8u8)
+        .map(|i| {
+            let p = dir.path().join(format!("page-{i}.png"));
+            image::RgbaImage::from_pixel(64, 64, image::Rgba([i * 30, 120, 200, 255]))
+                .save(&p)
+                .unwrap();
+            Arc::from(p)
+        })
+        .collect();
+
+    struct GridView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for GridView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    // Mount 8 images against capacity 4 (reproducing Deals/Recomp/Lightbox):
+    // every image in the active frame must complete decoding without evicting
+    // earlier siblings mid-frame.
+    let (view, vcx) = cx.add_window_view(|_, cx| GridView {
+        cache: LruImageCache::with_budget(4, DEFAULT_IMAGE_BUDGET_BYTES, cx),
+        paths: paths.clone(),
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 8);
+        assert_eq!(cache.read(cx).total_bytes(), 8 * 64 * 64 * 4);
+    });
+
+    // Once the view narrows to 2 already-cached images, the 6 off-frame entries
+    // must be evicted back down to capacity 4 after the frame finishes.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = paths[..2].to_vec();
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 4);
+        assert_eq!(cache.read(cx).total_bytes(), 4 * 64 * 64 * 4);
+    });
+}
+
+#[gpui_kit::test]
+fn prepended_misses_in_new_frame_never_evict_still_visible_siblings(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::{
+        Entity, IntoElement, ParentElement as _, Render, Resource, Styled as _, div, img,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths: Vec<Arc<Path>> = (0..5u8)
+        .map(|i| {
+            let p = dir.path().join(format!("scroll-{i}.png"));
+            image::RgbaImage::from_pixel(256, 256, image::Rgba([i * 45, 90, 170, 255]))
+                .save(&p)
+                .unwrap();
+            Arc::from(p)
+        })
+        .collect();
+
+    struct ScrollView {
+        cache: Entity<LruImageCache>,
+        paths: Vec<Arc<Path>>,
+    }
+    impl Render for ScrollView {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            let mut root = div().size_full().image_cache(self.cache.clone());
+            for path in &self.paths {
+                root = root.child(img(path.clone()).size(gpui_kit::px(32.)));
+            }
+            root
+        }
+    }
+
+    // Tight budget (2 images) while 3 images are visible (reproducing scrolling
+    // up in Library Grid): prepending a new top row must NOT evict the still-
+    // visible lower rows before they paint in the same frame.
+    let budget = 2 * 256 * 256 * 4;
+    let (view, vcx) = cx.add_window_view(|_, cx| ScrollView {
+        cache: LruImageCache::with_budget(3, budget, cx),
+        paths: paths[2..5].to_vec(),
+    });
+    vcx.update(|window, cx| {
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Scroll up: prepend `paths[0]` and `paths[1]` ahead of still-visible `paths[2]`.
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.paths = vec![paths[0].clone(), paths[1].clone(), paths[2].clone()];
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+        // `paths[2]` must remain immediately ready (never evicted mid-frame and forced to flash).
+        let cache = view.read(cx).cache.clone();
+        assert!(
+            cache.read(cx).is_ready(&Resource::Path(paths[2].clone())),
+            "still-visible sibling must stay ready without flashing when new rows prepend"
+        );
+    });
+    vcx.run_until_parked();
+    vcx.update(|_, cx| {
+        let cache = view.read(cx).cache.clone();
+        assert_eq!(cache.read(cx).len(), 3);
+    });
 }

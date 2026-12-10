@@ -54,8 +54,8 @@ impl OnboardingView {
         v_flex()
             .id(SharedString::from(format!("onboarding-launcher-{id}")))
             .debug_selector(move || format!("onboarding-launcher-{id}"))
-            .gap_2()
-            .p_3()
+            .gap_1p5()
+            .p_2p5()
             .rounded(radius)
             .border_1()
             .border_color(if launcher == Launcher::Heroic {
@@ -268,8 +268,8 @@ impl OnboardingView {
         };
 
         v_flex()
-            .gap_2()
-            .p_3p5()
+            .gap_1p5()
+            .p_2p5()
             .rounded(radius)
             .border_1()
             .border_color(if is_connected {
@@ -287,11 +287,11 @@ impl OnboardingView {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_2p5()
+                            .gap_2()
                             .child(
                                 div()
-                                    .w_8()
-                                    .h_8()
+                                    .w_7()
+                                    .h_7()
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -338,8 +338,9 @@ impl OnboardingView {
         h_flex()
             .flex_1()
             .min_w_0()
-            .gap_2p5()
-            .p_3()
+            .gap_2()
+            .py_2()
+            .px_2p5()
             .items_center()
             .justify_between()
             .rounded(radius)
@@ -354,12 +355,12 @@ impl OnboardingView {
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2p5()
+                    .gap_2()
                     .items_center()
                     .child(
                         div()
-                            .w_8()
-                            .h_8()
+                            .w_7()
+                            .h_7()
                             .flex()
                             .items_center()
                             .justify_center()
@@ -426,8 +427,9 @@ impl OnboardingView {
         h_flex()
             .flex_1()
             .min_w_0()
-            .gap_2p5()
-            .p_3()
+            .gap_2()
+            .py_2()
+            .px_2p5()
             .items_center()
             .justify_between()
             .rounded(radius)
@@ -438,12 +440,12 @@ impl OnboardingView {
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2p5()
+                    .gap_2()
                     .items_center()
                     .child(
                         div()
-                            .w_8()
-                            .h_8()
+                            .w_7()
+                            .h_7()
                             .flex()
                             .items_center()
                             .justify_center()
@@ -496,7 +498,7 @@ impl OnboardingView {
         if self.rom_systems == 0 {
             return h_flex()
                 .gap_3()
-                .pt_3()
+                .pt_2p5()
                 .items_center()
                 .border_t_1()
                 .border_color(theme.border)
@@ -619,12 +621,8 @@ impl OnboardingView {
         let mut iter = store_tiles.into_iter();
         while let Some(first) = iter.next() {
             let row = match iter.next() {
-                Some(second) => h_flex().w_full().gap_2p5().child(first).child(second),
-                None => h_flex()
-                    .w_full()
-                    .gap_2p5()
-                    .child(first)
-                    .child(div().flex_1()),
+                Some(second) => h_flex().w_full().gap_2().child(first).child(second),
+                None => h_flex().w_full().gap_2().child(first).child(div().flex_1()),
             };
             store_grid_rows.push(row.into_any_element());
         }
@@ -638,7 +636,7 @@ impl OnboardingView {
         let emulation = self.render_emulation_section(cx);
 
         v_flex()
-            .gap_3p5()
+            .gap_2p5()
             .child(
                 h_flex()
                     .items_start()
@@ -648,7 +646,7 @@ impl OnboardingView {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_1()
+                            .gap_0p5()
                             .child(
                                 div()
                                     .text_xl()
@@ -688,7 +686,7 @@ impl OnboardingView {
             .children(detected_launchers)
             .children(steam)
             .when(!store_grid_rows.is_empty(), |col| {
-                col.child(v_flex().gap_2p5().children(store_grid_rows))
+                col.child(v_flex().gap_2().children(store_grid_rows))
             })
             .child(emulation)
             .child(

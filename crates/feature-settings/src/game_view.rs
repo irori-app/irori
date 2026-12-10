@@ -56,6 +56,7 @@ pub enum GameSection {
     Gpu,
     PerformanceHud,
     Optiscaler,
+    FrameGen,
     Reshade,
     Replay,
     Mods,
@@ -67,7 +68,7 @@ pub enum GameSection {
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 15] = [
+    pub const ALL: [GameSection; 16] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
@@ -75,6 +76,7 @@ impl GameSection {
         GameSection::Gpu,
         GameSection::PerformanceHud,
         GameSection::Optiscaler,
+        GameSection::FrameGen,
         GameSection::Reshade,
         GameSection::Replay,
         GameSection::Mods,
@@ -95,6 +97,7 @@ impl GameSection {
             GameSection::Gpu => "gpu",
             GameSection::PerformanceHud => "hud",
             GameSection::Optiscaler => "optiscaler",
+            GameSection::FrameGen => "frame-gen",
             GameSection::Reshade => "reshade",
             GameSection::Replay => "replay",
             GameSection::Mods => "mods",
@@ -113,10 +116,11 @@ impl GameSection {
             "wine" | "proton" => GameSection::Wine,
             "launch" | "advanced" | "actions" => GameSection::Launch,
             "performance" | "other" => GameSection::Performance,
-            "gpu" | "graphics" | "frame-generation" => GameSection::Gpu,
+            "gpu" | "graphics" => GameSection::Gpu,
             "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => GameSection::PerformanceHud,
-            "optiscaler" | "upscaling" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
-                GameSection::Optiscaler
+            "optiscaler" | "upscaling" => GameSection::Optiscaler,
+            "frame-gen" | "frame-generation" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
+                GameSection::FrameGen
             }
             "reshade" | "renodx" | "hdr" | "vkbasalt" | "post-processing" => GameSection::Reshade,
             "replay" | "clips" => GameSection::Replay,
@@ -139,6 +143,7 @@ impl GameSection {
             GameSection::Gpu => "settings.game.section.gpu",
             GameSection::PerformanceHud => "settings.page.performance_hud",
             GameSection::Optiscaler => "settings.game.section.upscaling",
+            GameSection::FrameGen => "settings.upscaling.tab.frame_gen",
             GameSection::Reshade => "settings.game.section.reshade",
             GameSection::Replay => "settings.game.section.clips",
             GameSection::Mods => "settings.game.section.mods",
@@ -162,8 +167,9 @@ impl GameSection {
                 "hud mangohud metal overlay fps frametime stats vsync in-game stats"
             }
             GameSection::Optiscaler => {
-                "optiscaler upscaling dlss xess fsr upscaler frame generation interpolation lsfg mako afmf smooth motion fakenvapi optipatcher reflex latencyflex"
+                "optiscaler upscaling dlss xess fsr upscaler fakenvapi optipatcher reflex latencyflex"
             }
+            GameSection::FrameGen => "frame generation interpolation lsfg mako afmf smooth motion",
             GameSection::Reshade => {
                 "reshade renodx hdr shaders presets post-processing hotkey effects vkbasalt cas fxaa smaa dls sweetfx quint"
             }
@@ -187,6 +193,7 @@ impl GameSection {
             GameSection::Gpu => IconName::Gpu,
             GameSection::PerformanceHud => IconName::Activity,
             GameSection::Optiscaler => IconName::Scaling,
+            GameSection::FrameGen => IconName::FastForward,
             GameSection::Reshade => IconName::Sparkles,
             GameSection::Replay => IconName::Video,
             GameSection::Mods => IconName::Puzzle,
@@ -238,7 +245,6 @@ pub struct GameSettingsView {
     pub(super) renodx: Entity<RenodxPanel>,
     pub(super) frame_gen: Option<Entity<FrameGenPanel>>,
     pub(super) vkbasalt: Option<Entity<VkBasaltPanel>>,
-    pub(super) upscaling_tab: usize,
     pub(super) postfx_tab: usize,
     pub(super) hex_patches: Entity<HexPatchesPanel>,
     mods_quick: Entity<ModsQuickPanel>,
@@ -310,12 +316,9 @@ impl GameSettingsView {
             let id = id.clone();
             cx.new(|cx| RenodxPanel::new(id, window, cx))
         };
-        let has_optiscaler_tab = backend(cx)
-            .game(&id)
-            .is_some_and(|g| irori_services::supports_reshade(&g));
         let frame_gen = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
-            cx.new(|_| FrameGenPanel::new(id).with_inline_header(has_optiscaler_tab))
+            cx.new(|_| FrameGenPanel::new(id))
         });
         let vkbasalt = cfg!(target_os = "linux").then(|| {
             let id = id.clone();
@@ -391,7 +394,6 @@ impl GameSettingsView {
             renodx,
             frame_gen,
             vkbasalt,
-            upscaling_tab: 0,
             postfx_tab: 0,
             hex_patches,
             mods_quick,
@@ -515,6 +517,7 @@ impl GameSettingsView {
         let linux_graphics = graphics_mods
             || (cfg!(target_os = "linux")
                 && backend(cx).game(&self.id).is_some_and(|g| g.is_installed));
+        let supports_frame_gen = self.frame_gen.is_some() && linux_graphics;
         let supports_hex = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
@@ -527,7 +530,9 @@ impl GameSettingsView {
                 .into_iter()
                 .filter(|s| match s {
                     GameSection::PerformanceHud => has_hud,
-                    GameSection::Optiscaler | GameSection::Reshade => linux_graphics,
+                    GameSection::Optiscaler => graphics_mods,
+                    GameSection::FrameGen => supports_frame_gen,
+                    GameSection::Reshade => linux_graphics,
                     GameSection::Replay => has_replay,
                     GameSection::Performance => has_perf,
                     GameSection::Mods => supports_mods,
@@ -542,7 +547,9 @@ impl GameSettingsView {
                 GameSection::Changed => true,
                 GameSection::Launch | GameSection::CloudSaves | GameSection::Artwork => true,
                 GameSection::PerformanceHud => has_hud,
-                GameSection::Optiscaler | GameSection::Reshade => linux_graphics,
+                GameSection::Optiscaler => graphics_mods,
+                GameSection::FrameGen => supports_frame_gen,
+                GameSection::Reshade => linux_graphics,
                 GameSection::Replay => has_replay,
                 GameSection::Performance => has_perf,
                 GameSection::Mods => supports_mods,
@@ -650,9 +657,11 @@ impl GameSettingsView {
         }
         if section == GameSection::Optiscaler {
             self.activate_optiscaler(window, cx);
-            if let Some(fg) = &self.frame_gen {
-                fg.update(cx, |f, cx| f.activate(window, cx));
-            }
+        }
+        if section == GameSection::FrameGen
+            && let Some(fg) = &self.frame_gen
+        {
+            fg.update(cx, |f, cx| f.activate(window, cx));
         }
         self.apply_filter(window, cx);
     }
@@ -880,8 +889,11 @@ impl Render for GameSettingsView {
                     self.mods_quick.clone().into_any_element()
                 } else if !searching && self.section == GameSection::HexPatches {
                     self.hex_patches.clone().into_any_element()
-                } else if !searching && self.section == GameSection::Optiscaler {
-                    self.render_upscaling(window, cx)
+                } else if !searching && self.section == GameSection::FrameGen {
+                    self.frame_gen
+                        .clone()
+                        .map(|fg| fg.into_any_element())
+                        .unwrap_or_else(|| div().into_any_element())
                 } else if !searching && self.section == GameSection::Reshade {
                     self.render_reshade(window, cx)
                 } else if !searching && self.section == GameSection::Tools {
@@ -979,6 +991,17 @@ impl Render for GameSettingsView {
             })
             .flatten();
         let has_backdrop = backdrop.is_some();
+        let content_pane = v_flex()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
+            .when(irori_ui::glass::solid_pages(cx) && !has_backdrop, |this| {
+                this.bg(cx.theme().background)
+            })
+            .children(backdrop)
+            .child(content);
         h_flex()
             .image_cache(self.image_cache.clone())
             .id("game-settings")
@@ -995,12 +1018,8 @@ impl Render for GameSettingsView {
                     this.step_section(1, window, cx);
                 }),
             )
-            .when(irori_ui::glass::solid_pages(cx) && !has_backdrop, |this| {
-                this.bg(cx.theme().background)
-            })
-            .children(backdrop)
             .child(nav)
-            .child(content)
+            .child(content_pane)
             .into_any_element()
     }
 }
