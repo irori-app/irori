@@ -122,7 +122,11 @@ pub async fn fetch_or_cached(layout: &Layout, url: &str, force: bool) -> Result<
             .context("Working offline and no cached Recomp catalog is available");
     }
 
-    let validators: HttpValidators = json_store::read_or_default(&layout.catalog_tag_file());
+    let validators: HttpValidators = if cached.is_some() {
+        json_store::read_or_default(&layout.catalog_tag_file())
+    } else {
+        HttpValidators::default()
+    };
     let fetch = irori_recomp_api::fetch_catalog(
         &irori_core::http::client(),
         url,
@@ -347,4 +351,59 @@ fn parse_single_release(v: &serde_json::Value) -> Option<ParsedRelease> {
             .unwrap_or(false),
         assets,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_depot::test_server::{Resp, TestServer};
+
+    #[tokio::test]
+    async fn fetch_or_cached_omits_etag_when_cached_catalog_is_unreadable() {
+        let server = TestServer::start(|req| {
+            let sent_etag = req
+                .headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("if-none-match"));
+            if sent_etag {
+                Resp::status(304)
+            } else {
+                Resp {
+                    status: 200,
+                    headers: vec![
+                        ("Content-Type".into(), "application/json".into()),
+                        ("ETag".into(), "\"v1\"".into()),
+                    ],
+                    body: br#"{"apps":[{"id":"ok","name":"Recovered","server":true}]}"#.to_vec(),
+                    ..Default::default()
+                }
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let layout = Layout {
+            config: tmp.path().join("config"),
+            cache: tmp.path().join("cache"),
+            data: tmp.path().join("data"),
+            catalog_url: Some(server.url("/pc-catalog.json")),
+            github_api_base: None,
+        };
+        std::fs::create_dir_all(&layout.cache).unwrap();
+        // Simulate a corrupted cached catalog alongside a stale ETag file.
+        std::fs::write(layout.catalog_file(), b"{truncated").unwrap();
+        json_store::write(
+            &layout.catalog_tag_file(),
+            &HttpValidators {
+                etag: Some("\"v1\"".into()),
+                last_modified: Some("Wed, 09 Dec 2026 00:00:00 GMT".into()),
+            },
+        )
+        .unwrap();
+
+        let url = catalog_url(&layout, "");
+        let cat = fetch_or_cached(&layout, &url, false).await.unwrap();
+        assert_eq!(cat.apps.len(), 1);
+        assert_eq!(cat.apps[0].id, "ok");
+        assert_eq!(cat.apps[0].server, None);
+    }
 }

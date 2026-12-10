@@ -1,34 +1,50 @@
 //! Tolerant schema and title-grouping logic for `pc-catalog.json`.
 
+mod de;
+#[cfg(test)]
+mod tests;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use crate::MAX_CATALOG_BYTES;
+use de::{
+    bool_lenient, de_arc_entries, enum_lenient, lenient_digest_map, lenient_string_map,
+    lenient_struct_vec, opt_enum_lenient, opt_string_lenient, opt_struct_lenient, opt_u64_lenient,
+    ser_arc_entries, string_lenient, u32_lenient, vec_string_lenient,
+};
 
 /// Top-level PC recompilation catalog.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Catalog {
-    #[serde(rename = "catalogVersion")]
+    #[serde(rename = "catalogVersion", deserialize_with = "u32_lenient")]
     pub catalog_version: u32,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub platform: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub updated: Option<String>,
     #[serde(
         deserialize_with = "de_arc_entries",
         serialize_with = "ser_arc_entries"
     )]
     pub apps: Vec<Arc<CatalogEntry>>,
+    #[serde(deserialize_with = "lenient_struct_vec")]
     pub origins: Vec<Origin>,
+    #[serde(deserialize_with = "lenient_struct_vec")]
     pub titles: Vec<TitleGroup>,
 }
 
 /// A console or platform origin listed in the catalog (`n64`, `x360`, `ps2`…).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Origin {
+    #[serde(deserialize_with = "string_lenient")]
     pub id: String,
+    #[serde(deserialize_with = "string_lenient")]
     pub name: String,
 }
 
@@ -36,13 +52,19 @@ pub struct Origin {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TitleGroup {
+    #[serde(deserialize_with = "string_lenient")]
     pub id: String,
+    #[serde(deserialize_with = "string_lenient")]
     pub name: String,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub origin: Option<String>,
     /// Recommended pick, typically prefixed with `"pc:"` (e.g. `"pc:shipwright"`).
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub pick: Option<String>,
     /// Short human-readable reason explaining why `pick` is recommended.
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub why: Option<String>,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub pc: Vec<String>,
 }
 
@@ -59,8 +81,11 @@ impl TitleGroup {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FileDigest {
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub name: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub sha256: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub scan: Option<String>,
 }
 
@@ -68,9 +93,13 @@ pub struct FileDigest {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SupportInfo {
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub sdk: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub easy_setup: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub settings: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub verified: Option<String>,
 }
 
@@ -79,15 +108,23 @@ pub struct SupportInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AboutInfo {
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub summary: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub developer: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub publisher: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub released: Option<String>,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub genres: Vec<String>,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub modes: Vec<String>,
     #[serde(deserialize_with = "opt_u64_lenient")]
     pub rating: Option<u64>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub series: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub url: Option<String>,
 }
 
@@ -95,7 +132,9 @@ pub struct AboutInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HandheldInfo {
+    #[serde(deserialize_with = "bool_lenient")]
     pub ok: bool,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub devices: Vec<String>,
     #[serde(rename = "n", deserialize_with = "opt_u64_lenient")]
     pub reports: Option<u64>,
@@ -105,17 +144,27 @@ pub struct HandheldInfo {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CatalogEntry {
+    #[serde(deserialize_with = "string_lenient")]
     pub id: String,
+    #[serde(deserialize_with = "string_lenient")]
     pub name: String,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub game: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub title: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub origin: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub repo: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub gitlab: Option<String>,
     #[serde(deserialize_with = "opt_string_lenient")]
     pub server: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub version: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub tag: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub released: Option<String>,
     #[serde(deserialize_with = "opt_u64_lenient")]
     pub size: Option<u64>,
@@ -123,28 +172,47 @@ pub struct CatalogEntry {
     pub downloads: Option<u64>,
     #[serde(deserialize_with = "opt_u64_lenient")]
     pub stars: Option<u64>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub blurb: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub adds: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub description: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub needs: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub author: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub icon: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub cover: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub hero: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub logo: Option<String>,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub systems: Vec<String>,
     #[serde(deserialize_with = "lenient_string_map")]
     pub assets: BTreeMap<String, String>,
     #[serde(deserialize_with = "lenient_digest_map")]
     pub files: BTreeMap<String, FileDigest>,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub features: Vec<String>,
+    #[serde(deserialize_with = "vec_string_lenient")]
     pub tags: Vec<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub license: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub genre: Option<String>,
+    #[serde(deserialize_with = "bool_lenient")]
     pub soon: bool,
+    #[serde(deserialize_with = "opt_struct_lenient")]
     pub boot: Option<BootSpec>,
+    #[serde(deserialize_with = "opt_struct_lenient")]
     pub support: Option<SupportInfo>,
+    #[serde(deserialize_with = "opt_struct_lenient")]
     pub about: Option<AboutInfo>,
+    #[serde(deserialize_with = "opt_struct_lenient")]
     pub handheld: Option<HandheldInfo>,
 }
 
@@ -152,10 +220,15 @@ pub struct CatalogEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BootSpec {
+    #[serde(deserialize_with = "enum_lenient")]
     pub kind: BootKind,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub start: Option<String>,
+    #[serde(deserialize_with = "opt_enum_lenient")]
     pub start_is: Option<StartIs>,
+    #[serde(deserialize_with = "opt_struct_lenient")]
     pub files: Option<BootFiles>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub player_note: Option<String>,
 }
 
@@ -189,11 +262,17 @@ pub enum StartIs {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BootFiles {
+    #[serde(deserialize_with = "enum_lenient")]
     pub how: FileMode,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub folder: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub flag: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub env: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub accepts: Option<String>,
+    #[serde(deserialize_with = "opt_string_lenient")]
     pub what: Option<String>,
 }
 
@@ -480,271 +559,12 @@ pub fn parse_bytes(bytes: &[u8]) -> Result<Catalog> {
             MAX_CATALOG_BYTES / (1024 * 1024)
         );
     }
-    serde_json::from_slice(bytes).context("could not parse the Recomp catalog JSON")
-}
-
-/// Deserialize `apps` directly into `Arc<CatalogEntry>` via a streaming
-/// `SeqAccess` visitor so large catalogs avoid building an intermediate
-/// `Vec<CatalogEntry>` alongside the raw JSON bytes and target `Vec<Arc<_>>`.
-fn de_arc_entries<'de, D>(deserializer: D) -> std::result::Result<Vec<Arc<CatalogEntry>>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    struct ArcEntriesVisitor;
-
-    impl<'de> serde::de::Visitor<'de> for ArcEntriesVisitor {
-        type Value = Vec<Arc<CatalogEntry>>;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a sequence of recomp catalog entries")
-        }
-
-        fn visit_seq<A>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error>
-        where
-            A: serde::de::SeqAccess<'de>,
-        {
-            let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
-            while let Some(entry) = seq.next_element::<CatalogEntry>()? {
-                out.push(Arc::new(entry));
-            }
-            Ok(out)
-        }
+    let trimmed = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    if !matches!(
+        trimmed.iter().find(|b| !b.is_ascii_whitespace()),
+        Some(b'{')
+    ) {
+        bail!("could not parse the Recomp catalog JSON: expected a top-level JSON object");
     }
-
-    deserializer.deserialize_seq(ArcEntriesVisitor)
-}
-
-fn ser_arc_entries<S>(
-    entries: &[Arc<CatalogEntry>],
-    serializer: S,
-) -> std::result::Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    use serde::ser::SerializeSeq as _;
-    let mut seq = serializer.serialize_seq(Some(entries.len()))?;
-    for entry in entries {
-        seq.serialize_element(entry.as_ref())?;
-    }
-    seq.end()
-}
-
-/// Deserializer that tolerates integer, stringified integer, or null numbers.
-fn opt_u64_lenient<'de, D>(deserializer: D) -> std::result::Result<Option<u64>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum NumOrStr {
-        Num(u64),
-        Float(f64),
-        Str(String),
-    }
-
-    let value: Option<NumOrStr> = Option::deserialize(deserializer)?;
-    Ok(match value {
-        None => None,
-        Some(NumOrStr::Num(n)) => Some(n),
-        Some(NumOrStr::Float(f)) if f.is_finite() && f >= 0.0 => Some(f as u64),
-        Some(NumOrStr::Float(_)) => None,
-        Some(NumOrStr::Str(s)) => s.trim().parse::<u64>().ok(),
-    })
-}
-
-/// Deserializer that keeps strings and drops any other JSON type to `None`,
-/// so one entry with a stray boolean or number cannot fail the whole catalog.
-fn opt_string_lenient<'de, D>(deserializer: D) -> std::result::Result<Option<String>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Ok(match serde_json::Value::deserialize(deserializer)? {
-        serde_json::Value::String(s) => Some(s),
-        _ => None,
-    })
-}
-
-/// Deserializer for `assets` that accepts a JSON object or PHP's `[]` empty array.
-fn lenient_string_map<'de, D>(
-    deserializer: D,
-) -> std::result::Result<BTreeMap<String, String>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let val = serde_json::Value::deserialize(deserializer)?;
-    let mut out = BTreeMap::new();
-    if let serde_json::Value::Object(map) = val {
-        for (k, v) in map {
-            if let serde_json::Value::String(s) = v {
-                out.insert(k, s);
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// Deserializer for `files` that accepts a JSON object or PHP's `[]` empty
-/// array and skips non-object metadata fields inside `files`.
-fn lenient_digest_map<'de, D>(
-    deserializer: D,
-) -> std::result::Result<BTreeMap<String, FileDigest>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let val = serde_json::Value::deserialize(deserializer)?;
-    let mut out = BTreeMap::new();
-    if let serde_json::Value::Object(map) = val {
-        for (k, v) in map {
-            if v.is_object()
-                && let Ok(digest) = serde_json::from_value::<FileDigest>(v)
-            {
-                out.insert(k, digest);
-            }
-        }
-    }
-    Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn groups_competing_recomps_and_hides_non_games() {
-        let json = br#"{
-            "origins": [{"id": "n64", "name": "Nintendo 64"}],
-            "titles": [
-                {
-                    "id": "oot",
-                    "name": "Ocarina of Time",
-                    "origin": "n64",
-                    "pick": "pc:shipwright",
-                    "why": "Easy Setup",
-                    "pc": ["oot-alt", "shipwright"]
-                }
-            ],
-            "apps": [
-                {"id": "oot-alt", "name": "OoT Alt", "title": "oot", "origin": "n64", "repo": "a/b", "systems": ["windows"]},
-                {"id": "shipwright", "name": "Ship of Harkinian", "title": "oot", "origin": "n64", "repo": "HarbourMasters/Shipwright", "systems": ["linux", "windows"]},
-                {"id": "tool", "name": "Helper Tool", "origin": "n64", "repo": "c/d", "boot": {"kind": "not-a-game"}},
-                {"id": "src", "name": "Source Only", "origin": "n64", "repo": "e/f", "boot": {"kind": "source"}}
-            ]
-        }"#;
-        let catalog = parse_bytes(json).unwrap();
-        let grouped = catalog.grouped_entries(false);
-        assert_eq!(grouped.len(), 1);
-        assert_eq!(grouped[0].primary.id, "shipwright");
-        assert_eq!(grouped[0].group_name, "Ocarina of Time");
-        assert_eq!(grouped[0].why.as_deref(), Some("Easy Setup"));
-        assert_eq!(grouped[0].alternatives.len(), 1);
-        assert_eq!(grouped[0].alternatives[0].id, "oot-alt");
-        assert_eq!(catalog.origin_name("n64"), "Nintendo 64");
-
-        let with_non_games = catalog.grouped_entries(true);
-        assert_eq!(with_non_games.len(), 3);
-    }
-
-    #[test]
-    fn tolerates_non_string_server_field() {
-        let json = br#"{
-            "apps": [
-                {"id": "flagged", "name": "Flagged", "repo": "a/b", "server": true},
-                {"id": "hosted", "name": "Hosted", "repo": "c/d", "server": "codeberg.org"}
-            ]
-        }"#;
-        let catalog = parse_bytes(json).unwrap();
-        assert_eq!(catalog.apps[0].server, None);
-        assert_eq!(catalog.apps[0].github_repo(), Some(("a", "b")));
-        assert_eq!(catalog.apps[1].server.as_deref(), Some("codeberg.org"));
-    }
-
-    #[test]
-    fn parses_github_and_gitlab_repos() {
-        let gh = CatalogEntry {
-            repo: Some("Zelda64Recomp/Zelda64Recomp".into()),
-            ..Default::default()
-        };
-        assert_eq!(gh.github_repo(), Some(("Zelda64Recomp", "Zelda64Recomp")));
-        assert_eq!(
-            gh.repo_url().as_deref(),
-            Some("https://github.com/Zelda64Recomp/Zelda64Recomp")
-        );
-
-        let gl = CatalogEntry {
-            gitlab: Some("team/port".into()),
-            ..Default::default()
-        };
-        assert_eq!(gl.github_repo(), None);
-        assert_eq!(
-            gl.repo_url().as_deref(),
-            Some("https://gitlab.com/team/port")
-        );
-    }
-
-    #[test]
-    fn tolerates_php_empty_arrays_and_mixed_files_entries() {
-        let json = br#"{
-            "origins": [{"id": "wii", "name": "Wii"}],
-            "apps": [
-                {
-                    "id": "soon-game",
-                    "name": "Upcoming Port",
-                    "origin": "wii",
-                    "soon": true,
-                    "assets": [],
-                    "files": []
-                },
-                {
-                    "id": "real-game",
-                    "name": "Real Port",
-                    "origin": "wii",
-                    "size": "45 MB",
-                    "assets": {"linux": "real-*.AppImage"},
-                    "files": {
-                        "linux": {"name": "real-1.0.AppImage", "sha256": "abc", "scan": "green"},
-                        "count": 1,
-                        "extra": ["ignored"]
-                    }
-                }
-            ]
-        }"#;
-        let catalog = parse_bytes(json).unwrap();
-        assert_eq!(catalog.apps.len(), 2);
-        let grouped = catalog.grouped_entries(false);
-        assert_eq!(grouped.len(), 1);
-        assert_eq!(grouped[0].primary.id, "real-game");
-        assert!(
-            Arc::ptr_eq(&grouped[0].primary, &catalog.apps[1]),
-            "grouped_entries must share Arc<CatalogEntry> without deep-cloning"
-        );
-        assert_eq!(
-            grouped[0].primary.files["linux"].sha256.as_deref(),
-            Some("abc")
-        );
-    }
-
-    #[test]
-    fn de_arc_entries_streams_empty_and_multiple_entries_with_roundtrip() {
-        let empty = parse_bytes(br#"{"apps": []}"#).unwrap();
-        assert!(empty.apps.is_empty());
-
-        let json = br#"{
-            "catalogVersion": 1,
-            "apps": [
-                {"id": "a", "name": "Alpha", "origin": "n64"},
-                {"id": "b", "name": "Beta", "origin": "ps2", "stars": 42}
-            ]
-        }"#;
-        let parsed = parse_bytes(json).unwrap();
-        assert_eq!(parsed.apps.len(), 2);
-        assert_eq!(parsed.apps[0].id, "a");
-        assert_eq!(parsed.apps[1].id, "b");
-        assert_eq!(parsed.apps[1].stars, Some(42));
-
-        let encoded = serde_json::to_vec(&parsed).unwrap();
-        let reparsed = parse_bytes(&encoded).unwrap();
-        assert_eq!(reparsed.apps.len(), 2);
-        assert_eq!(reparsed.apps[0].name, "Alpha");
-        assert_eq!(reparsed.apps[1].name, "Beta");
-    }
+    serde_json::from_slice(trimmed).context("could not parse the Recomp catalog JSON")
 }
