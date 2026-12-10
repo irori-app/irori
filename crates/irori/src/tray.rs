@@ -112,6 +112,13 @@ impl ksni::Tray for IroriTray {
         "Irori".into()
     }
 
+    fn tool_tip(&self) -> ksni::ToolTip {
+        ksni::ToolTip {
+            title: "Irori".into(),
+            ..Default::default()
+        }
+    }
+
     fn icon_name(&self) -> String {
         self.icon.name.clone()
     }
@@ -298,6 +305,9 @@ mod tests {
         };
         assert_eq!(with_pixmap.icon_name(), "");
         assert_eq!(with_pixmap.icon_pixmap().len(), 2);
+        let tip = with_pixmap.tool_tip();
+        assert_eq!(tip.title, "Irori");
+        assert!(tip.description.is_empty());
 
         // Live updates switch cleanly and ignore stale out-of-order revisions.
         with_pixmap.apply_icon(build_tray_icon(TrayIconMode::Generic), 2);
