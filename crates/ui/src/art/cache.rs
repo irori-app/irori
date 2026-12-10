@@ -21,12 +21,13 @@ use parking_lot::RwLock;
 
 /// Default decoded-BGRA budget for general-purpose image caches (16 MiB).
 pub const DEFAULT_IMAGE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
-/// Decoded-BGRA budget for the Library Grid / Focus view (8 MiB).
-pub const GRID_IMAGE_BUDGET_BYTES: usize = 8 * 1024 * 1024;
+/// Decoded-BGRA budget for the Library Grid / Focus view (24 MiB, holding ~2
+/// screens of 320 px covers so rapid scrolling never flashes or re-decodes).
+pub const GRID_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
 /// Decoded-BGRA budget for Stores, Deals, News, Recomps, Mods, and Downloads (12 MiB).
 pub const STORES_IMAGE_BUDGET_BYTES: usize = 12 * 1024 * 1024;
-/// Decoded-BGRA budget for Game Page hero, screenshots, and achievements (14 MiB).
-pub const GAME_PAGE_IMAGE_BUDGET_BYTES: usize = 14 * 1024 * 1024;
+/// Decoded-BGRA budget for Game Page hero, screenshots, fullscreen viewer, and achievements (24 MiB).
+pub const GAME_PAGE_IMAGE_BUDGET_BYTES: usize = 24 * 1024 * 1024;
 
 type BurstDrainHook = fn(&mut App);
 
@@ -238,6 +239,14 @@ impl LruImageCache {
         self.generation
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_ready(&self, resource: &Resource) -> bool {
+        let key = hash(resource);
+        self.items
+            .get(&key)
+            .is_some_and(|e| e.slot.ready_image().is_some())
+    }
+
     /// Keep at most `capacity` decoded images from now on, dropping the least
     /// recently used ones that no longer fit. Pass `Some(window)` when called
     /// inside a window update so evicted textures leave the current window's
@@ -294,32 +303,25 @@ impl LruImageCache {
         mut window: Option<&mut Window>,
         cx: &mut App,
     ) {
+        // Enforce item capacity and decoded-BGRA budget strictly against
+        // off-frame / stale LRU entries so a frame whose active images exceed
+        // `capacity` or `max_bytes` (e.g. Deals/Recomp pages, fullscreen
+        // lightbox filmstrips, or large viewports) never cancels active
+        // decodes or enters an eviction/re-decode thrashing loop.
         while self.items.len() > self.capacity {
-            let victim = self
-                .order
-                .iter()
-                .copied()
-                .find(|k| {
-                    Some(*k) != protected
-                        && self
-                            .items
-                            .get(k)
-                            .is_some_and(|e| e.last_frame < self.frame_id)
-                })
-                .or_else(|| self.order.iter().copied().find(|k| Some(*k) != protected))
-                .or_else(|| self.order.front().copied());
+            let victim = self.order.iter().copied().find(|k| {
+                Some(*k) != protected
+                    && self
+                        .items
+                        .get(k)
+                        .is_some_and(|e| e.last_frame < self.frame_id)
+            });
             let Some(old) = victim else {
                 break;
             };
-            if Some(old) == protected && self.items.len() <= 1 {
-                break;
-            }
             self.evict_key(old, window.as_deref_mut(), cx);
         }
 
-        // Enforce byte budget against off-frame / stale LRU entries so a
-        // viewport whose current visible tiles slightly exceed `max_bytes`
-        // never enters an eviction/re-decode thrashing loop.
         while self.total_bytes > self.max_bytes && self.items.len() > 1 {
             let victim = self.order.iter().copied().find(|k| {
                 Some(*k) != protected
@@ -400,8 +402,15 @@ impl ImageCache for LruImageCache {
             self.frame_id = self.frame_id.wrapping_add(1);
             self.in_paint_pass = true;
             let weak = self.self_handle.clone();
+            // Evict off-frame entries only after the full draw pass finishes so
+            // earlier cache misses in the frame (e.g. a newly scrolled-in top
+            // row) never evict still-visible siblings whose `last_frame` has
+            // not been stamped for `current_frame` yet.
             cx.defer(move |cx| {
-                let _ = weak.update(cx, |cache, _| cache.in_paint_pass = false);
+                let _ = weak.update(cx, |cache, cx| {
+                    cache.in_paint_pass = false;
+                    cache.evict_excess(None, None, cx);
+                });
             });
         }
         let current_frame = self.frame_id;
@@ -417,34 +426,6 @@ impl ImageCache for LruImageCache {
         }
 
         if !self.items.contains_key(&key) {
-            while self.items.len() >= self.capacity {
-                let victim = self
-                    .order
-                    .iter()
-                    .copied()
-                    .find(|k| {
-                        self.items
-                            .get(k)
-                            .is_some_and(|e| e.last_frame < current_frame)
-                    })
-                    .or_else(|| self.order.front().copied());
-                let Some(old) = victim else {
-                    break;
-                };
-                self.evict_key(old, Some(window), cx);
-            }
-            while self.total_bytes > self.max_bytes {
-                let victim = self.order.iter().copied().find(|k| {
-                    self.items
-                        .get(k)
-                        .is_some_and(|e| e.last_frame < current_frame)
-                });
-                let Some(old) = victim else {
-                    break;
-                };
-                self.evict_key(old, Some(window), cx);
-            }
-
             let future = ImgResourceLoader::load(resource.clone(), cx);
             let bg_task = cx.background_executor().spawn(future);
             let weak = self.self_handle.clone();

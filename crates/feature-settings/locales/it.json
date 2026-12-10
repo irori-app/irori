@@ -3322,7 +3322,6 @@
   "settings.postfx.vkbasalt.search_fx": "Search filters (.fx)...",
   "settings.postfx.vkbasalt.fx_empty": "Install any shader pack above to unlock individual visual filters here.",
   "settings.steam_bar.badge_args": "+ Argomenti",
-  "settings.upscaling.tab.optiscaler": "OptiScaler",
   "settings.upscaling.tab.frame_gen": "Frame Generation",
   "settings.framegen.mako.spatial_scaling_help": "Upscale a lower-resolution game window to fill your screen with sharpening.",
   "settings.framegen.status.mako_ready": "MAKO ready",

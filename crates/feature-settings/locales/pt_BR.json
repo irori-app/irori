@@ -3322,7 +3322,6 @@
   "settings.postfx.vkbasalt.search_fx": "Buscar filtros (.fx)...",
   "settings.postfx.vkbasalt.fx_empty": "Instale qualquer pacote de shaders acima para liberar filtros individuais aqui.",
   "settings.steam_bar.badge_args": "+ Argumentos",
-  "settings.upscaling.tab.optiscaler": "OptiScaler",
   "settings.upscaling.tab.frame_gen": "Geração de quadros",
   "settings.framegen.mako.spatial_scaling_help": "Amplia o jogo rodando em resolução menor para preencher a tela com nitidez.",
   "settings.framegen.status.mako_ready": "MAKO pronto",

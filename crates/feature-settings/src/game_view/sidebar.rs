@@ -36,6 +36,7 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
             GameSection::Gpu,
             GameSection::PerformanceHud,
             GameSection::Optiscaler,
+            GameSection::FrameGen,
             GameSection::Reshade,
         ],
     },
@@ -121,6 +122,7 @@ impl GameSettingsView {
             .min_h_0()
             .gap_1()
             .p_3()
+            .bg(cx.theme().sidebar)
             .border_r_1()
             .border_color(cx.theme().border)
             .child(

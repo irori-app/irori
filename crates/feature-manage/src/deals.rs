@@ -1477,7 +1477,7 @@ impl DealsSection {
             visible: Vec::new(),
             grid_width: Rc::new(Cell::new(px(0.))),
             placeholder_language: irori_ui::i18n::language(),
-            images: LruImageCache::with_budget(36, STORES_IMAGE_BUDGET_BYTES, cx),
+            images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             search_debounce: None,
             _subscriptions: subscriptions,
         };

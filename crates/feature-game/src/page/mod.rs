@@ -468,7 +468,7 @@ impl GamePage {
             tab: InfoTab::About,
             launch_pending: false,
             pending: HashSet::new(),
-            image_cache: LruImageCache::with_budget(24, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
+            image_cache: LruImageCache::with_budget(48, GAME_PAGE_IMAGE_BUDGET_BYTES, cx),
             was_installed,
             was_playing: false,
             was_preparing: false,
