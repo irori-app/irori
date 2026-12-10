@@ -85,6 +85,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.0" date="2026-12-10">
+      <description>
+        <p>Introduces the Bento per-game Settings revamp, unified Diagnostics, 52 emulated platforms, PlayStation Network read-only library support, and three rounds of memory, VRAM, and binary size reductions.</p>
+        <ul>
+          <li>Rebuilt per-game Settings with a dedicated Frame Generation menu (LSFG-VK, MAKO, AFMF, Smooth Motion), surgical ReShade.ini controls, 1-click RenoDX HDR, Winetricks profiles, and a built-in Hex Editor</li>
+          <li>Overhauled Focus mode, Related games, provider review score and Recent activity sorting, Viewer mode, global store priority, and unified Diagnostics and Logs</li>
+          <li>Expanded emulation to 52 platforms with Redump/No-Intro detection, pure-Rust CHD v5 and RetroAchievements hashing, RVZ/WIA, Switch 2 via Lichii, and the full eXo suite</li>
+          <li>Cut real-library RAM by 60.4%, desktop VRAM up to 79.8% minimized, and the stripped Linux release binary by 59.5% with Linux temporal LLVM PGO</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.5.0" date="2026-12-03">
       <description>
         <p>Updates the desktop and Big Picture interface, adds the master-detail Stores Hub with multi-account switching, and introduces the PC Mod Store for Thunderstore, GameBanana, and Nexus Mods.</p>
