@@ -46,7 +46,7 @@ use gpui::{
     popup::PopupOptions,
     px, size,
 };
-use gpui_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig};
+use gpui_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
 
 #[derive(Default)]
 pub(crate) struct Callbacks {
@@ -587,10 +587,8 @@ impl WaylandWindowState {
                     height: DevicePixels(f32::from(options.bounds.size.height) as i32),
                 },
                 transparent: true,
-                // Use Fifo (VSync) rather than Mailbox: Wayland already paces draws via
-                // `wl_surface.frame` and unconfigures the surface on `Suspended`, so Fifo
-                // avoids allocating an extra triple/quad swapchain framebuffer.
-                preferred_present_mode: None,
+                // Prefer Mailbox to avoid blocking. Falls back to FIFO if Mailbox is unsupported.
+                preferred_present_mode: Some(wgpu::PresentMode::Mailbox),
             };
             WgpuRenderer::new(gpu_context.clone(), &raw_window, config, compositor_gpu)?
         };
