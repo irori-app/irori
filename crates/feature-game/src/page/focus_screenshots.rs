@@ -9,7 +9,6 @@ use gpui_kit::component::{
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px,
-    rems,
 };
 use irori_ui::components::{ArtImage, art_image, art_loading, art_missing};
 use irori_ui::i18n::t;
@@ -18,14 +17,13 @@ use irori_ui::style::KeyboardFocusable as _;
 use super::GamePage;
 use super::focus_body::header_pill;
 
-/// Maximum screenshot thumbnails shown inline in the Focus screenshot strip.
-const FOCUS_SHOTS_VISIBLE: usize = 4;
-
 impl GamePage {
     /// Glanceable single-row Screenshots filmstrip with an on-demand expandable
-    /// 16:9 trailer stage.
+    /// 16:9 trailer stage. `cols` thumbnails fit across, whatever the count,
+    /// on the same gap as the cards above so their edges line up.
     pub(super) fn render_focus_screenshots_strip(
         &mut self,
+        cols: usize,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -42,6 +40,7 @@ impl GamePage {
             let theme = cx.theme();
             (theme.radius, theme.muted)
         };
+        let cols = cols.max(1);
         let hairline = irori_ui::surface::hairline_color(cx);
         let expanded = self.focus_trailer_expanded;
 
@@ -107,16 +106,15 @@ impl GamePage {
                         .debug_selector(|| "focus-trailer-stage".into())
                         .w_full()
                         .gap_2()
-                        .child(div().w_full().max_w(rems(52.)).child(player))
+                        .child(div().w_full().child(player))
                         .children(switcher),
                 )
             })
             .flatten();
 
-        let visible_shots = shots.len().min(FOCUS_SHOTS_VISIBLE);
+        let visible_shots = shots.len().min(cols);
         let overflow = shots.len().saturating_sub(visible_shots);
         let thumbs = (!shots.is_empty()).then(|| {
-            let cols = (visible_shots as u16).max(1);
             let items = shots
                 .iter()
                 .take(visible_shots)
@@ -169,16 +167,16 @@ impl GamePage {
             div()
                 .w_full()
                 .grid()
-                .grid_cols(cols)
-                .gap_2p5()
+                .grid_cols(cols as u16)
+                .gap_5()
                 .children(items)
         });
 
         Some(
-            super::panel(ink.panel, cx)
+            v_flex()
                 .id("focus-screenshots-strip")
                 .debug_selector(|| "focus-screenshots-strip".into())
-                .p_3p5()
+                .w_full()
                 .gap_3()
                 .child(
                     h_flex()

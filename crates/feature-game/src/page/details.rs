@@ -222,15 +222,22 @@ impl GamePage {
         (!s.is_empty()).then(|| SharedString::from(s))
     }
 
-    /// Inspector Card 1: Installation & setup (size badge, shortened location,
-    /// build/runtime rows, integrated sandbox card, and bordered `SetupCard`).
+    /// Inspector Card 1: Installation & setup (size badge, install folder and
+    /// prefix path pills, build/runtime rows, integrated sandbox card, and
+    /// bordered `SetupCard`).
     pub(super) fn render_install_setup_card(
         &self,
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
-        let shows = |row: DetailRow| row.shown_in(&hidden);
+        // The path pills below the title stand in for these two rows.
+        let paths = self.render_path_pills(game, cx);
+        let has_paths = paths.is_some();
+        let shows = |row: DetailRow| {
+            row.shown_in(&hidden)
+                && !(has_paths && matches!(row, DetailRow::Location | DetailRow::Prefix))
+        };
         let mut rows = self.install_rows(game, muted, &shows, cx);
         if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)
             && shows(DetailRow::Account)
@@ -250,7 +257,11 @@ impl GamePage {
         if let Some(b) = self.install_size_badge(game) {
             head = head.child(Tag::secondary().xsmall().child(b));
         }
-        let mut card = super::panel(self.ink.panel, cx).p_4().gap_3().child(head);
+        let mut card = super::panel(self.ink.panel, cx)
+            .p_4()
+            .gap_3()
+            .child(head)
+            .children(paths);
         if !rows.is_empty() {
             card = card.child(v_flex().w_full().children(rows));
         }

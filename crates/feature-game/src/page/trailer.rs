@@ -60,7 +60,6 @@ impl GamePage {
                 self.trailer_index = index;
             }
         }
-        self.media_selection = super::media::MediaSelection::Trailer(index);
         cx.notify();
     }
 }

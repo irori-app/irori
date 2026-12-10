@@ -13,8 +13,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, IntoElement, ParentElement, SharedString, Styled,
+    Window, div, rems,
 };
 use irori_core::{GameId, GameInfo};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -32,27 +32,19 @@ use crate::state::{ActionInputs, PrimaryAction, completion_percent};
 /// Pages at least this wide (in rem) use the two-column layout.
 pub(super) const TWO_COLUMN_REM: f32 = 58.;
 
-/// How the body's columns are arranged for the page's width.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Layout {
-    /// Main content column beside the inspector sidebar.
-    Two,
-    /// Single column with the inspector below main content.
-    Stacked,
-}
-
-impl Layout {
-    fn for_page(page_rem: f32) -> Self {
-        if page_rem >= TWO_COLUMN_REM {
-            Layout::Two
-        } else {
-            Layout::Stacked
-        }
-    }
-}
-
 /// Characters of a changelog shown before "Show full changelog".
 const CHANGELOG_EXCERPT_CHARS: usize = 12_000;
+
+/// The tab to show among `tabs`: the user's pick while it exists, else the
+/// leftmost tab (`About`, meaning none, when there are no tabs).
+fn shown_tab(tabs: &[InfoTab], current: InfoTab, chosen: bool) -> InfoTab {
+    let first = tabs.first().copied().unwrap_or(InfoTab::About);
+    if chosen && tabs.contains(&current) {
+        current
+    } else {
+        first
+    }
+}
 
 /// The start of `text` up to the first heading after `budget` characters, and
 /// whether anything was cut. Cutting at a heading keeps entries whole.
@@ -86,7 +78,8 @@ pub(super) fn changelog_excerpt(text: &str, budget: usize) -> (&str, bool) {
 
 impl GamePage {
     pub(crate) fn tabs(&self, cx: &App) -> Vec<(InfoTab, SharedString)> {
-        let mut tabs = vec![(InfoTab::About, t("game.info.tab_about"))];
+        // About has its own card atop the body rather than a tab.
+        let mut tabs = Vec::new();
         if let Some(list) = self.achievements.ready().filter(|a| !a.is_empty()) {
             let unlocked = list.iter().filter(|a| a.is_unlocked()).count();
             tabs.push((
@@ -97,6 +90,15 @@ impl GamePage {
                         "percent",
                         &completion_percent(unlocked, list.len()).to_string(),
                     )],
+                ),
+            ));
+        }
+        if let Some(game) = self.game.as_ref().filter(|g| !g.dlcs.is_empty()) {
+            tabs.push((
+                InfoTab::Dlc,
+                t_args(
+                    "game.info.dlc_title",
+                    &[("count", &game.dlcs.len().to_string())],
                 ),
             ));
         }
@@ -130,17 +132,26 @@ impl GamePage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tabs = self.tabs(cx);
-        if !tabs.iter().any(|(t, _)| *t == self.tab) {
-            self.tab = InfoTab::About;
-        }
-        let selected = tabs.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
+        // Until the user picks a tab, show the leftmost one: tabs appear as
+        // their data loads, so the first one seen may not stay leftmost.
+        // `About` stands for "no tab": the About card shows that content.
         let kinds: Vec<InfoTab> = tabs.iter().map(|(t, _)| *t).collect();
+        let shown = shown_tab(&kinds, self.tab, self.tab_chosen);
+        if shown != self.tab {
+            self.tab = shown;
+            cx.defer_in(window, move |this, window, cx| {
+                this.load_tab_data(shown, window, cx)
+            });
+        }
+        let has_tabs = !tabs.is_empty();
+        let selected = tabs.iter().position(|(t, _)| *t == self.tab).unwrap_or(0);
         let bar = CapsuleTabs::new("game-tabs")
             .selected_index(selected)
             .children(tabs.into_iter().map(|(tab, label)| {
                 let icon = match tab {
                     InfoTab::About => IconName::Info,
                     InfoTab::Achievements => IconName::Trophy,
+                    InfoTab::Dlc => IconName::Layers,
                     InfoTab::Compatibility => IconName::ShieldCheck,
                     InfoTab::Requirements => IconName::Cpu,
                     InfoTab::News => IconName::Megaphone,
@@ -156,7 +167,7 @@ impl GamePage {
                 }
             }));
         let content = match self.tab {
-            InfoTab::About => self.render_about(game, window, cx),
+            InfoTab::About => div().into_any_element(),
             InfoTab::Achievements => self.render_achievements(window, cx),
             InfoTab::Compatibility => self
                 .render_compat(cx)
@@ -166,125 +177,18 @@ impl GamePage {
             InfoTab::Changelog => self.render_changelog(cx),
             InfoTab::Extras => self.render_extras(game, window, cx),
             InfoTab::Mods => self.render_mods(game, window, cx),
+            InfoTab::Dlc => self
+                .render_dlcs(game, window, cx)
+                .unwrap_or_else(|| div().into_any_element()),
         };
-        if self.panel == Some(irori_ui::hooks::GamePanel::Focus) {
-            return self.render_focus_body(game, bar.into_any_element(), content, window, cx);
-        }
-        let left_off = self.render_left_off_callout(game, cx);
-        let media = self.render_media_card(window, cx);
-        let install_setup =
-            (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
-        let details = self.render_details_panel(game, cx);
-        let copies = self.render_copies(cx);
-        let possible = self.render_possible_copies(cx);
-        let timeline = self.render_timeline(window, cx);
-        let related = self.render_related(game, window, cx);
-        let page = self
-            .page_rem(window)
-            .unwrap_or(super::PAGE_DEFAULT_WIDTH_REM);
-        let layout = Layout::for_page(page);
-        let main_rem = super::main_column_rem(page);
-        let split_about =
-            self.tab == InfoTab::About && main_rem >= super::media::ULTRAWIDE_MAIN_REM;
-        let tabs_and_below: AnyElement = if split_about {
-            let side_slot: AnyElement = if main_rem >= super::media::SUPERWIDE_MAIN_REM {
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_start()
-                    .gap_6()
-                    .child(div().flex_1().min_w(rems(22.)).child(timeline))
-                    .when_some(related, |row, rel| {
-                        row.child(div().flex_1().min_w(rems(22.)).child(rel))
-                    })
-                    .into_any_element()
-            } else {
-                v_flex()
-                    .flex_1()
-                    .min_w(rems(22.))
-                    .gap_5()
-                    .child(timeline)
-                    .children(related)
-                    .into_any_element()
-            };
-            let about_row = h_flex()
-                .w_full()
-                .items_start()
-                .gap_6()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(rems(26.))
-                        .max_w(rems(52.))
-                        .child(content),
-                )
-                .child(side_slot);
-            v_flex()
-                .w_full()
-                .gap_4()
-                .child(bar)
-                .child(about_row)
-                .into_any_element()
-        } else {
-            v_flex()
-                .w_full()
-                .gap_5()
-                .child(v_flex().w_full().gap_4().child(bar).child(content))
-                .child(timeline)
-                .children(related)
-                .into_any_element()
-        };
-        let main = v_flex()
-            .flex_1()
-            .min_w_0()
-            .w_full()
-            .gap_5()
-            .children(left_off)
-            .children(media)
-            .child(tabs_and_below);
-        let side = v_flex()
-            .gap_4()
-            .children(install_setup)
-            .child(details)
-            .children(copies)
-            .children(possible)
-            .children(self.overlay.clone());
-        let side_w = super::side_column_rem(page);
-        let body = match layout {
-            Layout::Two => div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_start()
-                .gap_6()
-                .child(main)
-                .child(side.w(rems(side_w)).flex_shrink_0()),
-            Layout::Stacked => div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap_6()
-                .child(main)
-                .child(side.w_full()),
-        };
-        let has_hints = irori_ui::controller_hint::current(cx).active && self.panel.is_none();
-        let pad_x = super::page_pad_x_rem(page);
-        div()
-            .id("game-body")
-            .w_full()
-            .flex_shrink_0()
-            .px(rems(pad_x))
-            .pt_5()
-            .when_else(has_hints, |d| d.pb_16(), |d| d.pb_8())
-            .child(body)
-            .into_any_element()
+        // The page and the library's Focus view share one body.
+        let tabs = has_tabs.then(|| (bar.into_any_element(), content));
+        self.render_focus_body(game, tabs, window, cx)
     }
 
-    fn render_about(
+    pub(super) fn render_about(
         &mut self,
         game: &Arc<GameInfo>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let description = match &self.extra {
@@ -331,7 +235,6 @@ impl GamePage {
                 .child(t("game.info.no_description"))
                 .into_any_element(),
         };
-        let dlcs = self.render_dlcs(game, window, cx);
         let igdb = self.render_igdb_source(game, cx);
         let vndb = self.render_vndb_source(game, cx);
         v_flex()
@@ -339,7 +242,6 @@ impl GamePage {
             .gap_6()
             .children(crate::recomp_setup::render_game_page_card(&self.id, cx))
             .child(v_flex().gap_2().child(body).children(igdb).children(vndb))
-            .children(dlcs)
             .children(self.render_redmod(game, cx))
             .into_any_element()
     }
@@ -499,13 +401,8 @@ impl GamePage {
         let base_inputs = ActionInputs::from_game(game, statuses.kind(&self.id), queue, false);
         let base_idle = PrimaryAction::from_inputs(&base_inputs).is_idle();
         let editable = game.is_installed && dlc::dlcs_editable(game);
-        let mut col = v_flex().gap_2().child(super::caption(
-            t_args(
-                "game.info.dlc_title",
-                &[("count", &game.dlcs.len().to_string())],
-            ),
-            self.ink.muted,
-        ));
+        // The DLC tab's label carries the count.
+        let mut col = v_flex().gap_2();
         if !game.is_installed {
             col = col.child(
                 div()
@@ -686,14 +583,21 @@ impl GamePage {
 
 #[cfg(test)]
 mod tests {
-    use super::{Layout, changelog_excerpt};
+    use super::{InfoTab, changelog_excerpt, shown_tab};
 
     #[test]
-    fn columns_follow_the_page_width() {
-        assert_eq!(Layout::for_page(120.), Layout::Two);
-        assert_eq!(Layout::for_page(58.), Layout::Two);
-        assert_eq!(Layout::for_page(57.9), Layout::Stacked);
-        assert_eq!(Layout::for_page(30.), Layout::Stacked);
+    fn the_leftmost_tab_shows_until_the_user_picks_one() {
+        use InfoTab::{About, Achievements, Compatibility, Extras};
+        // Extras is there first; Achievements loads in to its left.
+        assert_eq!(shown_tab(&[Extras], About, false), Extras);
+        assert_eq!(
+            shown_tab(&[Achievements, Extras], Extras, false),
+            Achievements
+        );
+        // A pick sticks while its tab exists.
+        assert_eq!(shown_tab(&[Achievements, Extras], Extras, true), Extras);
+        assert_eq!(shown_tab(&[Compatibility], Extras, true), Compatibility);
+        assert_eq!(shown_tab(&[], Extras, true), About);
     }
 
     #[test]
@@ -710,8 +614,6 @@ mod tests {
 
         assert!(crate::page::main_column_rem(62.) < 50.);
         assert!(crate::page::main_column_rem(93.) >= 50.);
-        assert!(crate::page::main_column_rem(128.) >= crate::page::media::ULTRAWIDE_MAIN_REM);
-        assert!(crate::page::main_column_rem(177.) >= crate::page::media::SUPERWIDE_MAIN_REM);
     }
 
     #[test]

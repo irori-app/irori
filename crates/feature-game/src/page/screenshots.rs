@@ -116,6 +116,7 @@ impl GamePage {
         Some(
             v_flex()
                 .id("screenshot-viewer")
+                .debug_selector(|| "screenshot-viewer".into())
                 .track_focus(&self.viewer_focus)
                 .absolute()
                 .top_0()
@@ -275,5 +276,40 @@ impl GamePage {
                     .children(thumbs),
             )
             .into_any_element()
+    }
+}
+
+/// Art for the full page's blurred backdrop: the first screenshot unless it
+/// is the banner's image, else [`GameInfo::backdrop_art`].
+///
+/// [`GameInfo::backdrop_art`]: irori_core::GameInfo::backdrop_art
+pub(super) fn backdrop_art<'a>(
+    game: &'a irori_core::GameInfo,
+    screenshots: &'a [String],
+) -> Option<&'a str> {
+    let banner = game.hero_art();
+    screenshots
+        .first()
+        .map(String::as_str)
+        .filter(|s| !s.is_empty() && Some(*s) != banner)
+        .or_else(|| game.backdrop_art())
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::GameInfo;
+
+    use super::backdrop_art;
+
+    #[test]
+    fn page_backdrop_prefers_a_screenshot_then_the_game_backdrop() {
+        let game = GameInfo {
+            art_wide: Some("wide".into()),
+            art_background: Some("hero".into()),
+            ..Default::default()
+        };
+        assert_eq!(backdrop_art(&game, &["shot".to_owned()]), Some("shot"));
+        assert_eq!(backdrop_art(&game, &["hero".to_owned()]), Some("wide"));
+        assert_eq!(backdrop_art(&game, &[]), Some("wide"));
     }
 }

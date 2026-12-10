@@ -203,6 +203,24 @@ impl GameInfo {
         .find(|s| !s.is_empty())
     }
 
+    /// Art for the blur behind the hero banner: any other image than the
+    /// banner's, wide first, so the banner stands out from it. The cover
+    /// works too once blurred. Falls back to the banner's own image.
+    pub fn backdrop_art(&self) -> Option<&str> {
+        let banner = self.hero_art();
+        [
+            self.art_wide.as_deref(),
+            self.art_background.as_deref(),
+            self.art_square.as_deref(),
+            self.art_cover.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .find(|s| Some(*s) != banner)
+        .or(banner)
+    }
+
     pub fn install_path(&self) -> Option<PathBuf> {
         self.install
             .as_ref()
