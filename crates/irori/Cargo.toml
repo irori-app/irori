@@ -16,7 +16,7 @@ default = ["mimalloc"]
 mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
 
 [dependencies]
-mimalloc = { workspace = true, features = ["extended"], optional = true }
+mimalloc = { workspace = true, optional = true }
 libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"], optional = true }
 dirs.workspace = true
 irori-core.workspace = true
