@@ -65,8 +65,10 @@ pub struct RomEntry {
 /// standalone IWADs; 5: local eXo collections; 6: require `.iso.gz` for PS2
 /// and exclude `.tar.*` compound archives; 7: Redump/No-Intro folder
 /// matching, RVZ/WIA headers, CHD content sniffing, Genesis `.bin`, zipped
-/// single ROMs, new CD/cartridge systems, and per-folder overrides).
-pub const DETECTION_RULES: u32 = 7;
+/// single ROMs, new CD/cartridge systems, and per-folder overrides; 8:
+/// ZX Spectrum, Atari 5200, Vectrex, X68000, NAOMI, Xbox 360, Amstrad CPC
+/// header disambiguation against Apple IIGS, and ES-DE folder aliases).
+pub const DETECTION_RULES: u32 = 8;
 
 /// What a file was detected as last time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,7 +405,7 @@ fn scan_files(
     let hint_id = hint.map(|s| s.id.as_str());
     let mut candidates = Vec::new();
     for (path, size, mtime) in files {
-        if owned.contains(&path) {
+        if owned.remove(&path) {
             continue;
         }
         let (system, reason) = match previous.get(&path) {
@@ -780,6 +782,20 @@ pub fn dos_program(folder: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Join a relative track/playlist reference onto `dir`, normalising `/` and
+/// `\` separators and dropping redundant `.` segments so lookups match paths
+/// produced by `read_dir` across platforms.
+fn join_owned_rel(dir: &Path, entry: &str) -> PathBuf {
+    let mut path = dir.to_path_buf();
+    for part in entry.split(['/', '\\']) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        path.push(part);
+    }
+    path
+}
+
 /// Track files a cue sheet lists.
 fn cue_tracks(cue: &Path) -> Vec<PathBuf> {
     let Ok(text) = std::fs::read_to_string(cue) else {
@@ -794,7 +810,7 @@ fn cue_tracks(cue: &Path) -> Vec<PathBuf> {
                 Some(r) => r.split('"').next()?,
                 None => rest.split_whitespace().next()?,
             };
-            Some(dir.join(name))
+            Some(join_owned_rel(dir, name))
         })
         .collect()
 }
@@ -819,7 +835,7 @@ fn gdi_tracks(gdi: &Path) -> Vec<PathBuf> {
                 Some(r) => r.split('"').next()?,
                 None => rest.split_whitespace().next()?,
             };
-            (!name.is_empty()).then(|| dir.join(name))
+            (!name.is_empty()).then(|| join_owned_rel(dir, name))
         })
         .collect()
 }
@@ -833,7 +849,7 @@ fn playlist_entries(m3u: &Path) -> Vec<PathBuf> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| dir.join(l))
+        .map(|l| join_owned_rel(dir, l))
         .collect()
 }
 
