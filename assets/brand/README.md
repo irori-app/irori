@@ -8,10 +8,11 @@
 | `irori-wordmark.svg` | The name in `currentColor` lettering with `+` and `○` accents. |
 | `irori-lockup-dark.svg`, `irori-lockup-light.svg` | Mark and name side by side (`1620x512`), for dark and light backgrounds. |
 | `irori-banner.svg` | Dark hero banner (`1024x571`) with tagline for website and promotional use. |
+| `packaging/irori-symbolic.svg` | Single-color `#ffffff` silhouette for symbolic Linux tray themes and macOS template mode. |
 
-**The mark.** An RPG bonfire with a sword planted through the hearth logs, drawn as an open borderless silhouette so it stands clearly in desktop menus and light or dark UI themes. The `irori` wordmark pairs bold geometric letters with gamepad-inspired `+` and `○` accents above the `i` stems.
+**The mark.** A pixel-art RPG bonfire with a sword planted through the hearth logs on a `50x71` grid with a subtle LCD cell grid overlay, drawn as an open borderless silhouette so it stands clearly in desktop menus and light or dark UI themes. The `irori` wordmark pairs bold geometric letters with gamepad-inspired `+` and `○` accents above the `i` stems (with a matching LCD grid overlay in the large lockups and banner).
 
-**Colours.** Outline `#0a0321`, hearth logs `#2f2946`, flame `#c9268a` -> `#ff5f3a` -> `#fddb15`.
+**Colours.** Outline `#190f2b`, hearth logs `#2d1b40`, flame `#c9268a` -> `#ff5f3a` -> `#fddb15`.
 
 **Rebuilding the icons** (needs `resvg`; `iconutil` is on macOS):
 

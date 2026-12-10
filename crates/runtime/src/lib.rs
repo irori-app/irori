@@ -7,6 +7,7 @@
 //! the settings UI.
 
 pub mod afmf_env;
+pub mod aurelia;
 pub mod discovery;
 pub mod download;
 pub mod dxmt;

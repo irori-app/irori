@@ -227,6 +227,120 @@ fn recognises_disc_images_by_their_marker_files() {
 }
 
 #[test]
+fn new_systems_resolve_from_es_de_folders_and_extensions() {
+    for (folder, system) in [
+        ("zxspectrum", "zxspectrum"),
+        ("atari5200", "atari5200"),
+        ("vectrex", "vectrex"),
+        ("x68000", "x68000"),
+        ("naomi", "naomi"),
+        ("naomi2", "naomi"),
+        ("atomiswave", "naomi"),
+        ("xbox360", "xbox360"),
+        ("Microsoft - Xbox 360", "xbox360"),
+    ] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some(system),
+            "folder {folder}"
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (file, system) in [
+        ("Manic Miner.tzx", "zxspectrum"),
+        ("Pac-Man.a52", "atari5200"),
+        ("Mine Storm.vec", "vectrex"),
+        ("Castlevania.dim", "x68000"),
+    ] {
+        let path = dir.path().join(file);
+        std::fs::write(&path, [0u8; 64]).unwrap();
+        assert_eq!(
+            detect(&path, None).map(|s| s.id.as_str()),
+            Some(system),
+            "{file}"
+        );
+    }
+    // Romset archives and discs claim nothing outside their own folder.
+    let zip = dir.path().join("Ikaruga.zip");
+    std::fs::write(&zip, [0u8; 64]).unwrap();
+    assert_eq!(
+        detect(&zip, by_folder("naomi")).map(|s| s.id.as_str()),
+        Some("naomi")
+    );
+    let iso = dir.path().join("Halo 3.iso");
+    std::fs::write(&iso, [0u8; 64]).unwrap();
+    assert_eq!(
+        detect(&iso, by_folder("xbox360")).map(|s| s.id.as_str()),
+        Some("xbox360")
+    );
+    assert_ne!(detect(&iso, None).map(|s| s.id.as_str()), Some("xbox360"));
+}
+
+#[test]
+fn amstrad_cpc_disks_are_told_from_apple_iigs_disks() {
+    for folder in ["amstradcpc", "Amstrad - CPC", "gx4000"] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some("amstradcpc"),
+            "folder {folder}"
+        );
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        let mut data = bytes.to_vec();
+        data.resize(512, 0);
+        std::fs::write(&path, data).unwrap();
+        path
+    };
+    let extended = file(
+        "Gryzor (1987).dsk",
+        b"EXTENDED CPC DSK File\r\nDisk-Info\r\n",
+    );
+    let standard = file(
+        "Head over Heels.dsk",
+        b"MV - CPCEMU Disk-File\r\nDisk-Info\r\n",
+    );
+    let tape = file("Batman.cdt", b"ZXTape!\x1a");
+    let raw = file("Prince of Persia.dsk", &[0x01, 0x38, 0xb0]);
+    let id = |path: &Path, hint| detect(path, hint).map(|s| s.id.as_str());
+    assert_eq!(id(&extended, None), Some("amstradcpc"));
+    assert_eq!(id(&standard, None), Some("amstradcpc"));
+    assert_eq!(id(&tape, None), Some("amstradcpc"));
+    // A headerless disk is Apple IIGS only in its own folder.
+    assert_eq!(id(&raw, by_folder("apple2gs")), Some("apple2gs"));
+    assert_eq!(id(&raw, None), None);
+    // An Amstrad disk in an Apple IIGS folder is not an Apple IIGS game.
+    assert_eq!(id(&extended, by_folder("apple2gs")), None);
+}
+
+#[test]
+fn es_de_folder_names_name_their_systems() {
+    for (folder, system) in [
+        ("pcenginecd", "pcecd"),
+        ("tg-cd", "pcecd"),
+        ("cdimono1", "cdi"),
+        ("megadrivejp", "genesis"),
+        ("megacdjp", "segacd"),
+        ("saturnjp", "saturn"),
+        ("neogeocdjp", "neogeocd"),
+        ("sega32xjp", "32x"),
+        ("sega32xna", "32x"),
+        ("snesna", "snes"),
+        ("mark3", "sms"),
+        ("multivision", "sg1000"),
+        ("wonderswancolor", "wonderswan"),
+        ("cps", "arcade"),
+    ] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some(system),
+            "ES-DE folder {folder}"
+        );
+    }
+}
+
+#[test]
 fn folders_name_systems_including_redump_and_no_intro() {
     let cases = [
         ("SNES", "snes"),

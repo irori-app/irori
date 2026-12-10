@@ -6,8 +6,9 @@ tag: Big Picture
 summary: Obsidian glass 10-foot UI with tabular clock, horizontal collection rail, docked OSK search, inline Mods and eight themes.
 icon: tv
 screen: bigpicture
+flow: big-picture
 order: 11
-updated: 2026-12-03
+updated: 2026-12-08
 related: [controller, emulators, library]
 highlights:
   - title: Obsidian glass and eight themes
@@ -28,7 +29,7 @@ highlights:
 
 Big Picture runs inside Irori itself, framed in Obsidian glass chrome with a translucent **LB / Home / Library / RB** top bar, a tabular clock and ember tab accents. Press <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>B</kbd>, press or hold Guide, or connect a controller to open it on a living-room TV or handheld.
 
-A horizontal collection rail puts **Continue playing**, **Installed**, per-system shelves and every non-empty custom collection (with its icon and color) on one sweep. Eight built-in themes, six layouts (**Shelves**, **Spotlight**, **Cinema**, **Wall**, **Carousel** and **Compact**), a theme editor with undo and redo, and TV scaling up to 200% adapt the screen to any display distance.
+A horizontal collection rail puts **Continue playing**, **Installed**, per-system shelves and every non-empty custom collection (with its icon and color) on one sweep, and the Library **Sort** chip includes Steam-style **Recent activity** sorting. Eight built-in themes, six layouts (**Shelves**, **Spotlight**, **Cinema**, **Wall**, **Carousel** and **Compact**), a theme editor with undo and redo, and TV scaling up to 200% adapt the screen to any display distance.
 
 ## Live OSK search and 10-foot Game Details
 

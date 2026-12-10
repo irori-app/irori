@@ -1,0 +1,66 @@
+---
+/**
+ * Looping 16:9 workflow clip for feature pages.
+ * Serves VP9 WebM with H.264 MP4 fallback and WebP poster, honors
+ * prefers-reduced-motion, and pauses automatically when scrolled offscreen.
+ */
+interface Props {
+  id: string
+  label: string
+}
+const { id, label } = Astro.props
+---
+
+<div class="relative aspect-video w-full overflow-hidden bg-soot" data-flow-loop>
+  <video
+    class="h-full w-full bg-soot object-contain"
+    autoplay
+    loop
+    muted
+    playsinline
+    preload="metadata"
+    aria-label={label}
+    poster={`/flows/${id}-poster.webp`}
+  >
+    <source src={`/flows/${id}.webm`} type="video/webm" />
+    <source src={`/flows/${id}.mp4`} type="video/mp4" />
+  </video>
+</div>
+
+<script>
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const videos = document.querySelectorAll<HTMLVideoElement>('[data-flow-loop] video')
+
+  function sync(video: HTMLVideoElement, visible: boolean) {
+    if (reduced.matches || !visible) {
+      video.pause()
+    } else {
+      video.play().catch(() => {})
+    }
+  }
+
+  const visibleSet = new WeakSet<HTMLVideoElement>()
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const video = entry.target as HTMLVideoElement
+          if (entry.isIntersecting) visibleSet.add(video)
+          else visibleSet.delete(video)
+          sync(video, entry.isIntersecting)
+        }
+      },
+      { threshold: 0.2 },
+    )
+    videos.forEach((v) => observer.observe(v))
+  } else {
+    videos.forEach((v) => {
+      visibleSet.add(v)
+      sync(v, true)
+    })
+  }
+
+  reduced.addEventListener('change', () => {
+    videos.forEach((v) => sync(v, visibleSet.has(v)))
+  })
+</script>

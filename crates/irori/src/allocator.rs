@@ -337,6 +337,27 @@ pub fn init() {
     }
 }
 
+/// Read mimalloc's process statistics JSON directly from `libmimalloc-sys`,
+/// casting to `std::ffi::c_char` because `libmimalloc-sys` binds `c_char` as
+/// `u8` on ARM64 while `std::ffi::c_char` is `i8` on `aarch64-pc-windows-msvc`.
+#[cfg(feature = "mimalloc")]
+fn mimalloc_stats_json() -> Result<String, &'static str> {
+    // SAFETY: `mi_stats_get_json(0, null)` allocates a NUL-terminated JSON string
+    // with mimalloc (or returns null on failure) that must be freed with `mi_free`.
+    unsafe {
+        let ptr = libmimalloc_sys::mi_stats_get_json(0, std::ptr::null_mut());
+        if ptr.is_null() {
+            return Err("failed to call mi_stats_get_json");
+        }
+        let result = std::ffi::CStr::from_ptr(ptr.cast::<std::ffi::c_char>())
+            .to_str()
+            .map(str::to_owned)
+            .map_err(|_| "mimalloc stats were not valid UTF-8");
+        libmimalloc_sys::mi_free(ptr.cast());
+        result
+    }
+}
+
 /// Emit a debug-level summary of `mimalloc` process statistics.
 ///
 /// Returns immediately with zero allocations when `DEBUG` logging is disabled
@@ -347,15 +368,12 @@ pub fn log_stats(context: &str) {
         if !tracing::enabled!(tracing::Level::DEBUG) {
             return;
         }
-        match mimalloc::MiMalloc::stats_json() {
-            Ok(raw) => match raw.to_str() {
-                Ok(json) => {
-                    if let Some(summary) = format_stats_summary(json) {
-                        tracing::debug!(context, "{summary}");
-                    }
+        match mimalloc_stats_json() {
+            Ok(json) => {
+                if let Some(summary) = format_stats_summary(&json) {
+                    tracing::debug!(context, "{summary}");
                 }
-                Err(err) => tracing::debug!(context, %err, "mimalloc stats were not valid UTF-8"),
-            },
+            }
             Err(err) => tracing::debug!(context, err, "failed to read mimalloc stats"),
         }
     }
@@ -421,9 +439,8 @@ mod tests {
     fn live_stats_json_and_collector_init_work() {
         init();
         irori_core::util::release_freed_memory();
-        let raw = mimalloc::MiMalloc::stats_json().expect("mimalloc stats_json should succeed");
-        let json = raw.to_str().expect("stats_json should be valid UTF-8");
-        let summary = format_stats_summary(json).expect("live stats_json should parse");
+        let json = mimalloc_stats_json().expect("mimalloc stats_json should succeed");
+        let summary = format_stats_summary(&json).expect("live stats_json should parse");
         assert!(summary.starts_with("mimalloc: pages="));
         assert!(summary.contains("purged_total="));
         assert!(summary.contains("unchanged by Linux MADV_DONTNEED"));

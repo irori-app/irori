@@ -55,9 +55,9 @@ const AMBIENT_WIDTH: u32 = 480;
 /// recognizable behind translucent cards and surfaces while staying gentle
 /// behind UI text.
 const AMBIENT_BLUR: f32 = 1.1;
-/// Softer blur radius (Gaussian sigma) at [`AMBIENT_WIDTH`] (`2.0` at 480 px
-/// matches `4.0` at 960 px) for dense form views such as Game Settings.
-const AMBIENT_BLUR_SOFT: f32 = 2.0;
+/// Softer blur radius (Gaussian sigma) at [`AMBIENT_WIDTH`] (`4.0` at 480 px
+/// matches `8.0` at 960 px) for dense form views such as Game Settings.
+const AMBIENT_BLUR_SOFT: f32 = 4.0;
 /// How long art counts as just arrived, for views that fade it in.
 const FRESH_FOR: Duration = Duration::from_millis(500);
 /// Minimum spacing between burst arrival notifications so dozens of
@@ -94,7 +94,7 @@ pub enum AmbientBlur {
     /// Standard soft-focus (`1.1` sigma at 480 px) used by Game Page, Focus, and Library.
     #[default]
     Standard,
-    /// Softer blur (`2.0` sigma at 480 px) behind dense form views such as Game Settings.
+    /// Softer blur (`4.0` sigma at 480 px) behind dense form views such as Game Settings.
     Soft,
 }
 
@@ -109,7 +109,7 @@ impl AmbientBlur {
     fn cache_suffix(self) -> &'static str {
         match self {
             AmbientBlur::Standard => "ambient8",
-            AmbientBlur::Soft => "ambient8-soft",
+            AmbientBlur::Soft => "ambient10-soft",
         }
     }
 }
@@ -273,6 +273,8 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
     let legacy6_soft = format!("{}-ambient6-soft", digest(url));
     let legacy7 = format!("{}-ambient7", digest(url));
     let legacy7_soft = format!("{}-ambient7-soft", digest(url));
+    let legacy8_soft = format!("{}-ambient8-soft", digest(url));
+    let legacy9_soft = format!("{}-ambient9-soft", digest(url));
     let mut files = vec![
         original_path(url),
         ambient,
@@ -297,6 +299,10 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         legacy_dir.join(format!("{legacy7}.rgb")),
         legacy_dir.join(format!("{legacy7_soft}.jpg")),
         legacy_dir.join(format!("{legacy7_soft}.rgb")),
+        legacy_dir.join(format!("{legacy8_soft}.jpg")),
+        legacy_dir.join(format!("{legacy8_soft}.rgb")),
+        legacy_dir.join(format!("{legacy9_soft}.jpg")),
+        legacy_dir.join(format!("{legacy9_soft}.rgb")),
     ];
     for width in BUCKETS {
         files.push(thumb_path(url, width, false));

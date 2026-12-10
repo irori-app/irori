@@ -1,13 +1,14 @@
 ---
 title: Built-in PC Mod Store and manager
-seoTitle: 'Built-in PC Mod Store for Thunderstore, GameBanana and Nexus Mods'
-description: 'Browse and install PC mods from Thunderstore, GameBanana and Nexus Mods inside Irori with Collections filters, profiles, FOMOD, Config Editor and hardlinks.'
+seoTitle: 'Built-in PC Mod Store for Thunderstore, GameBanana, Nexus Mods and Workshop'
+description: 'Browse and install PC mods from Thunderstore, GameBanana, Nexus Mods and Steam Workshop inside Irori with profiles, FOMOD, Config Editor and clean staging.'
 tag: Mod Store
-summary: Browse Thunderstore, GameBanana and Nexus Mods with collection filters, profiles, Play Vanilla, FOMOD and a visual Config Editor.
+summary: Browse Thunderstore, GameBanana, Nexus Mods and Steam Workshop with profiles, Play Vanilla, FOMOD and a Config Editor.
 icon: puzzle
 screen: mods
+flow: mods
 order: 4
-updated: 2026-12-03
+updated: 2026-12-08
 related: [playing, tools, bigpicture]
 highlights:
   - title: Three PC mod catalogs
@@ -30,6 +31,7 @@ Stop bouncing between browser tabs, archive extractors and separate mod managers
 
 - **Thunderstore** and **GameBanana** work out of the box with zero API key required and one-click **Download** buttons.
 - **Nexus Mods** works with your personal API key, automatic `nxm://` link handoff and an in-app Nexus companion window for free accounts with live download progress and automatic API key capture.
+- **Steam Workshop** browsing and one-click subscribe/install are available for Workshop-enabled Steam games when you opt in to the optional Aurelia external Steam helper in Stores settings.
 - Local `.zip`, `.7z` and `.rar` mod archives can also be picked directly or dropped right into a game’s mod list.
 
 Use the **Collections** dropdown in the Mod Store header to filter by **All games** or any manual or smart collection (showing icons, colors and moddable game counts), or toggle the one-click **Installed only** pill to focus purely on titles already on disk.
@@ -50,7 +52,7 @@ Instead of editing raw text files by hand, open the split-pane **Config Editor**
 
 Irori keeps every mod isolated in its own directory so your base game install stays clean:
 
-- On Linux, Irori mounts enabled mod layers through `fuse-overlayfs` when available so the game folder is never written directly, and syncs Steam `user.reg` proxy DLLs automatically alongside non-Steam Wine `WINEDLLOVERRIDES`.
+- On Linux, Irori probes `fuse-overlayfs` mountability once (falling back cleanly to file-link mode on NixOS or containerized setups where FUSE overlays cannot mount), keeps the base game folder clean and syncs Steam `user.reg` proxy DLLs automatically alongside non-Steam Wine `WINEDLLOVERRIDES`.
 - On Windows, cross-drive mod staging mirrors enabled layers once onto the game’s volume (`.irori-mods/`) so every launch deploys through instant NTFS hard links instead of copying gigabytes across drives. In-place mod edits are preserved in `.written/`, cache usage appears under **Settings › Storage**, and removing mods or uninstalling the game cleans the staging folder automatically.
 
 ## Mod controls in Big Picture

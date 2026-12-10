@@ -47,7 +47,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: t("settings.framegen.title"),
                 summary,
-                target: Some((GameSection::Optiscaler, Some(1))),
+                target: Some((GameSection::FrameGen, None)),
             }
         }
         "iroriAfmf" => {
@@ -75,7 +75,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: SharedString::new_static("AFMF (afmf-linux)"),
                 summary,
-                target: Some((GameSection::Optiscaler, Some(1))),
+                target: Some((GameSection::FrameGen, None)),
             }
         }
         "iroriSmoothMotion" => PanelOverrideInfo {
@@ -85,7 +85,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             } else {
                 t("settings.framegen.method.none")
             },
-            target: Some((GameSection::Optiscaler, Some(1))),
+            target: Some((GameSection::FrameGen, None)),
         },
         "iroriVkBasalt" => {
             let v = &settings.vkbasalt;
@@ -171,7 +171,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: SharedString::new_static("OptiScaler"),
                 summary,
-                target: Some((GameSection::Optiscaler, Some(0))),
+                target: Some((GameSection::Optiscaler, None)),
             }
         }
         "iroriReplay" => PanelOverrideInfo {
@@ -230,12 +230,10 @@ impl GameSettingsView {
                             .rounded(CAPSULE_RADIUS)
                             .label(t("settings.game.changed.open_panel"))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(tab) = subtab {
-                                    match sec {
-                                        GameSection::Optiscaler => this.upscaling_tab = tab,
-                                        GameSection::Reshade => this.postfx_tab = tab,
-                                        _ => {}
-                                    }
+                                if let Some(tab) = subtab
+                                    && sec == GameSection::Reshade
+                                {
+                                    this.postfx_tab = tab;
                                 }
                                 this.open(sec, window, cx);
                             }))
@@ -294,7 +292,7 @@ mod tests {
         let lsfg = describe_override("iroriLsfg", &s);
         assert!(lsfg.summary.contains("MAKO"), "{}", lsfg.summary);
         assert!(lsfg.summary.contains("3×"), "{}", lsfg.summary);
-        assert_eq!(lsfg.target, Some((GameSection::Optiscaler, Some(1))));
+        assert_eq!(lsfg.target, Some((GameSection::FrameGen, None)));
 
         s.vkbasalt.enabled = true;
         s.vkbasalt.cas = 40;
@@ -306,6 +304,6 @@ mod tests {
         s.afmf.gamescope_compat = true;
         let afmf = describe_override("iroriAfmf", &s);
         assert!(afmf.summary.contains("Gamescope"), "{}", afmf.summary);
-        assert_eq!(afmf.target, Some((GameSection::Optiscaler, Some(1))));
+        assert_eq!(afmf.target, Some((GameSection::FrameGen, None)));
     }
 }

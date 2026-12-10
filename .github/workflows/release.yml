@@ -74,8 +74,8 @@ jobs:
           # glibc >= 2.36 local builds (`scripts/pgo_build.py`) enable DT_RELR directly.
           echo "RUSTFLAGS=-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--icf=safe" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          components: llvm-tools
+      - name: Install llvm-tools for pinned rust-toolchain.toml toolchain
+        run: rustup component add llvm-tools
       # Intentionally skip rust-cache on release builds so tag cuts never evict
       # the PR CI caches under GitHub's 10 GiB repo cache limit (aria2c cache stays).
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -89,7 +89,7 @@ jobs:
         if: matrix.arch == 'aarch64'
         run: |
           swap=/irori-swap
-          sudo fallocate -l 8G "$swap"
+          sudo fallocate -l 12G "$swap"
           sudo chmod 600 "$swap"
           sudo mkswap "$swap"
           sudo swapon "$swap"
@@ -98,9 +98,16 @@ jobs:
         run: cargo build --locked --release -p irori-sign-in
       - name: Build PGO-optimized irori binary
         run: |
+          gen_lto=fat
+          if [ "${{ matrix.arch }}" = "aarch64" ]; then
+            # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on ubuntu-22.04-arm;
+            # stage 3 still links the shipped binary with fat LTO and lld PGO sorting.
+            gen_lto=thin
+          fi
           python3 scripts/pgo_build.py \
             --target-dir target \
             --gen-target-dir "$RUNNER_TEMP/target-pgo-gen" \
+            --gen-lto "$gen_lto" \
             --games 300 \
             --settle 5 \
             --no-dt-relr \

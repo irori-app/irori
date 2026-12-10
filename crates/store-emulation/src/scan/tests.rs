@@ -575,3 +575,103 @@ fn skips_tar_archives_even_with_stale_cache_and_keeps_iso_gz() {
     assert_eq!(found.cache[&tarball].rules, DETECTION_RULES);
     assert_eq!(found.unrecognized, 0);
 }
+
+#[test]
+fn playlists_own_discs_in_subfolders() {
+    // ES-DE's layout for multi-disk games: the `.m3u` sits in the system
+    // folder and lists disks kept in a subfolder.
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    touch(
+        &roms.join("x68000/Akumajou Dracula.m3u"),
+        b"./dim/Akumajou Dracula (Disk 1 of 2).dim\ndim\\Akumajou Dracula (Disk 2 of 2).dim\n",
+    );
+    touch(
+        &roms.join("x68000/dim/Akumajou Dracula (Disk 1 of 2).dim"),
+        b"x",
+    );
+    touch(
+        &roms.join("x68000/dim/Akumajou Dracula (Disk 2 of 2).dim"),
+        b"x",
+    );
+    touch(&roms.join("x68000/dim/Cyber Core.dim"), b"x");
+    // The same with the disks in a hidden folder, as in Amstrad CPC sets.
+    touch(
+        &roms.join("amstradcpc/3D Pool (1989).m3u"),
+        b".3D Pool (1989)/3D Pool (1989)(Disk 1 of 2).dsk\n\
+          .3D Pool (1989)/3D Pool (1989)(Disk 2 of 2).dsk\n",
+    );
+    for disk in ["Disk 1 of 2", "Disk 2 of 2"] {
+        touch(
+            &roms.join(format!(
+                "amstradcpc/.3D Pool (1989)/3D Pool (1989)({disk}).dsk"
+            )),
+            b"MV - CPCEMU Disk-File",
+        );
+    }
+    let playlists = dir.path().join("playlists");
+
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &ScanCache::new(),
+        &playlists,
+        &|_| {},
+    );
+    let mut paths: Vec<_> = found
+        .entries
+        .iter()
+        .map(|e| e.path.strip_prefix(&roms).unwrap().to_path_buf())
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            PathBuf::from("amstradcpc/3D Pool (1989).m3u"),
+            PathBuf::from("x68000/Akumajou Dracula.m3u"),
+            PathBuf::from("x68000/dim/Cyber Core.dim"),
+        ]
+    );
+    let pool = found.entries.iter().find(|e| e.system == "amstradcpc");
+    assert_eq!(pool.unwrap().title, "3D Pool");
+}
+
+#[test]
+fn stale_cache_reclassifies_amstrad_cpc_disks_under_new_detection_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    let disk = roms.join("Gryzor.dsk");
+    let mut bytes = b"EXTENDED CPC DSK File\r\nDisk-Info\r\n".to_vec();
+    bytes.resize(512, 0);
+    touch(&disk, &bytes);
+    let meta = std::fs::metadata(&disk).unwrap();
+    let mtime = meta
+        .modified()
+        .unwrap()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut stale = ScanCache::new();
+    stale.insert(
+        disk.clone(),
+        Seen {
+            size: meta.len(),
+            mtime,
+            system: Some("apple2gs".into()),
+            rules: DETECTION_RULES - 1,
+            hint: None,
+            reason: None,
+        },
+    );
+
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &stale,
+        &dir.path().join("playlists"),
+        &|_| {},
+    );
+    assert_eq!(found.entries.len(), 1);
+    assert_eq!(found.entries[0].system, "amstradcpc");
+    assert_eq!(found.cache[&disk].rules, DETECTION_RULES);
+}

@@ -45,6 +45,15 @@ fn section_ids_round_trip() {
         GameSection::from_id("upscaling"),
         Some(GameSection::Optiscaler)
     );
+    assert_eq!(
+        GameSection::from_id("frame-gen"),
+        Some(GameSection::FrameGen)
+    );
+    assert_eq!(
+        GameSection::from_id("frame-generation"),
+        Some(GameSection::FrameGen)
+    );
+    assert_eq!(GameSection::from_id("mako"), Some(GameSection::FrameGen));
     assert_eq!(GameSection::from_id("clips"), Some(GameSection::Replay));
     assert_eq!(GameSection::from_id("reshade"), Some(GameSection::Reshade));
     assert_eq!(GameSection::from_id("renodx"), Some(GameSection::Reshade));
