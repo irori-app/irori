@@ -133,27 +133,52 @@ impl StoreFactsService {
         self.hltb.read().clone()
     }
 
-    /// Whether [`Self::complete`] would modify `game`.
-    pub fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
+    /// Populate learned store/wiki facts into `overlay` without cloning `game`.
+    pub fn apply_enrichment(
+        &self,
+        key: &str,
+        game: &GameInfo,
+        overlay: &mut crate::library::GameEnrichment,
+    ) {
         let known = self.known.read();
         let Some(learned) = known.get(key) else {
-            return false;
+            return;
         };
-        let adds_rating = learned
+        if learned
             .age_ratings
             .iter()
-            .any(|r| !game.age_ratings.iter().any(|e| e.system == r.system));
-        let adds_score = game.rating.is_none() && learned.score.is_some();
-        let adds_scores = {
-            let mut probe = game.scores;
-            probe.fill_missing(learned.scores);
-            probe != game.scores
-        };
-        let adds_controller = game.controller_support.is_none()
-            && learned.controller.or(learned.wiki_controller).is_some();
-        let adds_modes = game.game_modes.is_empty()
-            && (!learned.game_modes.is_empty() || !learned.wiki_modes.is_empty());
-        adds_rating || adds_score || adds_scores || adds_controller || adds_modes
+            .any(|r| !game.age_ratings.iter().any(|e| e.system == r.system))
+        {
+            let mut merged = game.age_ratings.clone();
+            age_rating::merge(&mut merged, &learned.age_ratings);
+            overlay.age_ratings = Some(Arc::from(merged));
+        }
+        if game.rating.is_none() && overlay.rating.is_none() {
+            overlay.rating = learned.score;
+        }
+        let mut merged_scores = overlay.scores.unwrap_or(game.scores);
+        merged_scores.fill_missing(learned.scores);
+        if merged_scores != game.scores {
+            overlay.scores = Some(merged_scores);
+        }
+        if game.controller_support.is_none() && overlay.controller_support.is_none() {
+            overlay.controller_support = learned.controller.or(learned.wiki_controller);
+        }
+        if game.game_modes.is_empty() && overlay.game_modes.is_none() {
+            let modes = if learned.game_modes.is_empty() {
+                &learned.wiki_modes
+            } else {
+                &learned.game_modes
+            };
+            if !modes.is_empty() {
+                overlay.game_modes = Some(Arc::from(modes.as_slice()));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed(&self, key: impl Into<String>, learned: Learned) {
+        self.known.write().insert(key.into(), learned);
     }
 
     /// Add what was learned to a library entry: ratings of boards its own
@@ -455,6 +480,13 @@ impl Backend {
     /// Which entry the wikis look up for `game`, with the user's choices.
     pub(crate) fn wiki_ids(&self, game: &GameInfo) -> StoreIds {
         let mut ids = StoreIds::of(game);
+        if ids.release_year.is_none() {
+            ids.release_year = self
+                .library()
+                .release_date(game)
+                .and_then(|d| d.get(..4))
+                .and_then(|y| y.parse().ok());
+        }
         let settings = self.settings.game(&game.id());
         ids.hltb_id = Some(settings.hltb_id.trim().to_owned()).filter(|c| !c.is_empty());
         match self.steam_link(game) {

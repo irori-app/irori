@@ -50,7 +50,6 @@ pub struct FrameGenPanel {
     graphics: Option<Arc<HostGraphics>>,
     probed: bool,
     installing: Option<FrameGenTool>,
-    inline_header: bool,
 }
 
 impl FrameGenPanel {
@@ -60,13 +59,7 @@ impl FrameGenPanel {
             graphics: None,
             probed: false,
             installing: None,
-            inline_header: false,
         }
-    }
-
-    pub(crate) fn with_inline_header(mut self, inline: bool) -> Self {
-        self.inline_header = inline;
-        self
     }
 
     pub(crate) fn render_method_selector(&self, entity: Entity<Self>, cx: &App) -> AnyElement {
@@ -397,22 +390,20 @@ impl Render for FrameGenPanel {
             .is_some_and(|g| g.smooth_motion_blocker().is_none());
         let busy = self.installing.is_some();
 
-        let standalone_selector = (!self.inline_header).then(|| {
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .child(t("settings.framegen.title")),
-                )
-                .child(self.render_method_selector(cx.entity(), cx))
-        });
+        let standalone_selector = h_flex()
+            .w_full()
+            .min_w_0()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(t("settings.framegen.title")),
+            )
+            .child(self.render_method_selector(cx.entity(), cx));
 
         // Clean compact strip: only show actionable 1-click install buttons or
         // missing-requirement warnings for the currently selected method.
@@ -532,7 +523,7 @@ impl Render for FrameGenPanel {
             .w_full()
             .min_w_0()
             .gap_2p5()
-            .children(standalone_selector)
+            .child(standalone_selector)
             .children(status_strip)
             .children(body)
             .children(steam_bar.flatten())

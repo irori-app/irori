@@ -27,7 +27,7 @@ const CONCURRENCY: usize = 4;
 #[serde(default)]
 pub struct Facts {
     /// `YYYY-MM-DD`.
-    pub release_date: Option<String>,
+    pub release_date: Option<Arc<str>>,
     /// Aggregated review score, 0–100.
     pub rating: Option<u8>,
     /// Unix time of the answer.
@@ -61,27 +61,57 @@ impl FactsService {
         }
     }
 
-    /// Whether [`Self::complete`] would modify `game`.
-    pub fn would_complete(&self, key: &str, game: &GameInfo) -> bool {
+    /// Populate missing release date and score into `overlay` without cloning `game`.
+    pub fn apply_enrichment(
+        &self,
+        key: &str,
+        game: &GameInfo,
+        overlay: &mut crate::library::GameEnrichment,
+    ) {
         if game.release_date.is_some() && game.rating.is_some() {
-            return false;
+            return;
         }
         let known = self.known.read();
         let Some(facts) = known.get(key) else {
-            return false;
+            return;
         };
-        (game.release_date.is_none() && facts.release_date.is_some())
-            || (game.rating.is_none() && facts.rating.is_some())
+        if game.release_date.is_none()
+            && overlay.release_date.is_none()
+            && let Some(date) = &facts.release_date
+        {
+            overlay.release_date = Some(Arc::clone(date));
+        }
+        if game.rating.is_none() && overlay.rating.is_none() {
+            overlay.rating = facts.rating;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed(
+        &self,
+        key: impl Into<String>,
+        release_date: Option<&str>,
+        rating: Option<u8>,
+    ) {
+        self.known.write().insert(
+            key.into(),
+            Facts {
+                release_date: release_date.map(Arc::from),
+                rating,
+                fetched: util::unix_now(),
+            },
+        );
     }
 
     /// Fill in a game's missing release date and score from what is known.
+    #[cfg(test)]
     pub fn complete(&self, game: &mut GameInfo) {
         let known = self.known.read();
         let Some(facts) = known.get(&game.id().key()) else {
             return;
         };
         if game.release_date.is_none() {
-            game.release_date = facts.release_date.clone();
+            game.release_date = facts.release_date.as_deref().map(str::to_owned);
         }
         if game.rating.is_none() {
             game.rating = facts.rating;
@@ -181,7 +211,7 @@ pub fn parse(v: &Value) -> Facts {
         .and_then(|g| g.get("first_release_date"))
         .or_else(|| v.get("first_release_date"))
         .and_then(Value::as_str)
-        .map(|s| s.chars().take(10).collect());
+        .map(|s| Arc::<str>::from(s.chars().take(10).collect::<String>()));
     Facts {
         release_date,
         rating: rating(game.and_then(|g| g.get("aggregated_rating"))),

@@ -805,7 +805,7 @@ fn ten_thousand_games_are_indexed_in_one_quick_pass() {
                 &format!("Game {i}"),
             );
             g.is_installed = i % 3 == 0;
-            g.store_tags = vec![format!("tag{}", i % 50)];
+            g.store_tags = vec![format!("tag{}", i % 50).into()];
             g
         })
         .collect();

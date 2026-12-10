@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-# GPUI's Windows/Linux backends, gilrs and gilrs-core are vendored only to patch
+# GPUI's core and platform backends, gilrs and gilrs-core are vendored only to patch
 # them (see their PATCHES.md); `fuzz` is an isolated cargo-fuzz workspace.
-exclude = ["crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
+exclude = ["crates/gpui-pre", "crates/gpui-pre-windows", "crates/gpui-pre-linux", "crates/gpui-pre-wgpu", "crates/gilrs", "crates/gilrs-core", "fuzz"]
 
 [workspace.package]
-version = "1.5.0"
+version = "1.6.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
@@ -84,6 +84,8 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli", "stream", "cookies"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-platform-verifier = "0.7"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 regex = "1"
@@ -137,9 +139,10 @@ sysinfo = { version = "0.39", default-features = false, features = ["system", "d
 mimalloc = { version = "0.1", default-features = false }
 criterion = { version = "0.5", default-features = false }
 
-# GPUI's Windows/Linux backends with Irori's fixes; each crate's PATCHES.md
+# GPUI's core and platform backends with Irori's fixes; each crate's PATCHES.md
 # lists them. Keep their versions equal to gpui-pre's.
 [patch.crates-io]
+gpui-pre = { path = "crates/gpui-pre" }
 gpui-pre-windows = { path = "crates/gpui-pre-windows" }
 gpui-pre-linux = { path = "crates/gpui-pre-linux" }
 gpui-pre-wgpu = { path = "crates/gpui-pre-wgpu" }

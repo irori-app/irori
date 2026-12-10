@@ -17,10 +17,10 @@ export const SPONSORS = {
   buyMeACoffee: 'https://buymeacoffee.com/radooku',
 } as const
 
-/** Measured performance figures highlighted on the home page (see docs/BENCHMARKS.md). Heroic from 0.2.0 comparison baseline. */
+/** Measured performance figures highlighted on the home page (1.6.0 Round 2 Wayland compare.py; Heroic from 0.2.0 comparison baseline). */
 export const MEASURED = {
-  memoryMiB: 150,
-  idleCpu: 0.1,
+  memoryMiB: 117,
+  idleCpu: 0.0,
   languages: 19,
   heroicMiB: 478,
   heroicProcesses: 7,
@@ -78,11 +78,58 @@ export const STORES = [
   { id: 'ubisoft', name: 'Ubisoft Connect', feature: 'stores' },
   { id: 'rockstar', name: 'Rockstar Games Launcher', feature: 'stores' },
   { id: 'xbox', name: 'Microsoft Store', feature: 'stores' },
+  { id: 'psn', name: 'PlayStation Network', feature: 'stores' },
   { id: 'recomp', name: 'PC Recomps', feature: 'recomp' },
 ] as const
 
 /** Systems as Irori badges them in the library. */
-export const SYSTEMS = ['NES', 'SNES', 'N64', 'GB', 'GBC', 'GBA', 'NDS', '3DS', 'GC', 'Wii', 'PS1', 'PS2', 'PSP', 'Genesis', 'PCE', 'DOS', 'Win3x', 'DOOM', 'Arcade']
+export const SYSTEMS = [
+  'NES',
+  'SNES',
+  'N64',
+  'GB',
+  'GBC',
+  'GBA',
+  'NDS',
+  '3DS',
+  'GC',
+  'Wii',
+  'Wii U',
+  'Switch',
+  'Switch 2',
+  'Virtual Boy',
+  'PS1',
+  'PS2',
+  'PS3',
+  'PSP',
+  'PS Vita',
+  'Genesis',
+  'Sega CD',
+  '32X',
+  'Saturn',
+  'Dreamcast',
+  'PCE',
+  'PCE CD',
+  '3DO',
+  'CD-i',
+  'Neo Geo CD',
+  'Atari 2600',
+  'Atari 7800',
+  'Lynx',
+  'Jaguar',
+  'WonderSwan',
+  'NGP',
+  'MSX',
+  'ColecoVision',
+  'DOS',
+  'Win3x',
+  'Win9x',
+  'Apple IIGS',
+  'DREAMM',
+  'IF',
+  'DOOM',
+  'Arcade',
+]
 
 export type Platform = 'linux' | 'macos' | 'windows'
 

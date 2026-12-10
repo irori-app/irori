@@ -1,20 +1,19 @@
-//! Settings -> Logs diagnostic hub (Proposal B): unified sources rail
-//! (Irori current & previous sessions, crash reports, and recent game logs),
-//! positive-logic `Write diagnostic logs` toggle (`disableLogs`), paired
-//! `Show file | Logs folder` actions, and the shared [`LogViewer`].
+//! Settings -> Logs diagnostic hub: clean sources rail (current & previous
+//! Irori sessions, app crashes, and recent games), compact header with Share
+//! and secondary actions menu, narrow-viewport source selector, and the shared
+//! [`LogViewer`].
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -26,7 +25,7 @@ use irori_core::{GameId, Paths, task::spawn_blocking};
 use irori_ui::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
 use irori_ui::i18n::{t, t_args};
 pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
-use irori_ui::{backend, models};
+use irori_ui::models;
 
 /// Maximum recent game log files listed in the sidebar rail.
 const MAX_RECENT_GAME_LOGS: usize = 12;
@@ -44,7 +43,7 @@ struct LogSource {
     id: SharedString,
     kind: SourceKind,
     title: SharedString,
-    subtitle: SharedString,
+    subtitle: Option<SharedString>,
     path: PathBuf,
     upload_name: Option<SharedString>,
     summary: LogSeveritySummary,
@@ -57,7 +56,7 @@ impl LogSource {
             id: "app-current".into(),
             kind: SourceKind::AppCurrent,
             title: t("settings.logs.source.app_current"),
-            subtitle: "irori.log".into(),
+            subtitle: None,
             path,
             upload_name: Some("Irori log".into()),
             summary: LogSeveritySummary::default(),
@@ -89,7 +88,7 @@ impl LogsHubView {
                 initial.upload_name.clone(),
                 LogViewerOptions {
                     compact: false,
-                    show_action_bar: false,
+                    show_header_actions: false,
                     game_id: None,
                 },
                 window,
@@ -97,9 +96,13 @@ impl LogsHubView {
             )
         });
         let settings = models(cx).settings.clone();
+        let statuses = models(cx).statuses.clone();
         let subs = vec![
             cx.observe(&viewer, |_, _, cx| cx.notify()),
             cx.observe(&settings, |_, _, cx| cx.notify()),
+            cx.observe_in(&statuses, window, |this, _, window, cx| {
+                this.refresh_sources(window, cx);
+            }),
         ];
         Self {
             viewer,
@@ -134,7 +137,6 @@ impl LogsHubView {
 
         let app_current_label = t("settings.logs.source.app_current");
         let app_prev_label = t("settings.logs.source.app_previous");
-        let launch_sub = t("settings.logs.source.game_launch");
         let install_sub = t("settings.logs.source.game_install");
 
         let task = irori_ui::run(cx, async move {
@@ -145,7 +147,6 @@ impl LogsHubView {
                     &game_map,
                     app_current_label,
                     app_prev_label,
-                    launch_sub,
                     install_sub,
                 )
             })
@@ -214,33 +215,45 @@ impl LogsHubView {
         .detach();
     }
 
-    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let (disable_logs, show_on_launch) = {
-            let app = &models(cx).settings.read(cx).app;
-            (app.disable_logs, app.show_log_on_launch)
-        };
-        let write_enabled = !disable_logs;
-        let (can_copy, can_upload, is_copied, is_uploading, uploads_count) = {
-            let v = self.viewer.read(cx);
-            (
-                v.can_copy(),
-                v.can_upload(),
-                v.is_copied(),
-                v.is_uploading(),
-                v.uploads().len(),
-            )
-        };
-        let subtitle = self
+    fn render_source_picker(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active_label = self
             .sources
             .get(self.active)
-            .map(|s| format!("{} · {}", s.title, s.subtitle))
-            .unwrap_or_else(|| t("settings.page.logs_description").to_string());
-        let viewer_copy = self.viewer.clone();
-        let viewer_report = self.viewer.clone();
-        let viewer_upload = self.viewer.clone();
-        let viewer_editor = self.viewer.clone();
-        let viewer_reveal = self.viewer.clone();
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| t("settings.logs.source.app_current"));
+        let hub = cx.entity().clone();
+        Button::new("hub-source-picker-btn")
+            .small()
+            .outline()
+            .label(active_label)
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let (sources, active) = {
+                    let h = hub.read(cx);
+                    (h.sources.clone(), h.active)
+                };
+                for (ix, src) in sources.into_iter().enumerate() {
+                    let label = match &src.subtitle {
+                        Some(sub) => format!("{} ({sub})", src.title),
+                        None => src.title.to_string(),
+                    };
+                    let hub = hub.clone();
+                    menu = menu.item(PopupMenuItem::new(label).checked(ix == active).on_click(
+                        move |_, window, cx| {
+                            hub.update(cx, |h, cx| h.select_source(ix, window, cx));
+                        },
+                    ));
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    fn render_header(&self, show_rail: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let actions = self
+            .viewer
+            .update(cx, |v, cx| v.render_header_actions("hub", cx));
+        let picker = (!show_rail && self.sources.len() > 1).then(|| self.render_source_picker(cx));
 
         h_flex()
             .w_full()
@@ -249,184 +262,23 @@ impl LogsHubView {
             .items_center()
             .justify_between()
             .child(
-                v_flex()
+                h_flex()
                     .min_w_0()
-                    .gap_0p5()
+                    .gap_2()
+                    .items_center()
                     .child(
                         div()
                             .text_xl()
                             .font_semibold()
                             .child(t("settings.page.logs")),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .truncate()
-                            .child(subtitle),
-                    ),
+                    .children(picker),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .px_2p5()
-                            .h(rems(1.85))
-                            .gap_2()
-                            .items_center()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(if write_enabled {
-                                theme.border
-                            } else {
-                                theme.warning.opacity(0.45)
-                            })
-                            .bg(if write_enabled {
-                                theme.muted
-                            } else {
-                                theme.warning.opacity(0.1)
-                            })
-                            .child(
-                                Switch::new("logs-write-diagnostic")
-                                    .small()
-                                    .checked(write_enabled)
-                                    .label(t("settings.logs.write_diagnostic"))
-                                    .tooltip(t("settings.logs.write_diagnostic_tip"))
-                                    .on_change(|enabled, _, cx| {
-                                        let disable = !*enabled;
-                                        backend(cx)
-                                            .settings
-                                            .update_app(|s| s.disable_logs = disable);
-                                    }),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .id("logs-show-on-launch")
-                            .debug_selector(|| "logs-show-on-launch".into())
-                            .px_2p5()
-                            .h(rems(1.85))
-                            .gap_2()
-                            .items_center()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(theme.muted)
-                            .child(
-                                Switch::new("logs-show-on-launch-switch")
-                                    .small()
-                                    .checked(show_on_launch)
-                                    .label(t("settings.field.show_log_on_launch.label"))
-                                    .tooltip(t("settings.field.show_log_on_launch.tip"))
-                                    .on_change(|on, _, cx| {
-                                        let on = *on;
-                                        backend(cx)
-                                            .settings
-                                            .update_app(|s| s.show_log_on_launch = on);
-                                    }),
-                            ),
-                    )
-                    .child(
-                        Button::new("hub-copy")
-                            .small()
-                            .outline()
-                            .icon(if is_copied {
-                                IconName::Check
-                            } else {
-                                IconName::Copy
-                            })
-                            .label(if is_copied {
-                                t("settings.common.copied")
-                            } else {
-                                t("settings.common.copy")
-                            })
-                            .disabled(!can_copy)
-                            .on_click(move |_, window, cx| {
-                                viewer_copy.update(cx, |v, cx| v.copy(window, cx));
-                            }),
-                    )
-                    .child(
-                        Button::new("hub-copy-report")
-                            .small()
-                            .outline()
-                            .icon(IconName::FileText)
-                            .label(t("settings.logs.copy_report"))
-                            .tooltip(t("settings.logs.copy_report_tip"))
-                            .disabled(!can_copy)
-                            .on_click(move |_, window, cx| {
-                                viewer_report.update(cx, |v, cx| v.copy_bug_report(window, cx));
-                            }),
-                    )
-                    .child(
-                        Button::new("hub-upload")
-                            .small()
-                            .outline()
-                            .icon(IconName::Upload)
-                            .label(t("settings.logs.upload.action"))
-                            .loading(is_uploading)
-                            .disabled(!can_upload)
-                            .on_click(move |_, window, cx| {
-                                viewer_upload.update(cx, |v, cx| v.confirm_upload(window, cx));
-                            }),
-                    )
-                    .when(uploads_count > 0, |row| {
-                        let pop = self
-                            .viewer
-                            .update(cx, |v, cx| v.render_uploads_popover("hub-uploads-pop", cx));
-                        row.child(pop)
-                    })
-                    .child(
-                        Button::new("hub-editor")
-                            .small()
-                            .ghost()
-                            .icon(IconName::ExternalLink)
-                            .tooltip(t("settings.logs.open_in_editor"))
-                            .on_click(move |_, window, cx| {
-                                viewer_editor.update(cx, |v, cx| v.open_in_editor(window, cx));
-                            }),
-                    )
-                    .child(
-                        ButtonGroup::new("hub-folder-group")
-                            .outline()
-                            .small()
-                            .child(
-                                Button::new("log-reveal")
-                                    .icon(IconName::FileSearch)
-                                    .label(t("settings.logs.show_file"))
-                                    .tooltip(t("settings.logs.show_file"))
-                                    .on_click(move |_, _, cx| {
-                                        viewer_reveal.update(cx, |v, cx| v.reveal_file(cx));
-                                    }),
-                            )
-                            .child(
-                                Button::new("log-open-folder")
-                                    .icon(IconName::FolderOpen)
-                                    .label(t("settings.logs.logs_folder"))
-                                    .tooltip(t("settings.logs.logs_folder_tip"))
-                                    .on_click(|_, window, cx| {
-                                        LogViewer::open_logs_folder(window, cx);
-                                    }),
-                            ),
-                    ),
-            )
+            .child(actions)
     }
 
     fn render_sources_rail(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (
-            border,
-            muted_bg,
-            muted_fg,
-            active_bg,
-            hover_bg,
-            danger,
-            warning,
-            success,
-            radius,
-            radius_lg,
-        ) = {
+        let (border, muted_bg, muted_fg, active_bg, hover_bg, danger, warning, radius, radius_lg) = {
             let theme = cx.theme();
             (
                 theme.border,
@@ -436,7 +288,6 @@ impl LogsHubView {
                 theme.list_hover,
                 theme.danger,
                 theme.warning,
-                theme.success,
                 theme.radius,
                 theme.radius_lg,
             )
@@ -486,25 +337,7 @@ impl LogsHubView {
                 )
                 .children(items.into_iter().map(|(ix, src)| {
                     let is_active = ix == self.active;
-                    let (badge_text, badge_color) = if src.summary.errors > 0 {
-                        (
-                            t_args(
-                                "settings.logs.badge_err",
-                                &[("count", &src.summary.errors.to_string())],
-                            ),
-                            danger,
-                        )
-                    } else if src.summary.warnings > 0 {
-                        (
-                            t_args(
-                                "settings.logs.badge_warn",
-                                &[("count", &src.summary.warnings.to_string())],
-                            ),
-                            warning,
-                        )
-                    } else {
-                        (SharedString::from(src.summary.lines.to_string()), success)
-                    };
+                    let badge = severity_badge(&src.summary, danger, warning);
                     h_flex()
                         .id(ElementId::Name(format!("log-src-{}", src.id).into()))
                         .w_full()
@@ -530,15 +363,13 @@ impl LogsHubView {
                                         .truncate()
                                         .child(src.title.clone()),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .truncate()
-                                        .child(src.subtitle.clone()),
-                                ),
+                                .when_some(src.subtitle.clone(), |col, sub| {
+                                    col.child(
+                                        div().text_xs().text_color(muted_fg).truncate().child(sub),
+                                    )
+                                }),
                         )
-                        .when(src.summary.lines > 0, |r| {
+                        .when_some(badge, |r, (badge_text, badge_color)| {
                             r.child(
                                 div()
                                     .flex_shrink_0()
@@ -639,6 +470,32 @@ impl LogsHubView {
     }
 }
 
+fn severity_badge(
+    summary: &LogSeveritySummary,
+    danger: gpui_kit::Hsla,
+    warning: gpui_kit::Hsla,
+) -> Option<(SharedString, gpui_kit::Hsla)> {
+    if summary.errors > 0 {
+        Some((
+            t_args(
+                "settings.logs.badge_err",
+                &[("count", &summary.errors.to_string())],
+            ),
+            danger,
+        ))
+    } else if summary.warnings > 0 {
+        Some((
+            t_args(
+                "settings.logs.badge_warn",
+                &[("count", &summary.warnings.to_string())],
+            ),
+            warning,
+        ))
+    } else {
+        None
+    }
+}
+
 impl Render for LogsHubView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let show_rail = window.viewport_size().width >= window.rem_size() * 58.;
@@ -648,7 +505,7 @@ impl Render for LogsHubView {
             .min_h_0()
             .min_w_0()
             .gap_3()
-            .child(self.render_header(cx))
+            .child(self.render_header(show_rail, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -685,14 +542,13 @@ fn scan_sources(
     game_map: &HashMap<PathBuf, (GameId, SharedString, bool)>,
     app_current_label: SharedString,
     app_prev_label: SharedString,
-    launch_sub: SharedString,
     install_sub: SharedString,
 ) -> Vec<LogSource> {
     let mut out = vec![LogSource {
         id: "app-current".into(),
         kind: SourceKind::AppCurrent,
         title: app_current_label,
-        subtitle: "irori.log".into(),
+        subtitle: None,
         path: app_log.to_path_buf(),
         upload_name: Some("Irori log".into()),
         summary: summarize_log_file(app_log),
@@ -704,7 +560,7 @@ fn scan_sources(
             id: "app-previous".into(),
             kind: SourceKind::AppPrevious,
             title: app_prev_label,
-            subtitle: "irori.log.old".into(),
+            subtitle: None,
             summary: summarize_log_file(&old_log),
             path: old_log,
             upload_name: Some("Irori previous log".into()),
@@ -728,7 +584,7 @@ fn scan_sources(
             id: format!("crash-{ix}").into(),
             kind: SourceKind::Crash,
             title: SharedString::from(title.to_string()),
-            subtitle: SharedString::from(when),
+            subtitle: Some(SharedString::from(when)),
             summary: summarize_log_file(&report.path),
             path: report.path,
             upload_name: Some("Irori crash report".into()),
@@ -772,11 +628,7 @@ fn scan_sources(
                 id: format!("game-{ix}").into(),
                 kind: SourceKind::Game(id),
                 title,
-                subtitle: if is_install {
-                    install_sub.clone()
-                } else {
-                    launch_sub.clone()
-                },
+                subtitle: is_install.then(|| install_sub.clone()),
                 summary: summarize_log_file(&path),
                 path,
                 upload_name: Some(upload_name),
@@ -823,16 +675,18 @@ mod tests {
             &map,
             "Current".into(),
             "Previous".into(),
-            "Launch".into(),
             "Install".into(),
         );
         assert_eq!(sources.len(), 3);
         assert_eq!(sources[0].kind, SourceKind::AppCurrent);
+        assert!(sources[0].subtitle.is_none());
         assert_eq!(sources[0].summary.lines, 1);
+        assert_eq!(sources[0].summary.errors, 0);
         assert_eq!(sources[1].kind, SourceKind::AppPrevious);
         assert_eq!(sources[1].summary.warnings, 1);
         assert_eq!(sources[2].kind, SourceKind::Game(Some(gid)));
         assert_eq!(sources[2].title.as_ref(), "Hades II");
+        assert!(sources[2].subtitle.is_none());
         assert_eq!(sources[2].summary.errors, 1);
     }
 }

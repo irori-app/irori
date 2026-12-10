@@ -4272,7 +4272,7 @@ fn collection_dialog_unified_games_pane_shows_tag_matches_exclude_restore_and_ma
                 title: title.into(),
                 is_installed: true,
                 installable: true,
-                store_tags: tags.iter().map(|s| (*s).to_owned()).collect(),
+                store_tags: tags.iter().map(|s| Arc::from(*s)).collect(),
                 ..Default::default()
             }
             .finalize(),

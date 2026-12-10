@@ -6,8 +6,9 @@ tag: Controller
 summary: Interactive 4-context controller diagram, Guide chords, Steam-exportable in-game remaps, live 60 Hz tester and 2D desktop nav.
 icon: gamepad
 screen: controller
+flow: controller
 order: 12
-updated: 2026-12-03
+updated: 2026-12-08
 related: [bigpicture, playing, emulators]
 highlights:
   - title: Interactive 4-context diagram
@@ -43,7 +44,7 @@ Switch to the **Test** tab to inspect your controller’s hardware live at 60 Hz
 - Tune Linux kernel (`evdev`) deadzones or run **Auto-fix drift** when a stick no longer centers cleanly.
 - Fire vibration test patterns with adjustable motor intensity.
 
-Live hardware telemetry runs only while the **Test** tab is open, adding zero polling or CPU overhead when you are on other screens or playing a game.
+Live hardware telemetry runs only while the **Test** tab is open, and Irori’s patched controller backend sleeps its force-feedback and input workers when idle across Linux, macOS and Windows so controller support adds near-zero background CPU overhead.
 
 ## Guided 17-button calibration
 

@@ -1,5 +1,6 @@
 ---
 import type { CollectionEntry } from 'astro:content'
+import FlowLoop from '../components/FlowLoop.astro'
 import HearthFrame from '../components/HearthFrame.astro'
 import Screen from '../components/Screen.astro'
 import Article from '../layouts/Article.astro'
@@ -15,7 +16,8 @@ interface Props {
 const { locale, entry } = Astro.props
 const t = dictionary(locale)
 const data = entry.data
-const screen = data.screen && data.screen in SCREENS ? (data.screen as ScreenId) : null
+const flow = data.flow ?? null
+const screen = !flow && data.screen && data.screen in SCREENS ? (data.screen as ScreenId) : null
 const related = await relatedOf('features', data.related, locale)
 const Icon = icon(data.icon)
 const crumbs = [
@@ -27,6 +29,13 @@ const crumbs = [
 <Article locale={locale} section="features" entry={entry} related={related} crumbs={crumbs}>
   <p slot="tag" class="tag inline-flex items-center gap-2"><Icon class="size-4" aria-hidden="true" /> {data.tag}</p>
   <Fragment slot="hero">
+    {
+      flow && (
+        <HearthFrame class="rise mt-12" style="--rise-delay:200ms">
+          <FlowLoop id={flow} label={`${data.title}: ${data.summary}`} />
+        </HearthFrame>
+      )
+    }
     {
       screen && (
         <HearthFrame class="rise mt-12" style="--rise-delay:200ms">

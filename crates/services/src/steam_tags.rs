@@ -15,6 +15,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -41,7 +42,7 @@ struct AppTags {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Names {
-    names: HashMap<u32, String>,
+    names: HashMap<u32, Arc<str>>,
     fetched: u64,
 }
 
@@ -71,42 +72,45 @@ impl SteamTagsService {
         }
     }
 
-    /// Whether [`Self::complete`] would modify `game.store_tags`.
-    pub fn would_complete(
+    /// Resolve interned tags for `app` in `language` (falling back to English)
+    /// without mutating or cloning `GameInfo`. Returns `None` when no tags are
+    /// known or they already match `game.store_tags`.
+    pub fn resolve(
         &self,
         game: &GameInfo,
         language: &str,
         app: Option<u32>,
         limit: u32,
-    ) -> bool {
-        let Some(id) = app else {
-            return false;
-        };
+    ) -> Option<Arc<[Arc<str>]>> {
+        let id = app?;
         let cache = self.cache.read();
-        let Some(app) = cache.apps.get(&id) else {
-            return false;
-        };
+        let app = cache.apps.get(&id)?;
         let local = cache.names.get(language).map(|n| &n.names);
         let english = cache.names.get("english").map(|n| &n.names);
-        let mut iter = kept(&app.ids, &app.votes, limit)
-            .into_iter()
+        let tags: Vec<Arc<str>> = kept(&app.ids, &app.votes, limit)
+            .iter()
             .filter_map(|tag| {
                 local
-                    .and_then(|n| n.get(&tag))
-                    .or_else(|| english.and_then(|n| n.get(&tag)))
-                    .map(String::as_str)
-            });
-        for existing in &game.store_tags {
-            if iter.next() != Some(existing.as_str()) {
-                return true;
-            }
+                    .and_then(|n| n.get(tag))
+                    .or_else(|| english.and_then(|n| n.get(tag)))
+                    .cloned()
+            })
+            .collect();
+        if tags.len() == game.store_tags.len()
+            && tags
+                .iter()
+                .zip(&game.store_tags)
+                .all(|(a, b)| a.as_ref() == b.as_ref())
+        {
+            return None;
         }
-        iter.next().is_some()
+        Some(Arc::from(tags))
     }
 
     /// Fill in the tags of a game whose Steam app is `app`, named in
     /// `language`, from what is known: at most `limit` (see [`kept`]). Tags
     /// without a name in that language fall back to English.
+    #[cfg(test)]
     pub fn complete(&self, game: &mut GameInfo, language: &str, app: Option<u32>, limit: u32) {
         let Some(id) = app else {
             return;
@@ -204,7 +208,10 @@ impl SteamTagsService {
                     self.cache.write().names.insert(
                         language.clone(),
                         Names {
-                            names,
+                            names: names
+                                .into_iter()
+                                .map(|(id, name)| (id, Arc::<str>::from(name)))
+                                .collect(),
                             fetched: now,
                         },
                     );
@@ -239,7 +246,7 @@ impl SteamTagsService {
     }
 
     #[cfg(test)]
-    fn seed(&self, app: u32, ids: &[u32], language: &str, names: &[(u32, &str)]) {
+    pub(crate) fn seed(&self, app: u32, ids: &[u32], language: &str, names: &[(u32, &str)]) {
         let mut cache = self.cache.write();
         cache.apps.insert(
             app,
@@ -252,7 +259,7 @@ impl SteamTagsService {
         cache.names.insert(
             language.into(),
             Names {
-                names: names.iter().map(|(k, v)| (*k, (*v).to_owned())).collect(),
+                names: names.iter().map(|(k, v)| (*k, Arc::from(*v))).collect(),
                 fetched: util::unix_now(),
             },
         );
@@ -315,13 +322,14 @@ mod tests {
         tags.cache.write().names.insert(
             "german".into(),
             Names {
-                names: [(1, "Rätsel".to_owned())].into(),
+                names: [(1, Arc::from("Rätsel"))].into(),
                 fetched: util::unix_now(),
             },
         );
         let mut game = steam("620");
         tags.complete(&mut game, "german", Some(620), 20);
-        assert_eq!(game.store_tags, ["Co-op", "Rätsel", "Funny"]);
+        let names: Vec<&str> = game.store_tags.iter().map(Arc::as_ref).collect();
+        assert_eq!(names, ["Co-op", "Rätsel", "Funny"]);
 
         // A game of another store gets the tags of the app it is linked to.
         let mut other = GameInfo {
@@ -332,7 +340,11 @@ mod tests {
         tags.complete(&mut other, "english", None, 20);
         assert!(other.store_tags.is_empty(), "not linked");
         tags.complete(&mut other, "english", Some(620), 20);
-        assert_eq!(other.store_tags, ["Co-op", "Puzzle", "Funny"]);
+        let other_names: Vec<&str> = other.store_tags.iter().map(Arc::as_ref).collect();
+        assert_eq!(other_names, ["Co-op", "Puzzle", "Funny"]);
+        // Interned tag strings share the same underlying Arc<str> allocation.
+        assert!(Arc::ptr_eq(&game.store_tags[0], &other.store_tags[0]));
+        assert!(Arc::ptr_eq(&game.store_tags[2], &other.store_tags[2]));
     }
 
     #[test]

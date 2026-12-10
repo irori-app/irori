@@ -220,7 +220,12 @@ pub(crate) fn available_terms(library: &irori_services::LibrarySnapshot) -> Vec<
         std::collections::HashMap::new();
     for game in &library.games {
         let mut seen_in_game = HashSet::new();
-        for raw in game.store_tags.iter().chain(game.genres.iter()) {
+        for raw in library
+            .store_tags(game)
+            .iter()
+            .map(std::sync::Arc::as_ref)
+            .chain(game.genres.iter().map(String::as_str))
+        {
             let trimmed = raw.trim();
             let key = tag_key(trimmed);
             if key.is_empty() || !seen_in_game.insert(key.clone()) {

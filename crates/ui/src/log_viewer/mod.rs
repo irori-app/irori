@@ -1,12 +1,10 @@
-//! Unified virtualized log viewer shared by Settings -> Logs, Game Settings ->
-//! Log, and the game log sheet (`open_log_sheet`).
+//! Unified virtualized log and diagnostics viewer shared by Settings -> Logs,
+//! Game Settings -> Diagnostics, and the game Diagnostics sheet.
 //!
-//! Features event-driven `notify` file tailing, structured parsing (timestamp,
-//! level, module, message), consecutive duplicate collapsing, search match
-//! highlighting with include/exclude toggle, module filtering, direct error
-//! navigation, docked context inspector (±2 lines), default home-path
-//! redaction (`~`) for copying and `dpaste.com` uploads, and 1-click launch
-//! troubleshooting banners for game logs.
+//! Features event-driven `notify` file tailing with automatic bottom-pinning,
+//! friendly source names, harmless-entry classification, inline row expansion
+//! (±2 lines of context), automatic home-path redaction (`~`), and a single
+//! 1-click Diagnostics card for games.
 
 mod actions;
 mod diagnostic;
@@ -21,17 +19,19 @@ use std::time::Duration;
 
 use gpui_kit::component::VirtualListScrollHandle;
 use gpui_kit::{
-    AppContext as _, Context, Entity, Pixels, Render, ScrollStrategy, SharedString, Size,
-    Subscription, Task, UniformListScrollHandle, Window, px,
+    AppContext as _, Context, Entity, Pixels, Render, SharedString, Size, Subscription, Task,
+    Window, px,
 };
-use irori_core::GameId;
 use irori_core::crash::{current_home_dir, redact_home_paths};
+use irori_core::{GameId, HostPlatform, WineInstallation};
+use irori_extras::known_fixes::{self, KnownFix};
 use irori_extras::logs::UploadedLog;
-use irori_services::troubleshoot::{Diagnosis, Fix};
+use irori_services::troubleshoot::{Diagnosis, RedistMatch};
 
+use crate::fix::{self, Undo};
 use crate::game_log::{
-    self, DisplayRow, LaunchSummary, LevelFilter, LineLevel, LogStamp, LogViewMode, ParsedLine,
-    ParsedTail, RowFilter, build_rows_with_mode, extract_launch_summary, module_counts,
+    self, DisplayRow, LaunchSummary, LogStamp, ParsedLine, ParsedTail, Verdict, build_rows,
+    extract_launch_summary, verdict,
 };
 use crate::i18n::{language, t};
 use crate::{backend, models};
@@ -42,34 +42,18 @@ pub const MAX_LINES: usize = 5000;
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(90);
 /// Retry interval only while the log's parent directory does not yet exist.
 const MISSING_DIR_RETRY: Duration = Duration::from_secs(2);
-
-/// How timestamps are displayed in log rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeMode {
-    Compact,
-    Full,
-    Hidden,
-}
-
-impl TimeMode {
-    pub fn next(self) -> Self {
-        match self {
-            TimeMode::Compact => TimeMode::Full,
-            TimeMode::Full => TimeMode::Hidden,
-            TimeMode::Hidden => TimeMode::Compact,
-        }
-    }
-}
+/// Distance from the bottom (px) still considered pinned for auto-follow.
+const PIN_THRESHOLD_PX: f32 = 24.0;
 
 /// Configuration for [`LogViewer`].
 #[derive(Debug, Clone)]
 pub struct LogViewerOptions {
-    /// Hide line numbers and keep action buttons compact (for the 48rem sheet).
+    /// Compact horizontal layout (for sheets).
     pub compact: bool,
-    /// Render the Copy / Upload / Editor / Folder bar inside `LogViewer` itself.
-    /// `LogsHubView` sets this to `false` and places those actions in its page header.
-    pub show_action_bar: bool,
-    /// Associated game when viewing a game's launch or install log.
+    /// Render `Share` + `⋯` actions inside `LogViewer`'s toolbar.
+    /// `LogsHubView` sets this to `false` and places them in its page header.
+    pub show_header_actions: bool,
+    /// Associated game when viewing a game's diagnostics / launch log.
     pub game_id: Option<GameId>,
 }
 
@@ -77,7 +61,7 @@ impl Default for LogViewerOptions {
     fn default() -> Self {
         Self {
             compact: false,
-            show_action_bar: true,
+            show_header_actions: true,
             game_id: None,
         }
     }
@@ -91,7 +75,7 @@ enum LoadState {
     Loaded,
 }
 
-/// Unified GPUI log viewer entity.
+/// Unified GPUI log & diagnostics viewer entity.
 pub struct LogViewer {
     path: PathBuf,
     /// Upload identifier kept in dpaste history (not translated).
@@ -103,41 +87,30 @@ pub struct LogViewer {
     file_size: u64,
     truncated: bool,
     lines: Arc<Vec<ParsedLine>>,
-    warn_count: usize,
-    err_count: usize,
-    modules: Vec<(SharedString, usize)>,
     rows: Arc<Vec<DisplayRow>>,
-    error_rows: Vec<usize>,
-    query: Entity<gpui_kit::component::input::InputState>,
-    exclude: bool,
-    level: LevelFilter,
-    selected_modules: HashSet<SharedString>,
-    follow: bool,
-    wrap: bool,
-    time_mode: TimeMode,
-    collapse_dups: bool,
-    redact_home: bool,
-    view_mode: LogViewMode,
     launch_summary: LaunchSummary,
-    hidden_noise_count: usize,
-    show_launch_header: bool,
-    selected_row: Option<usize>,
-    match_cursor: usize,
-    error_cursor: Option<usize>,
-    copied: bool,
+    verdict: Verdict,
+    query: Entity<gpui_kit::component::input::InputState>,
+    only_problems: bool,
+    expanded_row: Option<usize>,
+    highlighted_row: Option<usize>,
+    pinned_to_bottom: bool,
+    new_lines: usize,
+    copied_report: bool,
     uploading: bool,
     uploads: Vec<UploadedLog>,
     deleting_uploads: HashSet<String>,
     diagnosis: Option<Diagnosis>,
-    applying_fix: Option<Fix>,
-    fix_succeeded: bool,
-    fix_task: Option<Task<()>>,
-    diagnostic_dismissed: bool,
     diagnostic_stamp: Option<LogStamp>,
-    scroll_uniform: UniformListScrollHandle,
-    scroll_wrapped: VirtualListScrollHandle,
+    known_fix: Option<KnownFix>,
+    alt_wine: Option<WineInstallation>,
+    pending_bundled: Vec<PathBuf>,
+    applying_fix: bool,
+    fix_task: Option<Task<()>>,
+    last_undo: Option<Undo>,
+    scroll: VirtualListScrollHandle,
     wrapped_sizes: Rc<Vec<Size<Pixels>>>,
-    wrapped_sized_for: (usize, Pixels, bool),
+    wrapped_sized_for: (usize, Pixels, Option<usize>, bool),
     watch_task: Option<Task<()>>,
     language: String,
     _subscriptions: Vec<Subscription>,
@@ -160,8 +133,7 @@ impl LogViewer {
             &query,
             |this: &mut Self, _, event: &gpui_kit::component::input::InputEvent, cx| {
                 if matches!(event, gpui_kit::component::input::InputEvent::Change) {
-                    this.match_cursor = 0;
-                    this.selected_row = None;
+                    this.expanded_row = None;
                     this.refilter(cx);
                 }
             },
@@ -170,11 +142,10 @@ impl LogViewer {
         let s_sub = cx.observe(&settings, |_, _, cx| cx.notify());
         let statuses = models(cx).statuses.clone();
         let st_sub = cx.observe(&statuses, |this: &mut Self, _, cx| {
-            if this.applying_fix.is_some() {
+            if this.applying_fix {
                 cx.notify();
             }
         });
-        let initial_mode = LogViewMode::Easy;
         Self {
             path,
             upload_name,
@@ -185,41 +156,30 @@ impl LogViewer {
             file_size: 0,
             truncated: false,
             lines: Arc::default(),
-            warn_count: 0,
-            err_count: 0,
-            modules: Vec::new(),
             rows: Arc::default(),
-            error_rows: Vec::new(),
-            query,
-            exclude: false,
-            level: LevelFilter::All,
-            selected_modules: HashSet::new(),
-            follow: true,
-            wrap: false,
-            time_mode: TimeMode::Compact,
-            collapse_dups: true,
-            redact_home: true,
-            view_mode: initial_mode,
             launch_summary: LaunchSummary::default(),
-            hidden_noise_count: 0,
-            show_launch_header: false,
-            selected_row: None,
-            match_cursor: 0,
-            error_cursor: None,
-            copied: false,
+            verdict: Verdict::default(),
+            query,
+            only_problems: false,
+            expanded_row: None,
+            highlighted_row: None,
+            pinned_to_bottom: true,
+            new_lines: 0,
+            copied_report: false,
             uploading: false,
             uploads: Vec::new(),
             deleting_uploads: HashSet::new(),
             diagnosis: None,
-            applying_fix: None,
-            fix_succeeded: false,
-            fix_task: None,
-            diagnostic_dismissed: false,
             diagnostic_stamp: None,
-            scroll_uniform: UniformListScrollHandle::new(),
-            scroll_wrapped: VirtualListScrollHandle::new(),
+            known_fix: None,
+            alt_wine: None,
+            pending_bundled: Vec::new(),
+            applying_fix: false,
+            fix_task: None,
+            last_undo: None,
+            scroll: VirtualListScrollHandle::new(),
             wrapped_sizes: Rc::new(Vec::new()),
-            wrapped_sized_for: (usize::MAX, px(0.), false),
+            wrapped_sized_for: (usize::MAX, px(0.), None, false),
             watch_task: None,
             language: language(),
             _subscriptions: vec![q_sub, s_sub, st_sub],
@@ -242,7 +202,7 @@ impl LogViewer {
     }
 
     pub fn is_copied(&self) -> bool {
-        self.copied
+        self.copied_report
     }
 
     pub fn is_uploading(&self) -> bool {
@@ -255,17 +215,6 @@ impl LogViewer {
 
     pub fn is_deleting_upload(&self, url: &str) -> bool {
         self.deleting_uploads.contains(url)
-    }
-
-    pub fn redact_home(&self) -> bool {
-        self.redact_home
-    }
-
-    pub fn set_redact_home(&mut self, redact: bool, cx: &mut Context<Self>) {
-        if self.redact_home != redact {
-            self.redact_home = redact;
-            cx.notify();
-        }
     }
 
     /// Switch the viewer to another log file (for example from the Logs Hub sidebar).
@@ -285,29 +234,28 @@ impl LogViewer {
         self.path = path;
         self.upload_name = upload_name;
         self.options.game_id = game_id;
-        self.view_mode = LogViewMode::Easy;
         self.launch_summary = LaunchSummary::default();
-        self.hidden_noise_count = 0;
-        self.show_launch_header = false;
+        self.verdict = Verdict::default();
         self.stamp = None;
         self.file_size = 0;
         self.truncated = false;
         self.lines = Arc::default();
         self.rows = Arc::default();
-        self.warn_count = 0;
-        self.err_count = 0;
-        self.modules.clear();
-        self.error_rows.clear();
-        self.selected_modules.clear();
-        self.selected_row = None;
-        self.error_cursor = None;
-        self.match_cursor = 0;
+        self.only_problems = false;
+        self.expanded_row = None;
+        self.highlighted_row = None;
+        self.pinned_to_bottom = true;
+        self.new_lines = 0;
+        self.copied_report = false;
         self.diagnosis = None;
-        self.applying_fix = None;
-        self.fix_succeeded = false;
-        self.fix_task = None;
-        self.diagnostic_dismissed = false;
         self.diagnostic_stamp = None;
+        self.known_fix = None;
+        self.alt_wine = None;
+        self.pending_bundled.clear();
+        self.applying_fix = false;
+        self.fix_task = None;
+        self.last_undo = None;
+        self.wrapped_sized_for = (usize::MAX, px(0.), None, false);
         self.state = LoadState::Idle;
         if was_active {
             self.start(window, cx);
@@ -321,41 +269,36 @@ impl LogViewer {
             self.state = LoadState::Loading;
         }
         self.load_uploads(window, cx);
+        self.load_game_context(window, cx);
         self.watch_task = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(path) = this.update(cx, |this, _| this.path.clone()) else {
                 return;
             };
-            // Initial read.
             let initial = Self::read_once(&path, None, cx).await;
-            let Ok(follow) = this.update_in(cx, |this, window, cx| {
-                this.apply_read(initial, window, cx);
-                this.follow
-            }) else {
-                return;
-            };
-            if !follow {
+            if this
+                .update_in(cx, |this, window, cx| this.apply_read(initial, window, cx))
+                .is_err()
+            {
                 return;
             }
-            // Event-driven filesystem watch loop (zero idle CPU).
             let mut watcher_pair = game_log::watch_log_file(&path);
             loop {
                 if let Some((_, ref mut rx)) = watcher_pair {
                     if rx.recv().await.is_none() {
                         break;
                     }
-                    // Coalesce burst writes before re-reading.
                     cx.background_executor().timer(WATCH_DEBOUNCE).await;
                     while rx.try_recv().is_ok() {}
                 } else {
                     cx.background_executor().timer(MISSING_DIR_RETRY).await;
                     watcher_pair = game_log::watch_log_file(&path);
                 }
-                let Ok((cur_path, stamp, follow)) =
-                    this.update(cx, |this, _| (this.path.clone(), this.stamp, this.follow))
+                let Ok((cur_path, stamp)) =
+                    this.update(cx, |this, _| (this.path.clone(), this.stamp))
                 else {
                     break;
                 };
-                if !follow || cur_path != path {
+                if cur_path != path {
                     break;
                 }
                 let result = Self::read_once(&path, stamp, cx).await;
@@ -367,6 +310,58 @@ impl LogViewer {
                 }
             }
         }));
+    }
+
+    fn load_game_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game_id) = self.options.game_id.clone() else {
+            return;
+        };
+        let b = backend(cx);
+        let app = b.settings.app();
+        let current_bin = b.settings.game(&game_id).wine_version.bin;
+        let platform = b.game(&game_id).and_then(|g| g.installed_platform());
+        let needs_wine = fix::manages_wine(game_id.runner, platform, HostPlatform::current());
+        let (runner, app_name) = (game_id.runner, game_id.app_name.clone());
+        let id_diag = game_id.clone();
+
+        let task = crate::run(cx, async move {
+            let known = known_fixes::lookup(runner, &app_name).await;
+            let bundled: Vec<PathBuf> = b
+                .bundled_redists(&id_diag)
+                .await
+                .into_iter()
+                .filter(|r| !r.already_installed && r.match_kind == RedistMatch::RequiredByImports)
+                .map(|r| r.rel_path)
+                .collect();
+            let alt = if needs_wine {
+                let found: Vec<WineInstallation> =
+                    irori_runtime::wine_installations_with_sources(&app)
+                        .await
+                        .into_iter()
+                        .map(|(w, _)| w)
+                        .collect();
+                fix::best_alternative_wine(&found, &current_bin)
+            } else {
+                None
+            };
+            Ok((known, bundled, alt))
+        });
+
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok((known, bundled, alt)) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.options.game_id.as_ref() != Some(&game_id) {
+                    return;
+                }
+                this.known_fix = known;
+                this.pending_bundled = bundled;
+                this.alt_wine = alt;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     async fn read_once(
@@ -389,9 +384,15 @@ impl LogViewer {
         }
     }
 
-    /// Stop watching the file (when the view is hidden or paused).
+    /// Stop watching the file (when the view is hidden).
     pub fn stop(&mut self) {
         self.watch_task = None;
+    }
+
+    fn is_at_bottom(&self) -> bool {
+        let max_y = f32::from(self.scroll.max_offset().y);
+        let off_y = f32::from(self.scroll.offset().y);
+        max_y <= 0.0 || (max_y + off_y) <= PIN_THRESHOLD_PX
     }
 
     fn apply_read(
@@ -400,6 +401,11 @@ impl LogViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let prev_len = self.rows.len();
+        let was_loaded = matches!(self.state, LoadState::Loaded);
+        if was_loaded {
+            self.pinned_to_bottom = self.is_at_bottom();
+        }
         match result {
             Ok(None) => return,
             Ok(Some((stamp, None))) => {
@@ -407,33 +413,18 @@ impl LogViewer {
                 self.file_size = 0;
                 self.truncated = false;
                 self.lines = Arc::default();
-                self.warn_count = 0;
-                self.err_count = 0;
-                self.modules.clear();
+                self.verdict = Verdict::default();
                 self.state = LoadState::Missing;
             }
             Ok(Some((stamp, Some(tail)))) => {
                 self.stamp = Some(stamp);
                 self.file_size = tail.file_size;
                 self.truncated = tail.truncated;
-                let mut warns = 0;
-                let mut errs = 0;
-                for l in &tail.lines {
-                    match l.level {
-                        LineLevel::Warning => warns += 1,
-                        LineLevel::Error => errs += 1,
-                        LineLevel::Info => {}
-                    }
-                }
-                self.warn_count = warns;
-                self.err_count = errs;
-                self.modules = module_counts(&tail.lines);
                 self.launch_summary = extract_launch_summary(&tail.lines);
+                self.verdict = verdict(&tail.lines, self.launch_summary.output_start);
                 self.lines = Arc::new(tail.lines);
                 self.state = LoadState::Loaded;
-                if self.options.game_id.is_some()
-                    && (self.err_count > 0 || self.diagnosis.is_none())
-                {
+                if self.options.game_id.is_some() {
                     self.maybe_diagnose_game(window, cx);
                 }
             }
@@ -442,13 +433,16 @@ impl LogViewer {
             }
         }
         self.refilter(cx);
-        if self.follow && !self.rows.is_empty() {
+        if self.pinned_to_bottom {
+            self.new_lines = 0;
             self.scroll_to_bottom();
+        } else if was_loaded && self.rows.len() > prev_len {
+            self.new_lines = self.new_lines.saturating_add(self.rows.len() - prev_len);
         }
     }
 
     fn maybe_diagnose_game(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.diagnostic_dismissed || self.diagnostic_stamp == self.stamp {
+        if self.diagnostic_stamp == self.stamp {
             return;
         }
         let Some(game_id) = self.options.game_id.clone() else {
@@ -465,84 +459,58 @@ impl LogViewer {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                this.diagnosis = (!diag.findings.is_empty()).then_some(diag);
+                if diag.exit_code == Some(0) {
+                    this.last_undo = None;
+                }
+                let ev_line = diag.first_evidence_line();
+                this.diagnosis = Some(diag);
+                this.update_highlighted_row(ev_line);
                 cx.notify();
             });
         })
         .detach();
     }
 
+    fn update_highlighted_row(&mut self, evidence_line: Option<usize>) {
+        self.highlighted_row = evidence_line.and_then(|target| {
+            self.rows
+                .iter()
+                .position(|r| target >= r.entry_idx && target <= r.last_idx)
+        });
+    }
+
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
-        let effective_mode = if self.show_launch_header {
-            LogViewMode::Raw
-        } else {
-            self.view_mode
-        };
-        let (rows, hidden_noise) = build_rows_with_mode(
+        let rows = build_rows(
             &self.lines,
-            &RowFilter {
-                mode: effective_mode,
-                output_start: self.launch_summary.output_start,
-                level: self.level,
-                query: &query,
-                exclude: self.exclude,
-                modules: &self.selected_modules,
-                collapse_dups: self.collapse_dups,
-            },
+            self.launch_summary.output_start,
+            self.only_problems,
+            &query,
         );
-        self.hidden_noise_count = hidden_noise;
-        self.error_rows = rows
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, r)| {
-                self.lines
-                    .get(r.entry_idx)
-                    .is_some_and(|l| l.level == LineLevel::Error)
-                    .then_some(ix)
-            })
-            .collect();
         self.rows = Arc::new(rows);
-        self.wrapped_sized_for = (usize::MAX, px(0.), false);
-        if self.selected_row.is_some_and(|ix| ix >= self.rows.len()) {
-            self.selected_row = None;
+        self.wrapped_sized_for = (usize::MAX, px(0.), None, false);
+        if self.expanded_row.is_some_and(|ix| ix >= self.rows.len()) {
+            self.expanded_row = None;
         }
+        let ev_line = self
+            .diagnosis
+            .as_ref()
+            .and_then(|d| d.first_evidence_line());
+        self.update_highlighted_row(ev_line);
         cx.notify();
     }
 
-    fn scroll_to_bottom(&self) {
+    pub(super) fn scroll_to_bottom(&mut self) {
         if self.rows.is_empty() {
             return;
         }
-        if self.wrap {
-            self.scroll_wrapped.scroll_to_bottom();
-        } else {
-            self.scroll_uniform
-                .scroll_to_item(self.rows.len() - 1, ScrollStrategy::Bottom);
-        }
+        self.pinned_to_bottom = true;
+        self.new_lines = 0;
+        self.scroll.scroll_to_bottom();
     }
 
-    pub(super) fn scroll_to_row(&mut self, row_idx: usize, cx: &mut Context<Self>) {
-        if row_idx >= self.rows.len() {
-            return;
-        }
-        self.selected_row = Some(row_idx);
-        if self.wrap {
-            self.scroll_wrapped
-                .scroll_to_item(row_idx, ScrollStrategy::Center);
-        } else {
-            self.scroll_uniform
-                .scroll_to_item(row_idx, ScrollStrategy::Center);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn maybe_redact(&self, text: &str) -> String {
-        if self.redact_home {
-            redact_home_paths(text, self.home_dir.as_deref())
-        } else {
-            text.to_string()
-        }
+    pub(crate) fn redact(&self, text: &str) -> String {
+        redact_home_paths(text, self.home_dir.as_deref())
     }
 }
 

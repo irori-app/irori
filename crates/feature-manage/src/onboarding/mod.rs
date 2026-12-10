@@ -823,11 +823,11 @@ impl OnboardingView {
 
 /// Maximum height for the scrollable onboarding card viewport inside
 /// `visible_size(window).height`, leaving room for the desktop title bar
-/// (`2.55 rem`, floor `TITLE_BAR_HEIGHT`), outer vertical padding (`py_5`),
-/// stepper, two `gap_4` spacers, and footer controls without clipping.
+/// (`2.55 rem`, floor `TITLE_BAR_HEIGHT`), outer vertical padding (`py_4`),
+/// stepper, two `gap_3` spacers, and footer controls without clipping.
 pub(super) fn max_body_height(visible_height: Pixels, rem: Pixels) -> Pixels {
     let title_bar = (rem * 2.55).max(TITLE_BAR_HEIGHT);
-    (visible_height - title_bar - rem * 9.5).max(px(160.))
+    (visible_height - title_bar - rem * 7.8).max(px(160.))
 }
 
 impl Render for OnboardingView {
@@ -866,14 +866,7 @@ impl Render for OnboardingView {
             .id(("onboarding-body-scroll", self.ix))
             .size_full()
             .overflow_y_scrollbar()
-            .id(("onboarding-body-scroll", self.ix))
-            .child(
-                card(cx)
-                    .debug_selector(|| "onboarding-card".into())
-                    .p_6()
-                    .gap_4()
-                    .child(content),
-            );
+            .child(v_flex().p_5().gap_3p5().child(content));
         div()
             .id("onboarding")
             .track_focus(&self.focus)
@@ -889,20 +882,34 @@ impl Render for OnboardingView {
                     .w_full()
                     .max_w(rems(48.))
                     .px_6()
-                    .py_5()
-                    .gap_4()
+                    .py_4()
+                    .gap_3()
                     .child(stepper)
                     .child(
                         // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
                         // retains `max_size` on its inner content element, which caps
                         // content height to the viewport and disables vertical scroll.
+                        // Keep `card(cx)` outside the scroll container so its rounded
+                        // border and top sheen stay intact while inner content scrolls.
                         v_flex()
                             .debug_selector(|| "onboarding-body".into())
                             .w_full()
                             .max_h(max_body_h)
-                            .child(v_flex().flex_1().w_full().overflow_hidden().child(
-                                div().flex_1().w_full().overflow_hidden().child(body_scroll),
-                            )),
+                            .child(
+                                card(cx)
+                                    .debug_selector(|| "onboarding-card".into())
+                                    .flex_1()
+                                    .w_full()
+                                    .p_0()
+                                    .gap_0()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .child(body_scroll),
+                                    ),
+                            ),
                     )
                     .child(
                         h_flex()

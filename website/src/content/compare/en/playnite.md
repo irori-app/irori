@@ -5,7 +5,7 @@ description: 'Irori and Playnite compared: Playnite organizes store clients on W
 rival: Playnite
 summary: Playnite organizes store clients on Windows; Irori installs, mods and plays games itself across every OS.
 order: 2
-updated: 2026-12-03
+updated: 2026-12-08
 related: [heroic, launchbox, openboxgl]
 rows:
   - feature: Systems
@@ -15,7 +15,7 @@ rows:
     irori: Rust and GPUI
     rival: C# and WPF
   - feature: Store libraries
-    irori: Built in for Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, Microsoft Store and Xbox app
+    irori: Built in for Epic Games, GOG, Amazon, ZOOM, itch.io, Steam, PlayStation Network (read-only), Microsoft Store and Xbox app
     rival: Through extensions, for many stores
   - feature: Installs and updates games itself
     irori: Epic Games, GOG, Amazon Games, ZOOM, itch.io, and on Linux Microsoft Store and PC Game Pass
@@ -24,22 +24,22 @@ rows:
     irori: Epic Games and GOG
     rival: Left to the store clients
   - feature: Built-in PC Mod Store
-    irori: Thunderstore, GameBanana and Nexus Mods, FOMOD, profiles, visual config editor and NTFS hardlinks
+    irori: Thunderstore, GameBanana, Nexus Mods and Steam Workshop, FOMOD, profiles, visual config editor and NTFS hardlinks
     rival: No (external mod managers; link-only community extensions)
   - feature: First-launch prep & Windows installer detection
-    irori: Prefetch runtimes, PE redist detection, offline Run Installer and auto exe picker
+    irori: Prefetch runtimes, PE redist detection, offline Run Installer, auto exe picker and opt-in Windows Sandbox
     rival: Windows only; store clients and installers run outside Playnite
   - feature: Windows games on Linux and macOS
-    irori: Wine, Proton, CrossOver, Game Porting Toolkit
+    irori: Wine, Proton, Winetricks profiles, CrossOver, Sikarugir, DXMT and Game Porting Toolkit
     rival: Not applicable
   - feature: Emulators
-    irori: 31 platforms, managed and Flathub installs, per-console BIOS folders
+    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
     rival: Yes, set up by the user
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click install (Linux)
     rival: No (Windows only)
-  - feature: OptiScaler, ReShade and RenoDX HDR
-    irori: Per-game bento UI with upscaler swap, frame gen, FakeNVAPI and clean removal
+  - feature: OptiScaler, ReShade, Frame Gen and Hex Patcher
+    irori: Bento UI with upscaler swap, LSFG-VK/MAKO/AFMF/Smooth Motion, surgical ReShade.ini, 1-click RenoDX and Hex Patcher
     rival: No
   - feature: PC Recompilations (Recomp)
     irori: 1,700+ RecompLauncher ports with SHA-256 GitHub installs
@@ -72,7 +72,7 @@ Playnite organizes the store launchers you already keep installed. Irori acts as
 - Playnite runs on Windows 10 and 11 only. Irori runs natively on Linux, macOS and Windows, running Windows games on Linux and macOS through Wine, Proton, CrossOver or Game Porting Toolkit.
 - Irori ships a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD wizards, a visual Config Editor and cross-drive NTFS hard-link staging on Windows; Playnite leaves mod management to external tools such as Vortex or Mod Organizer 2 (with community extensions limited to store links).
 - **Prepare for first launch** and offline **Run Installer** handle prefix setup, PE redistributable detection and automatic executable detection after standalone `.exe` or `.msi` installs.
-- Both launchers support emulation, while Irori downloads and updates standalone emulators and RetroArch cores directly across 31 platforms and detects existing BIOS folders automatically.
+- Both launchers support emulation, while Irori downloads and updates standalone emulators and RetroArch cores directly across 52 platforms and detects existing BIOS folders automatically.
 - Irori opens Obsidian glass Big Picture automatically in Steam Deck Game Mode, supports multiple accounts per store in one library and syncs your installed games directly into Sunshine or Apollo for Moonlight streaming.
 
 ## Where Playnite is ahead

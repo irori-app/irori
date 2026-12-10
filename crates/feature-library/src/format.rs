@@ -84,7 +84,19 @@ pub fn now() -> i64 {
 /// when sorting or displaying a specific provider. Never falls back across
 /// providers.
 pub fn format_score(game: &GameInfo, provider: irori_services::ScoreProvider) -> Option<String> {
-    let score = provider.score_of(game)?;
+    format_score_value(provider.score_of(game)?, provider)
+}
+
+/// [`format_score`] reading enriched scores from `library`.
+pub fn format_score_in(
+    library: &irori_services::LibrarySnapshot,
+    game: &GameInfo,
+    provider: irori_services::ScoreProvider,
+) -> Option<String> {
+    format_score_value(provider.score_in(library, game)?, provider)
+}
+
+fn format_score_value(score: u8, provider: irori_services::ScoreProvider) -> Option<String> {
     Some(match provider.short_label() {
         Some(tag) => format!("{tag} {score}"),
         None => score.to_string(),
@@ -106,6 +118,58 @@ pub fn sort_value(
     added: Option<&str>,
     now: i64,
 ) -> Option<(gpui_kit::assets::IconName, String)> {
+    sort_value_with(
+        sort,
+        score_provider,
+        game,
+        game.release_date.as_deref(),
+        score_provider.score_of(game),
+        minutes,
+        last_played,
+        added,
+        now,
+    )
+}
+
+/// [`sort_value`] reading enriched release dates and review scores from `library`.
+// Mirrors `sort_value`'s existing signature plus the snapshot reference.
+#[allow(clippy::too_many_arguments)]
+pub fn sort_value_in(
+    library: &irori_services::LibrarySnapshot,
+    sort: irori_services::LibrarySort,
+    score_provider: irori_services::ScoreProvider,
+    game: &GameInfo,
+    minutes: u64,
+    last_played: Option<&str>,
+    added: Option<&str>,
+    now: i64,
+) -> Option<(gpui_kit::assets::IconName, String)> {
+    sort_value_with(
+        sort,
+        score_provider,
+        game,
+        library.release_date(game),
+        score_provider.score_in(library, game),
+        minutes,
+        last_played,
+        added,
+        now,
+    )
+}
+
+// Shared internal helper taking pre-resolved enriched release_date and score.
+#[allow(clippy::too_many_arguments)]
+fn sort_value_with(
+    sort: irori_services::LibrarySort,
+    score_provider: irori_services::ScoreProvider,
+    game: &GameInfo,
+    release_date: Option<&str>,
+    score: Option<u8>,
+    minutes: u64,
+    last_played: Option<&str>,
+    added: Option<&str>,
+    now: i64,
+) -> Option<(gpui_kit::assets::IconName, String)> {
     use gpui_kit::assets::IconName;
     use irori_services::LibrarySort;
     match sort {
@@ -114,9 +178,7 @@ pub fn sort_value(
         }
         LibrarySort::Playtime => playtime(minutes).map(|p| (IconName::Clock, p)),
         LibrarySort::InstallSize => install_size(game).map(|s| (IconName::HardDrive, s)),
-        LibrarySort::ReleaseDate => game
-            .release_date
-            .as_deref()
+        LibrarySort::ReleaseDate => release_date
             .and_then(|d| d.get(..4))
             .filter(|y| y.bytes().all(|b| b.is_ascii_digit()))
             .map(|y| (IconName::CalendarDays, y.to_string())),
@@ -124,7 +186,9 @@ pub fn sort_value(
             let when = irori_services::parse_date_time(added?)?;
             Some((IconName::CalendarDays, relative_time(when, now)))
         }
-        LibrarySort::Score => format_score(game, score_provider).map(|s| (IconName::Star, s)),
+        LibrarySort::Score => {
+            format_score_value(score?, score_provider).map(|s| (IconName::Star, s))
+        }
         LibrarySort::RecentActivity => irori_services::recent_activity(
             game.last_activity.as_deref(),
             last_played,
@@ -175,21 +239,59 @@ pub fn card_metadata(
     added: Option<&str>,
     now: i64,
 ) -> CardMetadata {
+    card_metadata_with(
+        opts,
+        sort_value(
+            opts.sort,
+            opts.score_provider,
+            game,
+            minutes,
+            last_played,
+            added,
+            now,
+        ),
+        minutes,
+    )
+}
+
+/// [`card_metadata`] reading enriched release dates and review scores from `library`.
+pub fn card_metadata_in(
+    library: &irori_services::LibrarySnapshot,
+    opts: CardMetadataOptions,
+    game: &GameInfo,
+    minutes: u64,
+    last_played: Option<&str>,
+    added: Option<&str>,
+    now: i64,
+) -> CardMetadata {
+    card_metadata_with(
+        opts,
+        sort_value_in(
+            library,
+            opts.sort,
+            opts.score_provider,
+            game,
+            minutes,
+            last_played,
+            added,
+            now,
+        ),
+        minutes,
+    )
+}
+
+fn card_metadata_with(
+    opts: CardMetadataOptions,
+    sort_val: Option<(gpui_kit::assets::IconName, String)>,
+    minutes: u64,
+) -> CardMetadata {
     use gpui_kit::assets::IconName;
     use irori_services::LibrarySort;
 
     let mut playtime_text = playtime(minutes);
     let (sorted_by, sorted_by_is_playtime) = if opts.sort == LibrarySort::Playtime {
         (playtime_text.take().map(|p| (IconName::Clock, p)), true)
-    } else if let Some(val) = sort_value(
-        opts.sort,
-        opts.score_provider,
-        game,
-        minutes,
-        last_played,
-        added,
-        now,
-    ) {
+    } else if let Some(val) = sort_val {
         (Some(val), false)
     } else if opts.backlog_grouped {
         (playtime_text.take().map(|p| (IconName::Clock, p)), true)

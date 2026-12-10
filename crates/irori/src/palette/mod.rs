@@ -1170,7 +1170,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         PaletteTarget::SaveBackups(id) => {
             irori_ui::save_backups::open_save_backups_sheet(id, window, cx)
         }
-        PaletteTarget::Troubleshoot(id) => irori_game::open_troubleshooter(id, window, cx),
+        PaletteTarget::Troubleshoot(id) => irori_game::open_diagnostics(id, window, cx),
         PaletteTarget::GraphicsMods(id) => irori_game::ops::open_settings(&id, "reshade", cx),
         PaletteTarget::Optiscaler(id) => irori_game::ops::open_settings(&id, "optiscaler", cx),
         PaletteTarget::UserAction(id, index) => irori_ui::user_actions::run(id, index, window, cx),

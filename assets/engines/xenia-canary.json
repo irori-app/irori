@@ -1,0 +1,54 @@
+{
+  "id": "xenia-canary",
+  "name": "Xenia Canary",
+  "license": "BSD-3-Clause",
+  "homepage": "https://github.com/xenia-canary/xenia-canary",
+  "kind": "standalone",
+  "systems": [
+    "xbox360"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "xenia-canary/xenia-canary",
+      "assets": {
+        "linux-x86_64": "^xenia_canary_linux\\.AppImage$",
+        "windows-x86_64": "^xenia_canary_windows\\.7z$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "xenia_canary"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "xenia_canary*.AppImage"
+    ],
+    "windows": [
+      "xenia_canary.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "--fullscreen=true"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "exitHotkey": "Esc",
+  "experimental": true
+}

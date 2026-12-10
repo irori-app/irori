@@ -42,8 +42,15 @@ fn matched_automatically(runner: Runner) -> bool {
 }
 
 /// The year a release date starts with.
-fn release_year(game: &GameInfo) -> Option<i32> {
-    game.release_date.as_deref()?.get(..4)?.parse().ok()
+fn release_year(
+    game: &GameInfo,
+    enrichment: &HashMap<GameId, crate::library::GameEnrichment>,
+) -> Option<i32> {
+    let date = enrichment
+        .get(&game.id())
+        .and_then(|e| e.release_date.as_deref())
+        .or(game.release_date.as_deref())?;
+    date.get(..4)?.parse().ok()
 }
 
 /// Union-find over the games' positions.
@@ -75,6 +82,17 @@ pub fn group(
     user: &UserData,
     enabled: bool,
     store_priority: &[Runner],
+) -> Grouped {
+    group_with_enrichment(games, user, enabled, store_priority, &HashMap::new())
+}
+
+/// [`group`] reading enriched release dates from `enrichment` without cloning `GameInfo`.
+pub fn group_with_enrichment(
+    games: Vec<Arc<GameInfo>>,
+    user: &UserData,
+    enabled: bool,
+    store_priority: &[Runner],
+    enrichment: &HashMap<GameId, crate::library::GameEnrichment>,
 ) -> Grouped {
     if !enabled || games.len() < 2 {
         return Grouped {
@@ -112,7 +130,7 @@ pub fn group(
         let one_per_store = runners.windows(2).all(|w| w[0] != w[1]);
         let years: Vec<i32> = same
             .iter()
-            .filter_map(|&i| release_year(&games[i]))
+            .filter_map(|&i| release_year(&games[i], enrichment))
             .collect();
         let same_years = match (years.iter().min(), years.iter().max()) {
             (Some(lo), Some(hi)) => hi - lo <= 1,

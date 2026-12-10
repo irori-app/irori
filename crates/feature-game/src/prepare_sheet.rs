@@ -259,15 +259,15 @@ impl Render for PrepareResultSheet {
                     .child(
                         Button::new("prepare-open-log")
                             .outline()
-                            .icon(IconName::ScrollText)
-                            .label(t("game.menu.open_log"))
+                            .icon(IconName::Stethoscope)
+                            .label(t("game.menu.diagnostics"))
                             .on_click(move |_, window, cx| {
                                 let id = id_log.clone();
                                 let handle = window.window_handle();
                                 cx.defer(move |cx| {
                                     let _ = handle.update(cx, |_, window, cx| {
                                         window.close_sheet(cx);
-                                        crate::open_log_sheet(id, window, cx);
+                                        crate::open_diagnostics(id, window, cx);
                                     });
                                 });
                             }),

@@ -1153,14 +1153,16 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // Logs: relocated "Show the log when a game starts" toggle sits in the Logs header.
+    // Logs: simplified hub renders the unified viewer; show-on-launch lives in Advanced.
+    assert!(crate::registry::find("iroriShowLogOnLaunch").is_some());
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_section("logs", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(vcx.debug_bounds("logs-show-on-launch").is_some());
+    assert!(vcx.debug_bounds("logs-hub-viewer").is_some());
+    assert!(vcx.debug_bounds("unified-log-viewer").is_some());
 }
 
 #[gpui_kit::test]
@@ -2277,8 +2279,8 @@ fn tray_icon_capsule_renders_in_window_subtab_and_persists_all_modes(cx: &mut Te
 fn logs_hub_hosts_diagnostics_and_is_searchable(cx: &mut TestAppContext) {
     use gpui_kit::VisualTestContext;
 
-    // Diagnostics fields moved out of Advanced into the Logs header.
-    assert!(crate::registry::find("disableLogs").is_none());
+    // Logging toggles live in Advanced; Logs hub stays searchable for log actions.
+    assert!(crate::registry::find("disableLogs").is_some_and(|f| f.inverted));
     assert!(crate::registry::find("action.open-logs").is_none());
 
     let (handle, view) = open(cx, |window, cx| {
@@ -2341,7 +2343,7 @@ fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext
             let _ = window.draw(cx);
         })
         .unwrap();
-        if vcx.debug_bounds("log-table-header").is_some() || std::time::Instant::now() >= deadline {
+        if vcx.debug_bounds("log-verdict").is_some() || std::time::Instant::now() >= deadline {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -2351,7 +2353,7 @@ fn logs_hub_viewer_and_viewport_expand_to_nonzero_height(cx: &mut TestAppContext
         .update_window(handle, |_, window, _| window.viewport_size().height)
         .unwrap();
     assert!(
-        vcx.debug_bounds("log-table-header").is_some(),
+        vcx.debug_bounds("log-verdict").is_some(),
         "expected sample log lines to load into LogViewer"
     );
     let wrapper = vcx
@@ -3020,12 +3022,12 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
     drop(vcx);
 
     if cfg!(target_os = "linux") {
-        // Installed native Linux games omit OptiScaler from the form while still
-        // hosting Linux Frame Interpolation (lsfg-vk / MAKO / Smooth Motion) on
-        // the Upscaling section.
+        // Installed native Linux games omit Upscaling (OptiScaler) while
+        // exposing Frame Generation (lsfg-vk / MAKO / AFMF / Smooth Motion) as
+        // its own sidebar section.
         let (native_handle, native_view) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
-                cx.new(|cx| GameSettingsView::new(native_id, "optiscaler".into(), window, cx))
+                cx.new(|cx| GameSettingsView::new(native_id, "frame-gen".into(), window, cx))
             })
             .expect("open native window")
         });
@@ -3037,7 +3039,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         nvcx.read(|cx| {
             let v = native_view.read(cx);
-            assert_eq!(v.section(), GameSection::Optiscaler);
+            assert_eq!(v.section(), GameSection::FrameGen);
             assert!(
                 !v.form()
                     .read(cx)

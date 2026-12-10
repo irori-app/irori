@@ -101,7 +101,11 @@ const TAG_CHIPS: usize = 6;
 /// The Steam tags worth a chip: those that no genre or game mode the page
 /// already shows names (in the interface language or as Steam spells the
 /// mode in English).
-pub(super) fn tag_chips(tags: &[String], genres: &[String], modes: &[GameMode]) -> Vec<String> {
+pub(super) fn tag_chips<S: AsRef<str>>(
+    tags: &[S],
+    genres: &[String],
+    modes: &[GameMode],
+) -> Vec<String> {
     use irori_services::search::tag_key;
     let shown: std::collections::HashSet<String> = genres
         .iter()
@@ -113,11 +117,12 @@ pub(super) fn tag_chips(tags: &[String], genres: &[String], modes: &[GameMode]) 
         )
         .collect();
     tags.iter()
+        .map(AsRef::as_ref)
         .filter(|tag| !shown.contains(&tag_key(tag)))
         .filter(|tag| {
             GameMode::from_search(tag).is_none_or(|named| !named.iter().all(|m| modes.contains(m)))
         })
-        .cloned()
+        .map(str::to_owned)
         .collect()
 }
 
@@ -217,15 +222,22 @@ impl GamePage {
         (!s.is_empty()).then(|| SharedString::from(s))
     }
 
-    /// Inspector Card 1: Installation & setup (size badge, shortened location,
-    /// build/runtime rows, integrated sandbox card, and bordered `SetupCard`).
+    /// Inspector Card 1: Installation & setup (size badge, install folder and
+    /// prefix path pills, build/runtime rows, integrated sandbox card, and
+    /// bordered `SetupCard`).
     pub(super) fn render_install_setup_card(
         &self,
         game: &Arc<GameInfo>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (muted, hidden) = (self.ink.panel_muted, crate::detail_rows::hidden(cx));
-        let shows = |row: DetailRow| row.shown_in(&hidden);
+        // The path pills below the title stand in for these two rows.
+        let show_location = DetailRow::Location.shown_in(&hidden);
+        let show_prefix = DetailRow::Prefix.shown_in(&hidden);
+        let paths = self.render_path_pills(game, show_location, show_prefix, cx);
+        let shows = |row: DetailRow| {
+            row.shown_in(&hidden) && !matches!(row, DetailRow::Location | DetailRow::Prefix)
+        };
         let mut rows = self.install_rows(game, muted, &shows, cx);
         if (self.id.runner.manages_installs() || self.id.runner == Runner::Steam)
             && shows(DetailRow::Account)
@@ -245,7 +257,11 @@ impl GamePage {
         if let Some(b) = self.install_size_badge(game) {
             head = head.child(Tag::secondary().xsmall().child(b));
         }
-        let mut card = super::panel(self.ink.panel, cx).p_4().gap_3().child(head);
+        let mut card = super::panel(self.ink.panel, cx)
+            .p_4()
+            .gap_3()
+            .child(head)
+            .children(paths);
         if !rows.is_empty() {
             card = card.child(v_flex().w_full().children(rows));
         }

@@ -260,6 +260,26 @@ fn main() -> Result<()> {
 
         launcher_sync::start(backend.clone());
         let app = Arc::new(Mutex::new(AppHandles::default()));
+        #[cfg(unix)]
+        {
+            let quit_tx = tx.clone();
+            backend.spawn(async move {
+                let mut sigterm =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = async {
+                        match sigterm.as_mut() {
+                            Some(signal) => {
+                                signal.recv().await;
+                            }
+                            None => std::future::pending::<()>().await,
+                        }
+                    } => {}
+                }
+                let _ = quit_tx.unbounded_send(ShellCommand::Quit);
+            });
+        }
         start_tray(&backend, tx.clone(), app.clone(), cx);
         tray_hide::install(app.clone(), cx);
         {

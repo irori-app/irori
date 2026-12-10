@@ -15,6 +15,14 @@ use crate::page::GamePage;
 use super::PILL;
 
 impl GamePage {
+    /// Whether Play gets a ▾ menu (launch options, the user's own actions,
+    /// sandbox and one-off variants). More actions leaves those to it.
+    pub(crate) fn offers_play_menu(&self, cx: &App) -> bool {
+        self.launch_options.len() > 1
+            || !irori_ui::user_actions::list(&self.id, cx).is_empty()
+            || self.id.runner.manages_installs()
+    }
+
     /// Play as a split button: launch options (when the store offers
     /// several), the user's own actions and one-off variants (verbose logs,
     /// no update check).
@@ -31,8 +39,7 @@ impl GamePage {
         } else {
             Vec::new()
         };
-        let has_actions = !irori_ui::user_actions::list(&self.id, cx).is_empty();
-        if options.is_empty() && !has_actions && !self.id.runner.manages_installs() {
+        if !self.offers_play_menu(cx) {
             return play;
         }
         let current = self.selected_option.clone();

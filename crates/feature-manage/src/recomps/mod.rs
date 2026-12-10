@@ -238,7 +238,7 @@ impl RecompsSection {
             search_input,
             origin_select,
             sort_select,
-            images: LruImageCache::with_budget(36, STORES_IMAGE_BUDGET_BYTES, cx),
+            images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
             language: irori_ui::i18n::LanguageStamp::new(),

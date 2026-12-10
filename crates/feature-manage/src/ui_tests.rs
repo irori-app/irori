@@ -363,7 +363,8 @@ fn onboarding_keeps_footer_visible_and_scrolls_body_in_compact_windows(cx: &mut 
             "{label}: scrolling must bring row 3 fully into the body viewport ({row3_after:?} vs {body:?})"
         );
 
-        // Advance to Step 2 (Sources) and confirm footer still stays inside the window.
+        // Advance to Step 2 (Sources) and confirm footer still stays inside the window
+        // and scrolling reaches Emulation & ROMs cleanly.
         click(&mut vcx, "onboarding-next");
         draw(&mut vcx);
         let next_step2 = vcx
@@ -373,7 +374,86 @@ fn onboarding_keeps_footer_visible_and_scrolls_body_in_compact_windows(cx: &mut 
             f32::from(next_step2.bottom()) <= content_h + 0.5,
             "{label}: step 2 footer clipped below content area ({next_step2:?}, content_h {content_h})"
         );
+        let body_step2 = vcx
+            .debug_bounds("onboarding-body")
+            .unwrap_or_else(|| panic!("{label}: step 2 onboarding-body rendered"));
+        for _ in 0..12 {
+            vcx.simulate_event(ScrollWheelEvent {
+                position: body_step2.center(),
+                delta: ScrollDelta::Pixels(point(px(0.), px(-160.))),
+                ..Default::default()
+            });
+            draw(&mut vcx);
+        }
+        let emu_after = vcx
+            .debug_bounds("onboarding-emulation-setup")
+            .unwrap_or_else(|| panic!("{label}: step 2 emulation button rendered"));
+        let locate_after = vcx
+            .debug_bounds("onboarding-locate-launcher")
+            .unwrap_or_else(|| panic!("{label}: step 2 locate launcher button rendered"));
+        assert!(
+            f32::from(emu_after.bottom()) <= f32::from(body_step2.bottom()) + 2.,
+            "{label}: scrolling must bring emulation setup fully inside body ({emu_after:?} vs {body_step2:?})"
+        );
+        assert!(
+            f32::from(locate_after.bottom()) <= f32::from(body_step2.bottom()) + 2.,
+            "{label}: scrolling must bring locate launcher fully inside body ({locate_after:?} vs {body_step2:?})"
+        );
     }
+
+    // Large desktop default (1600x1000, ~960px visible after 20px Linux CSD margins)
+    // with Heroic detected: Step 2 must fit Emulation & ROMs and Locate launcher
+    // without clipping or needing to scroll.
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1560.), px(960.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| OnboardingView::with_heroic(true, window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(18.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+    };
+    draw(&mut vcx);
+    click(&mut vcx, "onboarding-next");
+    draw(&mut vcx);
+    let body = vcx
+        .debug_bounds("onboarding-body")
+        .expect("1600x1000: onboarding-body rendered");
+    let emu = vcx
+        .debug_bounds("onboarding-emulation-setup")
+        .expect("1600x1000: onboarding-emulation-setup rendered");
+    let locate = vcx
+        .debug_bounds("onboarding-locate-launcher")
+        .expect("1600x1000: onboarding-locate-launcher rendered");
+    let next = vcx
+        .debug_bounds("onboarding-next")
+        .expect("1600x1000: onboarding-next rendered");
+    assert!(
+        f32::from(emu.bottom()) <= f32::from(body.bottom()) + 1.,
+        "1600x1000 with Heroic: Emulation & ROMs must not clip below onboarding-body ({emu:?} vs {body:?})"
+    );
+    assert!(
+        f32::from(locate.bottom()) <= f32::from(body.bottom()) + 1.,
+        "1600x1000 with Heroic: Locate launcher must not clip below onboarding-body ({locate:?} vs {body:?})"
+    );
+    assert!(
+        f32::from(next.bottom()) <= 960. - 2.55 * 18. + 0.5,
+        "1600x1000 with Heroic: footer must stay inside content area ({next:?})"
+    );
 }
 
 #[gpui_kit::test]

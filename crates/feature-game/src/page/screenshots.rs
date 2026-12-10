@@ -26,11 +26,12 @@ const FULL_WIDTH: u32 = 1920;
 const FILMSTRIP_REM: f32 = 4.5;
 
 impl GamePage {
+    pub(super) fn screenshots_slice(&self) -> &[String] {
+        self.extra.ready().map_or(&[], |e| e.screenshots.as_slice())
+    }
+
     pub(super) fn screenshots(&self) -> Vec<String> {
-        self.extra
-            .ready()
-            .map(|e| e.screenshots.clone())
-            .unwrap_or_default()
+        self.screenshots_slice().to_vec()
     }
 
     pub(super) fn open_screenshot(
@@ -53,7 +54,7 @@ impl GamePage {
 
     /// Move the viewer by `step` screenshots, wrapping around.
     fn step_viewer(&mut self, step: isize, cx: &mut Context<Self>) {
-        let count = self.screenshots().len() as isize;
+        let count = self.screenshots_slice().len() as isize;
         if let (Some(index), true) = (self.viewer, count > 0) {
             self.show_in_viewer((index as isize + step).rem_euclid(count) as usize, cx);
         }
@@ -116,6 +117,7 @@ impl GamePage {
         Some(
             v_flex()
                 .id("screenshot-viewer")
+                .debug_selector(|| "screenshot-viewer".into())
                 .track_focus(&self.viewer_focus)
                 .absolute()
                 .top_0()
@@ -275,5 +277,40 @@ impl GamePage {
                     .children(thumbs),
             )
             .into_any_element()
+    }
+}
+
+/// Art for the full page's blurred backdrop: the first screenshot unless it
+/// is the banner's image, else [`GameInfo::backdrop_art`].
+///
+/// [`GameInfo::backdrop_art`]: irori_core::GameInfo::backdrop_art
+pub(super) fn backdrop_art<'a>(
+    game: &'a irori_core::GameInfo,
+    screenshots: &'a [String],
+) -> Option<&'a str> {
+    let banner = game.hero_art();
+    screenshots
+        .first()
+        .map(String::as_str)
+        .filter(|s| !s.is_empty() && Some(*s) != banner)
+        .or_else(|| game.backdrop_art())
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_core::GameInfo;
+
+    use super::backdrop_art;
+
+    #[test]
+    fn page_backdrop_prefers_a_screenshot_then_the_game_backdrop() {
+        let game = GameInfo {
+            art_wide: Some("wide".into()),
+            art_background: Some("hero".into()),
+            ..Default::default()
+        };
+        assert_eq!(backdrop_art(&game, &["shot".to_owned()]), Some("shot"));
+        assert_eq!(backdrop_art(&game, &["hero".to_owned()]), Some("wide"));
+        assert_eq!(backdrop_art(&game, &[]), Some("wide"));
     }
 }

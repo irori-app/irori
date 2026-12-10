@@ -1372,7 +1372,8 @@ impl Render for LibraryView {
             && !irori_ui::theme::reduce_transparency(cx))
         .then(|| {
             let id = self.panels.shown_game().or(self.focused.as_ref())?;
-            let art = self.game(id, cx)?.hero_art().map(str::to_owned);
+            // Not the banner's art, so the page's banner stands out from it.
+            let art = self.game(id, cx)?.backdrop_art().map(str::to_owned);
             Some(
                 ArtBackdrop::new(art)
                     .panel_backed()

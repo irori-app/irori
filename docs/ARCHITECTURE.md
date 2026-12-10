@@ -66,6 +66,7 @@ These directories sit in `[workspace].exclude` in root `Cargo.toml` so upstream 
 
 | Path | Package | Purpose |
 | --- | --- | --- |
+| `crates/gpui-pre` | `gpui-pre` | Patched GPUI core crate (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre/PATCHES.md`) |
 | `crates/gpui-pre-windows` | `gpui-pre-windows` | Patched GPUI Windows DirectX backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-windows/PATCHES.md`) |
 | `crates/gpui-pre-linux` | `gpui-pre-linux` | Patched GPUI Linux Wayland/X11/Vulkan backend (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-linux/PATCHES.md`) |
 | `crates/gpui-pre-wgpu` | `gpui-pre-wgpu` | Patched GPUI `wgpu` renderer (`0.3.9`, Apache-2.0; delta in `crates/gpui-pre-wgpu/PATCHES.md`) |

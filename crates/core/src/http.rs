@@ -5,10 +5,12 @@
 //! leaves this computer while Irori works offline, and take their timeouts
 //! from `iroriNetworkTimeout`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
+use rustls_platform_verifier::BuilderVerifierExt as _;
 
 use crate::net;
 
@@ -52,6 +54,40 @@ fn built(
     client
 }
 
+/// Build a `rustls` client configuration backed by the operating system's
+/// native certificate verifier (Windows CryptoAPI, macOS Security.framework,
+/// Linux native roots + webpki) using the `ring` crypto provider.
+///
+/// Using the platform verifier lets Windows and macOS resolve cross-signed
+/// intermediates via AIA (such as Let's Encrypt Generation Y `YR1 -> Root YR`)
+/// and honors system-installed root CAs. Falls back to `reqwest`'s bundled
+/// `webpki-roots` if platform initialization fails.
+fn platform_tls_config() -> Option<rustls::ClientConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    match rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .and_then(|b| b.with_platform_verifier())
+    {
+        Ok(cfg) => Some(cfg.with_no_client_auth()),
+        Err(err) => {
+            tracing::warn!(
+                "Platform TLS verifier unavailable ({err}); falling back to bundled roots"
+            );
+            None
+        }
+    }
+}
+
+fn base_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .dns_resolver(net::resolver());
+    match platform_tls_config() {
+        Some(tls) => builder.use_preconfigured_tls(tls),
+        None => builder,
+    }
+}
+
 /// The process-wide client (must be used from within the Tokio runtime).
 pub fn client() -> reqwest::Client {
     let timeouts = Timeouts {
@@ -60,9 +96,7 @@ pub fn client() -> reqwest::Client {
         offline: net::working_offline(),
     };
     built(&CLIENTS, timeouts, |t| {
-        reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .dns_resolver(net::resolver())
+        base_builder()
             .connect_timeout(t.connect)
             .timeout(t.total)
             .pool_idle_timeout(Duration::from_secs(30))
@@ -81,9 +115,7 @@ pub fn no_redirect_client() -> reqwest::Client {
         offline: net::working_offline(),
     };
     built(&NO_REDIRECT_CLIENTS, timeouts, |t| {
-        reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .dns_resolver(net::resolver())
+        base_builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(t.connect)
             .timeout(t.total)
@@ -118,9 +150,7 @@ pub fn download_client() -> reqwest::Client {
         offline: net::working_offline(),
     };
     built(&DOWNLOAD_CLIENTS, timeouts, |t| {
-        reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .dns_resolver(net::resolver())
+        base_builder()
             .no_gzip()
             .no_brotli()
             .no_deflate()
@@ -140,6 +170,14 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+
+    #[test]
+    fn platform_tls_config_initializes() {
+        assert!(
+            platform_tls_config().is_some(),
+            "platform TLS verifier should initialize on desktop hosts"
+        );
+    }
 
     #[tokio::test]
     async fn no_redirect_client_returns_location_without_following() {
