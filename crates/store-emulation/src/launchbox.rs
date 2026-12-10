@@ -7,6 +7,11 @@
 //! have keeps libretro's thumbnail; a cover the user chose wins over both,
 //! since the library lays the user's art over the store's.
 //!
+//! An arcade set is named after its MAME machine (`3countb.zip`); while the
+//! index is there, it takes its machine's game name from LaunchBox's MAME
+//! list ("3 Count Bout", with a clone's version as tags), and is looked up
+//! by that name. A title the game was given otherwise is kept.
+//!
 //! The database is downloaded on request ([`Covers::refresh`] with `force`,
 //! which the UI does after turning `iroriLaunchBox` on), or on its own while
 //! that setting is on, the library has games and the index is due (once a
@@ -19,11 +24,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
-use irori_extras::launchbox::{self, Index, Lookup};
+use irori_extras::launchbox::{self, Index, Lookup, MameName, MameNames};
 pub use irori_extras::launchbox::{BoxArt, LaunchBoxGame, Refreshed};
 use parking_lot::RwLock;
 
+use irori_core::GameInfo;
+
 use crate::RomEntry;
+use crate::names;
+
+/// Systems whose games are MAME machines named by their short name, as
+/// ES-DE names those of its `arcade` platform. `naomi` once Irori has it.
+const MACHINE_SYSTEMS: &[&str] = &["arcade", "naomi"];
 
 /// LaunchBox's platform names for Irori's systems; every system has at
 /// least one (a test checks).
@@ -133,19 +145,47 @@ pub(crate) struct Covers {
     /// Downloads are allowed (the app's store, or a test's own server).
     online: bool,
     checked: RwLock<HashMap<String, Checked>>,
+    /// The game of each MAME machine, read with the index.
+    machines: RwLock<Arc<MameNames>>,
     /// The index's `updated_at`: lookups made against another are redone.
     revision: RwLock<u64>,
     downloading: AtomicBool,
 }
 
+/// Look up the MAME machine `entry` is in `machines`, when it is an arcade
+/// set still titled by its file name.
+fn lookup_machine<'a>(machines: &'a MameNames, entry: &RomEntry) -> Option<&'a MameName> {
+    if machines.is_empty() || !MACHINE_SYSTEMS.contains(&entry.system.as_str()) {
+        return None;
+    }
+    // Fast path for plain MAME stems (`3countb`, `sf2t`): avoid full name parsing.
+    let default_title = (!entry.stem.contains(['(', '[']) && entry.title == entry.stem)
+        || entry.title == names::parse(&entry.stem).title;
+    if !default_title {
+        return None;
+    }
+    if entry.stem.bytes().any(|b| b.is_ascii_uppercase()) {
+        machines.get(&entry.stem.to_ascii_lowercase())
+    } else {
+        machines.get(&entry.stem)
+    }
+}
+
 impl Covers {
-    /// Lookups in `dir`, downloading from `url` when there is one.
+    /// Lookups in `dir`, downloading from `url` when there is one. The app's
+    /// store (LaunchBox's own address) also fetches MAME 2003-Plus's machine
+    /// list; a test's server does not.
     pub(crate) fn new(dir: PathBuf, url: Option<String>) -> Self {
         let online = url.is_some();
+        let index = match url {
+            Some(url) if url == irori_extras::launchbox::METADATA_URL => Index::new(dir),
+            url => Index::with_url(dir, url.unwrap_or_default()),
+        };
         Self {
-            index: Index::with_url(dir, url.unwrap_or_default()),
+            index,
             online,
             checked: RwLock::new(HashMap::new()),
+            machines: RwLock::new(Arc::default()),
             revision: RwLock::new(0),
             downloading: AtomicBool::new(false),
         }
@@ -161,6 +201,36 @@ impl Covers {
         }
     }
 
+    /// The MAME machine `entry` is, when it is an arcade set still titled
+    /// by its file name.
+    pub(crate) fn machine(&self, entry: &RomEntry) -> Option<MameName> {
+        let machines = self.machines.read();
+        lookup_machine(&machines, entry).cloned()
+    }
+
+    /// What the library shows for `entry`: its LaunchBox box, and when it
+    /// is a MAME machine ([`Self::machine`]), the machine's name, with its
+    /// version as tags.
+    pub(crate) fn game_info(&self, entry: &RomEntry) -> GameInfo {
+        let Some(machine) = self.machine(entry) else {
+            return crate::game_info(entry, self.cover(entry));
+        };
+        let cover = if machine.version.is_empty() {
+            self.cover(entry)
+        } else if entry.tags.is_empty() {
+            self.cover_with_tags(entry, &machine.version)
+        } else {
+            let mut tags = entry.tags.clone();
+            tags.extend(machine.version.iter().cloned());
+            self.cover_with_tags(entry, &tags)
+        };
+        let mut info = crate::game_info(entry, cover);
+        info.title = machine.name;
+        info.tags.extend(machine.version);
+        // The sort key follows the name.
+        info.finalize()
+    }
+
     /// The game `entry` was matched to, if it was and its title still holds.
     pub(crate) fn game(&self, entry: &RomEntry) -> Option<Arc<LaunchBoxGame>> {
         let revision = *self.revision.read();
@@ -173,8 +243,12 @@ impl Covers {
 
     /// The cover of `entry`: its region's box.
     pub(crate) fn cover(&self, entry: &RomEntry) -> Option<String> {
+        self.cover_with_tags(entry, &entry.tags)
+    }
+
+    fn cover_with_tags(&self, entry: &RomEntry, tags: &[String]) -> Option<String> {
         let game = self.game(entry)?;
-        launchbox::best(&game.boxes, &entry.tags).map(BoxArt::url)
+        launchbox::best(&game.boxes, tags).map(BoxArt::url)
     }
 
     /// Look up the entries not looked up against the current index yet.
@@ -184,6 +258,12 @@ impl Covers {
         let revision = state.updated_at;
         let mut changed = false;
         if *self.revision.read() != revision {
+            let machines = if revision == 0 {
+                MameNames::default()
+            } else {
+                self.index.mame_names().unwrap_or_default()
+            };
+            *self.machines.write() = Arc::new(machines);
             *self.revision.write() = revision;
             changed = true;
         }
@@ -208,6 +288,7 @@ impl Covers {
         for entry in todo {
             by_system.entry(&entry.system).or_default().push(entry);
         }
+        let machines = self.machines.read().clone();
         let mut found = Vec::new();
         for (system, entries) in by_system {
             let index = state
@@ -218,9 +299,12 @@ impl Covers {
                 .flatten();
             let lookup = index.as_ref().map(Lookup::new);
             for entry in entries {
+                let machine = lookup_machine(&machines, entry);
+                changed |= machine.is_some();
+                let title = machine.map_or(entry.title.as_str(), |m| m.name.as_str());
                 let game = lookup
                     .as_ref()
-                    .and_then(|l| l.find(&entry.title))
+                    .and_then(|l| l.find(title))
                     .map(|g| Arc::new(g.clone()));
                 found.push((
                     entry.app_name.clone(),

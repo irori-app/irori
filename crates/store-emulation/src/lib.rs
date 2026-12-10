@@ -359,7 +359,7 @@ impl EmulationStore {
 
     fn publish_file(&self, file: LibraryFile, merge: bool) {
         library_file::apply(file, &mut self.state.write(), merge, |e| {
-            Arc::new(game_info(e, self.launchbox.cover(e)))
+            Arc::new(self.launchbox.game_info(e))
         });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
     }
