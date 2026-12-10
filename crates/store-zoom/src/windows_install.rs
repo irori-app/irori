@@ -178,6 +178,14 @@ impl ZoomStore {
         ctx: &OpContext,
     ) -> InnoExtractOutcome {
         let Some(innoextract) = irori_core::host::find_program("innoextract").await else {
+            log_line(
+                ctx,
+                "innoextract not found on host; falling back to Wine/Proton",
+            );
+            tracing::warn!(
+                game = title,
+                "ZOOM Inno Setup install: innoextract not found, falling back to Wine/Proton"
+            );
             return InnoExtractOutcome::Fallback;
         };
         let unpack_dir = staging.join(".innoextract");
@@ -457,6 +465,13 @@ impl ZoomStore {
                         .as_deref()
                         .and_then(installer_log_error)
                         .unwrap_or_else(|| res.error_summary());
+                    tracing::warn!(
+                        app = %game.app_name,
+                        kind = ?kind,
+                        exit_code = ?res.code,
+                        log = ?ctx.log_file,
+                        "ZOOM Windows installer failed: {detail}"
+                    );
                     bail!(
                         "The installer failed (exit code {}): {detail}",
                         res.code

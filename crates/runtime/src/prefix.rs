@@ -81,6 +81,9 @@ pub struct WineCommand {
     pub detach: bool,
     /// Programs to run it through, outermost first (the sandbox).
     pub wrappers: Vec<Vec<String>>,
+    /// Status step restored once prefix/runtime preparation finishes and the
+    /// command itself starts.
+    pub run_step: Option<&'static str>,
 }
 
 impl WineCommand {
@@ -101,6 +104,7 @@ impl WineCommand {
             initialize_prefix: false,
             detach: false,
             wrappers: Vec::new(),
+            run_step: None,
         }
     }
 }
@@ -292,6 +296,10 @@ pub async fn run_wine(
     ctx: &OpContext,
 ) -> Result<ExecResult> {
     let spec = prepare_wine_spec(app, settings, wc, &cmd, ctx).await?;
+    if let Some(step) = cmd.run_step {
+        (ctx.step)(step);
+        (ctx.progress)(irori_core::InstallProgress::default());
+    }
     if cmd.detach {
         let keep = ctx
             .log_file
@@ -456,6 +464,7 @@ pub async fn verify_prefix(
     tokio::fs::create_dir_all(&wc.prefix).await?;
     tokio::fs::write(&marker, b"initializing").await?;
     (ctx.step)("Creating Wine prefix");
+    (ctx.progress)(irori_core::InstallProgress::default());
     let argv: Vec<&str> = if wc.uses_umu {
         vec!["createprefix"]
     } else {
