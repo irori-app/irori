@@ -75,7 +75,8 @@
         "sfc",
         "super nintendo",
         "super nintendo entertainment system",
-        "super famicom"
+        "super famicom",
+        "snesna"
       ],
       "engines": [
         "retroarch:snes9x",
@@ -355,7 +356,8 @@
         "sms",
         "master system",
         "mastersystem",
-        "mark iii"
+        "mark iii",
+        "mark3"
       ],
       "engines": [
         "retroarch:genesis_plus_gx"
@@ -382,7 +384,8 @@
         "genesis",
         "megadrive",
         "mega drive",
-        "md"
+        "md",
+        "megadrivejp"
       ],
       "headers": [
         {
@@ -446,7 +449,8 @@
         "megacd",
         "mega cd",
         "mega-cd",
-        "mega cd & sega cd"
+        "mega cd & sega cd",
+        "megacdjp"
       ],
       "bios": {
         "rule": "anyOf",
@@ -776,7 +780,8 @@
         "neogeo",
         "cps1",
         "cps2",
-        "cps3"
+        "cps3",
+        "cps"
       ],
       "folderOnly": true,
       "engines": [
@@ -1153,6 +1158,16 @@
         "exoappleiigs",
         "iigs"
       ],
+      "notHeaders": [
+        {
+          "offset": 0,
+          "ascii": "MV - CPC"
+        },
+        {
+          "offset": 0,
+          "ascii": "EXTENDED CPC DSK"
+        }
+      ],
       "engines": [
         "gsplus"
       ]
@@ -1246,7 +1261,8 @@
       "multiDisc": true,
       "folders": [
         "saturn",
-        "sega saturn"
+        "sega saturn",
+        "saturnjp"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1298,7 +1314,9 @@
         "turbografx cd",
         "turbografx-cd",
         "tgcd",
-        "pc engine cd & turbografx cd"
+        "pc engine cd & turbografx cd",
+        "pcenginecd",
+        "tg-cd"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1385,7 +1403,8 @@
         "cdi",
         "cd-i",
         "philips cdi",
-        "philips cd-i"
+        "philips cd-i",
+        "cdimono1"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1422,7 +1441,8 @@
         "neogeocd",
         "neogeo cd",
         "neo geo cd",
-        "ngcd"
+        "ngcd",
+        "neogeocdjp"
       ],
       "bios": {
         "rule": "anyOf",
@@ -1486,7 +1506,9 @@
       "folders": [
         "32x",
         "sega32x",
-        "sega 32x"
+        "sega 32x",
+        "sega32xjp",
+        "sega32xna"
       ],
       "headers": [
         {
@@ -1515,7 +1537,8 @@
       "folders": [
         "sg1000",
         "sg-1000",
-        "sg 1000"
+        "sg 1000",
+        "multivision"
       ],
       "engines": [
         "retroarch:genesis_plus_gx"
@@ -1675,7 +1698,8 @@
         "wonderswan color",
         "wswan",
         "ws",
-        "wsc"
+        "wsc",
+        "wonderswancolor"
       ],
       "engines": [
         "retroarch:mednafen_wswan"
@@ -1758,6 +1782,253 @@
       "engines": [
         "retroarch:bluemsx",
         "retroarch:gearcoleco"
+      ]
+    },
+    {
+      "id": "zxspectrum",
+      "name": "ZX Spectrum",
+      "short": "ZX",
+      "maker": "Sinclair",
+      "year": 1982,
+      "libretro": "Sinclair - ZX Spectrum",
+      "colors": [
+        "#1a1a1a",
+        "#d8262e"
+      ],
+      "extensions": [
+        "tzx",
+        "tap",
+        "z80",
+        "rzx",
+        "scl",
+        "trd",
+        "sna",
+        "szx",
+        "dck"
+      ],
+      "folders": [
+        "zxspectrum",
+        "zx spectrum",
+        "spectrum"
+      ],
+      "engines": [
+        "retroarch:fuse"
+      ]
+    },
+    {
+      "id": "atari5200",
+      "name": "Atari 5200",
+      "short": "5200",
+      "maker": "Atari",
+      "year": 1982,
+      "libretro": "Atari - 5200",
+      "colors": [
+        "#2b2b2b",
+        "#c0c0c0"
+      ],
+      "extensions": [
+        "a52"
+      ],
+      "folders": [
+        "atari5200",
+        "atari 5200",
+        "a5200"
+      ],
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "5200.rom",
+            "md5": [
+              "281f20ea4320404ec820fb7ec0693b38"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:a5200",
+        "retroarch:atari800"
+      ]
+    },
+    {
+      "id": "vectrex",
+      "name": "Vectrex",
+      "short": "VEC",
+      "maker": "GCE",
+      "year": 1982,
+      "libretro": "GCE - Vectrex",
+      "colors": [
+        "#111111",
+        "#e8e8e8"
+      ],
+      "extensions": [
+        "vec"
+      ],
+      "folders": [
+        "vectrex"
+      ],
+      "engines": [
+        "retroarch:vecx"
+      ]
+    },
+    {
+      "id": "x68000",
+      "name": "Sharp X68000",
+      "short": "X68K",
+      "maker": "Sharp",
+      "year": 1987,
+      "libretro": "Sharp - X68000",
+      "colors": [
+        "#1c1c1c",
+        "#8a8f98"
+      ],
+      "extensions": [
+        "dim",
+        "d88",
+        "88d",
+        "hdm",
+        "dup",
+        "2hd",
+        "xdf",
+        "m3u"
+      ],
+      "folders": [
+        "x68000",
+        "x68k"
+      ],
+      "bios": {
+        "rule": "all",
+        "files": [
+          {
+            "name": "iplrom.dat",
+            "subdir": "keropi",
+            "md5": [
+              "7fd4caabac1d9169e289f0f7bbf71d8e"
+            ]
+          },
+          {
+            "name": "cgrom.dat",
+            "subdir": "keropi",
+            "md5": [
+              "cb0a5cfcf7247a7eab74bb2716260269"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:px68k"
+      ]
+    },
+    {
+      "id": "naomi",
+      "name": "NAOMI / Atomiswave",
+      "short": "NAOMI",
+      "maker": "Sega",
+      "year": 1998,
+      "libretro": "Sega - Naomi",
+      "colors": [
+        "#0b2a5b",
+        "#f2f2f2"
+      ],
+      "extensions": [
+        "zip",
+        "7z"
+      ],
+      "folders": [
+        "naomi",
+        "naomi2",
+        "naomi 2",
+        "atomiswave",
+        "sammy atomiswave"
+      ],
+      "folderOnly": true,
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "naomi.zip",
+            "subdir": "dc"
+          },
+          {
+            "name": "naomi2.zip",
+            "subdir": "dc"
+          },
+          {
+            "name": "awbios.zip",
+            "subdir": "dc"
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:flycast"
+      ]
+    },
+    {
+      "id": "xbox360",
+      "name": "Xbox 360",
+      "short": "X360",
+      "maker": "Microsoft",
+      "year": 2005,
+      "libretro": "Microsoft - Xbox 360",
+      "colors": [
+        "#107c10",
+        "#e6e6e6"
+      ],
+      "extensions": [
+        "iso",
+        "zar"
+      ],
+      "folders": [
+        "xbox360",
+        "xbox 360",
+        "x360"
+      ],
+      "folderOnly": true,
+      "engines": [
+        "xenia-canary",
+        "xenia-edge"
+      ]
+    },
+    {
+      "id": "amstradcpc",
+      "name": "Amstrad CPC",
+      "short": "CPC",
+      "maker": "Amstrad",
+      "year": 1984,
+      "libretro": "Amstrad - CPC",
+      "colors": [
+        "#1a1a1a",
+        "#2fa84f"
+      ],
+      "extensions": [
+        "dsk",
+        "cdt",
+        "cpr",
+        "m3u"
+      ],
+      "folders": [
+        "amstradcpc",
+        "amstrad cpc",
+        "cpc",
+        "gx4000",
+        "amstrad gx4000"
+      ],
+      "headers": [
+        {
+          "offset": 0,
+          "ascii": "MV - CPC"
+        },
+        {
+          "offset": 0,
+          "ascii": "EXTENDED CPC DSK"
+        },
+        {
+          "offset": 8,
+          "ascii": "AMS!"
+        }
+      ],
+      "engines": [
+        "retroarch:cap32"
       ]
     }
   ]

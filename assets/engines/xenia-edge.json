@@ -1,0 +1,62 @@
+{
+  "id": "xenia-edge",
+  "name": "Xenia Edge",
+  "license": "BSD-3-Clause",
+  "homepage": "https://github.com/has207/xenia-edge",
+  "kind": "standalone",
+  "systems": [
+    "xbox360"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "has207/xenia-edge",
+      "assets": {
+        "linux-x86_64": "^xenia_edge_[\\d.]+_linux\\.AppImage$",
+        "macos-aarch64": "^xenia_edge_[\\d.]+_macos\\.dmg$",
+        "windows-x86_64": "^xenia_edge_[\\d.]+_windows\\.zip$"
+      }
+    },
+    {
+      "type": "path",
+      "names": [
+        "xenia_edge"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "Xenia-edge.app"
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "xenia_edge_*.AppImage"
+    ],
+    "macos": [
+      "Xenia-edge.app"
+    ],
+    "windows": [
+      "xenia_edge.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "--fullscreen=true"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "exitHotkey": "Esc",
+  "experimental": true
+}
