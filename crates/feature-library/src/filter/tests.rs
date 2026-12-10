@@ -89,11 +89,15 @@ fn filters_by_steam_tags_and_offers_the_common_ones() {
         tagged("1", "Portal 2", &["Puzzle", "Co-op"]),
         tagged("2", "Hades", &["Roguelike", "Co-op"]),
         tagged("3", "Celeste", &["Platformer"]),
+        of_genres("4", "Control", &["Action"]),
     ]);
     let user = Arc::new(UserData::default());
     let none = Arc::new(HashSet::new());
     let offered: Vec<String> = present_tags(&library).into_iter().map(|(_, n)| n).collect();
-    assert_eq!(offered, ["Co-op", "Platformer", "Puzzle", "Roguelike"]);
+    assert_eq!(
+        offered,
+        ["Action", "Co-op", "Platformer", "Puzzle", "Roguelike"]
+    );
     let f = ViewFilter {
         tags: ["co-op".to_string()].into(),
         ..Default::default()
@@ -103,9 +107,52 @@ fn filters_by_steam_tags_and_offers_the_common_ones() {
     shown.sort_unstable();
     assert_eq!(shown, ["Hades", "Portal 2"]);
     assert_eq!(f.active_count(), 1);
+    let genre_via_tag = ViewFilter {
+        tags: ["action".to_string()].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        titles(&apply(&genre_via_tag, &[], &library, &user, &none, &none)),
+        ["Control"]
+    );
     // Saved views from before tags existed still read.
     let old: ViewFilter = serde_json::from_str(r#"{"genres":["Action"]}"#).unwrap();
     assert!(old.tags.is_empty());
+}
+
+#[test]
+fn multi_store_toggle_keeps_single_store_compatible_and_filters_multiple() {
+    let library = snapshot(vec![
+        game(Runner::Steam, "1", "Hades", true),
+        game(Runner::Legendary, "2", "Alan Wake", true),
+        game(Runner::Gog, "3", "Witcher", true),
+    ]);
+    let user = Arc::new(UserData::default());
+    let none = Arc::new(HashSet::new());
+    let stores = [Runner::Steam, Runner::Legendary, Runner::Gog];
+
+    let mut f = ViewFilter::default();
+    f.toggle_store(Runner::Steam);
+    assert_eq!(f.store, StoreFilter::Store(Runner::Steam));
+    assert!(f.stores.is_empty());
+
+    f.toggle_store(Runner::Gog);
+    assert_eq!(f.store, StoreFilter::All);
+    assert_eq!(f.selected_stores().len(), 2);
+    assert_eq!(f.active_count(), 1);
+    let matched = apply(&f, &stores, &library, &user, &none, &none);
+    let mut shown = titles(&matched);
+    shown.sort_unstable();
+    assert_eq!(shown, ["Hades", "Witcher"]);
+
+    f.toggle_store(Runner::Steam);
+    assert_eq!(f.store, StoreFilter::Store(Runner::Gog));
+    assert!(f.stores.is_empty());
+
+    f.toggle_store(Runner::Gog);
+    assert_eq!(f.store, StoreFilter::All);
+    assert!(f.stores.is_empty());
+    assert_eq!(f.active_count(), 0);
 }
 
 fn made_by(app: &str, title: &str, developer: &str, publisher: &str) -> Arc<GameInfo> {

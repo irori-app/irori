@@ -114,7 +114,6 @@ fn onboarding_walks_to_the_library(cx: &mut TestAppContext) {
     assert!(vcx.update(|_, cx| should_show_onboarding(cx)));
 
     let expected = [
-        OnboardingStep::Welcome,
         OnboardingStep::Sources,
         OnboardingStep::InstallFolder,
         OnboardingStep::Done,
@@ -157,7 +156,6 @@ fn onboarding_selects_detected_drive(cx: &mut TestAppContext) {
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
-    click(&mut vcx, "onboarding-next");
     click(&mut vcx, "onboarding-next");
     assert_eq!(
         vcx.update(|_, cx| view.read(cx).step()),
@@ -211,8 +209,7 @@ fn onboarding_step2_shows_all_stores_rom_shortcut_and_steam_local_as_logged_out(
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
 
-    // Advance from Welcome (Step 1) to Sources (Step 2).
-    click(&mut vcx, "onboarding-next");
+    // Onboarding opens directly on Sources (Step 1).
     assert_eq!(
         vcx.update(|_, cx| view.read(cx).step()),
         OnboardingStep::Sources
@@ -334,16 +331,9 @@ fn onboarding_keeps_footer_visible_and_scrolls_body_in_compact_windows(cx: &mut 
             "{label}: onboarding-body must stay above footer ({body:?} vs {next:?})"
         );
 
-        // Step 1's 3rd highlight row overflows compact windows and must scroll
-        // into view instead of being silently clipped.
-        let row3_before = vcx
-            .debug_bounds("onboarding-welcome-row-3")
-            .unwrap_or_else(|| panic!("{label}: row 3 rendered"));
-        assert!(
-            row3_before.bottom() > body.bottom(),
-            "{label}: expected row 3 to overflow compact body before scrolling ({row3_before:?} vs {body:?})"
-        );
-        for _ in 0..8 {
+        // Step 1 (Sources) overflows compact windows and must scroll
+        // cleanly down to Emulation & ROMs and Locate launcher.
+        for _ in 0..12 {
             vcx.simulate_event(ScrollWheelEvent {
                 position: body.center(),
                 delta: ScrollDelta::Pixels(point(px(0.), px(-160.))),
@@ -351,59 +341,25 @@ fn onboarding_keeps_footer_visible_and_scrolls_body_in_compact_windows(cx: &mut 
             });
             draw(&mut vcx);
         }
-        let row3_after = vcx
-            .debug_bounds("onboarding-welcome-row-3")
-            .unwrap_or_else(|| panic!("{label}: row 3 rendered after scroll"));
-        assert!(
-            row3_after.origin.y < row3_before.origin.y - px(20.),
-            "{label}: onboarding-body must scroll vertically ({row3_before:?} -> {row3_after:?})"
-        );
-        assert!(
-            f32::from(row3_after.bottom()) <= f32::from(body.bottom()) + 2.,
-            "{label}: scrolling must bring row 3 fully into the body viewport ({row3_after:?} vs {body:?})"
-        );
-
-        // Advance to Step 2 (Sources) and confirm footer still stays inside the window
-        // and scrolling reaches Emulation & ROMs cleanly.
-        click(&mut vcx, "onboarding-next");
-        draw(&mut vcx);
-        let next_step2 = vcx
-            .debug_bounds("onboarding-next")
-            .unwrap_or_else(|| panic!("{label}: step 2 onboarding-next rendered"));
-        assert!(
-            f32::from(next_step2.bottom()) <= content_h + 0.5,
-            "{label}: step 2 footer clipped below content area ({next_step2:?}, content_h {content_h})"
-        );
-        let body_step2 = vcx
-            .debug_bounds("onboarding-body")
-            .unwrap_or_else(|| panic!("{label}: step 2 onboarding-body rendered"));
-        for _ in 0..12 {
-            vcx.simulate_event(ScrollWheelEvent {
-                position: body_step2.center(),
-                delta: ScrollDelta::Pixels(point(px(0.), px(-160.))),
-                ..Default::default()
-            });
-            draw(&mut vcx);
-        }
         let emu_after = vcx
             .debug_bounds("onboarding-emulation-setup")
-            .unwrap_or_else(|| panic!("{label}: step 2 emulation button rendered"));
+            .unwrap_or_else(|| panic!("{label}: step 1 emulation button rendered"));
         let locate_after = vcx
             .debug_bounds("onboarding-locate-launcher")
-            .unwrap_or_else(|| panic!("{label}: step 2 locate launcher button rendered"));
+            .unwrap_or_else(|| panic!("{label}: step 1 locate launcher button rendered"));
         assert!(
-            f32::from(emu_after.bottom()) <= f32::from(body_step2.bottom()) + 2.,
-            "{label}: scrolling must bring emulation setup fully inside body ({emu_after:?} vs {body_step2:?})"
+            f32::from(emu_after.bottom()) <= f32::from(body.bottom()) + 2.,
+            "{label}: scrolling must bring emulation setup fully inside body ({emu_after:?} vs {body:?})"
         );
         assert!(
-            f32::from(locate_after.bottom()) <= f32::from(body_step2.bottom()) + 2.,
-            "{label}: scrolling must bring locate launcher fully inside body ({locate_after:?} vs {body_step2:?})"
+            f32::from(locate_after.bottom()) <= f32::from(body.bottom()) + 2.,
+            "{label}: scrolling must bring locate launcher fully inside body ({locate_after:?} vs {body:?})"
         );
     }
 
     // Large desktop default (1600x1000, ~960px visible after 20px Linux CSD margins)
-    // with Heroic detected: Step 2 must fit Emulation & ROMs and Locate launcher
-    // without clipping or needing to scroll.
+    // with Heroic detected: Step 1 (Sources) must fit Emulation & ROMs and Locate
+    // launcher without clipping or needing to scroll.
     let options = cx.update(|cx| WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -427,8 +383,6 @@ fn onboarding_keeps_footer_visible_and_scrolls_body_in_compact_windows(cx: &mut 
         });
         vcx.run_until_parked();
     };
-    draw(&mut vcx);
-    click(&mut vcx, "onboarding-next");
     draw(&mut vcx);
     let body = vcx
         .debug_bounds("onboarding-body")
@@ -489,18 +443,18 @@ fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut
         "Keep defaults button should be visible before confirming look"
     );
 
-    // Clicking the already-default Grid layout must mark state.look = true.
-    click(&mut vcx, "hub-layout-0");
+    // Clicking Keep defaults marks state.look = true and hides the button.
+    click(&mut vcx, "hub-look-done");
     assert!(
         vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look),
-        "clicking default Grid layout must mark state.look = true"
+        "clicking Keep defaults must mark state.look = true"
     );
     assert!(
         vcx.debug_bounds("hub-look-done").is_none(),
         "Keep defaults button hides once look is confirmed"
     );
 
-    // Reset HubState and verify clicking default Comfortable density also marks state.look = true.
+    // Reset HubState and verify clicking Library view also marks state.look = true.
     vcx.update(|window, cx| {
         crate::onboarding::hub::reset_hub_state_for_tests(cx);
         window.refresh();
@@ -508,10 +462,10 @@ fn getting_started_clicking_default_grid_or_comfortable_marks_look_done(cx: &mut
     });
     vcx.run_until_parked();
     assert!(!vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look));
-    click(&mut vcx, "hub-density-1");
+    click(&mut vcx, "hub-open-view");
     assert!(
         vcx.read(|cx| crate::onboarding::hub::hub_state_for_tests(cx).look),
-        "clicking default Comfortable density must mark state.look = true"
+        "opening Library view from Getting started must mark state.look = true"
     );
 }
 
@@ -520,10 +474,7 @@ fn getting_started_dialog_scrolls_all_sections_and_expands_at_smaller_interface_
     cx: &mut TestAppContext,
 ) {
     use gpui_kit::component::WindowExt as _;
-    use gpui_kit::{
-        Context, IntoElement, Render, ScrollDelta, ScrollWheelEvent, Styled as _, Window, div,
-        point,
-    };
+    use gpui_kit::{Context, IntoElement, Render, Styled as _, Window, div};
 
     struct EmptyHost;
     impl Render for EmptyHost {
@@ -560,15 +511,20 @@ fn getting_started_dialog_scrolls_all_sections_and_expands_at_smaller_interface_
         ..Default::default()
     };
     vcx.update(|window, cx| {
+        cx.set_reduce_motion(true);
         irori_ui::theme::apply(&ui_100, None, cx);
         crate::onboarding::hub::reset_hub_state_for_tests(cx);
         crate::open_getting_started(window, cx);
     });
     draw(&mut vcx);
 
-    let viewport_100 = vcx
-        .debug_bounds("hub-steps-viewport")
-        .expect("steps viewport must render");
+    assert!(
+        vcx.debug_bounds("hub-steps-viewport").is_some(),
+        "steps viewport must render"
+    );
+    let tour_100 = vcx
+        .debug_bounds("hub-tour")
+        .expect("Guided tour footer button must render");
     let close_100 = vcx
         .debug_bounds("hub-close")
         .expect("Done button must render");
@@ -576,57 +532,32 @@ fn getting_started_dialog_scrolls_all_sections_and_expands_at_smaller_interface_
         .debug_bounds("dialog-0")
         .expect("Getting started dialog must render");
     assert!(
-        close_100.bottom() <= dialog_100.bottom(),
-        "Done button must stay inside dialog bounds: close={close_100:?}, dialog={dialog_100:?}"
+        close_100.bottom() <= dialog_100.bottom() && tour_100.bottom() <= dialog_100.bottom(),
+        "footer buttons must stay inside dialog bounds: tour={tour_100:?}, close={close_100:?}, dialog={dialog_100:?}"
     );
     assert!(
         dialog_100.bottom() <= px(760.),
         "Getting started dialog must stay inside window height: dialog={dialog_100:?}"
     );
 
-    let play_before = vcx
+    // All 3 flat sections are visible immediately without expanding/collapsing.
+    let viewport_100 = vcx
+        .debug_bounds("hub-steps-viewport")
+        .expect("steps viewport must render");
+    let play_100 = vcx
         .debug_bounds("hub-play")
         .expect("While you play section must render");
-    let tips_before = vcx
-        .debug_bounds("hub-tips")
-        .expect("Good to know tips section must render");
     assert!(
-        tips_before.bottom() > viewport_100.bottom(),
-        "Getting started content should overflow a 760px window before scrolling: tips={tips_before:?}, viewport={viewport_100:?}"
-    );
-
-    // Scroll down inside the steps viewport; both "While you play" and the
-    // final tips section must move into view without clipping.
-    for _ in 0..8 {
-        vcx.simulate_event(ScrollWheelEvent {
-            position: viewport_100.center(),
-            delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
-            ..Default::default()
-        });
-        draw(&mut vcx);
-    }
-
-    let viewport_after = vcx
-        .debug_bounds("hub-steps-viewport")
-        .expect("steps viewport must remain rendered after scrolling");
-    let play_after = vcx
-        .debug_bounds("hub-play")
-        .expect("While you play section must remain rendered");
-    let tips_after = vcx
-        .debug_bounds("hub-tips")
-        .expect("Good to know tips section must remain rendered");
-    assert!(
-        play_after.top() < play_before.top() && tips_after.top() < tips_before.top(),
-        "steps list must scroll vertically: play before={play_before:?} after={play_after:?}, tips before={tips_before:?} after={tips_after:?}"
+        vcx.debug_bounds("hub-play-done").is_some(),
+        "While you play confirmation must be visible immediately"
     );
     assert!(
-        tips_after.bottom() <= viewport_after.bottom() + px(1.),
-        "bottom of tips must scroll completely inside the viewport: tips={tips_after:?}, viewport={viewport_after:?}"
+        play_100.bottom() <= viewport_100.bottom() + px(1.),
+        "flat 3-step Getting started must fit inside viewport: play={play_100:?}, viewport={viewport_100:?}"
     );
 
     // Reduce interface size to 88% (14 px base) and reopen the dialog:
-    // the viewport must not shrink to cut off more of "While you play",
-    // and scrolling must still reach the bottom cleanly.
+    // the dialog remains cleanly inside the window with all 3 rows reachable.
     let mut ui_88 = ui_100.clone();
     ui_88.font_size = 14.0;
     vcx.update(|window, cx| {
@@ -636,53 +567,22 @@ fn getting_started_dialog_scrolls_all_sections_and_expands_at_smaller_interface_
     });
     draw(&mut vcx);
 
+    let dialog_88 = vcx
+        .debug_bounds("dialog-0")
+        .expect("Getting started dialog must render at 88%");
+    assert!(
+        dialog_88.bottom() <= px(760.),
+        "dialog at 88% must stay inside window height: dialog={dialog_88:?}"
+    );
     let viewport_88 = vcx
         .debug_bounds("hub-steps-viewport")
-        .expect("steps viewport must render at 88% interface size");
-    let play_88_before = vcx
+        .expect("steps viewport must render at 88%");
+    let play_88 = vcx
         .debug_bounds("hub-play")
         .expect("While you play section must render at 88%");
-    let tips_88_before = vcx
-        .debug_bounds("hub-tips")
-        .expect("tips must render at 88%");
     assert!(
-        viewport_88.size.height >= viewport_100.size.height,
-        "reducing interface size must not shrink the steps viewport: 88%={viewport_88:?}, 100%={viewport_100:?}"
-    );
-    let visible_play_100 = (viewport_100.bottom() - play_before.top())
-        .max(px(0.))
-        .min(play_before.size.height);
-    let visible_play_88 = (viewport_88.bottom() - play_88_before.top())
-        .max(px(0.))
-        .min(play_88_before.size.height);
-    let visible_ratio_100 = visible_play_100 / play_before.size.height;
-    let visible_ratio_88 = visible_play_88 / play_88_before.size.height;
-    assert!(
-        visible_ratio_88 >= visible_ratio_100,
-        "reducing interface size must not hide more of While you play: 88%={visible_ratio_88:.2} ({visible_play_88:?}/{:?}), 100%={visible_ratio_100:.2} ({visible_play_100:?}/{:?})",
-        play_88_before.size.height,
-        play_before.size.height
-    );
-
-    if tips_88_before.bottom() > viewport_88.bottom() {
-        for _ in 0..8 {
-            vcx.simulate_event(ScrollWheelEvent {
-                position: viewport_88.center(),
-                delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
-                ..Default::default()
-            });
-            draw(&mut vcx);
-        }
-    }
-    let viewport_88_after = vcx
-        .debug_bounds("hub-steps-viewport")
-        .expect("steps viewport must remain rendered at 88%");
-    let tips_88_after = vcx
-        .debug_bounds("hub-tips")
-        .expect("tips must remain rendered at 88%");
-    assert!(
-        tips_88_after.bottom() <= viewport_88_after.bottom() + px(1.),
-        "at 88% interface size, all content must be reachable without clipping: tips={tips_88_after:?}, viewport={viewport_88_after:?}"
+        play_88.bottom() <= viewport_88.bottom() + px(1.),
+        "While you play must remain inside viewport at 88%: play={play_88:?}, viewport={viewport_88:?}"
     );
 }
 
@@ -1499,14 +1399,19 @@ fn accounts_page_separates_sections_and_features_steam_on_wide_window(cx: &mut T
         "turned-off stores start collapsed inside the hidden footer drawer"
     );
     click(&mut vcx, "stores-hidden-toggle");
-    let xbox = vcx
-        .debug_bounds("account-xbox")
-        .expect("expanding the hidden drawer reveals turned-off stores");
-    assert!(xbox.top() > itch.bottom());
+    assert!(
+        vcx.debug_bounds("account-xbox").is_some(),
+        "opening the hidden popover reveals turned-off stores"
+    );
     assert!(
         vcx.debug_bounds("stores-undetected-importers-heading")
             .is_some(),
-        "expanding the hidden drawer separates undetected importers under their own heading"
+        "opening the hidden popover separates undetected importers under their own heading"
+    );
+    click(&mut vcx, "account-xbox");
+    assert!(
+        vcx.debug_bounds("store-detail-xbox").is_some(),
+        "clicking a hidden store in the popover selects it in the detail canvas"
     );
     assert!(
         vcx.debug_bounds("accounts-summary").is_some(),
@@ -3252,10 +3157,9 @@ fn onboarding_step2_supports_steam_opt_in_and_store_disconnect(cx: &mut TestAppC
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
 
-    click(&mut vcx, "onboarding-next");
     assert!(
         vcx.debug_bounds("onboarding-steam-connect").is_some(),
-        "Step 2 exposes 1-click Connect for Steam when steam_local is off"
+        "Step 1 exposes 1-click Connect for Steam when steam_local is off"
     );
     assert!(
         vcx.debug_bounds("login-steam").is_some(),
@@ -3437,13 +3341,11 @@ fn onboarding_step2_keeps_footer_visible_on_compact_window(cx: &mut TestAppConte
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
 
-    click(&mut vcx, "onboarding-next");
     let skip = vcx.debug_bounds("onboarding-skip").expect("skip button");
-    let back = vcx.debug_bounds("onboarding-back").expect("back button");
     let next = vcx.debug_bounds("onboarding-next").expect("next button");
     assert!(
-        skip.bottom() <= px(640.) && back.bottom() <= px(640.) && next.bottom() <= px(640.),
-        "onboarding footer must stay visible without scrolling on compact window: skip={skip:?}, back={back:?}, next={next:?}"
+        skip.bottom() <= px(640.) && next.bottom() <= px(640.),
+        "onboarding footer must stay visible without scrolling on compact window: skip={skip:?}, next={next:?}"
     );
 
     // Tall / maximized window height (1200 px): footer sits right below the card.
@@ -3458,7 +3360,7 @@ fn onboarding_step2_keeps_footer_visible_on_compact_window(cx: &mut TestAppConte
         "on tall windows, footer stays close below the card: card={card:?}, next={next_tall:?}"
     );
 
-    // Step 2 store tiles sit in a 2-column grid (Epic and GOG share the same row).
+    // Step 1 store tiles sit in a 2-column grid (Epic and GOG share the same row).
     let epic = vcx
         .debug_bounds("login-legendary")
         .expect("Epic login button");
@@ -3469,8 +3371,8 @@ fn onboarding_step2_keeps_footer_visible_on_compact_window(cx: &mut TestAppConte
         "Epic and GOG sit side by side in the 2-column grid"
     );
 
-    // Clicking the named stepper jumps directly to Step 4 (Done).
-    click(&mut vcx, "onboarding-step-3");
+    // Clicking the named stepper jumps directly to Step 3 (Done).
+    click(&mut vcx, "onboarding-step-2");
     assert!(vcx.debug_bounds("onboarding-take-tour").is_some());
     assert!(vcx.debug_bounds("onboarding-getting-started").is_some());
 }
@@ -3528,7 +3430,6 @@ fn steam_library_dialog_offers_installed_only_when_steam_local_is_off(cx: &mut T
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
 
-    click(&mut vcx, "onboarding-next");
     click(&mut vcx, "onboarding-steam-connect");
 
     let footer = vcx
@@ -3547,20 +3448,32 @@ fn steam_library_dialog_offers_installed_only_when_steam_local_is_off(cx: &mut T
         "footer has a single clean row of 2 buttons: footer={footer:?}, cancel={cancel:?}, confirm={confirm:?}"
     );
     assert!(
+        vcx.debug_bounds("steam-library-sign-in").is_some(),
+        "Sign in with account pill renders on the left of the dialog footer"
+    );
+    assert!(
         vcx.debug_bounds("steam-library-dialog-warning").is_some(),
-        "remote debugging warning renders when Read full library once is selected"
+        "remote debugging note renders when Full library is selected"
+    );
+    assert!(
+        vcx.debug_bounds("steam-library-auto-sync").is_some(),
+        "auto-sync switch renders inline inside Full library"
     );
     assert!(
         vcx.debug_bounds("steam-library-dialog-installed-only")
             .is_some(),
-        "Installed games only radio card renders when steam_local is off"
+        "Installed games only option renders when steam_local is off"
     );
 
-    // Selecting Installed games only hides the remote-debugging warning.
+    // Selecting Installed games only hides the auto-sync switch and restart note.
     click(&mut vcx, "steam-library-dialog-installed-only");
     assert!(
         vcx.debug_bounds("steam-library-dialog-warning").is_none(),
-        "remote debugging warning hides when Installed games only is selected"
+        "remote debugging note hides when Installed games only is selected"
+    );
+    assert!(
+        vcx.debug_bounds("steam-library-auto-sync").is_none(),
+        "auto-sync switch hides when Installed games only is selected"
     );
 
     vcx.update(|_, cx| {
@@ -3981,7 +3894,6 @@ fn onboarding_sources_shows_only_detected_launchers_and_locate_button(cx: &mut T
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.run_until_parked();
 
-    click(&mut vcx, "onboarding-next");
     assert!(vcx.debug_bounds("onboarding-launcher-heroic").is_some());
     assert!(vcx.debug_bounds("onboarding-launcher-faugus").is_some());
     assert!(vcx.debug_bounds("onboarding-launcher-lutris").is_some());

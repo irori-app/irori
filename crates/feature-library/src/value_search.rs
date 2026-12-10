@@ -8,13 +8,16 @@
 //! data ([`ValueCache`]), never per keystroke; a search
 //! only folds and compares names.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use irori_core::{ControllerSupport, GameMode, InstallPlatform, Runner};
 use irori_services::search::tag_key;
-use irori_services::{EffectiveStatus, LibrarySnapshot, UserData};
+use irori_services::{EffectiveStatus, LibrarySnapshot, LibrarySort, UserData};
+use irori_ui::i18n::t;
 
-use crate::filter::{ViewFilter, genre_key};
+use crate::filter::{Grouping, HiddenMode, InstallFilter, ViewFilter, genre_key};
+use crate::view::sort::{ALL_GROUPS, ALL_SORTS};
 
 /// Most values a search lists; more ask for a longer text.
 pub const MAX_SHOWN: usize = 40;
@@ -22,18 +25,75 @@ pub const MAX_SHOWN: usize = 40;
 /// Which section of the popover a value belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Section {
+    Install,
+    Platform,
+    Store,
     System,
     Status,
+    GameMode,
+    Controller,
     Genre,
     Tag,
+    More,
+    Hidden,
+    Sort,
+    Group,
 }
 
-/// One value a filter can pick.
+impl Section {
+    /// Whether results in this section represent game counts (shown next to the
+    /// section label) rather than static toggles or sort/group choices.
+    pub fn shows_count(self) -> bool {
+        matches!(
+            self,
+            Section::Store | Section::System | Section::Status | Section::Genre | Section::Tag
+        )
+    }
+
+    pub fn is_organize(self) -> bool {
+        matches!(self, Section::Sort | Section::Group)
+    }
+
+    pub fn label(self) -> gpui_kit::SharedString {
+        match self {
+            Section::Install => t("library.filters.section.install"),
+            Section::Platform => t("library.filters.section.platform"),
+            Section::Store => t("library.filters.section.store"),
+            Section::System => t("library.filters.section.system"),
+            Section::Status => t("library.filters.section.play_status"),
+            Section::GameMode => t("library.filters.section.game_mode"),
+            Section::Controller => t("library.filters.section.controller"),
+            Section::Genre => t("library.filters.section.genre"),
+            Section::Tag => t("library.filters.section.steam_tags"),
+            Section::More => t("library.filters.section.more_filters"),
+            Section::Hidden => t("library.filters.section.hidden"),
+            Section::Sort => t("library.sort.section.sort_by"),
+            Section::Group => t("library.toolbar.group_by"),
+        }
+    }
+}
+
+/// Boolean quick filters from the `More filters` section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickToggle {
+    Favourites,
+    Updates,
+    Offline,
+    HideUnavailable,
+    HideThirdParty,
+}
+
+/// One value a filter (or Sort & Group option) can pick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
+    Install(InstallFilter),
+    Platform(InstallPlatform),
+    Store(Runner),
     /// A systems catalog id.
     System(String),
     Status(EffectiveStatus),
+    GameMode(GameMode),
+    Controller(ControllerSupport),
     /// A genre by its [`genre_key`], with the name the library shows.
     Genre {
         key: String,
@@ -44,31 +104,72 @@ pub enum Value {
         key: String,
         name: String,
     },
+    Quick(QuickToggle),
+    Hidden(HiddenMode),
+    Sort(LibrarySort),
+    Group(Grouping),
 }
 
 impl Value {
     pub fn section(&self) -> Section {
         match self {
+            Value::Install(_) => Section::Install,
+            Value::Platform(_) => Section::Platform,
+            Value::Store(_) => Section::Store,
             Value::System(_) => Section::System,
             Value::Status(_) => Section::Status,
+            Value::GameMode(_) => Section::GameMode,
+            Value::Controller(_) => Section::Controller,
             Value::Genre { .. } => Section::Genre,
             Value::Tag { .. } => Section::Tag,
+            Value::Quick(_) => Section::More,
+            Value::Hidden(_) => Section::Hidden,
+            Value::Sort(_) => Section::Sort,
+            Value::Group(_) => Section::Group,
         }
     }
 
     /// Whether `filter` has this value picked.
     pub fn is_picked(&self, filter: &ViewFilter) -> bool {
         match self {
+            Value::Install(mode) => filter.install == *mode,
+            Value::Platform(p) => filter.platform == Some(*p),
+            Value::Store(r) => filter.selected_stores().contains(r),
             Value::System(s) => filter.systems.contains(s),
             Value::Status(s) => filter.statuses.contains(s),
+            Value::GameMode(m) => filter.modes.contains(m),
+            Value::Controller(c) => filter.controller == Some(*c),
             Value::Genre { key, .. } => filter.genres.iter().any(|g| genre_key(g) == *key),
             Value::Tag { key, .. } => filter.tags.iter().any(|t| tag_key(t) == *key),
+            Value::Quick(QuickToggle::Favourites) => filter.favourites_only,
+            Value::Quick(QuickToggle::Updates) => filter.updates_only,
+            Value::Quick(QuickToggle::Offline) => filter.offline_only,
+            Value::Quick(QuickToggle::HideUnavailable) => filter.hide_unavailable,
+            Value::Quick(QuickToggle::HideThirdParty) => filter.hide_third_party,
+            Value::Hidden(mode) => filter.hidden == *mode,
+            Value::Sort(s) => filter.sort == *s,
+            Value::Group(g) => filter.group == *g,
         }
     }
 
     /// Pick the value in `filter`, or take it out when it is picked.
     pub fn toggle(&self, filter: &mut ViewFilter) {
         match self {
+            Value::Install(mode) => {
+                filter.install = if filter.install == *mode {
+                    InstallFilter::Any
+                } else {
+                    *mode
+                };
+            }
+            Value::Platform(p) => {
+                filter.platform = if filter.platform == Some(*p) {
+                    None
+                } else {
+                    Some(*p)
+                };
+            }
+            Value::Store(r) => filter.toggle_store(*r),
             Value::System(s) => {
                 if !filter.systems.remove(s) {
                     filter.systems.insert(s.clone());
@@ -78,6 +179,18 @@ impl Value {
                 if !filter.statuses.remove(s) {
                     filter.statuses.insert(*s);
                 }
+            }
+            Value::GameMode(m) => {
+                if !filter.modes.remove(m) {
+                    filter.modes.insert(*m);
+                }
+            }
+            Value::Controller(c) => {
+                filter.controller = if filter.controller == Some(*c) {
+                    None
+                } else {
+                    Some(*c)
+                };
             }
             Value::Genre { key, name } => {
                 let before = filter.genres.len();
@@ -92,6 +205,35 @@ impl Value {
                 if filter.tags.len() == before {
                     filter.tags.insert(name.clone());
                 }
+            }
+            Value::Quick(QuickToggle::Favourites) => {
+                filter.favourites_only = !filter.favourites_only;
+            }
+            Value::Quick(QuickToggle::Updates) => {
+                filter.updates_only = !filter.updates_only;
+            }
+            Value::Quick(QuickToggle::Offline) => {
+                filter.offline_only = !filter.offline_only;
+            }
+            Value::Quick(QuickToggle::HideUnavailable) => {
+                filter.hide_unavailable = !filter.hide_unavailable;
+            }
+            Value::Quick(QuickToggle::HideThirdParty) => {
+                filter.hide_third_party = !filter.hide_third_party;
+            }
+            Value::Hidden(mode) => filter.hidden = *mode,
+            Value::Sort(s) => {
+                if filter.sort != *s {
+                    filter.sort = *s;
+                    filter.descending = false;
+                }
+            }
+            Value::Group(g) => {
+                filter.group = if filter.group == *g {
+                    Grouping::None
+                } else {
+                    *g
+                };
             }
         }
     }
@@ -210,29 +352,210 @@ fn count_names<S: AsRef<str>>(
     }
 }
 
+/// Full candidate list for the unified Filters & Sort popover: dynamic library
+/// metadata (`candidates`) plus every static Play status (even with 0 games, so
+/// searching "Beaten" always works), static filters (Install state, Platform,
+/// Store, More filters, Hidden, Game modes, Controller), and all Sort & Group
+/// options.
+pub fn panel_candidates(
+    library: &LibrarySnapshot,
+    user: &UserData,
+    labels: &Labels<'_>,
+    has_updates: bool,
+    has_missing: bool,
+    has_browser: bool,
+) -> Vec<Candidate> {
+    let mut out = candidates(library, user, labels);
+    let present_statuses: HashSet<EffectiveStatus> = out
+        .iter()
+        .filter_map(|c| match c.value {
+            Value::Status(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    for status in EffectiveStatus::ALL {
+        if !present_statuses.contains(&status) {
+            out.push(Candidate::new(
+                Value::Status(status),
+                (labels.status)(status),
+                0,
+            ));
+        }
+    }
+
+    // Stores present in the library with their game counts.
+    let mut stores: BTreeMap<Runner, usize> = BTreeMap::new();
+    let mut modes: HashSet<GameMode> = HashSet::new();
+    let mut has_controller = false;
+    for g in library.games.iter() {
+        if user.hidden.contains(&g.id().key()) {
+            continue;
+        }
+        *stores.entry(g.runner()).or_default() += 1;
+        modes.extend(g.game_modes.iter().copied());
+        if g.controller_support.is_some() {
+            has_controller = true;
+        }
+    }
+    for (runner, count) in stores {
+        out.push(Candidate::new(
+            Value::Store(runner),
+            runner.store_name(),
+            count,
+        ));
+    }
+    for mode in [
+        GameMode::Single,
+        GameMode::Coop,
+        GameMode::Local,
+        GameMode::Online,
+        GameMode::Mmo,
+    ] {
+        if modes.contains(&mode) {
+            out.push(Candidate::new(
+                Value::GameMode(mode),
+                irori_ui::game_mode::label(mode).to_string(),
+                0,
+            ));
+        }
+    }
+    if has_controller {
+        for (ctrl, key) in [
+            (ControllerSupport::Full, "library.controller.full"),
+            (ControllerSupport::Partial, "library.controller.any"),
+        ] {
+            out.push(Candidate::new(
+                Value::Controller(ctrl),
+                t(key).to_string(),
+                0,
+            ));
+        }
+    }
+
+    // Install state.
+    out.push(Candidate::new(
+        Value::Install(InstallFilter::Installed),
+        t("library.filters.install.installed").to_string(),
+        0,
+    ));
+    out.push(Candidate::new(
+        Value::Install(InstallFilter::NotInstalled),
+        t("library.filters.install.not_installed").to_string(),
+        0,
+    ));
+
+    // Platforms.
+    for platform in [
+        InstallPlatform::Windows,
+        InstallPlatform::Linux,
+        InstallPlatform::Mac,
+    ] {
+        out.push(Candidate::new(
+            Value::Platform(platform),
+            platform.label().to_string(),
+            0,
+        ));
+    }
+    if has_browser {
+        out.push(Candidate::new(
+            Value::Platform(InstallPlatform::Browser),
+            t("library.platform.browser").to_string(),
+            0,
+        ));
+    }
+
+    // More filters.
+    out.push(Candidate::new(
+        Value::Quick(QuickToggle::Favourites),
+        t("library.filters.favourites").to_string(),
+        0,
+    ));
+    if has_updates {
+        out.push(Candidate::new(
+            Value::Quick(QuickToggle::Updates),
+            t("library.filters.updates").to_string(),
+            0,
+        ));
+    }
+    out.push(Candidate::new(
+        Value::Quick(QuickToggle::Offline),
+        t("library.filters.offline").to_string(),
+        0,
+    ));
+    if has_missing {
+        out.push(Candidate::new(
+            Value::Quick(QuickToggle::HideUnavailable),
+            t("library.filters.hide_missing").to_string(),
+            0,
+        ));
+    }
+    out.push(Candidate::new(
+        Value::Quick(QuickToggle::HideThirdParty),
+        t("library.filters.hide_third_party").to_string(),
+        0,
+    ));
+
+    // Hidden games.
+    for (mode, key) in [
+        (HiddenMode::Hide, "library.filters.hidden.hide"),
+        (HiddenMode::Show, "library.filters.hidden.show"),
+        (HiddenMode::Only, "library.filters.hidden.only"),
+    ] {
+        out.push(Candidate::new(Value::Hidden(mode), t(key).to_string(), 0));
+    }
+
+    // Sort & Group options.
+    for sort in ALL_SORTS {
+        out.push(Candidate::new(
+            Value::Sort(sort),
+            crate::i18n::sort_label(sort),
+            0,
+        ));
+    }
+    for group in ALL_GROUPS {
+        out.push(Candidate::new(Value::Group(group), group.label(), 0));
+    }
+
+    out
+}
+
 /// The candidates whose names hold `query`, best first: names that start
 /// with it, then the rest; within each, the commonest first, then by name.
 /// An empty query finds nothing.
+#[cfg(test)]
 pub fn find<'a>(candidates: &'a [Candidate], query: &str) -> Vec<&'a Candidate> {
+    find_for_tab(candidates, query, false)
+}
+
+/// Tab-aware variant of [`find`]: when `prefer_organize` is true (`Sort & Group`
+/// tab is active), `Sort` and `Group` matches rank ahead of filter matches;
+/// otherwise filter matches rank ahead of `Sort` and `Group`.
+pub fn find_for_tab<'a>(
+    candidates: &'a [Candidate],
+    query: &str,
+    prefer_organize: bool,
+) -> Vec<&'a Candidate> {
     let q = fold(query);
     if q.is_empty() {
         return Vec::new();
     }
-    let mut hits: Vec<(bool, &Candidate)> = candidates
+    let mut hits: Vec<(bool, bool, &Candidate)> = candidates
         .iter()
         .filter_map(|c| {
             let at = c.folded.find(&q)?;
-            Some((at != 0, c))
+            let secondary_group = c.value.section().is_organize() != prefer_organize;
+            Some((secondary_group, at != 0, c))
         })
         .collect();
-    irori_core::util::sort_by(&mut hits, |(a_inner, a), (b_inner, b)| {
-        a_inner
-            .cmp(b_inner)
+    irori_core::util::sort_by(&mut hits, |(a_tab, a_inner, a), (b_tab, b_inner, b)| {
+        a_tab
+            .cmp(b_tab)
+            .then(a_inner.cmp(b_inner))
             .then(b.count.cmp(&a.count))
             .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
             .then(a.value.section().cmp(&b.value.section()))
     });
-    hits.into_iter().map(|(_, c)| c).collect()
+    hits.into_iter().map(|(_, _, c)| c).collect()
 }
 
 /// What a [`ValueCache`] was worked out from.
@@ -408,5 +731,63 @@ mod tests {
             Vec::new()
         });
         assert_eq!(made, 2);
+    }
+
+    #[test]
+    fn panel_candidates_find_zero_count_statuses_static_filters_and_sort_group() {
+        crate::i18n::register();
+        let (lib, user) = sample();
+        let sys = |id: &str| id.to_uppercase();
+        let status = |s: EffectiveStatus| irori_ui::play_status::label(s).to_string();
+        let labels = Labels {
+            system: &sys,
+            status: &status,
+        };
+        let all = panel_candidates(&lib, &user, &labels, false, false, false);
+
+        // Even with 0 beaten games, searching "beaten" finds EffectiveStatus::Beaten.
+        let beaten = find_for_tab(&all, "beaten", false);
+        assert!(
+            beaten
+                .iter()
+                .any(|c| c.value == Value::Status(EffectiveStatus::Beaten)),
+            "expected Beaten status in {beaten:?}"
+        );
+
+        // Static filters (Install state, Platform, More filters) are searchable.
+        assert!(
+            find_for_tab(&all, "installed", false)
+                .iter()
+                .any(|c| c.value == Value::Install(InstallFilter::Installed))
+        );
+        assert!(
+            find_for_tab(&all, "windows", false)
+                .iter()
+                .any(|c| c.value == Value::Platform(InstallPlatform::Windows))
+        );
+
+        // Sort & Group options are searchable and ranked first on the Organize tab.
+        let org = find_for_tab(&all, "playtime", true);
+        assert!(
+            org.first().is_some_and(|c| c.value.section().is_organize()),
+            "expected Sort/Group match first on Organize tab: {org:?}"
+        );
+        assert!(
+            org.iter()
+                .any(|c| c.value == Value::Sort(LibrarySort::Playtime))
+        );
+        assert!(
+            org.iter()
+                .any(|c| c.value == Value::Group(Grouping::Playtime))
+        );
+
+        // Toggling Sort and Group updates ViewFilter cleanly.
+        let mut filter = ViewFilter::default();
+        Value::Sort(LibrarySort::Playtime).toggle(&mut filter);
+        assert_eq!(filter.sort, LibrarySort::Playtime);
+        Value::Group(Grouping::Store).toggle(&mut filter);
+        assert_eq!(filter.group, Grouping::Store);
+        Value::Group(Grouping::Store).toggle(&mut filter);
+        assert_eq!(filter.group, Grouping::None);
     }
 }

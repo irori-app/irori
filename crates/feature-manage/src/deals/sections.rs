@@ -459,18 +459,18 @@ impl DealsSection {
             .clone()
             .or_else(|| p.cover_vertical.clone())
             .and_then(|url| art_img(&url, physical_width(width, window).min(480), false, cx));
-        let (muted, muted_bg, radius, border, group_box, hover_border, success) = {
+        let (muted, muted_bg, radius, group_box, hover_border, success) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.muted,
-                theme.radius,
-                theme.border,
-                theme.group_box,
+                theme.radius_lg,
+                theme.secondary,
                 theme.primary.opacity(0.48),
                 theme.success,
             )
         };
+        let border = irori_ui::surface::hairline_color(cx);
         let percent = discount_percent(p);
         let (compat, gg_line, at_low) = self.resolve_deal_meta("list", p, region, cx);
         let divergent_cur = has_divergent_currency(p, region);

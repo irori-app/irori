@@ -15,14 +15,13 @@ use gpui_kit::{
 use irori_core::StatusKind;
 use irori_core::settings::{CoverShape, FocusCoverSize, FocusSidebarMode, LibraryLayout};
 use irori_ui::components::{ArtImage, GameCover, art_image};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::t;
 use irori_ui::motion::gliding_progress;
 use irori_ui::{models, play_status};
 
 use super::menus::game_menu;
 use super::render_list::pick_mark;
 use super::{LibraryView, persist_ui, status_text};
-use crate::filter::ViewFilter;
 
 impl LibraryView {
     /// Switch Focus cover size for the active tab (or globally when no tab is active).
@@ -114,52 +113,6 @@ impl LibraryView {
             )
             .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
             .child(self.render_look_popover(cx))
-            .into_any_element()
-    }
-
-    /// Sidebar header shown above the Focus game list/covers: search input,
-    /// Filters popover trigger, removable filter chips, and item count + sort
-    /// readout. `Covers | List` lives inside the Display studio popover (`Focus v`).
-    pub(super) fn render_focus_sidebar_header(
-        &mut self,
-        filter: &ViewFilter,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let count = self.frame.games.len();
-        let count_str = count.to_string();
-        let count_label = if count == 1 {
-            t_args("library.focus.count_one", &[("count", &count_str)])
-        } else {
-            t_args("library.focus.count_other", &[("count", &count_str)])
-        };
-        let sort_label = crate::i18n::sort_label(filter.sort);
-        let summary: SharedString = format!("{count_label} · {sort_label}").into();
-        let theme = cx.theme();
-        let border = irori_ui::surface::hairline_color(cx);
-        let muted = theme.muted_foreground;
-
-        v_flex()
-            .debug_selector(|| "library-focus-sidebar-header".into())
-            .w_full()
-            .flex_shrink_0()
-            .px_2p5()
-            .pt_2()
-            .pb_2()
-            .gap_1p5()
-            .border_b_1()
-            .border_color(border)
-            .child(self.render_focus_narrowing(filter, cx))
-            .child(
-                h_flex().w_full().items_center().gap_2().px_1().child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(summary),
-                ),
-            )
             .into_any_element()
     }
 

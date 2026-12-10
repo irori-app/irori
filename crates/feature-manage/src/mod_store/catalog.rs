@@ -113,7 +113,7 @@ impl ModStoreSection {
             .gap_3()
             .child(controls_row);
 
-        let vp_w: f32 = window.viewport_size().width.into();
+        let vp_w: f32 = irori_ui::style::visible_size(window).width.into();
         let cols = if vp_w >= 1550.0 {
             4
         } else if vp_w >= 1080.0 {
@@ -203,7 +203,7 @@ impl ModStoreSection {
                             .rounded(theme.radius_lg)
                             .bg(theme.secondary)
                             .border_1()
-                            .border_color(theme.border)
+                            .border_color(irori_ui::surface::hairline_color(cx))
                             .child(
                                 div()
                                     .text_sm()

@@ -731,6 +731,7 @@ impl ModStoreSection {
         let scope_toggle = self.render_scope_toggle(has_backdrop, cx);
 
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
         let scrim = theme.secondary;
         div()
             .relative()
@@ -740,7 +741,7 @@ impl ModStoreSection {
             .overflow_hidden()
             .bg(theme.secondary)
             .border_1()
-            .border_color(theme.border)
+            .border_color(hairline)
             .when_some(selected_backdrop, |banner, bg_img| {
                 banner
                     .child(
@@ -786,7 +787,7 @@ impl ModStoreSection {
                                     .overflow_hidden()
                                     .bg(theme.muted)
                                     .border_1()
-                                    .border_color(theme.border)
+                                    .border_color(hairline)
                                     .child(match selected_cover {
                                         Some(img) => img
                                             .size_full()

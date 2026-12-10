@@ -133,7 +133,7 @@ impl DownloadsView {
                 let vw = if measured > px(0.) {
                     measured
                 } else {
-                    window.viewport_size().width
+                    irori_ui::style::visible_size(window).width
                 };
                 let is_narrow = vw > px(0.) && (vw / window.rem_size()) < NARROW_BENTO_REM;
                 if is_narrow {

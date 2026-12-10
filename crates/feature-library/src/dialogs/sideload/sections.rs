@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, Textarea};
 use gpui_kit::component::switch::Switch;
@@ -164,7 +164,6 @@ impl SideloadDialog {
             let active_fg = active_accent(cx);
             let theme = cx.theme();
             let muted = theme.muted_foreground;
-            let bar_bg = theme.secondary.opacity(0.4);
             let shortcuts = h_flex()
                 .items_center()
                 .flex_wrap()
@@ -215,17 +214,14 @@ impl SideloadDialog {
                     .justify_between()
                     .flex_wrap()
                     .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded(rems(0.75))
-                    .bg(bar_bg)
-                    .border_1()
+                    .pb_2p5()
+                    .border_b_1()
                     .border_color(hairline)
                     .child(shortcuts)
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_1()
+                            .gap_1p5()
                             .flex_shrink_0()
                             .child(
                                 div()
@@ -236,7 +232,7 @@ impl SideloadDialog {
                             .child(
                                 Button::new("sideload-accounts")
                                     .xsmall()
-                                    .ghost()
+                                    .outline()
                                     .rounded_full()
                                     .text_color(active_fg)
                                     .label(t("library.sideload.accounts_link"))
@@ -525,6 +521,7 @@ impl SideloadDialog {
     /// full-width environment variables, command/install folder, and metadata.
     pub(super) fn render_launch_details_card(
         &self,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let browser = self.platform == SideloadPlatform::Browser;
@@ -705,12 +702,13 @@ impl SideloadDialog {
                                         field()
                                             .label(t("library.sideload.field.install_folder"))
                                             .description(t("library.sideload.install_folder_hint"))
-                                            .child(self.path_row(
-                                                "browse-folder",
-                                                |this| &this.install_folder,
-                                                true,
-                                                cx,
-                                            )),
+                                                .child(self.path_row(
+                                                    "browse-folder",
+                                                    |this| &this.install_folder,
+                                                    true,
+                                                    window,
+                                                    cx,
+                                                )),
                                     )
                                 })
                                 .when(browser, |form| {

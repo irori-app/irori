@@ -51,7 +51,6 @@
   "crates/feature-manage/src/mod_store/mod.rs": 1250,
   "crates/feature-manage/src/news/gaming_news.rs": 869,
   "crates/feature-manage/src/news/my_games.rs": 868,
-  "crates/feature-manage/src/onboarding/hub.rs": 944,
   "crates/feature-manage/src/onboarding/mod.rs": 973,
   "crates/feature-manage/src/steam_library.rs": 880,
   "crates/feature-manage/src/wine/mod.rs": 1798,

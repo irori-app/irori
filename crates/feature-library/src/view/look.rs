@@ -28,6 +28,7 @@ use super::{LibraryView, display_mode_button, persist_ui};
 
 mod backdrop;
 mod focus;
+mod previews;
 mod sections;
 use backdrop::build_backdrop_tab;
 use sections::{build_cards_tab, build_layout_tab};
@@ -78,20 +79,15 @@ pub(super) fn separator(cx: &App) -> AnyElement {
     irori_ui::surface::hairline(cx).into_any_element()
 }
 
-/// Subtle tonal card grouping related controls inside Display studio tabs.
-pub(super) fn surface_card(children: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.30 } else { 0.55 });
+/// Flat section group inside Display studio tabs (separated by hairlines in the
+/// popover body instead of nested card-in-card boxes).
+pub(super) fn surface_card(
+    children: impl IntoIterator<Item = AnyElement>,
+    _cx: &App,
+) -> AnyElement {
     v_flex()
         .w_full()
-        .p_2p5()
         .gap_2p5()
-        .rounded(rems(0.7))
-        .bg(bg)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
         .children(children)
         .into_any_element()
 }
@@ -101,7 +97,6 @@ type SegmentClick = Box<dyn Fn(&mut Window, &mut App)>;
 /// One segment inside [`segmented_bar`].
 pub(super) struct Segment {
     id: &'static str,
-    icon: Option<IconName>,
     label: SharedString,
     selected: bool,
     on_click: SegmentClick,
@@ -116,31 +111,14 @@ impl Segment {
     ) -> Self {
         Self {
             id,
-            icon: None,
             label,
             selected,
             on_click: Box::new(move |_, cx| on_click(cx)),
         }
     }
-
-    pub(super) fn with_icon(
-        id: &'static str,
-        icon: IconName,
-        label: SharedString,
-        selected: bool,
-        on_click: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        Self {
-            id,
-            icon: Some(icon),
-            label,
-            selected,
-            on_click: Box::new(on_click),
-        }
-    }
 }
 
-/// Single-line segmented control with hairline rail and accent active state.
+/// Single-line segmented control with hairline pill rail and accent active state.
 pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let primary = theme.primary;
@@ -156,8 +134,8 @@ pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &Ap
     h_flex()
         .w_full()
         .p_0p5()
-        .gap_1()
-        .rounded(rems(0.55))
+        .gap_0p5()
+        .rounded_full()
         .bg(rail_bg)
         .border_1()
         .border_color(border)
@@ -172,9 +150,9 @@ pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &Ap
                 .justify_center()
                 .items_center()
                 .gap_1()
-                .px_1p5()
+                .px_2()
                 .py_1()
-                .rounded(rems(0.4))
+                .rounded_full()
                 .border_1()
                 .cursor_pointer()
                 .keyboard_focusable(cx)
@@ -189,9 +167,6 @@ pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &Ap
                     el.border_color(transparent_black())
                         .text_color(muted)
                         .hover(move |s| s.bg(hover_bg).text_color(fg))
-                })
-                .when_some(seg.icon, |el, glyph| {
-                    el.child(Icon::new(glyph).xsmall().flex_shrink_0())
                 })
                 .child(div().min_w_0().truncate().child(seg.label))
                 .on_click(move |_, window, cx| on_click(window, cx))
@@ -248,7 +223,7 @@ pub(super) fn toggle_pill(
         .into_any_element()
 }
 
-/// Two-mode (`Browse` | `Focus`) capsule switch at the top of Display studio.
+/// Two-mode (`Browse` | `Focus`) visual wireframe selector at the top of Display studio.
 fn layout_strip(
     current: LibraryLayout,
     tab_hint: Option<SharedString>,
@@ -256,58 +231,46 @@ fn layout_strip(
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
     let fg = theme.foreground;
     let muted = theme.muted_foreground;
-    let rail_bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.52 } else { 0.68 });
     let border = irori_ui::surface::hairline_color(cx);
-    let hover = irori_ui::surface::hover_wash(cx);
     let is_focus = current == LibraryLayout::Focus;
+    let is_list = current == LibraryLayout::List;
 
-    struct ModeButton {
-        id: &'static str,
-        icon: IconName,
-        label: SharedString,
-        selected: bool,
-        on_click: SegmentClick,
-    }
     let browse_view = view.clone();
     let focus_view = view.clone();
-    let modes = [
-        ModeButton {
-            id: "look-mode-browse",
-            icon: IconName::LayoutGrid,
-            label: t("library.look.mode_browse"),
-            selected: !is_focus,
-            on_click: Box::new(move |window, cx| {
-                browse_view
-                    .update(cx, |this, cx| {
-                        let target = match this.last_browse_layout {
-                            LibraryLayout::List => LibraryLayout::List,
-                            LibraryLayout::Grid | LibraryLayout::Focus => LibraryLayout::Grid,
-                        };
-                        this.on_show_layout(target, window, cx);
-                    })
-                    .ok();
-            }),
+    let browse_tile = previews::visual_tile(
+        "look-mode-browse",
+        t("library.look.mode_browse"),
+        !is_focus,
+        previews::browse_mode_glyph(is_list, !is_focus, cx),
+        move |window, cx| {
+            browse_view
+                .update(cx, |this, cx| {
+                    let target = match this.last_browse_layout {
+                        LibraryLayout::List => LibraryLayout::List,
+                        LibraryLayout::Grid | LibraryLayout::Focus => LibraryLayout::Grid,
+                    };
+                    this.on_show_layout(target, window, cx);
+                })
+                .ok();
         },
-        ModeButton {
-            id: "look-mode-focus",
-            icon: IconName::LayoutPanelLeft,
-            label: t("library.toolbar.focus"),
-            selected: is_focus,
-            on_click: Box::new(move |window, cx| {
-                focus_view
-                    .update(cx, |this, cx| {
-                        this.on_show_layout(LibraryLayout::Focus, window, cx)
-                    })
-                    .ok();
-            }),
+        cx,
+    );
+    let focus_tile = previews::visual_tile(
+        "look-mode-focus",
+        t("library.toolbar.focus"),
+        is_focus,
+        previews::focus_mode_glyph(is_focus, cx),
+        move |window, cx| {
+            focus_view
+                .update(cx, |this, cx| {
+                    this.on_show_layout(LibraryLayout::Focus, window, cx)
+                })
+                .ok();
         },
-    ];
+        cx,
+    );
 
     v_flex()
         .debug_selector(|| "look-section-layout".into())
@@ -343,45 +306,9 @@ fn layout_strip(
         .child(
             h_flex()
                 .w_full()
-                .p_1()
-                .gap_1()
-                .rounded(rems(0.7))
-                .bg(rail_bg)
-                .border_1()
-                .border_color(border)
-                .children(modes.into_iter().map(|mode| {
-                    let id = mode.id;
-                    let on_click = mode.on_click;
-                    h_flex()
-                        .id(id)
-                        .debug_selector(move || id.into())
-                        .flex_1()
-                        .min_w_0()
-                        .justify_center()
-                        .items_center()
-                        .gap_1p5()
-                        .py_1p5()
-                        .px_2p5()
-                        .rounded(rems(0.5))
-                        .border_1()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .text_xs()
-                        .when(mode.selected, |el| {
-                            el.bg(primary.opacity(0.18))
-                                .border_color(primary.opacity(0.60))
-                                .text_color(active_fg)
-                                .font_semibold()
-                        })
-                        .when(!mode.selected, |el| {
-                            el.border_color(transparent_black())
-                                .text_color(muted)
-                                .hover(move |s| s.bg(hover).text_color(fg))
-                        })
-                        .child(Icon::new(mode.icon).xsmall().flex_shrink_0())
-                        .child(div().truncate().child(mode.label))
-                        .on_click(move |_, window, cx| on_click(window, cx))
-                })),
+                .gap_2()
+                .child(browse_tile)
+                .child(focus_tile),
         )
         .into_any_element()
 }
@@ -660,6 +587,14 @@ impl LibraryView {
                     LookTab::Backdrop => build_backdrop_tab(ui, cx),
                 };
 
+                let mut separated_items: Vec<AnyElement> = Vec::new();
+                for (ix, item) in body_items.into_iter().enumerate() {
+                    if ix > 0 {
+                        separated_items.push(separator(cx));
+                    }
+                    separated_items.push(item);
+                }
+
                 let theme = cx.theme();
                 irori_ui::surface::glass_panel(rem * 0.95, cx)
                     .id("library-look-panel")
@@ -683,7 +618,7 @@ impl LibraryView {
                                         .overflow_y_scrollbar()
                                         .pr_1p5()
                                         .gap_2p5()
-                                        .children(body_items),
+                                        .children(separated_items),
                                 ),
                             ),
                         ),
@@ -727,7 +662,8 @@ impl LibraryView {
                                         Button::new("library-look-reset")
                                             .debug_selector(|| "library-look-reset".into())
                                             .xsmall()
-                                            .ghost()
+                                            .outline()
+                                            .rounded_full()
                                             .icon(IconName::RotateCcw)
                                             .tooltip(t("library.look.reset"))
                                             .on_click(move |_, window, cx| {
@@ -744,7 +680,8 @@ impl LibraryView {
                                     .child(
                                         Button::new("library-look-more")
                                             .xsmall()
-                                            .ghost()
+                                            .outline()
+                                            .rounded_full()
                                             .label(t("library.look.more"))
                                             .on_click(move |_, _, cx| {
                                                 more_view

@@ -207,11 +207,11 @@ impl AccountsView {
                 )
                 .child(
                     Button::new("refresh")
-                        .small()
+                        .xsmall()
                         .ghost()
                         .rounded(PILL)
                         .icon(IconName::RefreshCw)
-                        .label(t("manage.accounts.sync"))
+                        .accessibility_label(t("manage.accounts.sync"))
                         .tooltip(t("manage.accounts.refresh"))
                         .loading(refreshing)
                         .disabled(!self.online || refreshing)
@@ -225,20 +225,6 @@ impl AccountsView {
                 .gap_1()
                 .items_center()
                 .child(login("login", t("manage.accounts.login"), false))
-        };
-        let avatar_bg = if warn {
-            theme.warning.opacity(0.14)
-        } else if is_default && several {
-            theme.primary.opacity(0.14)
-        } else {
-            theme.muted.opacity(0.55)
-        };
-        let avatar_border = if warn {
-            theme.warning.opacity(0.32)
-        } else if is_default && several {
-            theme.primary.opacity(0.34)
-        } else {
-            theme.border
         };
         let default_badge = (several && is_default && account.signed_in).then(|| {
             div()
@@ -321,38 +307,11 @@ impl AccountsView {
         h_flex()
             .id(ElementId::Name(id.clone().into()))
             .debug_selector(move || id.clone())
-            .gap_2p5()
-            .px_3()
-            .py_2p5()
-            .rounded(theme.radius)
-            .bg(theme.background)
-            .border_1()
-            .border_color(if warn {
-                theme.warning
-            } else {
-                irori_ui::surface::hairline_color(cx)
-            })
+            .gap_3()
+            .px_3p5()
+            .py_3()
+            .when(warn, |row| row.bg(theme.warning.opacity(0.08)))
             .items_center()
-            .child(
-                div()
-                    .w_8()
-                    .h_8()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(avatar_bg)
-                    .border_1()
-                    .border_color(avatar_border)
-                    .flex_shrink_0()
-                    .child(Icon::new(IconName::CircleUser).small().text_color(if warn {
-                        theme.warning
-                    } else if is_default && several {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground
-                    })),
-            )
             .child(
                 v_flex()
                     .flex_1()

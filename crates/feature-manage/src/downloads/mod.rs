@@ -55,10 +55,10 @@ use speed::{SPEED_SAMPLES, SpeedHistory};
 pub(super) fn list_card(cx: &App) -> gpui_kit::Div {
     let theme = cx.theme();
     v_flex()
-        .rounded(rems(0.75))
+        .rounded(theme.radius_lg)
         .border_1()
         .border_color(irori_ui::surface::hairline_color(cx))
-        .bg(theme.group_box)
+        .bg(theme.secondary)
         .overflow_hidden()
 }
 

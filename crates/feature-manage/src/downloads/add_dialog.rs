@@ -30,7 +30,7 @@ use irori_services::{Aria2Status, DownloadSource, TorrentPreview, WebDownloadReq
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, notify_success};
+use crate::common::{PILL, backend_op, info_tip, notify_success};
 
 /// Whether clipboard or typed text looks like a direct link or magnet URI.
 pub(crate) fn is_download_link_text(text: &str) -> bool {
@@ -54,8 +54,10 @@ pub fn open_add_download_dialog(initial_input: Option<String>, window: &mut Wind
     });
     let dialog = cx.new(|cx| AddDownloadDialog::new(prefill, window, cx));
     let footer = cx.new(|cx| AddDownloadFooter::new(dialog.clone(), cx));
-    let width = (window.rem_size() * 42.)
-        .min((window.viewport_size().width - window.rem_size() * 2.).max(gpui_kit::px(0.)));
+    let width = (window.rem_size() * 42.).min(
+        (irori_ui::style::visible_size(window).width - window.rem_size() * 2.)
+            .max(gpui_kit::px(0.)),
+    );
     let focus = Cell::new(true);
     window.open_dialog(cx, move |d, window, cx| {
         if focus.replace(false) {
@@ -621,7 +623,7 @@ impl AddDownloadDialog {
 }
 
 impl Render for AddDownloadDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind_pill = self.detected_kind_label();
         let bt_notice = self.render_bt_notice(cx);
         let preview = self.render_preview(cx);
@@ -646,46 +648,57 @@ impl Render for AddDownloadDialog {
         };
         let low_space = used_fraction.is_some_and(|used| used > 0.9)
             || (selected_bytes > 0 && self.free_space.is_some_and(|free| free < selected_bytes));
+        let input_focused = self.input.focus_handle(cx).is_focused(window);
+        let hairline = irori_ui::surface::hairline_color(cx);
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
-        let group_box = theme.group_box;
-        let border = theme.border;
+        let surface = theme.secondary;
         let muted_fg = theme.muted_foreground;
         let primary = theme.primary;
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
 
-        let source_input =
-            Input::new(&self.input)
-                .large()
-                .cleanable(true)
-                .when_some(kind_pill, |inp, pill| {
-                    inp.prefix(
-                        div()
-                            .flex_shrink_0()
-                            .px_2()
-                            .py_0p5()
-                            .rounded_full()
-                            .bg(primary.opacity(0.15))
-                            .text_xs()
-                            .font_medium()
-                            .text_color(primary)
-                            .child(pill),
-                    )
-                });
+        let source_capsule = h_flex()
+            .w_full()
+            .h(gpui_kit::rems(2.5))
+            .px_3p5()
+            .gap_2()
+            .items_center()
+            .rounded_full()
+            .bg(surface.opacity(0.65))
+            .border_1()
+            .border_color(if input_focused {
+                primary.opacity(0.65)
+            } else {
+                hairline
+            })
+            .when_some(kind_pill, |row, pill| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(primary.opacity(0.15))
+                        .text_xs()
+                        .font_medium()
+                        .text_color(primary)
+                        .child(pill),
+                )
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.input).appearance(false).cleanable(true)),
+            );
 
         v_flex()
             .id("add-download-form")
             .debug_selector(|| "add-download-form".into())
-            .gap_5()
+            .gap_4()
             .pt_1()
             .pb_2()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(t("manage.downloads.add.subtitle")),
-            )
             .child(
                 v_flex()
                     .gap_1p5()
@@ -695,15 +708,26 @@ impl Render for AddDownloadDialog {
                             .justify_between()
                             .gap_2()
                             .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .child(t("manage.downloads.add.source_label")),
+                                h_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_medium()
+                                            .child(t("manage.downloads.add.source_label")),
+                                    )
+                                    .child(info_tip(
+                                        "add-download-formats",
+                                        t("manage.downloads.add.subtitle"),
+                                        cx,
+                                    )),
                             )
                             .child(
                                 Button::new("add-pick-torrent")
-                                    .ghost()
+                                    .outline()
                                     .xsmall()
+                                    .rounded(PILL)
                                     .icon(IconName::FolderOpen)
                                     .label(t("manage.downloads.add.browse_torrent"))
                                     .tooltip(t("manage.downloads.add.pick_torrent"))
@@ -712,7 +736,7 @@ impl Render for AddDownloadDialog {
                                     })),
                             ),
                     )
-                    .child(div().w_full().min_w_0().child(source_input)),
+                    .child(source_capsule),
             )
             .children(bt_notice)
             .children(preview)
@@ -735,9 +759,9 @@ impl Render for AddDownloadDialog {
                             .py_2p5()
                             .gap_2()
                             .rounded(radius_lg)
-                            .bg(group_box)
+                            .bg(surface)
                             .border_1()
-                            .border_color(border)
+                            .border_color(hairline)
                             .child(
                                 h_flex()
                                     .w_full()
@@ -776,6 +800,7 @@ impl Render for AddDownloadDialog {
                                                     .debug_selector(|| "add-change-folder".into())
                                                     .outline()
                                                     .small()
+                                                    .rounded(PILL)
                                                     .label(t("manage.downloads.add.change_folder"))
                                                     .on_click(cx.listener(
                                                         |this, _, window, cx| {
@@ -793,7 +818,7 @@ impl Render for AddDownloadDialog {
                                         .w_full()
                                         .h_1p5()
                                         .rounded_full()
-                                        .bg(border)
+                                        .bg(hairline)
                                         .overflow_hidden()
                                         .when(used > 0.0, |bar| {
                                             bar.child(
@@ -849,12 +874,14 @@ impl Render for AddDownloadFooter {
                     .child(
                         Button::new("add-download-cancel")
                             .outline()
+                            .rounded(PILL)
                             .label(t("manage.downloads.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("add-download-submit")
                             .primary()
+                            .rounded(PILL)
                             .label(t("manage.downloads.add.submit"))
                             .loading(submitting)
                             .disabled(!ready)
@@ -867,202 +894,5 @@ impl Render for AddDownloadFooter {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui_kit::{
-        Bounds, TestAppContext, VisualTestContext, WindowBounds, WindowOptions, px, size,
-    };
-
-    #[test]
-    fn recognizes_http_https_and_magnet_links() {
-        assert!(is_download_link_text("https://example.com/game.zip"));
-        assert!(is_download_link_text(
-            "  HTTP://files.example.org/demo.7z  "
-        ));
-        assert!(is_download_link_text(
-            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
-        ));
-        assert!(!is_download_link_text(""));
-        assert!(!is_download_link_text("file:///etc/passwd"));
-        assert!(!is_download_link_text("just some notes"));
-        assert!(!is_download_link_text("https://a.test\nhttps://b.test"));
-    }
-
-    #[gpui_kit::test]
-    fn renders_direct_after_download_switches_and_copyable_aria2_command(cx: &mut TestAppContext) {
-        crate::ui_tests::setup(cx);
-        cx.update(|cx| {
-            let settings = models(cx).settings.clone();
-            settings.update(cx, |m, cx| {
-                std::sync::Arc::make_mut(&mut m.app)
-                    .web_downloads
-                    .bittorrent = true;
-                cx.notify();
-            });
-        });
-
-        let options = cx.update(|cx| WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1200.), px(900.)),
-                cx,
-            ))),
-            ..Default::default()
-        });
-        let (handle, dialog) = cx.update(|cx| {
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| {
-                    AddDownloadDialog::new(
-                        Some(
-                            "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Demo"
-                                .into(),
-                        ),
-                        window,
-                        cx,
-                    )
-                })
-            })
-            .expect("window opens")
-        });
-        let mut vcx = VisualTestContext::from_window(handle, cx);
-        vcx.run_until_parked();
-
-        // Inject a missing aria2c state with copyable command + terminal launcher.
-        // Cancel background probes so async completions cannot shift layout before clicks.
-        vcx.update(|window, cx| {
-            dialog.update(cx, |d, cx| {
-                d.aria2_check_task = None;
-                d.free_space_task = None;
-                d.checking_aria2 = false;
-                d.aria2_status = Some(Aria2Status::Missing {
-                    can_auto_install: false,
-                    install_command: Some("sudo pacman -S aria2".into()),
-                    install_hint: "Install aria2c using your system package manager, then check again:".into(),
-                    can_open_terminal: true,
-                });
-                cx.notify();
-            });
-            window.refresh();
-            let _ = window.draw(cx);
-        });
-
-        // All 3 After download switches are directly visible in 3 side-by-side columns without More options.
-        let extract_card = vcx
-            .debug_bounds("add-opt-extract-card")
-            .expect("extract card bounds");
-        let trash_card = vcx
-            .debug_bounds("add-opt-trash-card")
-            .expect("trash card bounds");
-        let lib_card = vcx
-            .debug_bounds("add-opt-add-library-card")
-            .expect("library card bounds");
-        assert!(
-            extract_card.right() <= trash_card.left() && trash_card.right() <= lib_card.left(),
-            "3 option cards must sit side-by-side without overlap: {extract_card:?} {trash_card:?} {lib_card:?}"
-        );
-        assert!(vcx.debug_bounds("add-aria2-cmd-box").is_some());
-        assert!(vcx.debug_bounds("add-aria2-copy").is_some());
-        assert!(vcx.debug_bounds("add-aria2-open-terminal").is_some());
-
-        // Clicking either the Switch or the surrounding card toggles cleanly ONCE (no double-toggle).
-        let before_extract = vcx.read(|cx| dialog.read(cx).auto_extract);
-        let switch_bounds = vcx
-            .debug_bounds("add-opt-extract")
-            .expect("extract switch bounds");
-        vcx.simulate_click(switch_bounds.center(), gpui_kit::Modifiers::default());
-        vcx.run_until_parked();
-        assert_eq!(
-            vcx.read(|cx| dialog.read(cx).auto_extract),
-            !before_extract,
-            "clicking switch directly must toggle once"
-        );
-        vcx.simulate_click(
-            gpui_kit::point(extract_card.left() + px(12.), extract_card.center().y),
-            gpui_kit::Modifiers::default(),
-        );
-        vcx.run_until_parked();
-        assert_eq!(
-            vcx.read(|cx| dialog.read(cx).auto_extract),
-            before_extract,
-            "clicking card label must also toggle once"
-        );
-
-        // Clicking Copy writes ONLY the raw shell command to the clipboard and flips copied feedback.
-        let copy_bounds = vcx
-            .debug_bounds("add-aria2-copy")
-            .expect("copy button bounds");
-        vcx.simulate_click(copy_bounds.center(), gpui_kit::Modifiers::default());
-        vcx.run_until_parked();
-        let copied_text = vcx.read(|cx| cx.read_from_clipboard().and_then(|c| c.text()));
-        assert_eq!(copied_text.as_deref(), Some("sudo pacman -S aria2"));
-        assert!(vcx.read(|cx| dialog.read(cx).aria2_copied));
-
-        // Inside Flatpak (`can_open_terminal: false`), Open in terminal is hidden.
-        vcx.update(|window, cx| {
-            dialog.update(cx, |d, cx| {
-                d.aria2_status = Some(Aria2Status::Missing {
-                    can_auto_install: false,
-                    install_command: Some("brew install aria2".into()),
-                    install_hint: "Install aria2 with Homebrew.".into(),
-                    can_open_terminal: false,
-                });
-                cx.notify();
-            });
-            window.refresh();
-            let _ = window.draw(cx);
-        });
-        assert!(vcx.debug_bounds("add-aria2-cmd-box").is_some());
-        assert!(vcx.debug_bounds("add-aria2-open-terminal").is_none());
-    }
-
-    #[gpui_kit::test]
-    fn disk_bar_spans_full_width_of_save_to_card(cx: &mut TestAppContext) {
-        crate::ui_tests::setup(cx);
-        let options = cx.update(|cx| WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1200.), px(900.)),
-                cx,
-            ))),
-            ..Default::default()
-        });
-        let (handle, dialog) = cx.update(|cx| {
-            gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| AddDownloadDialog::new(None, window, cx))
-            })
-            .expect("window opens")
-        });
-        let mut vcx = VisualTestContext::from_window(handle, cx);
-        vcx.run_until_parked();
-
-        vcx.update(|window, cx| {
-            dialog.update(cx, |d, cx| {
-                d.free_space_task = None;
-                d.free_space = Some(1_200_000_000_000);
-                d.total_space = Some(2_000_000_000_000);
-                cx.notify();
-            });
-            window.refresh();
-            let _ = window.draw(cx);
-        });
-
-        let card = vcx
-            .debug_bounds("add-save-to-card")
-            .expect("save-to card bounds");
-        let bar = vcx
-            .debug_bounds("add-download-disk-bar")
-            .expect("disk bar bounds");
-        let change_btn = vcx
-            .debug_bounds("add-change-folder")
-            .expect("change folder button bounds");
-
-        assert!(
-            bar.size.width > card.size.width * 0.85,
-            "disk bar should span the save-to card width: bar={bar:?} card={card:?}"
-        );
-        assert!(
-            (bar.right() - change_btn.right()).abs() <= px(2.),
-            "disk bar right edge should align with Change button: bar={bar:?} button={change_btn:?}"
-        );
-    }
-}
+#[path = "add_dialog_tests.rs"]
+mod tests;

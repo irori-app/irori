@@ -12,10 +12,10 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
     VirtualListScrollHandle, WindowExt as _, h_flex, v_flex, v_virtual_list,
@@ -40,95 +40,13 @@ use super::collection_games::{
     row_sizes,
 };
 use super::collection_look::{
-    IconPickerPopover, collection_quick_swatches, initial_wheel_hex, render_colour_picker,
-    render_icon_picker,
+    IconPickerPopover, capsule_input, collection_quick_swatches, initial_wheel_hex,
+    render_colour_picker, render_icon_picker,
 };
 use super::{dialog_width, text};
 use crate::views::{self, TabKey};
 
-/// Popular tag and genre suggestions offered alongside tags found in the user's library.
-pub const POPULAR_TAGS: &[&str] = &[
-    "Souls-like",
-    "Metroidvania",
-    "Roguelike",
-    "Roguelite",
-    "Anime",
-    "JRPG",
-    "CRPG",
-    "ARPG",
-    "Action",
-    "Adventure",
-    "RPG",
-    "Indie",
-    "Strategy",
-    "Simulation",
-    "Horror",
-    "Survival",
-    "Survival Horror",
-    "Psychological Horror",
-    "Open World",
-    "Sandbox",
-    "Platformer",
-    "2D Platformer",
-    "3D Platformer",
-    "Puzzle",
-    "FPS",
-    "Third-Person Shooter",
-    "Shooter",
-    "Looter Shooter",
-    "Tactical",
-    "Turn-Based",
-    "Deckbuilder",
-    "Bullet Hell",
-    "Hack and Slash",
-    "Beat 'em up",
-    "Stealth",
-    "RTS",
-    "4X",
-    "Grand Strategy",
-    "City Builder",
-    "Tower Defense",
-    "Management",
-    "Farming Sim",
-    "Life Sim",
-    "Cozy",
-    "Relaxing",
-    "Visual Novel",
-    "Point & Click",
-    "Narrative",
-    "Story Rich",
-    "Choices Matter",
-    "Mystery",
-    "Detective",
-    "Cyberpunk",
-    "Sci-Fi",
-    "Fantasy",
-    "Dark Fantasy",
-    "Post-Apocalyptic",
-    "Medieval",
-    "Pixel Graphics",
-    "Retro",
-    "Isometric",
-    "Top-Down",
-    "Co-op",
-    "Local Co-op",
-    "Online Co-op",
-    "Multiplayer",
-    "PvP",
-    "Singleplayer",
-    "MMO",
-    "Racing",
-    "Sports",
-    "Fighting",
-    "Rhythm",
-    "VR",
-    "Arcade",
-    "Casual",
-    "Free to Play",
-    "Crafting",
-    "Base Building",
-    "Exploration",
-];
+pub use super::collection_tags::POPULAR_TAGS;
 
 /// Whether `category` is a simple `Match::Any` tag/genre (or manual-only)
 /// collection that can be edited safely in [`CollectionDialog`] without losing
@@ -908,7 +826,8 @@ impl CollectionDialog {
                     .flex_none()
                     .debug_selector(|| "collection-pin-sidebar".into())
                     .child(
-                        Checkbox::new("collection-pin-sidebar")
+                        Switch::new("collection-pin-sidebar")
+                            .small()
                             .label(t("library.categories.pin"))
                             .checked(self.pinned)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
@@ -935,9 +854,10 @@ impl CollectionDialog {
     fn render_games_column(
         &mut self,
         draft: &SmartCategory,
-        rem_size: Pixels,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let rem_size = window.rem_size();
         let query = text(&self.game_search, cx);
         let query_lower = query.to_lowercase();
         self.sync_games_list(draft, &query_lower, rem_size, cx);
@@ -976,13 +896,32 @@ impl CollectionDialog {
                     ))
                     .into_any_element()
             } else {
-                div()
+                v_flex()
                     .debug_selector(|| "collection-games-empty".into())
-                    .w_full()
-                    .p_3()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("library.collection.games_empty"))
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .px_4()
+                    .child(
+                        div()
+                            .size_9()
+                            .rounded_full()
+                            .bg(theme.background)
+                            .border_1()
+                            .border_color(irori_ui::surface::hairline_color(cx))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(Icon::new(IconName::LibraryBig).small().text_color(muted)),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted)
+                            .text_center()
+                            .child(t("library.collection.games_empty")),
+                    )
                     .into_any_element()
             }
         } else {
@@ -1036,12 +975,19 @@ impl CollectionDialog {
                 div()
                     .w_full()
                     .debug_selector(|| "collection-game-search".into())
-                    .child(
-                        Input::new(&self.game_search)
-                            .small()
-                            .cleanable(true)
-                            .prefix(Icon::new(IconName::Search).xsmall()),
-                    ),
+                    .child(capsule_input(
+                        &self.game_search,
+                        Some(
+                            Icon::new(IconName::Search)
+                                .xsmall()
+                                .text_color(muted)
+                                .into_any_element(),
+                        ),
+                        true,
+                        true,
+                        window,
+                        cx,
+                    )),
             )
             .child(
                 div()
@@ -1069,7 +1015,6 @@ impl CollectionDialog {
 
 impl Render for CollectionDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rem_size = window.rem_size();
         let draft = self.draft(cx);
         let count = self.ensure_preview(&draft, cx);
         let name = self.name_result(cx);
@@ -1084,7 +1029,7 @@ impl Render for CollectionDialog {
         let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
-        let border = theme.border;
+        let hairline = irori_ui::surface::hairline_color(cx);
         let idle_bg = theme.secondary.opacity(0.35);
         let hover_bg = theme.secondary.opacity(0.8);
         let picker_bg = theme.secondary.opacity(0.24);
@@ -1094,7 +1039,7 @@ impl Render for CollectionDialog {
 
         let colour_row = self.render_colour_picker(cx);
         let icon_picker = self.render_icon_picker(cx);
-        let games_column = self.render_games_column(&draft, rem_size, cx);
+        let games_column = self.render_games_column(&draft, window, cx);
         let has_picked = !self.picked.is_empty();
         let picked_chips: Vec<AnyElement> = self
             .picked
@@ -1106,12 +1051,12 @@ impl Render for CollectionDialog {
                     .id(SharedString::from(format!("collection-picked-{ix}")))
                     .items_center()
                     .gap_1()
-                    .px_2()
+                    .px_2p5()
                     .py_0p5()
-                    .rounded_md()
+                    .rounded_full()
                     .bg(primary.opacity(0.18))
                     .border_1()
-                    .border_color(primary)
+                    .border_color(primary.opacity(0.65))
                     .text_xs()
                     .font_semibold()
                     .text_color(active_fg)
@@ -1144,22 +1089,22 @@ impl Render for CollectionDialog {
                     .max_w_full()
                     .min_w_0()
                     .items_center()
-                    .px_2()
+                    .px_2p5()
                     .py_1()
-                    .rounded_md()
+                    .rounded_full()
                     .border_1()
                     .cursor_pointer()
                     .keyboard_focusable(cx)
                     .text_xs()
                     .when(selected, |el| {
                         el.bg(primary.opacity(0.18))
-                            .border_color(primary)
+                            .border_color(primary.opacity(0.65))
                             .text_color(active_fg)
                             .font_semibold()
                     })
                     .when(!selected, |el| {
                         el.bg(idle_bg)
-                            .border_color(border)
+                            .border_color(hairline)
                             .text_color(muted)
                             .hover(move |s| s.bg(hover_bg).text_color(fg))
                     })
@@ -1192,18 +1137,20 @@ impl Render for CollectionDialog {
             .child(
                 h_flex()
                     .w_full()
+                    .items_center()
                     .gap_1p5()
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .debug_selector(|| "collection-tag-input".into())
-                            .child(Input::new(&self.tag_input).small().cleanable(true)),
+                            .child(capsule_input(&self.tag_input, None, true, true, window, cx)),
                     )
                     .child(
                         Button::new("collection-add-tag")
                             .small()
                             .outline()
+                            .rounded_full()
                             .icon(IconName::Plus)
                             .label(t("library.collection.add_tag"))
                             .disabled(query.is_empty())
@@ -1243,7 +1190,6 @@ impl Render for CollectionDialog {
                     ),
             );
 
-        let hairline = irori_ui::surface::hairline_color(cx);
         let count_pill = h_flex()
             .items_center()
             .px_2p5()
@@ -1281,10 +1227,19 @@ impl Render for CollectionDialog {
             .child(
                 v_flex()
                     .gap_1()
-                    .child(
-                        Input::new(&self.name)
-                            .prefix(Icon::new(preview_glyph).small().text_color(preview_tint)),
-                    )
+                    .child(capsule_input(
+                        &self.name,
+                        Some(
+                            Icon::new(preview_glyph)
+                                .small()
+                                .text_color(preview_tint)
+                                .into_any_element(),
+                        ),
+                        false,
+                        false,
+                        window,
+                        cx,
+                    ))
                     .when(name == Err(NameError::Exists), |el| {
                         el.child(
                             div()
@@ -1330,7 +1285,8 @@ impl Render for CollectionDialog {
                             el.child(
                                 Button::new("collection-advanced-rules")
                                     .xsmall()
-                                    .ghost()
+                                    .outline()
+                                    .rounded_full()
                                     .icon(IconName::Settings2)
                                     .label(t("library.categories.edit_rules"))
                                     .on_click(move |_, window, cx| {
@@ -1351,7 +1307,7 @@ impl Render for CollectionDialog {
                             .gap_2()
                             .child(
                                 Button::new("collection-cancel")
-                                    .ghost()
+                                    .outline()
                                     .rounded_full()
                                     .label(t("library.common.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),

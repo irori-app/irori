@@ -48,14 +48,23 @@ impl AccountsView {
         let effective_default = explicit_default.or(first_signed_in);
 
         let steam_accounts_body: AnyElement = if !card_data.accounts.is_empty() {
-            v_flex()
-                .gap_2()
-                .children(card_data.accounts.iter().map(|account| {
-                    let is_default = effective_default == Some(account.account_id.as_str());
-                    let auto_switch = several.then(|| remembered.contains(&account.account_id));
-                    self.render_account(runner, account, several, is_default, auto_switch, cx)
-                }))
-                .into_any_element()
+            let mut list = v_flex();
+            for (idx, account) in card_data.accounts.iter().enumerate() {
+                if idx > 0 {
+                    list = list.child(irori_ui::surface::hairline(cx));
+                }
+                let is_default = effective_default == Some(account.account_id.as_str());
+                let auto_switch = several.then(|| remembered.contains(&account.account_id));
+                list = list.child(self.render_account(
+                    runner,
+                    account,
+                    several,
+                    is_default,
+                    auto_switch,
+                    cx,
+                ));
+            }
+            list.into_any_element()
         } else {
             h_flex()
                 .w_full()
@@ -93,21 +102,6 @@ impl AccountsView {
                 .into_any_element()
         };
 
-        let add_steam_account_btn =
-            (card_data.can_add && !card_data.accounts.is_empty()).then(|| {
-                Button::new("add-account")
-                    .debug_selector(|| "add-account".into())
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .icon(IconName::Plus)
-                    .label(t("manage.accounts.add_account"))
-                    .disabled(!self.online)
-                    .on_click(|_, window, cx| {
-                        open_account_login_dialog(Runner::Steam, None, window, cx)
-                    })
-            });
-
         let steam_optional_summary = (!card_data.accounts.is_empty()).then(|| {
             let total: usize = card_data.accounts.iter().map(|a| a.games).sum();
             let text = match total {
@@ -117,38 +111,48 @@ impl AccountsView {
                     &[("count", &n.to_string())],
                 ),
             };
-            div().text_xs().text_color(muted).child(text)
+            div()
+                .px_3p5()
+                .py_2()
+                .text_xs()
+                .text_color(muted)
+                .child(text)
         });
 
-        let steam_accounts_card = card(cx)
-            .p_4()
-            .gap_3()
+        let steam_accounts_card = v_flex()
+            .w_full()
+            .gap_2()
             .child(
                 h_flex()
+                    .px_0p5()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted)
-                                    .child(t("manage.accounts.steam_account_title")),
-                            )
-                            .child(info_tip(
-                                "steam-account-tip",
-                                t("manage.accounts.steam_account_tip"),
-                                cx,
-                            )),
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.steam_account_title")),
                     )
-                    .children(add_steam_account_btn),
+                    .child(info_tip(
+                        "steam-account-tip",
+                        t("manage.accounts.steam_account_tip"),
+                        cx,
+                    )),
             )
-            .child(steam_accounts_body)
-            .children(steam_optional_summary);
+            .child(
+                v_flex()
+                    .w_full()
+                    .overflow_hidden()
+                    .rounded(cx.theme().radius_lg)
+                    .border_1()
+                    .border_color(border)
+                    .bg(cx.theme().secondary)
+                    .child(steam_accounts_body)
+                    .when_some(steam_optional_summary, |col, summary| {
+                        col.child(irori_ui::surface::hairline(cx)).child(summary)
+                    }),
+            );
 
         let steam_dir_for_open = steam_dir.clone();
         let steam_folder_card = card(cx)

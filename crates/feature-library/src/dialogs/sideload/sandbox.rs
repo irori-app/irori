@@ -1,12 +1,15 @@
 //! Per-game sandbox card and override persistence helper for [`SideloadDialog`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div,
+};
 use irori_core::{Runner, SandboxSettings};
 use irori_sideload::SideloadPlatform;
 use irori_ui::i18n::t;
@@ -114,8 +117,9 @@ impl SideloadDialog {
             .when(customized, |row| {
                 row.child(
                     Button::new("sideload-sandbox-reset")
-                        .ghost()
+                        .outline()
                         .xsmall()
+                        .rounded_full()
                         .icon(IconName::RotateCcw)
                         .label(t("library.sideload.sandbox.reset"))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -151,21 +155,21 @@ impl SideloadDialog {
                     })),
             );
 
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let help = t("library.sideload.sandbox.help");
         v_flex()
+            .id("sideload-sandbox-card")
             .w_full()
             .rounded(theme.radius)
             .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
+            .border_color(hairline)
+            .bg(theme.secondary.opacity(0.42))
             .p_3()
             .gap_2()
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(help.clone()).build(window, cx)
+            })
             .child(header)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t("library.sideload.sandbox.help")),
-            )
             .child(switches)
             .into_any_element()
     }

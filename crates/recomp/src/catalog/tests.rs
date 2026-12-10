@@ -114,6 +114,25 @@ fn tolerates_php_empty_arrays_and_mixed_files_entries() {
         grouped[0].primary.files["linux"].sha256.as_deref(),
         Some("abc")
     );
+    let soon = catalog.coming_soon_entries();
+    assert_eq!(soon.len(), 1);
+    assert_eq!(soon[0].primary.id, "soon-game");
+    assert!(Arc::ptr_eq(&soon[0].primary, &catalog.apps[0]));
+}
+
+#[test]
+fn coming_soon_entries_excludes_non_games() {
+    let json = br#"{
+        "apps": [
+            {"id": "soon-game", "name": "Upcoming", "soon": true},
+            {"id": "soon-tool", "name": "Tool", "soon": true, "boot": {"kind": "not-a-game"}},
+            {"id": "ready-game", "name": "Ready", "soon": false}
+        ]
+    }"#;
+    let catalog = parse_bytes(json).unwrap();
+    let soon = catalog.coming_soon_entries();
+    assert_eq!(soon.len(), 1);
+    assert_eq!(soon[0].primary.id, "soon-game");
 }
 
 #[test]

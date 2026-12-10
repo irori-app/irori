@@ -21,6 +21,7 @@ use irori_services::Aria2Status;
 use irori_ui::i18n::{t, t_args};
 
 use super::add_dialog::{AddDownloadDialog, PreviewState};
+use crate::common::PILL;
 
 impl AddDownloadDialog {
     pub(super) fn render_bt_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -31,9 +32,9 @@ impl AddDownloadDialog {
         let radius_lg = theme.radius_lg;
         let radius = theme.radius;
         let bg = theme.background;
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
-        let group_box = theme.group_box;
+        let group_box = theme.secondary;
         let fg = theme.foreground;
 
         if !self.bittorrent_enabled(cx) {
@@ -69,6 +70,7 @@ impl AddDownloadDialog {
                         Button::new("add-bt-enable")
                             .primary()
                             .small()
+                            .rounded(PILL)
                             .label(t("manage.downloads.add.bt.enable"))
                             .on_click(cx.listener(|this, _, _, cx| this.enable_bittorrent(cx))),
                     )
@@ -132,6 +134,7 @@ impl AddDownloadDialog {
                         Button::new("add-aria2-update")
                             .outline()
                             .small()
+                            .rounded(PILL)
                             .label(t("manage.downloads.add.bt.update_aria2"))
                             .loading(self.installing_aria2)
                             .disabled(self.installing_aria2)
@@ -240,6 +243,7 @@ impl AddDownloadDialog {
                                         .debug_selector(|| "add-aria2-copy".into())
                                         .outline()
                                         .xsmall()
+                                        .rounded(PILL)
                                         .icon(if copied {
                                             IconName::Check
                                         } else {
@@ -267,6 +271,7 @@ impl AddDownloadDialog {
                                 Button::new("add-aria2-install")
                                     .primary()
                                     .small()
+                                    .rounded(PILL)
                                     .label(t("manage.downloads.add.bt.install_aria2"))
                                     .loading(self.installing_aria2)
                                     .disabled(self.installing_aria2)
@@ -282,6 +287,7 @@ impl AddDownloadDialog {
                                         .debug_selector(|| "add-aria2-open-terminal".into())
                                         .outline()
                                         .small()
+                                        .rounded(PILL)
                                         .icon(IconName::Terminal)
                                         .label(t("manage.downloads.add.bt.open_terminal"))
                                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -293,6 +299,7 @@ impl AddDownloadDialog {
                                 Button::new("add-aria2-recheck")
                                     .outline()
                                     .small()
+                                    .rounded(PILL)
                                     .label(t("manage.downloads.add.bt.check_again"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.check_aria2_status(window, cx)
@@ -307,8 +314,8 @@ impl AddDownloadDialog {
     pub(super) fn render_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
-        let surface = theme.group_box;
-        let border = theme.border;
+        let surface = theme.secondary;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let danger = theme.danger;
 
@@ -343,6 +350,7 @@ impl AddDownloadDialog {
                             Button::new("add-preview-cancel")
                                 .outline()
                                 .xsmall()
+                                .rounded(PILL)
                                 .label(t("manage.downloads.cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel_preview(cx))),
                         )
@@ -372,6 +380,7 @@ impl AddDownloadDialog {
                         Button::new("add-preview-retry")
                             .outline()
                             .xsmall()
+                            .rounded(PILL)
                             .label(t("manage.downloads.history.retry"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.preview = PreviewState::Idle;
@@ -449,8 +458,9 @@ impl AddDownloadDialog {
                                         .gap_1()
                                         .child(
                                             Button::new("add-files-all")
-                                                .ghost()
+                                                .outline()
                                                 .xsmall()
+                                                .rounded(PILL)
                                                 .label(t("manage.downloads.add.files_all"))
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     if let PreviewState::Ready {
@@ -470,8 +480,9 @@ impl AddDownloadDialog {
                                         )
                                         .child(
                                             Button::new("add-files-none")
-                                                .ghost()
+                                                .outline()
                                                 .xsmall()
+                                                .rounded(PILL)
                                                 .label(t("manage.downloads.add.files_none"))
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     if let PreviewState::Ready {
@@ -505,8 +516,8 @@ impl AddDownloadDialog {
     pub(super) fn render_after_download(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let radius_lg = theme.radius_lg;
-        let border = theme.border;
-        let surface = theme.group_box;
+        let border = irori_ui::surface::hairline_color(cx);
+        let surface = theme.secondary;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
         let auto_extract = self.auto_extract;

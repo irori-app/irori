@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{WindowExt as _, h_flex};
 use gpui_kit::{Context, Entity, ParentElement as _, Styled as _, Window, div};
 use irori_ui::i18n::t;
@@ -172,9 +172,10 @@ impl SideloadDialog {
         id: &'static str,
         target: fn(&Self) -> &Entity<InputState>,
         directories: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        self.path_row_inner(id, target, directories, cx)
+        self.path_row_inner(id, target, directories, window, cx)
     }
 
     pub(super) fn path_row_inner(
@@ -182,15 +183,30 @@ impl SideloadDialog {
         id: &'static str,
         target: fn(&Self) -> &Entity<InputState>,
         directories: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         h_flex()
             .w_full()
+            .items_center()
             .gap_2()
-            .child(div().flex_1().min_w_0().child(Input::new(target(self))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(crate::dialogs::collection_look::capsule_input(
+                        target(self),
+                        None,
+                        false,
+                        false,
+                        window,
+                        cx,
+                    )),
+            )
             .child(
                 Button::new(id)
                     .outline()
+                    .rounded_full()
                     .icon(IconName::FolderOpen)
                     .label(t("library.common.browse"))
                     .on_click(cx.listener(move |this, _, window, cx| {

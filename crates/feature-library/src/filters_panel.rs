@@ -1,6 +1,7 @@
-//! The library's view criteria as an observable model, and the Filters
-//! popover that edits them. A search field at its top finds any filter
-//! value by name ([`crate::value_search`]), with how many games carry it.
+//! The library's view criteria as an observable model, and the Filters & Sort
+//! popover that edits them. A smart search field at its top finds any filter
+//! value by name ([`crate::value_search`]) or narrows an active facet
+//! drill-down ([`drilldown`]).
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -10,29 +11,41 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Task,
-    WeakEntity, Window, div, rems,
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, Focusable as _, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    rems,
 };
-use irori_core::{GameMode, InstallPlatform, Runner};
-use irori_services::{EffectiveStatus, StoreFilter};
+use irori_core::{InstallPlatform, Runner};
+use irori_services::EffectiveStatus;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{models, play_status};
 
+mod drilldown;
 mod quick_filters;
 mod widgets;
+use drilldown::{Facet, render_drilldown};
 use quick_filters::{
-    FiltersTab, library_has_controller_data, library_present_modes, render_controller,
-    render_footer, render_game_modes, render_hidden, render_install_and_platform,
-    render_more_filters, render_release_years, render_tabs,
+    FiltersTab, render_footer, render_hidden, render_install_and_quick, render_tabs,
 };
-use widgets::{collapsible_section_header, filter_card, filter_chip, section};
+use widgets::{active_accent, facet_pill, filter_chip, section, status_filter_chip};
 
 use crate::filter::{self, AccountFilter, ViewFilter};
-use crate::value_search::{self, Section, ValueCache};
+use crate::value_search::{self, ValueCache};
+
+/// Natural player-centric display order for play statuses (`Playing` first).
+const STATUS_ORDER: [EffectiveStatus; 7] = [
+    EffectiveStatus::Playing,
+    EffectiveStatus::PlanToPlay,
+    EffectiveStatus::Beaten,
+    EffectiveStatus::OnHold,
+    EffectiveStatus::Played,
+    EffectiveStatus::Abandoned,
+    EffectiveStatus::NotPlayed,
+];
 
 /// Owner of the library's [`ViewFilter`]. Persists every change except the
 /// search query, off the UI thread.
@@ -133,16 +146,8 @@ pub struct FiltersPanel {
     stores_with_games: crate::filter::PerRevision<HashSet<Runner>>,
     /// The systems the library has games of.
     systems: crate::filter::PerRevision<Vec<String>>,
-    /// The genres the library's games have, as (key, name).
-    genres: crate::filter::PerRevision<Vec<(String, String)>>,
-    /// The commonest store tags, as (key, name).
-    tags: crate::filter::PerRevision<Vec<(String, String)>>,
-    /// Whether the library holds any browser / web-app games.
-    has_browser_games: crate::filter::PerRevision<bool>,
-    /// Whether any game carries controller support metadata.
-    has_controller_data: crate::filter::PerRevision<bool>,
-    /// Distinct game modes present in the library.
-    present_modes: crate::filter::PerRevision<Vec<GameMode>>,
+    /// Whether any game names a developer.
+    has_developers: crate::filter::PerRevision<bool>,
     /// Distinct release years present in the library, newest first.
     present_years: crate::filter::PerRevision<Vec<i32>>,
     /// Bottom edge of the Filters trigger button in window coordinates,
@@ -156,18 +161,10 @@ pub struct FiltersPanel {
     values: ValueCache,
     /// Active tab inside the popover (`Filters` | `Sort & Group`).
     active_tab: FiltersTab,
+    /// Active facet drill-down inside the `Filters` tab, if any.
+    active_facet: Option<Facet>,
     /// Whether any installed game currently has missing files on disk.
     has_missing: bool,
-    /// User-toggled expansion for long filter sections (`None` = auto-open only
-    /// when a filter inside that section is active).
-    systems_open: Option<bool>,
-    statuses_open: Option<bool>,
-    modes_open: Option<bool>,
-    controller_open: Option<bool>,
-    release_years_open: Option<bool>,
-    genres_open: Option<bool>,
-    tags_open: Option<bool>,
-    more_filters_open: Option<bool>,
     _observe: Vec<Subscription>,
 }
 
@@ -206,25 +203,14 @@ impl FiltersPanel {
         Self {
             stores_with_games: Default::default(),
             systems: Default::default(),
-            genres: Default::default(),
-            tags: Default::default(),
-            has_browser_games: Default::default(),
-            has_controller_data: Default::default(),
-            present_modes: Default::default(),
+            has_developers: Default::default(),
             present_years: Default::default(),
             anchor_bottom: Rc::new(Cell::new(None)),
             search: None,
             values: ValueCache::default(),
             active_tab: FiltersTab::Filters,
+            active_facet: None,
             has_missing: false,
-            systems_open: None,
-            statuses_open: None,
-            modes_open: None,
-            controller_open: None,
-            release_years_open: None,
-            genres_open: None,
-            tags_open: None,
-            more_filters_open: None,
             _observe: vec![
                 cx.observe(&model, |_, _, cx| cx.notify()),
                 cx.observe(&m.library, |_, _, cx| cx.notify()),
@@ -270,6 +256,24 @@ impl FiltersPanel {
         search
     }
 
+    fn open_facet(&mut self, facet: Facet, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_facet = Some(facet);
+        let search = self.search_field(window, cx);
+        search.update(cx, |s, cx| {
+            s.set_value(String::new(), window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    fn close_facet(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.active_facet = None;
+        if let (Some(search), Some(window)) = (&self.search, window) {
+            search.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+        cx.notify();
+    }
+
     /// Type `text` into the value search field.
     #[cfg(test)]
     pub(crate) fn search_for(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -296,16 +300,6 @@ impl FiltersPanel {
     }
 }
 
-/// The popover section a found value belongs to.
-fn section_label(section: Section) -> SharedString {
-    match section {
-        Section::System => t("library.filters.section.system"),
-        Section::Status => t("library.filters.section.play_status"),
-        Section::Genre => t("library.filters.section.genre"),
-        Section::Tag => t("library.filters.section.steam_tags"),
-    }
-}
-
 impl FiltersPanel {
     /// The values whose names hold `query`, each ticked as its section
     /// would tick it, with its section and how many games carry it.
@@ -316,10 +310,16 @@ impl FiltersPanel {
         max_h: Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (snapshot, user) = {
+        let (snapshot, user, has_updates) = {
             let lib = models(cx).library.read(cx);
-            (lib.snapshot.clone(), lib.user.clone())
+            (
+                lib.snapshot.clone(),
+                lib.user.clone(),
+                !lib.updates.is_empty(),
+            )
         };
+        let has_missing = self.has_missing;
+        let has_browser = library_has_browser_games(&snapshot);
         let all = self
             .values
             .get(&snapshot, &user, irori_ui::i18n::language(), || {
@@ -331,24 +331,34 @@ impl FiltersPanel {
                     system: &system,
                     status: &status,
                 };
-                value_search::candidates(&snapshot, &user, &labels)
+                value_search::panel_candidates(
+                    &snapshot,
+                    &user,
+                    &labels,
+                    has_updates,
+                    has_missing,
+                    has_browser,
+                )
             });
-        let hits = value_search::find(&all, query);
+        let hits = value_search::find_for_tab(&all, query, self.active_tab == FiltersTab::Organize);
         let muted = cx.theme().muted_foreground;
         let more = hits.len().saturating_sub(value_search::MAX_SHOWN);
+        let model = self.model.clone();
         let rows: Vec<AnyElement> = hits
             .iter()
             .take(value_search::MAX_SHOWN)
             .enumerate()
             .map(|(ix, hit)| {
                 let value = hit.value.clone();
-                let games = match hit.count {
+                let section = value.section();
+                let games = section.shows_count().then(|| match hit.count {
                     1 => t("library.filters.value_games_one"),
                     n => t_args(
                         "library.filters.value_games_other",
                         &[("count", &n.to_string())],
                     ),
-                };
+                });
+                let row_model = model.clone();
                 h_flex()
                     .w_full()
                     .gap_2()
@@ -357,9 +367,18 @@ impl FiltersPanel {
                             Checkbox::new(SharedString::from(format!("filter-value-{ix}")))
                                 .label(hit.label.clone())
                                 .checked(value.is_picked(f))
-                                .on_change(cx.listener(move |this, _: &bool, _, cx| {
-                                    let value = value.clone();
-                                    this.set(move |f| value.toggle(f), cx)
+                                .on_change(cx.listener(move |this, _: &bool, window, cx| {
+                                    if let value_search::Value::Hidden(mode) = value {
+                                        crate::apply_hidden_mode(
+                                            row_model.clone(),
+                                            mode,
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        let value = value.clone();
+                                        this.set(move |f| value.toggle(f), cx);
+                                    }
                                 })),
                         ),
                     )
@@ -369,8 +388,8 @@ impl FiltersPanel {
                             .gap_2()
                             .text_xs()
                             .text_color(muted)
-                            .child(section_label(hit.value.section()))
-                            .child(games),
+                            .child(section.label())
+                            .children(games),
                     )
                     .into_any_element()
             })
@@ -419,6 +438,13 @@ pub(crate) fn library_has_browser_games(library: &irori_services::LibrarySnapsho
     })
 }
 
+fn library_has_developers(library: &irori_services::LibrarySnapshot) -> bool {
+    library
+        .games
+        .iter()
+        .any(|g| filter::Company::Developer.of(g).is_some())
+}
+
 impl FiltersPanel {
     fn offered_stores(&mut self, cx: &mut Context<Self>) -> Vec<Runner> {
         let m = models(cx).clone();
@@ -428,73 +454,6 @@ impl FiltersPanel {
             .stores_with_games
             .get(&snapshot, filter::stores_with_games);
         filter::offered_stores(with_games, &|r| accounts.is_logged_in(r))
-    }
-
-    /// Store chips, shown when the library offers at least two stores.
-    fn render_stores(
-        &self,
-        f: &ViewFilter,
-        stores: &[Runner],
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if stores.len() < 2 {
-            return None;
-        }
-        let current = match f.store {
-            StoreFilter::Store(r) if stores.contains(&r) => Some(r),
-            _ => None,
-        };
-        let model = self.model.clone();
-        let options = std::iter::once(None).chain(stores.iter().copied().map(Some));
-        Some(
-            v_flex()
-                .debug_selector(|| "library-filters-store".into())
-                .w_full()
-                .min_w_0()
-                .gap_2()
-                .child(section(t("library.filters.section.store"), cx))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .min_w_0()
-                        .flex_wrap()
-                        .gap_1p5()
-                        .children(options.map(|option| {
-                            let model = model.clone();
-                            let (id, label): (SharedString, SharedString) = match option {
-                                Some(r) => {
-                                    (format!("store-{}", r.id()).into(), r.store_name().into())
-                                }
-                                None => ("store-all".into(), t("library.toolbar.all_stores")),
-                            };
-                            filter_chip(
-                                id,
-                                None,
-                                label,
-                                option == current,
-                                move |_, cx| {
-                                    let store = match option {
-                                        Some(r) => StoreFilter::Store(r),
-                                        None => StoreFilter::All,
-                                    };
-                                    model.update(cx, |m, cx| {
-                                        m.update(
-                                            move |f| {
-                                                if f.store != store {
-                                                    f.account = None;
-                                                }
-                                                f.store = store;
-                                            },
-                                            cx,
-                                        )
-                                    });
-                                },
-                                cx,
-                            )
-                        })),
-                )
-                .into_any_element(),
-        )
     }
 
     /// Account switcher for the shown store, when it has two or more signed-in accounts.
@@ -526,6 +485,7 @@ impl FiltersPanel {
             v_flex()
                 .w_full()
                 .min_w_0()
+                .py_0p5()
                 .gap_2()
                 .child(section(t("library.filters.section.account"), cx))
                 .child(
@@ -567,305 +527,172 @@ impl FiltersPanel {
         )
     }
 
-    /// The system chips, for libraries with emulated games.
-    fn render_systems(&mut self, f: &ViewFilter, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let snapshot = models(cx).library.read(cx).snapshot.clone();
-        let present = self
-            .systems
-            .get(&snapshot, crate::filter::present_systems)
-            .clone();
-        if present.is_empty() {
-            return None;
-        }
-        let active_count = f.systems.len();
-        let expanded = self.systems_open.unwrap_or(active_count > 0);
-        let panel_weak = cx.entity().downgrade();
-        let model = self.model.clone();
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_2()
-                .child(collapsible_section_header(
-                    "filter-section-system",
-                    t("library.filters.section.system"),
-                    active_count,
-                    expanded,
-                    move |cx| {
-                        panel_weak
-                            .update(cx, |this, cx| {
-                                this.systems_open = Some(!expanded);
-                                cx.notify();
-                            })
-                            .ok();
-                    },
-                    cx,
-                ))
-                .when(expanded, |el| {
-                    el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                        present.into_iter().map(|id| {
-                            let model = model.clone();
-                            let label = irori_engines::systems::get(&id)
-                                .map_or(id.clone(), |s| s.short.clone());
-                            let selected = f.systems.contains(&id);
-                            filter_chip(
-                                SharedString::from(format!("system-{id}")),
-                                None,
-                                label,
-                                selected,
-                                move |_, cx| {
-                                    let id = id.clone();
-                                    model.update(cx, |m, cx| {
-                                        m.update(
-                                            move |f| {
-                                                if !f.systems.remove(&id) {
-                                                    f.systems.insert(id);
-                                                }
-                                            },
-                                            cx,
-                                        )
-                                    });
-                                },
-                                cx,
-                            )
-                        }),
-                    ))
-                })
-                .into_any_element(),
-        )
-    }
-}
-
-impl FiltersPanel {
-    /// One chip per play status; single-select in the Filters popover
-    /// (clicking another status replaces the previous pick; clicking the
-    /// active status clears it).
+    /// Open section with coloured semantic icon pills for each play status in
+    /// natural order (`Playing` first); single-select.
     fn render_statuses(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
-        let active_count = f.statuses.len();
-        let expanded = self.statuses_open.unwrap_or(active_count > 0);
-        let panel_weak = cx.entity().downgrade();
         let model = self.model.clone();
         v_flex()
+            .debug_selector(|| "library-filters-status".into())
             .w_full()
             .min_w_0()
+            .py_0p5()
             .gap_2()
-            .child(collapsible_section_header(
-                "filter-section-status",
-                t("library.filters.section.play_status"),
-                active_count,
-                expanded,
-                move |cx| {
-                    panel_weak
-                        .update(cx, |this, cx| {
-                            this.statuses_open = Some(!expanded);
-                            cx.notify();
-                        })
-                        .ok();
-                },
-                cx,
+            .child(section(t("library.filters.section.play_status"), cx))
+            .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
+                STATUS_ORDER.into_iter().map(|status| {
+                    let model = model.clone();
+                    status_filter_chip(
+                        SharedString::from(format!("play-status-{status:?}")),
+                        status,
+                        f.statuses.contains(&status),
+                        move |_, cx| {
+                            model.update(cx, |m, cx| {
+                                m.update(
+                                    move |f| {
+                                        if f.statuses.len() == 1 && f.statuses.contains(&status) {
+                                            f.statuses.clear();
+                                        } else {
+                                            f.statuses.clear();
+                                            f.statuses.insert(status);
+                                        }
+                                    },
+                                    cx,
+                                )
+                            });
+                        },
+                        cx,
+                    )
+                }),
             ))
-            .when(expanded, |el| {
-                el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                    EffectiveStatus::ALL.into_iter().map(|status| {
-                        let model = model.clone();
-                        filter_chip(
-                            SharedString::from(format!("play-status-{status:?}")),
-                            Some(play_status::icon(status)),
-                            play_status::label(status),
-                            f.statuses.contains(&status),
-                            move |_, cx| {
-                                model.update(cx, |m, cx| {
-                                    m.update(
-                                        move |f| {
-                                            if f.statuses.len() == 1 && f.statuses.contains(&status)
-                                            {
-                                                f.statuses.clear();
-                                            } else {
-                                                f.statuses.clear();
-                                                f.statuses.insert(status);
-                                            }
-                                        },
-                                        cx,
-                                    )
-                                });
-                            },
-                            cx,
-                        )
-                    }),
-                ))
-            })
             .into_any_element()
     }
-}
 
-impl FiltersPanel {
-    /// One chip per genre the library has; several may be picked. `None`
-    /// when no game has a genre.
-    fn render_genres(&mut self, f: &ViewFilter, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let snapshot = models(cx).library.read(cx).snapshot.clone();
-        let genres = self
-            .genres
-            .get(&snapshot, crate::filter::present_genres)
-            .clone();
-        if genres.is_empty() {
-            return None;
-        }
-        let picked: std::collections::HashSet<String> =
-            f.genres.iter().map(|g| filter::genre_key(g)).collect();
-        let active_count = f.genres.len();
-        let expanded = self.genres_open.unwrap_or(active_count > 0);
+    /// Interactive facet pills (`Store ›`, `Collection ›`, `Tags ›`,
+    /// `Developer ›`, `Release year ›`, `System ›`, plus conditional
+    /// `Hide missing`) that open dedicated drill-down views inside the popover.
+    fn render_facets(
+        &mut self,
+        f: &ViewFilter,
+        offered_stores: &[Runner],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (has_systems, has_devs, has_years, has_collections) = {
+            let lib = models(cx).library.read(cx);
+            let snapshot = lib.snapshot.clone();
+            let user = &lib.user;
+            let systems = !self
+                .systems
+                .get(&snapshot, filter::present_systems)
+                .is_empty();
+            let devs = *self.has_developers.get(&snapshot, library_has_developers);
+            let years = !self
+                .present_years
+                .get(&snapshot, filter::present_release_years)
+                .is_empty();
+            let cols = !user.smart_categories.is_empty()
+                || !user.categories.is_empty()
+                || f.has_categories();
+            (systems, devs, years, cols)
+        };
+        let theme = cx.theme();
         let panel_weak = cx.entity().downgrade();
-        let model = self.model.clone();
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_2()
-                .child(collapsible_section_header(
-                    "filter-section-genre",
-                    t("library.filters.section.genre"),
-                    active_count,
-                    expanded,
-                    move |cx| {
-                        panel_weak
-                            .update(cx, |this, cx| {
-                                this.genres_open = Some(!expanded);
-                                cx.notify();
-                            })
-                            .ok();
+        let mut pills: Vec<AnyElement> = Vec::new();
+
+        let mut push_facet =
+            |id: &'static str, facet: Facet, icon: IconName, tint: gpui_kit::Hsla| {
+                let weak = panel_weak.clone();
+                pills.push(facet_pill(
+                    id,
+                    icon,
+                    tint,
+                    facet.title(),
+                    facet.active_count(f),
+                    move |window, cx| {
+                        let _ = weak.update(cx, |this, cx| this.open_facet(facet, window, cx));
                     },
                     cx,
-                ))
-                .when(expanded, |el| {
-                    el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                        genres.into_iter().map(|(key, name)| {
-                            let model = model.clone();
-                            let selected = picked.contains(&key);
-                            filter_chip(
-                                SharedString::from(format!("genre-{key}")),
-                                None,
-                                name.clone(),
-                                selected,
-                                move |_, cx| {
-                                    let (key, name) = (key.clone(), name.clone());
-                                    model.update(cx, |m, cx| {
-                                        m.update(
-                                            move |f| {
-                                                let before = f.genres.len();
-                                                f.genres.retain(|g| filter::genre_key(g) != key);
-                                                if f.genres.len() == before {
-                                                    f.genres.insert(name);
-                                                }
-                                            },
-                                            cx,
-                                        )
-                                    });
-                                },
-                                cx,
-                            )
-                        }),
-                    ))
-                })
-                .into_any_element(),
-        )
-    }
+                ));
+            };
 
-    /// One chip per common Steam tag, and any picked ones; several may be
-    /// picked. `None` when no game has a store tag.
-    fn render_tags(&mut self, f: &ViewFilter, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use irori_services::search::tag_key;
-        let snapshot = models(cx).library.read(cx).snapshot.clone();
-        let mut tags = self
-            .tags
-            .get(&snapshot, crate::filter::present_tags)
-            .clone();
-        for picked in &f.tags {
-            let key = tag_key(picked);
-            if !tags.iter().any(|(k, _)| *k == key) {
-                tags.push((key, picked.clone()));
-            }
+        if !offered_stores.is_empty() || !f.selected_stores().is_empty() {
+            push_facet(
+                "filter-facet-store",
+                Facet::Store,
+                IconName::Store,
+                theme.info,
+            );
         }
-        if tags.is_empty() {
-            return None;
+        if has_collections {
+            push_facet(
+                "filter-facet-collection",
+                Facet::Collection,
+                IconName::FolderOpen,
+                theme.chart_5,
+            );
         }
-        let picked: std::collections::HashSet<String> = f.tags.iter().map(|t| tag_key(t)).collect();
-        let active_count = f.tags.len();
-        let expanded = self.tags_open.unwrap_or(active_count > 0);
-        let panel_weak = cx.entity().downgrade();
-        let model = self.model.clone();
-        Some(
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_2()
-                .child(collapsible_section_header(
-                    "filter-section-tags",
-                    t("library.filters.section.steam_tags"),
-                    active_count,
-                    expanded,
-                    move |cx| {
-                        panel_weak
-                            .update(cx, |this, cx| {
-                                this.tags_open = Some(!expanded);
-                                cx.notify();
-                            })
-                            .ok();
-                    },
-                    cx,
-                ))
-                .when(expanded, |el| {
-                    el.child(
-                        v_flex().w_full().min_w_0().max_h(rems(10.)).child(
-                            v_flex().flex_1().overflow_hidden().child(
-                                div().flex_1().overflow_hidden().child(
-                                    v_flex()
-                                        .id("filter-tags-scroll")
-                                        .size_full()
-                                        .overflow_y_scrollbar()
-                                        .pr_2()
-                                        .child(
-                                            h_flex()
-                                                .w_full()
-                                                .min_w_0()
-                                                .flex_wrap()
-                                                .gap_1p5()
-                                                .children(tags.into_iter().map(|(key, name)| {
-                                                    let model = model.clone();
-                                                    let selected = picked.contains(&key);
-                                                    filter_chip(
-                                                        SharedString::from(format!("tag-{key}")),
-                                                        None,
-                                                        name.clone(),
-                                                        selected,
-                                                        move |_, cx| {
-                                                            let (key, name) =
-                                                                (key.clone(), name.clone());
-                                                            model.update(cx, |m, cx| {
-                                                                m.update(
-                                                                    move |f| {
-                                                                        let before = f.tags.len();
-                                                                        f.tags.retain(|t| {
-                                                                            tag_key(t) != key
-                                                                        });
-                                                                        if f.tags.len() == before {
-                                                                            f.tags.insert(name);
-                                                                        }
-                                                                    },
-                                                                    cx,
-                                                                )
-                                                            });
-                                                        },
-                                                        cx,
-                                                    )
-                                                })),
-                                        ),
-                                ),
-                            ),
-                        ),
-                    )
-                })
-                .into_any_element(),
-        )
+        // Tags is always offered with the full library + POPULAR_TAGS catalog.
+        push_facet(
+            "filter-facet-tags",
+            Facet::Tags,
+            IconName::Tags,
+            theme.success,
+        );
+        if has_devs || !f.developers.is_empty() {
+            push_facet(
+                "filter-facet-developer",
+                Facet::Developer,
+                IconName::Building2,
+                theme.warning,
+            );
+        }
+        if has_years || f.released != filter::ReleaseWindow::Any || !f.release_years.is_empty() {
+            push_facet(
+                "filter-facet-year",
+                Facet::ReleaseYear,
+                IconName::CalendarDays,
+                theme.info,
+            );
+        }
+        if has_systems || !f.systems.is_empty() {
+            push_facet(
+                "filter-facet-system",
+                Facet::System,
+                IconName::Cpu,
+                theme.chart_5,
+            );
+        }
+        if self.has_missing || f.hide_unavailable {
+            let m = self.model.clone();
+            pills.push(filter_chip(
+                "filter-quick-hide-missing",
+                Some(IconName::TriangleAlert),
+                t("library.filters.hide_missing"),
+                f.hide_unavailable,
+                move |_, cx| {
+                    m.update(cx, |m, cx| {
+                        m.update(|f| f.hide_unavailable = !f.hide_unavailable, cx)
+                    });
+                },
+                cx,
+            ));
+        }
+
+        v_flex()
+            .debug_selector(|| "library-filters-facets".into())
+            .w_full()
+            .min_w_0()
+            .py_0p5()
+            .gap_2()
+            .child(section(t("library.filters.section.filter_by"), cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .children(pills),
+            )
+            .into_any_element()
     }
 }
 
@@ -873,28 +700,8 @@ impl Render for FiltersPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let f = self.model.read(cx).filter().clone();
         let offered_stores = self.offered_stores(cx);
-        let stores = self.render_stores(&f, &offered_stores, cx);
         let accounts = self.render_accounts(&f, &offered_stores, cx);
-        let systems = self.render_systems(&f, cx);
-        let genres = self.render_genres(&f, cx);
-        let tags = self.render_tags(&f, cx);
-        let (has_browser, has_controller, present_modes, present_years) = {
-            let snapshot = models(cx).library.read(cx).snapshot.clone();
-            (
-                *self
-                    .has_browser_games
-                    .get(&snapshot, library_has_browser_games),
-                *self
-                    .has_controller_data
-                    .get(&snapshot, library_has_controller_data),
-                self.present_modes
-                    .get(&snapshot, library_present_modes)
-                    .clone(),
-                self.present_years
-                    .get(&snapshot, filter::present_release_years)
-                    .clone(),
-            )
-        };
+        let has_updates = !models(cx).library.read(cx).updates.is_empty();
         let model = self.model.clone();
 
         // The popover opens under its button and clamps upward if it overflows
@@ -904,137 +711,20 @@ impl Render for FiltersPanel {
         let rem = window.rem_size();
         let max_h = filters_body_height(visible, self.anchor_bottom.get(), rem);
 
+        let search = self.search_field(window, cx);
+        let search_focused = search.focus_handle(cx).is_focused(window);
+        let query = search.read(cx).value().trim().to_owned();
+        let active_facet = self.active_facet;
+
         let panel_weak = cx.entity().downgrade();
         let tab_panel_weak = panel_weak.clone();
-        let modes_weak = panel_weak.clone();
-        let ctrl_weak = panel_weak.clone();
-        let rel_weak = panel_weak.clone();
-        let more_weak = panel_weak;
-        let organize = crate::view::sort::render_organize_section(model.clone(), &f, cx);
+        let back_weak = panel_weak.clone();
+        let chip_weak = panel_weak.clone();
+        let reset_weak = panel_weak;
 
-        let modes_expanded = self.modes_open.unwrap_or(!f.modes.is_empty());
-        let ctrl_expanded = self.controller_open.unwrap_or(f.controller.is_some());
-        let years_expanded = self
-            .release_years_open
-            .unwrap_or(!f.release_years.is_empty());
-        let more_active = f.favourites_only
-            || f.updates_only
-            || f.offline_only
-            || f.hide_unavailable
-            || f.hide_third_party;
-        let more_expanded = self.more_filters_open.unwrap_or(more_active);
-        let has_updates = !models(cx).library.read(cx).updates.is_empty();
-        let more_filters = render_more_filters(
-            &model,
-            &f,
-            has_updates,
-            self.has_missing,
-            more_expanded,
-            move |cx| {
-                more_weak
-                    .update(cx, |this, cx| {
-                        this.more_filters_open = Some(!more_expanded);
-                        cx.notify();
-                    })
-                    .ok();
-            },
-            cx,
-        );
-        let game_modes = render_game_modes(
-            &model,
-            &f,
-            &present_modes,
-            modes_expanded,
-            move |cx| {
-                modes_weak
-                    .update(cx, |this, cx| {
-                        this.modes_open = Some(!modes_expanded);
-                        cx.notify();
-                    })
-                    .ok();
-            },
-            cx,
-        );
-        let controller = render_controller(
-            &model,
-            &f,
-            has_controller,
-            ctrl_expanded,
-            move |cx| {
-                ctrl_weak
-                    .update(cx, |this, cx| {
-                        this.controller_open = Some(!ctrl_expanded);
-                        cx.notify();
-                    })
-                    .ok();
-            },
-            cx,
-        );
-        let release_years = render_release_years(
-            &model,
-            &f,
-            &present_years,
-            years_expanded,
-            move |cx| {
-                rel_weak
-                    .update(cx, |this, cx| {
-                        this.release_years_open = Some(!years_expanded);
-                        cx.notify();
-                    })
-                    .ok();
-            },
-            cx,
-        );
-        let install_and_platform = render_install_and_platform(&model, &f, has_browser, cx);
-        let store_card = (stores.is_some() || accounts.is_some()).then(|| {
-            let mut items = Vec::new();
-            if let Some(s) = stores {
-                items.push(s);
-            }
-            if let Some(a) = accounts {
-                items.push(a);
-            }
-            filter_card(items, cx)
-        });
-        let tab_body: AnyElement = match self.active_tab {
-            FiltersTab::Filters => v_flex()
-                .id("library-filters-sections")
-                .size_full()
-                .overflow_y_scrollbar()
-                .pr_2()
-                .gap_2p5()
-                .child(install_and_platform)
-                .children(store_card)
-                .when_some(systems, |el, systems| el.child(systems))
-                .child(self.render_statuses(&f, cx))
-                .when_some(game_modes, |el, gm| el.child(gm))
-                .when_some(controller, |el, ctrl| el.child(ctrl))
-                .when_some(release_years, |el, yrs| el.child(yrs))
-                .when_some(genres, |el, genres| el.child(genres))
-                .when_some(tags, |el, tags| el.child(tags))
-                .child(more_filters)
-                .child(render_hidden(&model, &f, cx))
-                .into_any_element(),
-            FiltersTab::Organize => v_flex()
-                .id("library-filters-organize")
-                .size_full()
-                .overflow_y_scrollbar()
-                .pr_2()
-                .gap_2p5()
-                .child(organize)
-                .into_any_element(),
-        };
-        let sections = v_flex().w_full().min_w_0().max_h(max_h).child(
-            v_flex()
-                .flex_1()
-                .overflow_hidden()
-                .child(div().flex_1().overflow_hidden().child(tab_body)),
-        );
-
-        let search = self.search_field(window, cx);
-        let query = search.read(cx).value().trim().to_owned();
         let active_count = f.active_count();
-        let tabs = query.is_empty().then(|| {
+        let show_tabs = active_facet.is_none() && query.is_empty();
+        let tabs = show_tabs.then(|| {
             render_tabs(
                 self.active_tab,
                 active_count,
@@ -1052,11 +742,134 @@ impl Render for FiltersPanel {
                 cx,
             )
         });
-        let body = if query.is_empty() {
-            sections.into_any_element()
-        } else {
+
+        let body: AnyElement = if let Some(facet) = active_facet {
+            render_drilldown(
+                facet,
+                &f,
+                &offered_stores,
+                &query,
+                max_h,
+                &model,
+                move |cx| {
+                    let _ = back_weak.update(cx, |this, cx| this.close_facet(None, cx));
+                },
+                cx,
+            )
+        } else if !query.is_empty() {
             self.render_values(&f, &query, max_h, cx)
+        } else {
+            let tab_body: AnyElement = match self.active_tab {
+                FiltersTab::Filters => {
+                    let install_and_quick = render_install_and_quick(&model, &f, has_updates, cx);
+                    let statuses = self.render_statuses(&f, cx);
+                    let facets = self.render_facets(&f, &offered_stores, cx);
+                    let hidden = render_hidden(&model, &f, cx);
+                    let mut groups: Vec<AnyElement> = vec![install_and_quick, statuses, facets];
+                    if let Some(acc) = accounts {
+                        groups.push(acc);
+                    }
+                    groups.push(hidden);
+                    let mut col = v_flex()
+                        .id("library-filters-sections")
+                        .size_full()
+                        .overflow_y_scrollbar()
+                        .pr_2()
+                        .gap_2();
+                    for (ix, item) in groups.into_iter().enumerate() {
+                        if ix > 0 {
+                            col = col.child(irori_ui::surface::hairline(cx));
+                        }
+                        col = col.child(item);
+                    }
+                    col.into_any_element()
+                }
+                FiltersTab::Organize => {
+                    let organize =
+                        crate::view::sort::render_organize_section(model.clone(), &f, cx);
+                    v_flex()
+                        .id("library-filters-organize")
+                        .size_full()
+                        .overflow_y_scrollbar()
+                        .pr_2()
+                        .gap_2p5()
+                        .child(organize)
+                        .into_any_element()
+                }
+            };
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .max_h(max_h)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .overflow_hidden()
+                        .child(div().flex_1().overflow_hidden().child(tab_body)),
+                )
+                .into_any_element()
         };
+
+        let theme = cx.theme();
+        let primary = theme.primary;
+        let active_fg = active_accent(cx);
+        let search_border = if search_focused || active_facet.is_some() {
+            primary.opacity(0.65)
+        } else {
+            irori_ui::surface::hairline_color(cx)
+        };
+        let facet_chip = active_facet.map(|facet| {
+            h_flex()
+                .id("filter-drill-prefix-chip")
+                .debug_selector(|| "filter-drill-prefix-chip".into())
+                .flex_none()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py(px(1.))
+                .rounded_full()
+                .bg(primary.opacity(0.16))
+                .border_1()
+                .border_color(primary.opacity(0.6))
+                .text_xs()
+                .font_semibold()
+                .text_color(active_fg)
+                .cursor_pointer()
+                .child(facet.prefix())
+                .child(Icon::new(IconName::X).xsmall())
+                .on_click(move |_, window, cx| {
+                    let _ = chip_weak.update(cx, |this, cx| this.close_facet(Some(window), cx));
+                })
+        });
+        let search_capsule = h_flex()
+            .w_full()
+            .h(rems(2.))
+            .px_2p5()
+            .gap_1p5()
+            .items_center()
+            .rounded_full()
+            .bg(theme.secondary.opacity(0.55))
+            .border_1()
+            .border_color(search_border)
+            .child(
+                Icon::new(IconName::Search)
+                    .xsmall()
+                    .flex_shrink_0()
+                    .text_color(if search_focused || active_facet.is_some() {
+                        primary
+                    } else {
+                        theme.muted_foreground
+                    }),
+            )
+            .children(facet_chip)
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&search)
+                        .appearance(false)
+                        .small()
+                        .cleanable(true),
+                ),
+            );
 
         irori_ui::surface::glass_panel(rem * 0.95, cx)
             .id("library-filters-panel")
@@ -1066,17 +879,18 @@ impl Render for FiltersPanel {
             .w(rems(25.5))
             .p_3p5()
             .gap_2p5()
-            .text_color(cx.theme().popover_foreground)
-            .child(
-                Input::new(&search)
-                    .small()
-                    .rounded_full()
-                    .cleanable(true)
-                    .prefix(Icon::new(IconName::Search).small()),
-            )
+            .text_color(theme.popover_foreground)
+            .child(search_capsule)
             .children(tabs)
             .child(body)
-            .child(render_footer(self.active_tab, &f, &model, cx))
+            .child(render_footer(
+                &f,
+                &model,
+                move |cx| {
+                    let _ = reset_weak.update(cx, |this, cx| this.close_facet(None, cx));
+                },
+                cx,
+            ))
     }
 }
 
@@ -1103,18 +917,14 @@ mod tests {
         let rem = px(16.);
         let chrome = rem * PANEL_CHROME_REM;
         let visible = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(800.)));
-        // Room under a button near the top: fills the remaining space below it.
         assert_eq!(
             filters_body_height(visible, Some(px(100.)), rem),
             px(800.) - px(100.) - chrome
         );
-        // Near the foot: too little room below, so it falls back to half the
-        // window (minus chrome) and lets the positioner shift upward.
         assert_eq!(
             filters_body_height(visible, Some(px(700.)), rem),
             px(400.) - chrome
         );
-        // Never taller than the window, even before the trigger is measured.
         let short = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(200.)));
         assert!(filters_body_height(short, None, rem) <= px(200.));
     }
@@ -1123,7 +933,6 @@ mod tests {
     fn filters_fit_1080p_below_trigger_including_top_sections() {
         let rem = px(16.);
         let chrome = rem * PANEL_CHROME_REM;
-        // Header toolbar (140px), Continue playing (440px), Favourites (560px).
         for anchor_bottom in [px(140.), px(440.), px(560.)] {
             for height in [px(1080.), px(1032.)] {
                 let visible = Bounds::new(point(px(0.), px(0.)), size(px(1920.), height));

@@ -1,6 +1,7 @@
 //! Primary toolbar and quick-filter strip renderers for [`RecompsSection`].
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
@@ -10,16 +11,22 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
 };
 use irori_core::HostPlatform;
+use irori_recomp_api::CatalogEntry;
 use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 
 use crate::common::notify_success;
 
+use super::actions::DisplayGroup;
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
-use super::{FEATURED_DEFAULT_VISIBLE, PAGE, QUICK_ORIGIN_LIMIT, RecompsSection, ViewMode};
+use super::query::{FilterState, StoreSnapshot, filter_and_sort, is_console_entry};
+use super::{
+    ALL_ORIGINS_VALUE, FEATURED_DEFAULT_VISIBLE, FEATURED_LIMIT, PAGE, QUICK_ORIGIN_LIMIT,
+    RecompsSection, ViewMode,
+};
 
 fn native_filter_label() -> SharedString {
     match HostPlatform::current() {
@@ -113,17 +120,17 @@ impl RecompsSection {
         active_filters: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, border, primary, fg, success, radius) = {
+        let (muted, primary, fg, success, radius) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
-                theme.border,
                 theme.primary,
                 theme.foreground,
                 theme.success,
                 theme.radius,
             )
         };
+        let border = irori_ui::surface::hairline_color(cx);
         let show_native_toggle = !cfg!(windows);
         let quick_consoles: Vec<(String, String, usize)> = self
             .origin_counts
@@ -133,12 +140,20 @@ impl RecompsSection {
             .cloned()
             .collect();
 
-        let pc_selected = self
-            .selected_origin
-            .as_deref()
-            .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
-        let all_scope_active = !self.consoles_only && self.selected_origin.is_none();
-        let consoles_scope_active = self.consoles_only && self.selected_origin.is_none();
+        let pc_selected = !self.coming_soon_only
+            && self
+                .selected_origin
+                .as_deref()
+                .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
+        let all_scope_active =
+            !self.coming_soon_only && !self.consoles_only && self.selected_origin.is_none();
+        let consoles_scope_active =
+            !self.coming_soon_only && self.consoles_only && self.selected_origin.is_none();
+        let soon_count = self.soon_groups.len();
+        let soon_label = t_args(
+            "manage.recomps.scope.coming_soon",
+            &[("count", &soon_count.to_string())],
+        );
 
         h_flex()
             .flex_wrap()
@@ -174,7 +189,18 @@ impl RecompsSection {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.select_origin(Some("pc".to_string()), window, cx);
                             })),
-                    ),
+                    )
+                    .when(soon_count > 0, |group| {
+                        group.child(
+                            Button::new("recomp-scope-soon")
+                                .debug_selector(|| "recomp-scope-soon".to_string())
+                                .selected(self.coming_soon_only)
+                                .label(soon_label)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.select_scope_coming_soon(window, cx);
+                                })),
+                        )
+                    }),
             )
             .when(!quick_consoles.is_empty(), |row| {
                 row.child(div().w(px(1.)).h(rems(1.)).mx_0p5().bg(border))
@@ -402,6 +428,145 @@ impl RecompsSection {
                 )
             })
             .into_any_element()
+    }
+
+    pub(super) fn has_active_filters(&self) -> bool {
+        !self.query.trim().is_empty()
+            || self.selected_origin.is_some()
+            || self.native_only
+            || self.consoles_only
+            || self.coming_soon_only
+    }
+
+    pub(super) fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self._search_debounce = None;
+        self.query.clear();
+        self.selected_origin = None;
+        self.native_only = false;
+        self.consoles_only = false;
+        self.coming_soon_only = false;
+        self.visible = PAGE;
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
+        });
+        self.persist_prefs(cx);
+        cx.notify();
+    }
+
+    pub(super) fn select_scope_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.consoles_only = false;
+        self.coming_soon_only = false;
+        self.selected_origin = None;
+        self.visible = PAGE;
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
+        });
+        self.persist_prefs(cx);
+        cx.notify();
+    }
+
+    pub(super) fn select_scope_consoles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.consoles_only = true;
+        self.coming_soon_only = false;
+        self.selected_origin = None;
+        self.visible = PAGE;
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
+        });
+        self.persist_prefs(cx);
+        cx.notify();
+    }
+
+    pub(super) fn select_scope_coming_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.consoles_only = false;
+        self.coming_soon_only = true;
+        self.selected_origin = None;
+        self.visible = PAGE;
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn select_origin(
+        &mut self,
+        origin: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_pc = origin
+            .as_deref()
+            .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
+        if is_pc && self.consoles_only {
+            self.consoles_only = false;
+            self.persist_prefs(cx);
+        }
+        if is_pc {
+            self.coming_soon_only = false;
+        }
+        self.selected_origin = origin.clone();
+        self.visible = PAGE;
+        let target = origin.as_deref().unwrap_or(ALL_ORIGINS_VALUE);
+        let row = self
+            .origin_counts
+            .iter()
+            .position(|(id, _, _)| id == target)
+            .map(|i| i + 1)
+            .unwrap_or(0);
+        self.origin_select.update(cx, |select, cx| {
+            select.set_selected_index(Some(IndexPath::default().row(row)), window, cx);
+        });
+        cx.notify();
+    }
+
+    pub(super) fn origin_label(&self, entry: &CatalogEntry) -> Option<String> {
+        let id = entry.origin.as_deref()?.to_ascii_lowercase();
+        Some(
+            self.origin_names
+                .get(&id)
+                .cloned()
+                .unwrap_or_else(|| id.to_ascii_uppercase()),
+        )
+    }
+
+    pub(super) fn filtered_groups(&self) -> Vec<&DisplayGroup> {
+        let source = if self.coming_soon_only {
+            &self.soon_groups
+        } else {
+            &self.groups
+        };
+        let filter = FilterState {
+            selected_origin: self.selected_origin.as_deref(),
+            query: &self.query,
+            sort: self.sort,
+            native_only: !self.coming_soon_only && self.native_only,
+            consoles_only: !self.coming_soon_only && self.consoles_only,
+        };
+        filter_and_sort(source, &self.origin_names, &filter)
+    }
+
+    /// Top featured console picks that are not already installed.
+    pub(super) fn featured_groups(&self, snap: &StoreSnapshot) -> Vec<&DisplayGroup> {
+        let mut ranked: Vec<&DisplayGroup> = self
+            .groups
+            .iter()
+            .filter(|g| !snap.group_has_installed(g))
+            .collect();
+        ranked.sort_by(|a, b| {
+            is_console_entry(&b.primary)
+                .cmp(&is_console_entry(&a.primary))
+                .then_with(|| b.primary.is_easy_setup().cmp(&a.primary.is_easy_setup()))
+                .then_with(|| {
+                    b.primary
+                        .stars
+                        .unwrap_or(0)
+                        .cmp(&a.primary.stars.unwrap_or(0))
+                })
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        ranked.into_iter().take(FEATURED_LIMIT).collect()
     }
 }
 

@@ -295,29 +295,31 @@ pub fn present_genres(library: &LibrarySnapshot) -> Vec<(String, String)> {
     genres
 }
 
-/// Store tags the Filters popover offers: the most common ones in the
-/// library (Steam has hundreds), as (key, name) by name. Picked tags stay
-/// offered even when they have become rarer.
-pub const SHOWN_TAGS: usize = 60;
+#[cfg(test)]
+pub const SHOWN_TAGS: usize = 120;
 
-/// The [`SHOWN_TAGS`] commonest store tags among the library's games, as
-/// (key, the name it is shown with), by name.
+#[cfg(test)]
 pub fn present_tags(library: &LibrarySnapshot) -> Vec<(String, String)> {
     let mut counts: std::collections::HashMap<String, (usize, String)> =
         std::collections::HashMap::new();
-    for tag in library
-        .games
-        .iter()
-        .flat_map(|g| library.store_tags(g).iter())
-    {
-        let key = irori_services::search::tag_key(tag);
-        if key.is_empty() {
-            continue;
+    let mut per_game: HashSet<String> = HashSet::new();
+    for g in &library.games {
+        per_game.clear();
+        let terms = library
+            .store_tags(g)
+            .iter()
+            .map(AsRef::as_ref)
+            .chain(g.genres.iter().map(String::as_str));
+        for raw in terms {
+            let key = irori_services::search::tag_key(raw);
+            if key.is_empty() || !per_game.insert(key.clone()) {
+                continue;
+            }
+            counts
+                .entry(key)
+                .or_insert_with(|| (0, raw.trim().to_owned()))
+                .0 += 1;
         }
-        counts
-            .entry(key)
-            .or_insert_with(|| (0, tag.trim().to_owned()))
-            .0 += 1;
     }
     let mut common: Vec<(String, usize, String)> = counts
         .into_iter()
@@ -534,6 +536,10 @@ pub struct ViewFilter {
     #[serde(skip)]
     pub query: String,
     pub store: StoreFilter,
+    /// Additional store selections when 2+ stores are picked simultaneously
+    /// (`store` stays `StoreFilter::All` in that case for backwards compatibility).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub stores: BTreeSet<Runner>,
     /// Only the games this account owns, while its store is the one shown.
     pub account: Option<AccountFilter>,
     pub platform: Option<InstallPlatform>,
@@ -654,7 +660,7 @@ impl ViewFilter {
     /// visible field and is not counted).
     pub fn active_count(&self) -> usize {
         [
-            self.store != StoreFilter::All,
+            self.store != StoreFilter::All || !self.stores.is_empty(),
             self.account.is_some(),
             self.platform.is_some(),
             self.install != InstallFilter::Any,
@@ -718,6 +724,53 @@ impl ViewFilter {
         self.reset_filters();
         self.query.clear();
         self.store = StoreFilter::All;
+        self.stores.clear();
+        self.account = None;
+    }
+
+    /// All currently selected stores (combining single-store `store` and multi-store `stores`).
+    pub fn selected_stores(&self) -> BTreeSet<Runner> {
+        let mut set = self.stores.clone();
+        if let StoreFilter::Store(r) = self.store {
+            set.insert(r);
+        }
+        set
+    }
+
+    /// Toggle `runner` in the selected store set while keeping single-store
+    /// selections in `self.store` for full backwards compatibility.
+    pub fn toggle_store(&mut self, runner: Runner) {
+        let mut set = self.selected_stores();
+        if !set.remove(&runner) {
+            set.insert(runner);
+        }
+        match set.len() {
+            0 => {
+                self.store = StoreFilter::All;
+                self.stores.clear();
+                self.account = None;
+            }
+            1 => {
+                if let Some(&only) = set.iter().next() {
+                    if self.account.as_ref().is_some_and(|a| a.runner != only) {
+                        self.account = None;
+                    }
+                    self.store = StoreFilter::Store(only);
+                }
+                self.stores.clear();
+            }
+            _ => {
+                self.store = StoreFilter::All;
+                self.stores = set;
+                self.account = None;
+            }
+        }
+    }
+
+    /// Clear all store and account selections.
+    pub fn clear_stores(&mut self) {
+        self.store = StoreFilter::All;
+        self.stores.clear();
         self.account = None;
     }
 
@@ -725,6 +778,7 @@ impl ViewFilter {
     pub fn is_narrowed(&self) -> bool {
         !self.query.trim().is_empty()
             || self.store != StoreFilter::All
+            || !self.stores.is_empty()
             || self.account.is_some()
             || self.active_count() > 0
     }
@@ -748,8 +802,10 @@ impl ViewFilter {
             let query = self.query.trim();
             out.push(t_args("library.filter.describe.search", &[("query", query)]).to_string());
         }
-        if let StoreFilter::Store(r) = self.store {
-            out.push(r.store_name().to_string());
+        let selected_stores = self.selected_stores();
+        if !selected_stores.is_empty() {
+            let names: Vec<&str> = selected_stores.iter().map(|r| r.store_name()).collect();
+            out.push(names.join(&t("library.filter.list_separator")));
         }
         if let Some(p) = self.platform {
             out.push(platform_label(p));
@@ -1207,6 +1263,10 @@ pub fn apply_in(
     let mut games = filter
         .to_library_filter(stores)
         .apply(library, user, updates);
+    if !filter.stores.is_empty() {
+        let wanted = filter.selected_stores();
+        games.retain(|g| wanted.contains(&g.id().runner));
+    }
     // A smart category deleted since it was picked picks nothing.
     let smart: Vec<&String> = filter
         .smart_categories
@@ -1296,6 +1356,7 @@ pub fn apply_in(
                 .store_tags(g)
                 .iter()
                 .any(|x| wanted.contains(&tag_key(x)))
+                || g.genres.iter().any(|x| wanted.contains(&tag_key(x)))
         });
     }
     for (picked, company) in [

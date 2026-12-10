@@ -62,8 +62,8 @@ pub const SIGN_IN_FLAG: &str = "--sign-in-window";
 /// What the page reported to the event loop.
 #[derive(Debug)]
 enum PageEvent {
-    /// The page finished loading; its text is read next.
-    Loaded,
+    /// The page finished loading at `address`; its text is read next.
+    Loaded(String),
     /// Text or an address that matched the capture pattern.
     Matched(String),
 }
@@ -74,10 +74,13 @@ struct Args {
     capture: String,
     title: String,
     hint: Option<String>,
+    after_sign_in: Option<String>,
+    after_label: Option<String>,
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
-    let (mut url, mut capture, mut title, mut hint) = (None, None, None, None);
+    let (mut url, mut capture, mut title, mut hint, mut after_sign_in, mut after_label) =
+        (None, None, None, None, None, None);
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let value = |it: &mut dyn Iterator<Item = String>| {
@@ -94,6 +97,20 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
                     hint = Some(trimmed.to_string());
                 }
             }
+            "--after-sign-in" => {
+                let text = value(&mut it)?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    after_sign_in = Some(trimmed.to_string());
+                }
+            }
+            "--after-label" => {
+                let text = value(&mut it)?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    after_label = Some(trimmed.to_string());
+                }
+            }
             other => bail!("unknown argument {other}"),
         }
     }
@@ -102,24 +119,74 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args> {
         capture: capture.context("--capture is required")?,
         title: title.unwrap_or_else(|| "Sign in".into()),
         hint,
+        after_sign_in,
+        after_label,
     })
 }
 
-/// Build the JavaScript injected after page load: installs an optional
-/// dismissible top hint banner inside a closed Shadow DOM (so it never leaks
-/// into `document.body.innerText` or clashes with page CSS) and watches DOM
-/// mutations, clicks, and input changes to forward page/form text over IPC.
-fn build_page_helper_script(hint: Option<&str>) -> String {
-    let hint_json = match hint.map(str::trim).filter(|s| !s.is_empty()) {
+/// Whether `address` is a Sony PlayStation authentication host visited during sign-in.
+fn is_sony_auth_url(address: &str) -> bool {
+    let lower = address.to_ascii_lowercase();
+    lower.contains("id.sonyentertainmentnetwork.com/")
+        || lower.contains("ca.account.sony.com/api/authz/")
+        || lower.contains("my.account.sony.com/")
+}
+
+/// Whether `address` indicates PlayStation returned the user to playstation.com
+/// after signing in on Sony's authentication pages, so we can automatically load
+/// `--after-sign-in` (e.g. `ssocookie`) using the freshly set session cookies.
+fn should_auto_advance_after_sign_in(
+    visited_sony_auth: bool,
+    address: &str,
+    after_sign_in: &str,
+) -> bool {
+    if !visited_sony_auth {
+        return false;
+    }
+    let lower = address.to_ascii_lowercase();
+    let after_lower = after_sign_in.to_ascii_lowercase();
+    if lower == after_lower || is_sony_auth_url(&lower) {
+        return false;
+    }
+    (lower.starts_with("https://www.playstation.com/")
+        || lower.starts_with("https://store.playstation.com/")
+        || lower.starts_with("https://my.playstation.com/"))
+        && !lower.contains("/acct/sign-in")
+}
+
+fn json_for_script(text: Option<&str>) -> String {
+    match text.map(str::trim).filter(|s| !s.is_empty()) {
         Some(text) => serde_json::to_string(text)
             .unwrap_or_else(|_| "\"\"".to_string())
             .replace("</", "<\\/"),
         None => "null".to_string(),
-    };
+    }
+}
+
+/// Build the JavaScript injected after page load: installs an optional
+/// dismissible top hint banner inside a closed Shadow DOM (so it never leaks
+/// into `document.body.innerText` or clashes with page CSS), optionally shows
+/// a 1-click button to navigate to `after_sign_in` (or return to `start_url`
+/// if the target reports `invalid_grant`), and watches DOM mutations, clicks,
+/// and input changes to forward page/form text over IPC.
+fn build_page_helper_script(
+    hint: Option<&str>,
+    start_url: Option<&str>,
+    after_sign_in: Option<&str>,
+    after_label: Option<&str>,
+) -> String {
+    let hint_json = json_for_script(hint);
+    let start_json = json_for_script(start_url);
+    let after_json = json_for_script(after_sign_in);
+    let after_label_json = json_for_script(after_label.or(Some("Continue")));
     format!(
         r#"(() => {{
   const hintText = {hint_json};
-  if (hintText && document.body && !document.getElementById("__irori_sign_in_hint")) {{
+  const startUrl = {start_json};
+  const afterUrl = {after_json};
+  const afterLabel = {after_label_json};
+  const onAfterError = Boolean(afterUrl && location.href.startsWith(afterUrl) && document.body && /invalid_grant/i.test(document.body.innerText || ""));
+  if ((hintText || afterUrl) && document.body && !document.getElementById("__irori_sign_in_hint")) {{
     const host = document.createElement("div");
     host.id = "__irori_sign_in_hint";
     host.style.cssText = "position:sticky;top:0;left:0;right:0;z-index:2147483647;display:block;width:100%;";
@@ -127,14 +194,25 @@ fn build_page_helper_script(hint: Option<&str>) -> String {
     const bar = document.createElement("div");
     bar.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;background:#1c1c21;color:#f4f4f6;border-bottom:1px solid #35353f;font:13px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.25);";
     const msg = document.createElement("span");
-    msg.textContent = hintText;
+    msg.style.cssText = "flex:1 1 auto;min-width:0;";
+    msg.textContent = hintText || "";
+    bar.appendChild(msg);
+    if (afterUrl) {{
+      const action = document.createElement("button");
+      action.type = "button";
+      action.textContent = onAfterError ? "Sign in" : afterLabel;
+      action.style.cssText = "background:#f97316;color:#111114;border:none;border-radius:999px;padding:6px 12px;font:600 12px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;flex:0 0 auto;";
+      action.addEventListener("click", () => {{
+        window.location.href = onAfterError && startUrl ? startUrl : afterUrl;
+      }});
+      bar.appendChild(action);
+    }}
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = "×";
     close.setAttribute("aria-label", "Dismiss");
     close.style.cssText = "background:transparent;border:none;color:#b4b4c0;font-size:18px;line-height:1;cursor:pointer;padding:0 4px;flex:0 0 auto;";
     close.addEventListener("click", () => host.remove());
-    bar.appendChild(msg);
     bar.appendChild(close);
     shadow.appendChild(bar);
     document.body.prepend(host);
@@ -253,8 +331,8 @@ fn run(args: Args) -> Result<()> {
         })
         .with_on_page_load_handler(move |event, address| {
             if matches!(event, PageLoadEvent::Finished) {
-                let _ = loaded.send_event(PageEvent::Matched(address));
-                let _ = loaded.send_event(PageEvent::Loaded);
+                let _ = loaded.send_event(PageEvent::Matched(address.clone()));
+                let _ = loaded.send_event(PageEvent::Loaded(address));
             }
         })
         .with_new_window_req_handler(popups::handler());
@@ -272,7 +350,15 @@ fn run(args: Args) -> Result<()> {
     let webview = builder.build(&window)?;
 
     let proxy = event_loop.create_proxy();
-    let helper_js = build_page_helper_script(args.hint.as_deref());
+    let helper_js = build_page_helper_script(
+        args.hint.as_deref(),
+        Some(&args.url),
+        args.after_sign_in.as_deref(),
+        args.after_label.as_deref(),
+    );
+    let after_sign_in = args.after_sign_in;
+    let mut visited_sony_auth = false;
+    let mut auto_advanced = false;
     let mut next_check = Instant::now() + RECHECK;
     event_loop.run(move |event, _, control_flow| {
         match event {
@@ -280,7 +366,19 @@ fn run(args: Args) -> Result<()> {
                 next_check = Instant::now() + RECHECK;
                 read_page_text(&webview, re.clone(), proxy.clone());
             }
-            Event::UserEvent(PageEvent::Loaded) => {
+            Event::UserEvent(PageEvent::Loaded(address)) => {
+                if is_sony_auth_url(&address) {
+                    visited_sony_auth = true;
+                } else if !auto_advanced
+                    && let Some(target) = after_sign_in.as_deref()
+                    && should_auto_advance_after_sign_in(visited_sony_auth, &address, target)
+                {
+                    auto_advanced = true;
+                    if let Err(e) = webview.load_url(target) {
+                        eprintln!("irori-sign-in: advancing to after-sign-in failed: {e}");
+                    }
+                    return;
+                }
                 if let Err(e) = webview.evaluate_script(&helper_js) {
                     eprintln!("irori-sign-in: injecting helper failed: {e}");
                 }
@@ -438,11 +536,20 @@ mod tests {
             "T",
             "--hint",
             "Click View on a key",
+            "--after-sign-in",
+            "https://ca.account.sony.com/api/v1/ssocookie",
+            "--after-label",
+            "Finish sign-in",
         ])
         .unwrap();
         assert_eq!(parsed.url, "https://x");
         assert_eq!(parsed.title, "T");
         assert_eq!(parsed.hint.as_deref(), Some("Click View on a key"));
+        assert_eq!(
+            parsed.after_sign_in.as_deref(),
+            Some("https://ca.account.sony.com/api/v1/ssocookie")
+        );
+        assert_eq!(parsed.after_label.as_deref(), Some("Finish sign-in"));
         assert_eq!(
             args(&["--url", "https://x", "--capture", "c", "--hint", "   "])
                 .unwrap()
@@ -463,17 +570,53 @@ mod tests {
 
     #[test]
     fn helper_script_safely_escapes_hint_and_watches_form_fields() {
-        let with_hint = build_page_helper_script(Some("Click \"View\" </script>"));
+        let with_hint = build_page_helper_script(
+            Some("Click \"View\" </script>"),
+            Some("https://www.playstation.com/"),
+            Some("https://ca.account.sony.com/api/v1/ssocookie"),
+            Some("Finish sign-in"),
+        );
         assert!(with_hint.contains(r#""Click \"View\" <\/script>""#));
         assert!(!with_hint.contains("</script>"));
         assert!(with_hint.contains("attachShadow"));
         assert!(with_hint.contains("input, textarea, [data-clipboard-text]"));
         assert!(with_hint.contains("MutationObserver"));
         assert!(with_hint.contains("window.ipc.postMessage"));
+        assert!(with_hint.contains("https://ca.account.sony.com/api/v1/ssocookie"));
+        assert!(with_hint.contains("Finish sign-in"));
 
-        let without_hint = build_page_helper_script(None);
+        let without_hint = build_page_helper_script(None, None, None, None);
         assert!(without_hint.contains("const hintText = null;"));
         assert!(PAGE_TEXT.contains("input, textarea, [data-clipboard-text]"));
+    }
+
+    #[test]
+    fn sony_auto_advance_only_triggers_after_visiting_sony_auth() {
+        let target = "https://ca.account.sony.com/api/v1/ssocookie";
+        assert!(!should_auto_advance_after_sign_in(
+            false,
+            "https://www.playstation.com/",
+            target,
+        ));
+        assert!(!should_auto_advance_after_sign_in(
+            false,
+            "https://www.playstation.com/pt-br/",
+            target,
+        ));
+        assert!(is_sony_auth_url(
+            "https://id.sonyentertainmentnetwork.com/signin/"
+        ));
+        assert!(!should_auto_advance_after_sign_in(true, target, target));
+        assert!(should_auto_advance_after_sign_in(
+            true,
+            "https://www.playstation.com/pt-br/",
+            target,
+        ));
+        assert!(should_auto_advance_after_sign_in(
+            true,
+            "https://www.playstation.com/en-us/",
+            target,
+        ));
     }
 
     #[test]

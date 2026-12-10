@@ -48,7 +48,7 @@ pub(crate) use actions::{
     trigger_one_click_install,
 };
 use cards::{render_featured_card, render_list_row, render_poster_card, render_wide_card};
-use query::{FilterState, StoreSnapshot, filter_and_sort, is_console_entry};
+use query::StoreSnapshot;
 use toolbar::render_catalog_header;
 
 const PAGE: usize = 40;
@@ -74,6 +74,7 @@ pub(crate) struct RecompsSection {
     reloading: bool,
     catalog_evicted: bool,
     groups: Vec<DisplayGroup>,
+    soon_groups: Vec<DisplayGroup>,
     origin_names: HashMap<String, String>,
     origin_counts: Vec<(String, String, usize)>,
     selected_origin: Option<String>,
@@ -81,6 +82,7 @@ pub(crate) struct RecompsSection {
     sort: RecompSort,
     native_only: bool,
     consoles_only: bool,
+    coming_soon_only: bool,
     featured_expanded: bool,
     layout: ViewMode,
     hovered_card: Option<String>,
@@ -220,6 +222,7 @@ impl RecompsSection {
             reloading: false,
             catalog_evicted: false,
             groups: Vec::new(),
+            soon_groups: Vec::new(),
             origin_names: HashMap::new(),
             origin_counts: Vec::new(),
             selected_origin: None,
@@ -227,6 +230,7 @@ impl RecompsSection {
             sort: initial_sort,
             native_only: saved.native_only,
             consoles_only: saved.consoles_only,
+            coming_soon_only: false,
             featured_expanded: false,
             layout: initial_layout,
             hovered_card: None,
@@ -259,6 +263,7 @@ impl RecompsSection {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.groups = Vec::new();
+        self.soon_groups = Vec::new();
         self.origin_names = HashMap::new();
         self.origin_counts = Vec::new();
         if let Some(store) = recomp_store(cx) {
@@ -417,7 +422,22 @@ impl RecompsSection {
             select.set_selected_index(Some(IndexPath::default().row(selected_ix)), window, cx);
         });
 
+        let soon_groups: Vec<DisplayGroup> = cat
+            .coming_soon_entries()
+            .into_iter()
+            .map(|g| DisplayGroup {
+                title: g.group_name,
+                why: g.why,
+                primary: g.primary,
+                alternatives: g.alternatives,
+            })
+            .collect();
+
         self.groups = groups;
+        self.soon_groups = soon_groups;
+        if self.soon_groups.is_empty() {
+            self.coming_soon_only = false;
+        }
         self.origin_names = origin_names;
         self.origin_counts = origin_counts;
         self.load = LoadState::Ready;
@@ -445,122 +465,6 @@ impl RecompsSection {
         backend_op(cx, move |b| {
             b.settings.update_app(|s| s.ui.recomps = prefs);
         });
-    }
-
-    fn has_active_filters(&self) -> bool {
-        !self.query.trim().is_empty()
-            || self.selected_origin.is_some()
-            || self.native_only
-            || self.consoles_only
-    }
-
-    fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search_input
-            .update(cx, |input, cx| input.set_value("", window, cx));
-        self._search_debounce = None;
-        self.query.clear();
-        self.selected_origin = None;
-        self.native_only = false;
-        self.consoles_only = false;
-        self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
-        self.persist_prefs(cx);
-        cx.notify();
-    }
-
-    fn select_scope_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.consoles_only = false;
-        self.selected_origin = None;
-        self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
-        self.persist_prefs(cx);
-        cx.notify();
-    }
-
-    fn select_scope_consoles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.consoles_only = true;
-        self.selected_origin = None;
-        self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
-        self.persist_prefs(cx);
-        cx.notify();
-    }
-
-    fn select_origin(
-        &mut self,
-        origin: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let is_pc = origin
-            .as_deref()
-            .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
-        if is_pc && self.consoles_only {
-            self.consoles_only = false;
-            self.persist_prefs(cx);
-        }
-        self.selected_origin = origin.clone();
-        self.visible = PAGE;
-        let target = origin.as_deref().unwrap_or(ALL_ORIGINS_VALUE);
-        let row = self
-            .origin_counts
-            .iter()
-            .position(|(id, _, _)| id == target)
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(row)), window, cx);
-        });
-        cx.notify();
-    }
-
-    fn origin_label(&self, entry: &CatalogEntry) -> Option<String> {
-        let id = entry.origin.as_deref()?.to_ascii_lowercase();
-        Some(
-            self.origin_names
-                .get(&id)
-                .cloned()
-                .unwrap_or_else(|| id.to_ascii_uppercase()),
-        )
-    }
-
-    fn filtered_groups(&self) -> Vec<&DisplayGroup> {
-        let filter = FilterState {
-            selected_origin: self.selected_origin.as_deref(),
-            query: &self.query,
-            sort: self.sort,
-            native_only: self.native_only,
-            consoles_only: self.consoles_only,
-        };
-        filter_and_sort(&self.groups, &self.origin_names, &filter)
-    }
-
-    /// Top featured console picks that are not already installed.
-    fn featured_groups(&self, snap: &StoreSnapshot) -> Vec<&DisplayGroup> {
-        let mut ranked: Vec<&DisplayGroup> = self
-            .groups
-            .iter()
-            .filter(|g| !snap.group_has_installed(g))
-            .collect();
-        ranked.sort_by(|a, b| {
-            is_console_entry(&b.primary)
-                .cmp(&is_console_entry(&a.primary))
-                .then_with(|| b.primary.is_easy_setup().cmp(&a.primary.is_easy_setup()))
-                .then_with(|| {
-                    b.primary
-                        .stars
-                        .unwrap_or(0)
-                        .cmp(&a.primary.stars.unwrap_or(0))
-                })
-                .then_with(|| a.title.cmp(&b.title))
-        });
-        ranked.into_iter().take(FEATURED_LIMIT).collect()
     }
 }
 

@@ -39,8 +39,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, ParentElement as _,
-    Pixels, Render, SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
+    Focusable, InteractiveElement as _, IntoElement, Keystroke, ParentElement as _, Pixels, Render,
+    SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
 };
 use irori_core::settings::{
     CoverShape, Density, FocusCoverSize, FocusSidebarMode, LibraryBackground, LibraryLayout,
@@ -84,6 +84,7 @@ pub struct LibraryView {
     grid_focus: FocusHandle,
     nav_focus: gamepad_nav::LibraryNavFocus,
     search: Entity<InputState>,
+    pub(super) search_open: bool,
     filters: Entity<FilterModel>,
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
@@ -350,10 +351,17 @@ impl LibraryView {
                 |this, state, event, window, cx| match event {
                     InputEvent::Change => {
                         let query = state.read(cx).value().to_string();
+                        if !query.is_empty() && !this.search_open {
+                            this.search_open = true;
+                        }
                         this.filters
                             .update(cx, |m, cx| m.update(|f| f.query = query, cx));
                     }
                     InputEvent::PressEnter { .. } => this.enter_results(window, cx),
+                    InputEvent::Blur if state.read(cx).value().is_empty() && this.search_open => {
+                        this.search_open = false;
+                        cx.notify();
+                    }
                     _ => {}
                 },
             ),
@@ -372,11 +380,13 @@ impl LibraryView {
             ),
         ];
 
+        let search_open = !filters.read(cx).filter().query.is_empty();
         let mut view = Self {
             focus_handle: cx.focus_handle(),
             grid_focus,
             nav_focus,
             search,
+            search_open,
             filters,
             filters_panel,
             filters_open: false,
@@ -639,11 +649,6 @@ impl LibraryView {
         cx.notify();
     }
 
-    /// Move keyboard focus to the search field.
-    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.update(cx, |s, cx| s.focus(window, cx));
-    }
-
     /// Whether the active layout currently displays compatibility badges.
     pub(super) fn compat_active(&self) -> bool {
         match self.layout {
@@ -750,30 +755,6 @@ impl LibraryView {
         } else {
             crate::dialogs::sideload::open_add_dropped_file_dialog(path, window, cx);
         }
-    }
-
-    /// Type to search: a printable key the grid or list doesn't use itself
-    /// moves to the search field and adds its character to the query.
-    fn type_to_search(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.grid_focus.is_focused(window) {
-            return;
-        }
-        let Some(text) = typed_search_text(&event.keystroke) else {
-            return;
-        };
-        cx.stop_propagation();
-        self.search.update(cx, |s, cx| {
-            // Puts the caret at the end, where the character goes.
-            let query = s.value();
-            s.set_value(query, window, cx);
-            s.focus(window, cx);
-            s.insert(text, window, cx);
-        });
     }
 
     // ---- rendering --------------------------------------------------------------
@@ -961,7 +942,7 @@ impl LibraryView {
             .into_any_element()
     }
 
-    fn render_header(&mut self, _window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_header(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let steam_hint = self.render_steam_hint(cx);
         let steam_band = steam_hint.map(|hint| {
             v_flex()
@@ -1026,7 +1007,7 @@ impl LibraryView {
                 .border_color(band_border)
                 .children(steam_band)
                 .children(top_row)
-                .child(self.render_toolbar_block(&filter, tab_actions, cx))
+                .child(self.render_toolbar_block(&filter, tab_actions, window, cx))
                 .child(irori_ui::tour::mark(
                     irori_ui::tour::anchors::LIBRARY_HEADER,
                 ))
@@ -1281,11 +1262,8 @@ impl LibraryView {
                 .child(irori_ui::tour::mark(irori_ui::tour::anchors::LIBRARY_GAMES));
         // Keep the floating list toolbar and focus resize handle outside
         // `GRID_CONTEXT` / `grid_focus` so their arrow keys are never stolen by
-        // the game grid.
-        let focus_sidebar_header = self.focus_sidebar_owns_narrowing().then(|| {
-            let filter = self.filters.read(cx).filter().clone();
-            self.render_focus_sidebar_header(&filter, cx)
-        });
+        // the game grid. Search and filters live in the unified top bar across
+        // both Browse and Focus modes so the Focus list starts flush at the top.
         let grid_column = v_flex()
             .debug_selector(|| "library-grid-column".into())
             .relative()
@@ -1295,7 +1273,6 @@ impl LibraryView {
                 LibraryLayout::Focus => el.w(rems(self.frame.focus_rem)).flex_shrink_0(),
                 _ => el.flex_1().min_w_0(),
             })
-            .children(focus_sidebar_header)
             .child(
                 div()
                     .relative()
@@ -1309,12 +1286,12 @@ impl LibraryView {
         let drawer = (layout == LibraryLayout::Grid && self.panels.drawer_open)
             .then(|| self.render_drawer(window, cx));
         let focus_page = (layout == LibraryLayout::Focus).then(|| self.render_focus_page(cx));
-        h_flex()
+        let transition_key = format!("library-transition-{:?}-{:?}", layout, self.active_tab);
+        let body = h_flex()
             .id("library-body")
             .relative()
-            .flex_1()
+            .size_full()
             .min_h_0()
-            .w_full()
             .items_start()
             .on_drag_move(cx.listener(Self::on_drawer_drag))
             .on_drag_move(cx.listener(Self::on_focus_drag))
@@ -1322,7 +1299,15 @@ impl LibraryView {
             .child(grid_column)
             .children(focus_handle)
             .children(focus_page)
-            .children(drawer)
+            .children(drawer);
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(irori_ui::motion::fade_in(
+                gpui_kit::ElementId::Name(transition_key.into()),
+                body,
+            ))
             .into_any_element()
     }
 

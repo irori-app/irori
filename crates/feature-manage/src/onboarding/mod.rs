@@ -1,14 +1,14 @@
-//! First-run onboarding: welcome (brand lockup, live language picker, OS-aware
-//! feature highlights), unified game sources (launchers, Steam, stores, opt-in
-//! stores, ROMs), install folder with detected drives, and completion leading
-//! into the library, the guided tour, or Getting started ([`hub`]).
+//! First-run onboarding: unified game sources (brand lockup, live language
+//! picker, launchers, Steam, stores, opt-in stores, ROMs), install folder with
+//! detected drives, and completion leading into the library, the guided tour,
+//! or Getting started ([`hub`]).
 
 mod folder;
 pub(crate) mod found;
 pub(crate) mod hub;
+mod hub_badge;
 pub(crate) mod launchers;
 mod sources;
-mod welcome;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -38,7 +38,7 @@ use irori_ui::i18n::{LANGUAGES, Language, t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::accounts::{AccountSection, StoreCard, classify_card, store_cards};
-use crate::common::{backend_op, card, notify_error, notify_success};
+use crate::common::{PILL, backend_op, notify_error, notify_success};
 pub(crate) use folder::DriveChoice;
 use launchers::{ImportOutcome, Imports, Launcher};
 
@@ -65,18 +65,16 @@ pub enum OnboardingEvent {
     Finished,
 }
 
-/// One page of the fixed 4-step desktop onboarding flow.
+/// One page of the fixed 3-step desktop onboarding flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OnboardingStep {
-    Welcome,
     Sources,
     InstallFolder,
     Done,
 }
 
 /// Pages in fixed order so background detection never shifts the step count.
-pub(crate) const STEPS: [OnboardingStep; 4] = [
-    OnboardingStep::Welcome,
+pub(crate) const STEPS: [OnboardingStep; 3] = [
     OnboardingStep::Sources,
     OnboardingStep::InstallFolder,
     OnboardingStep::Done,
@@ -153,7 +151,7 @@ pub(super) fn import_summary_lines(s: &ImportSummary) -> Vec<SharedString> {
 
 /// An interface language in the welcome step's picker.
 #[derive(Debug, Clone, Copy)]
-struct LanguageChoice(&'static Language);
+pub(super) struct LanguageChoice(&'static Language);
 
 impl SelectItem for LanguageChoice {
     type Value = &'static str;
@@ -167,7 +165,7 @@ impl SelectItem for LanguageChoice {
     }
 }
 
-type LanguageSelect = SelectState<Vec<LanguageChoice>>;
+pub(super) type LanguageSelect = SelectState<Vec<LanguageChoice>>;
 
 /// Index of `code` in [`LANGUAGES`]; unknown codes select English.
 fn language_index(code: &str) -> usize {
@@ -194,7 +192,7 @@ pub struct OnboardingView {
     pub(super) rom_systems: usize,
     pub(super) install_path: String,
     pub(super) drives: Vec<DriveChoice>,
-    language: Entity<LanguageSelect>,
+    pub(super) language: Entity<LanguageSelect>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -565,9 +563,7 @@ impl OnboardingView {
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        if event.keystroke.key.as_str() == "enter"
-            && matches!(self.step(), OnboardingStep::Welcome | OnboardingStep::Done)
-        {
+        if event.keystroke.key.as_str() == "enter" && self.step() == OnboardingStep::Done {
             self.next(cx);
             cx.stop_propagation();
         }
@@ -575,20 +571,15 @@ impl OnboardingView {
 
     fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (muted, border, bg, secondary, primary, radius) = (
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let (muted, bg, secondary, primary, radius) = (
             theme.muted_foreground,
-            theme.border,
             theme.background,
             theme.secondary,
             theme.primary,
             theme.radius,
         );
         let connected = self.connected_source_labels();
-        let subtitle = if connected.is_empty() {
-            t("manage.onboarding.done.no_stores")
-        } else {
-            t("manage.onboarding.done.connected_subtitle")
-        };
         let sources_value: SharedString = if connected.is_empty() {
             t("manage.onboarding.done.summary_none")
         } else {
@@ -602,11 +593,6 @@ impl OnboardingView {
             .unwrap_or_else(|| self.install_path.clone());
         let lang_code = models(cx).settings.read(cx).app.ui_language.clone();
         let lang_name = LANGUAGES[language_index(&lang_code)].native_name;
-        let palette_keys = if cfg!(target_os = "macos") {
-            "⌘K"
-        } else {
-            "Ctrl+K"
-        };
 
         let summary_box = |label: SharedString, value: SharedString| {
             v_flex()
@@ -616,7 +602,7 @@ impl OnboardingView {
                 .p_3()
                 .rounded(radius)
                 .border_1()
-                .border_color(border)
+                .border_color(hairline)
                 .bg(bg)
                 .child(div().text_xs().text_color(muted).child(label))
                 .child(div().text_xs().font_semibold().truncate().child(value))
@@ -634,10 +620,10 @@ impl OnboardingView {
                     .p_3p5()
                     .rounded(radius)
                     .border_1()
-                    .border_color(border)
+                    .border_color(hairline)
                     .bg(bg)
                     .cursor_pointer()
-                    .hover(move |s| s.bg(secondary).border_color(primary.opacity(0.5)))
+                    .hover(move |s| s.bg(secondary).border_color(primary.opacity(0.45)))
                     .child(
                         div()
                             .flex_shrink_0()
@@ -657,24 +643,22 @@ impl OnboardingView {
             };
 
         v_flex()
-            .gap_5()
+            .gap_4()
             .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex().child(
-                            Tag::success()
-                                .xsmall()
-                                .child(t("manage.onboarding.steps.done")),
-                        ),
-                    )
+                h_flex()
+                    .items_center()
+                    .gap_2p5()
                     .child(
                         div()
                             .text_2xl()
                             .font_bold()
                             .child(t("manage.onboarding.done.title")),
                     )
-                    .child(div().text_sm().text_color(muted).child(subtitle)),
+                    .child(
+                        Tag::success()
+                            .xsmall()
+                            .child(t("manage.onboarding.steps.done")),
+                    ),
             )
             .child(
                 h_flex()
@@ -722,30 +706,16 @@ impl OnboardingView {
                         })),
                     ),
             )
-            .child(
-                div()
-                    .p_3()
-                    .rounded(radius)
-                    .bg(secondary)
-                    .border_1()
-                    .border_color(border)
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t_args(
-                        "manage.onboarding.done.tip",
-                        &[("keys", palette_keys)],
-                    )),
-            )
             .into_any_element()
     }
 
     fn render_stepper(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (primary, primary_fg, secondary, border, fg, muted) = (
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let (primary, primary_fg, secondary, fg, muted) = (
             theme.primary,
             theme.primary_foreground,
             theme.secondary,
-            theme.border,
             theme.foreground,
             theme.muted_foreground,
         );
@@ -756,7 +726,6 @@ impl OnboardingView {
                 let done = i < self.ix;
                 let active = i == self.ix;
                 let label = match s {
-                    OnboardingStep::Welcome => t("manage.onboarding.steps.welcome"),
                     OnboardingStep::Sources => t("manage.onboarding.steps.sources"),
                     OnboardingStep::InstallFolder => t("manage.onboarding.steps.folder"),
                     OnboardingStep::Done => t("manage.onboarding.steps.done"),
@@ -798,7 +767,7 @@ impl OnboardingView {
                                     .flex_shrink_0()
                                     .when(done || active, |d| d.bg(primary))
                                     .when(!done && !active, |d| {
-                                        d.bg(secondary).border_1().border_color(border)
+                                        d.bg(secondary).border_1().border_color(hairline)
                                     })
                                     .child(badge),
                             )
@@ -814,7 +783,7 @@ impl OnboardingView {
                     .child(div().w_full().h_1().rounded_full().bg(if i <= self.ix {
                         primary
                     } else {
-                        border
+                        hairline
                     }))
             }))
             .into_any_element()
@@ -834,14 +803,12 @@ impl Render for OnboardingView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let step = self.step();
         let content = match step {
-            OnboardingStep::Welcome => self.render_welcome(cx),
             OnboardingStep::Sources => self.render_sources(window, cx),
             OnboardingStep::InstallFolder => self.render_folder(cx),
             OnboardingStep::Done => self.render_done(cx),
         };
         let last = self.ix + 1 == STEPS.len();
         let next_label = match step {
-            OnboardingStep::Welcome => t("manage.onboarding.get_started"),
             OnboardingStep::Done => t("manage.onboarding.finish"),
             _ => t("manage.onboarding.continue"),
         };
@@ -858,10 +825,11 @@ impl Render for OnboardingView {
             }
         });
         let muted = cx.theme().muted_foreground;
-        let max_body_h = max_body_height(
-            irori_ui::style::visible_size(window).height,
-            window.rem_size(),
-        );
+        let rem = window.rem_size();
+        let visible_h = irori_ui::style::visible_size(window).height;
+        let title_bar = (rem * 2.55).max(TITLE_BAR_HEIGHT);
+        let content_h = (visible_h - title_bar).max(px(160.));
+        let max_body_h = max_body_height(visible_h, rem);
         let body_scroll = div()
             .id(("onboarding-body-scroll", self.ix))
             .size_full()
@@ -878,70 +846,86 @@ impl Render for OnboardingView {
             .items_start()
             .overflow_hidden()
             .child(
-                v_flex()
+                div()
                     .w_full()
-                    .max_w(rems(48.))
-                    .px_6()
-                    .py_4()
-                    .gap_3()
-                    .child(stepper)
+                    .h(content_h)
+                    .flex()
+                    .justify_center()
+                    .items_center()
                     .child(
-                        // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
-                        // retains `max_size` on its inner content element, which caps
-                        // content height to the viewport and disables vertical scroll.
-                        // Keep `card(cx)` outside the scroll container so its rounded
-                        // border and top sheen stay intact while inner content scrolls.
                         v_flex()
-                            .debug_selector(|| "onboarding-body".into())
                             .w_full()
-                            .max_h(max_body_h)
+                            .max_w(rems(72.))
+                            .px_6()
+                            .py_4()
+                            .gap_3()
+                            .child(stepper)
                             .child(
-                                card(cx)
-                                    .debug_selector(|| "onboarding-card".into())
-                                    .flex_1()
+                                // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
+                                // retains `max_size` on its inner content element, which caps
+                                // content height to the viewport and disables vertical scroll.
+                                // Keep `surface_box(cx)` outside the scroll container so its
+                                // rounded border stays intact while inner content scrolls.
+                                v_flex()
+                                    .debug_selector(|| "onboarding-body".into())
                                     .w_full()
-                                    .p_0()
-                                    .gap_0()
+                                    .max_h(max_body_h)
                                     .child(
-                                        div()
+                                        irori_ui::surface::surface_box(cx)
+                                            .debug_selector(|| "onboarding-card".into())
+                                            .flex()
+                                            .flex_col()
                                             .flex_1()
                                             .w_full()
                                             .overflow_hidden()
-                                            .child(body_scroll),
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .w_full()
+                                                    .overflow_hidden()
+                                                    .child(body_scroll),
+                                            ),
                                     ),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .items_center()
-                            .gap_2p5()
-                            .child(
-                                Button::new("onboarding-skip")
-                                    .debug_selector(|| "onboarding-skip".into())
-                                    .ghost()
-                                    .label(t("manage.onboarding.skip"))
-                                    .when(last, |b| b.disabled(true))
-                                    .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
                             )
-                            .child(div().flex_1())
-                            .when_some(footer_status, |row, status| {
-                                row.child(div().text_xs().text_color(muted).child(status))
-                            })
-                            .when(self.ix > 0, |this| {
-                                this.child(
-                                    Button::new("onboarding-back")
-                                        .debug_selector(|| "onboarding-back".into())
-                                        .label(t("manage.onboarding.back"))
-                                        .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
-                                )
-                            })
                             .child(
-                                Button::new("onboarding-next")
-                                    .debug_selector(|| "onboarding-next".into())
-                                    .primary()
-                                    .label(next_label)
-                                    .on_click(cx.listener(|this, _, _, cx| this.next(cx))),
+                                h_flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_2p5()
+                                    .child(
+                                        Button::new("onboarding-skip")
+                                            .debug_selector(|| "onboarding-skip".into())
+                                            .ghost()
+                                            .rounded(PILL)
+                                            .label(t("manage.onboarding.skip"))
+                                            .when(last, |b| b.disabled(true))
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.finish(cx)),
+                                            ),
+                                    )
+                                    .child(div().flex_1())
+                                    .when_some(footer_status, |row, status| {
+                                        row.child(div().text_xs().text_color(muted).child(status))
+                                    })
+                                    .when(self.ix > 0, |this| {
+                                        this.child(
+                                            Button::new("onboarding-back")
+                                                .debug_selector(|| "onboarding-back".into())
+                                                .rounded(PILL)
+                                                .label(t("manage.onboarding.back"))
+                                                .on_click(
+                                                    cx.listener(|this, _, _, cx| this.back(cx)),
+                                                ),
+                                        )
+                                    })
+                                    .child(
+                                        Button::new("onboarding-next")
+                                            .debug_selector(|| "onboarding-next".into())
+                                            .primary()
+                                            .rounded(PILL)
+                                            .label(next_label)
+                                            .on_click(cx.listener(|this, _, _, cx| this.next(cx))),
+                                    ),
                             ),
                     ),
             )

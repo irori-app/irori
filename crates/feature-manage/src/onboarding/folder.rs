@@ -103,10 +103,10 @@ impl OnboardingView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (primary, primary_fg, border, muted, bg, secondary, radius) = (
+        let border = irori_ui::surface::hairline_color(cx);
+        let (primary, primary_fg, muted, bg, secondary, radius) = (
             theme.primary,
             theme.primary_foreground,
-            theme.border,
             theme.muted_foreground,
             theme.background,
             theme.secondary,
@@ -268,24 +268,15 @@ impl OnboardingView {
             .map(|(ix, d)| self.render_drive_card(ix, d, recommended_ix == Some(ix), cx))
             .collect();
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
         let custom_selected = !matches_drive || self.drives.is_empty();
         v_flex()
             .gap_3p5()
             .child(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_semibold()
-                            .child(t("manage.onboarding.folder.title")),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t("manage.onboarding.folder.description")),
-                    ),
+                div()
+                    .text_xl()
+                    .font_semibold()
+                    .child(t("manage.onboarding.folder.title")),
             )
             .when(!drives.is_empty(), |this| {
                 this.child(v_flex().gap_2p5().children(drives))
@@ -300,7 +291,7 @@ impl OnboardingView {
                     .border_color(if custom_selected {
                         theme.primary
                     } else {
-                        theme.border
+                        hairline
                     })
                     .bg(if custom_selected {
                         theme.secondary
@@ -341,12 +332,6 @@ impl OnboardingView {
                                 cx.listener(|this, _, window, cx| this.choose_folder(window, cx)),
                             ),
                     ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t("manage.onboarding.folder.scope_note")),
             )
             .into_any_element()
     }

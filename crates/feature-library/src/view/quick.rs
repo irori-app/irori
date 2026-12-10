@@ -15,8 +15,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
+    transparent_black,
 };
 use irori_services::CategoryRef;
 use irori_ui::i18n::t;
@@ -208,12 +209,13 @@ impl LibraryView {
     }
 
     /// The horizontal capsule strip of collection tabs (presets and dynamic
-    /// collections), adjacent `+ New collection` and `Edit tabs` controls, and
-    /// optional right-aligned library utilities (narrowed count, Refresh,
-    /// `+ Add game`). Returns `None` while `libraryQuickControls` is off.
+    /// collections), unified `Edit tabs` (+ New collection) button, optional
+    /// inline filter controls next to tabs, and right-aligned search/display
+    /// utilities. Returns `None` while `libraryQuickControls` is off.
     pub(super) fn render_view_tabs(
         &mut self,
         filter: &ViewFilter,
+        left_extras: Option<AnyElement>,
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -241,33 +243,40 @@ impl LibraryView {
         let theme = cx.theme();
         let fg = theme.foreground;
         let bg = theme.background;
+        let primary = theme.primary;
         let muted = theme.muted_foreground;
-        let border = theme.border;
+        let mono = theme.mono_font_family.clone();
+        let active_primary_fg =
+            irori_ui::style::legible(primary, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
         let track_bg = if theme.mode.is_dark() {
-            theme.secondary.opacity(0.68)
+            theme.secondary.opacity(0.45)
         } else {
-            theme.secondary.opacity(0.88)
+            theme.secondary.opacity(0.75)
         };
-        let hover_bg = fg.opacity(0.08);
-        let tab_count_pill = move |count: usize, selected: bool| {
-            h_flex()
-                .flex_shrink_0()
-                .h(rems(1.1))
-                .min_w(rems(1.2))
-                .px_1p5()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(if selected {
-                    bg.opacity(0.14)
-                } else {
-                    fg.opacity(0.08)
-                })
-                .text_size(rems(0.6875))
-                .line_height(rems(1.))
-                .font_medium()
-                .text_color(if selected { bg.opacity(0.82) } else { muted })
-                .child(count.to_string())
+        let hover_bg = irori_ui::surface::hover_wash(cx);
+        let tab_count_pill = move |count: usize, selected: bool, tone: Hsla, tone_fg: Hsla| {
+            let mono = mono.clone();
+            (count > 0).then(move || {
+                h_flex()
+                    .flex_shrink_0()
+                    .h(rems(1.05))
+                    .min_w(rems(1.15))
+                    .px_1p5()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(if selected {
+                        tone.opacity(0.18)
+                    } else {
+                        fg.opacity(0.08)
+                    })
+                    .font_family(mono)
+                    .text_size(rems(0.6875))
+                    .line_height(rems(1.))
+                    .font_medium()
+                    .text_color(if selected { tone_fg } else { muted })
+                    .child(count.to_string())
+            })
         };
 
         let can_hide_tab = visible.len() > 1;
@@ -303,20 +312,27 @@ impl LibraryView {
                         .gap_1p5()
                         .items_center()
                         .rounded_full()
+                        .border_1()
                         .cursor_pointer()
-                        .text_sm()
+                        .text_xs()
                         .map(|el| {
                             if selected {
-                                el.bg(fg).text_color(bg).font_semibold()
+                                el.bg(primary.opacity(0.16))
+                                    .border_color(primary.opacity(0.65))
+                                    .text_color(active_primary_fg)
+                                    .font_semibold()
                             } else {
-                                el.text_color(muted)
+                                el.border_color(transparent_black())
+                                    .text_color(muted)
                                     .font_medium()
                                     .hover(move |s| s.bg(hover_bg).text_color(fg))
                             }
                         })
                         .child(Icon::new(preset.icon()).xsmall())
                         .child(preset.label())
-                        .when_some(count, |el, n| el.child(tab_count_pill(n, selected)))
+                        .when_some(count, |el, n| {
+                            el.children(tab_count_pill(n, selected, primary, active_primary_fg))
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.apply_tab(click_key.clone(), Some(window), cx)
                         }));
@@ -349,6 +365,9 @@ impl LibraryView {
                     let is_simple = is_simple_tag_collection(cat);
                     let label: SharedString = cat.name.clone().into();
                     let tint = irori_ui::categories::colour(cat.look.colour.as_deref(), cx);
+                    let tone = tint.unwrap_or(primary);
+                    let tone_fg =
+                        irori_ui::style::legible(tone, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
                     let icon = irori_ui::categories::icon_for(
                         &irori_services::CategoryRef::Smart(id.clone()),
                         cat.look.icon.as_deref(),
@@ -362,15 +381,18 @@ impl LibraryView {
                     let ctx_smart = smart_ids.clone();
                     let menu_view = view_weak.clone();
                     let ctx_view = view_weak.clone();
-                    let icon_color = tint.map(|colour| {
-                        let surface = if selected { fg } else { track_bg };
-                        irori_ui::style::legible(
-                            colour,
-                            &[surface],
-                            irori_ui::style::ICON_CONTRAST,
-                            cx,
-                        )
-                    });
+                    let icon_color = if selected {
+                        Some(tone_fg)
+                    } else {
+                        tint.map(|colour| {
+                            irori_ui::style::legible(
+                                colour,
+                                &[track_bg],
+                                irori_ui::style::ICON_CONTRAST,
+                                cx,
+                            )
+                        })
+                    };
                     Some(
                         h_flex()
                             .id(SharedString::from(format!("collection-tab:{id}")))
@@ -392,13 +414,18 @@ impl LibraryView {
                             .gap_1p5()
                             .items_center()
                             .rounded_full()
+                            .border_1()
                             .cursor_pointer()
-                            .text_sm()
+                            .text_xs()
                             .map(|el| {
                                 if selected {
-                                    el.bg(fg).text_color(bg).font_semibold()
+                                    el.bg(tone.opacity(0.18))
+                                        .border_color(tone.opacity(0.68))
+                                        .text_color(tone_fg)
+                                        .font_semibold()
                                 } else {
-                                    el.text_color(muted)
+                                    el.border_color(transparent_black())
+                                        .text_color(muted)
                                         .font_medium()
                                         .hover(move |s| s.bg(hover_bg).text_color(fg))
                                 }
@@ -409,7 +436,7 @@ impl LibraryView {
                                     .when_some(icon_color, |el, colour| el.text_color(colour)),
                             )
                             .child(label)
-                            .child(tab_count_pill(count, selected))
+                            .children(tab_count_pill(count, selected, tone, tone_fg))
                             .when(selected, |el| {
                                 el.child(
                                     div()
@@ -425,7 +452,7 @@ impl LibraryView {
                                             .xsmall()
                                             .ghost()
                                             .rounded_full()
-                                            .text_color(bg)
+                                            .text_color(tone_fg)
                                             .icon(IconName::Ellipsis)
                                             .tooltip(t("library.views.tab_menu"))
                                             .dropdown_menu(move |menu, _, cx| {
@@ -463,16 +490,6 @@ impl LibraryView {
             })
             .collect();
 
-        let add_button = Button::new("library-new-collection-tab")
-            .debug_selector(|| "library-new-collection-tab".into())
-            .small()
-            .outline()
-            .rounded_full()
-            .icon(IconName::Plus)
-            .accessibility_label(t("library.collection.new_button"))
-            .tooltip(t("library.collection.new_button"))
-            .on_click(|_, window, cx| open_collection_dialog(None, window, cx));
-
         let edit_tabs = self.render_tabs_manager_popover(cx);
 
         let capsule = h_flex()
@@ -482,7 +499,7 @@ impl LibraryView {
             .rounded_full()
             .bg(track_bg)
             .border_1()
-            .border_color(border.opacity(0.6))
+            .border_color(irori_ui::surface::hairline_color(cx))
             .overflow_hidden()
             .child(
                 h_flex()
@@ -512,8 +529,8 @@ impl LibraryView {
                         .items_center()
                         .gap_1p5()
                         .child(capsule)
-                        .child(div().flex_shrink_0().child(add_button))
-                        .child(div().relative().flex_shrink_0().child(edit_tabs)),
+                        .child(div().relative().flex_shrink_0().child(edit_tabs))
+                        .children(left_extras),
                 )
                 .children(trailing)
                 .into_any_element(),
@@ -536,9 +553,13 @@ impl LibraryView {
         let theme = cx.theme();
         let fg = theme.foreground;
         let bg = theme.background;
+        let primary = theme.primary;
+        let active_fg =
+            irori_ui::style::legible(primary, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
         let muted = theme.muted_foreground;
-        let border = theme.border;
-        let hover_bg = fg.opacity(0.08);
+        let border = irori_ui::surface::hairline_color(cx);
+        let idle_bg = theme.secondary.opacity(0.42);
+        let hover_bg = irori_ui::surface::hover_wash(cx);
         let all_selected = filter.systems.is_empty();
 
         let make_chip = |id: SharedString, label: SharedString, selected: bool| {
@@ -556,9 +577,13 @@ impl LibraryView {
                 .text_xs()
                 .map(|el| {
                     if selected {
-                        el.bg(fg).border_color(fg).text_color(bg).font_semibold()
+                        el.bg(primary.opacity(0.16))
+                            .border_color(primary.opacity(0.65))
+                            .text_color(active_fg)
+                            .font_semibold()
                     } else {
-                        el.border_color(border.opacity(0.7))
+                        el.bg(idle_bg)
+                            .border_color(border)
                             .text_color(muted)
                             .font_medium()
                             .hover(move |s| s.bg(hover_bg).text_color(fg))
@@ -614,6 +639,7 @@ impl LibraryView {
                             .debug_selector(|| "library-emulated-get-box-art".into())
                             .xsmall()
                             .outline()
+                            .rounded_full()
                             .icon(IconName::Image)
                             .loading(downloading)
                             .disabled(downloading)

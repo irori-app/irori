@@ -35,7 +35,7 @@ use super::ops::{EngineOps, core_key, engine_key, engine_ops};
 use super::{
     InstallTarget, bios_line, can_install_engine, choice_name, install_choice, start_install,
 };
-use crate::common::notify_error;
+use crate::common::{PILL, info_tip, notify_error};
 
 const TICK: Duration = Duration::from_millis(300);
 
@@ -44,7 +44,7 @@ pub fn open_emulation_setup(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let guide = cx.new(|cx| SetupGuide::new(window, cx));
     let rem = window.rem_size();
-    let width = (rem * 44.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
+    let width = (rem * 36.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
     window.open_dialog(cx, move |d, _, _| {
         d.title(t("manage.setup.title"))
             .width(width)

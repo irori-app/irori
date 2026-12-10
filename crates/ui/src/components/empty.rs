@@ -36,20 +36,27 @@ impl EmptyState {
 
 impl RenderOnce for EmptyState {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let hairline = crate::surface::hairline_color(cx);
         v_flex()
             .size_full()
             .items_center()
             .justify_center()
-            .gap_3()
+            .gap_2p5()
             .p_8()
             .child(
-                div().p_4().rounded_full().bg(cx.theme().muted).child(
-                    Icon::new(self.icon)
-                        .large()
-                        .text_color(cx.theme().muted_foreground),
-                ),
+                div()
+                    .p_4()
+                    .rounded_full()
+                    .bg(cx.theme().secondary)
+                    .border_1()
+                    .border_color(hairline)
+                    .child(
+                        Icon::new(self.icon)
+                            .large()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             )
-            .child(div().text_lg().font_semibold().child(self.title))
+            .child(div().text_base().font_semibold().child(self.title))
             .when_some(self.description, |this, d| {
                 this.child(
                     div()
@@ -60,7 +67,7 @@ impl RenderOnce for EmptyState {
                         .child(d),
                 )
             })
-            .when_some(self.action, |this, a| this.child(div().pt_2().child(a)))
+            .when_some(self.action, |this, a| this.child(div().pt_1().child(a)))
     }
 }
 

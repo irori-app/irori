@@ -157,9 +157,10 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   call `cx.propagate()` at list/grid edges, and never bind `F24` (`crates/feature-bigpicture/src/gamepad/pointer.rs`).
 - Pair flex text with `.min_w_0()` + `.truncate()` and icons/badges with `.flex_shrink_0()`. Run zero
   idle animations and honor `irori_ui::style::reduce_motion(cx)`.
-- Preview UI redesigns in `/tmp/irori-mockup-<slug>.html` across dark/light and `16:10`/`16:9`/`21:9`/`32:9`/narrow
-  before compiling Rust (never commit mockups or PNGs): desktop mockups use `assets/themes/irori.json`
-  (`Manrope` / `Noto Sans Mono`, `1 rem = 18 px`); `website/` mockups use `website/src/styles/global.css`.
+- Preview UI redesigns in interactive HTML (`/tmp/irori-mockup-<slug>.html` or OS temp dir) across
+  dark/light and `16:10`/`16:9`/`21:9`/`32:9`/narrow before compiling Rust (never commit mockups or
+  PNGs): desktop uses `assets/themes/irori.json` (`Manrope` / `Noto Sans Mono`, `1 rem = 18 px`);
+  `website/` uses `website/src/styles/global.css`.
 
 ### Minimal, low-noise UI design ("Less is more")
 
@@ -173,6 +174,12 @@ Dependencies flow strictly downward (`docs/ARCHITECTURE.md`):
   text, onboarding prose, or marketing filler).
 - Keep explicit, concise consequence copy on destructive actions (uninstall, delete saves/prefixes),
   script consent, and actionable errors (what failed and the recovery step).
+- Default controls, tabs, and chips to `rounded_full()` capsules with `hairline()` borders, size
+  segmented rails equally (`flex_1().w_0()`), and wrap `Input::appearance(false)` in a `rounded_full()`
+  hairline shell.
+- Prefer translucent semantic fills over stark `bg(fg)` pills, plus GPUI wireframes
+  (`crates/feature-library/src/view/look/previews.rs`), semantic icons, single-row toolbars, and
+  searchable count-backed drill-downs (`crates/feature-library/src/filters_panel/drilldown.rs`).
 
 ## Localization Across All 19 Languages (i18n)
 

@@ -558,10 +558,12 @@ impl LibraryView {
         }
     }
 
-    /// Escape in the search field clears it; a second Escape leaves it.
+    /// Escape in the search field clears it; a second Escape collapses and leaves it.
     pub(super) fn escape_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search.read(cx).value().is_empty() {
+            self.search_open = false;
             self.grid_focus.focus(window, cx);
+            cx.notify();
         } else {
             self.search
                 .update(cx, |s, cx| s.set_value(SharedString::default(), window, cx));
@@ -571,10 +573,12 @@ impl LibraryView {
     }
 
     pub(super) fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_open = false;
         self.search
             .update(cx, |s, cx| s.set_value(SharedString::default(), window, cx));
         self.filters
             .update(cx, |m, cx| m.update(ViewFilter::clear_all, cx));
+        cx.notify();
     }
 
     /// Turn grouping by play status on or off (from game modes too).

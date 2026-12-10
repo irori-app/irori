@@ -11,6 +11,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -203,6 +204,14 @@ impl AccountsView {
         self.select_source(SourceSelection::Store(runner), cx);
     }
 
+    pub(crate) fn select_wine_launcher(
+        &mut self,
+        launcher: irori_launchers::LauncherKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_source(SourceSelection::WineLauncher(launcher), cx);
+    }
+
     pub(crate) fn header_state(&self) -> AccountsHeaderState {
         let connected_runners = self
             .cards
@@ -362,78 +371,261 @@ impl Render for AccountsView {
                                 .iter()
                                 .map(|s| self.render_wine_launcher_rail_row(s, cx)),
                         )
-                    })
-                    .when(hidden_count > 0 && self.hidden_open, |col| {
-                        col.child(div().my_1().h(gpui_kit::px(1.)).w_full().bg(hairline))
-                            .when(!inactive_cards.is_empty(), |col| {
-                                col.child(Self::render_rail_heading(
-                                    t("manage.accounts.section.inactive"),
-                                    cx,
-                                ))
-                                .children(
-                                    inactive_cards
-                                        .iter()
-                                        .map(|c| self.render_store_rail_row(c, None, cx)),
-                                )
-                            })
-                            .when(!undetected_importers.is_empty(), |col| {
-                                col.child(
-                                    div()
-                                        .debug_selector(|| {
-                                            "stores-undetected-importers-heading".into()
-                                        })
-                                        .child(Self::render_rail_heading(
-                                            t("manage.accounts.section.importers_undetected"),
-                                            cx,
-                                        )),
-                                )
-                                .children(
-                                    undetected_importers.iter().map(|&launcher| {
-                                        self.render_importer_rail_row(launcher, false, false, cx)
-                                    }),
-                                )
-                            })
                     }),
             )
             .when(hidden_count > 0, |rail| {
                 let open = self.hidden_open;
+                let view = cx.entity().downgrade();
+                let pop_inactive: Vec<(Runner, SharedString, bool)> = inactive_cards
+                    .iter()
+                    .map(|c| {
+                        (
+                            c.runner,
+                            SharedString::from(c.runner.store_name()),
+                            self.selected == Some(SourceSelection::Store(c.runner)),
+                        )
+                    })
+                    .collect();
+                let pop_importers: Vec<(ExternalLauncher, bool)> = undetected_importers
+                    .iter()
+                    .map(|&l| (l, self.selected == Some(SourceSelection::Importer(l))))
+                    .collect();
+                let trigger_label = t_args(
+                    "manage.accounts.rail.hidden_toggle",
+                    &[("count", &hidden_count.to_string())],
+                );
+                let trigger_icon = if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronUp
+                };
+                let _ = hover_muted;
                 rail.child(
-                    h_flex()
-                        .id("stores-hidden-toggle")
-                        .debug_selector(|| "stores-hidden-toggle".into())
+                    div()
                         .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .px_3()
-                        .py_2p5()
                         .border_t_1()
                         .border_color(hairline)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(hover_muted))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.hidden_open = !this.hidden_open;
-                            cx.notify();
-                        }))
+                        .p_1()
                         .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(muted)
-                                .truncate()
-                                .child(t_args(
-                                    "manage.accounts.rail.hidden_toggle",
-                                    &[("count", &hidden_count.to_string())],
-                                )),
-                        )
-                        .child(
-                            Icon::new(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .xsmall()
-                            .text_color(muted),
+                            Popover::new("stores-hidden-popover")
+                                .anchor(gpui_kit::Anchor::BottomLeft)
+                                .appearance(false)
+                                .open(open)
+                                .on_open_change(cx.listener(|this, next: &bool, _, cx| {
+                                    if this.hidden_open != *next {
+                                        this.hidden_open = *next;
+                                        cx.notify();
+                                    }
+                                }))
+                                .trigger(
+                                    Button::new("stores-hidden-toggle")
+                                        .debug_selector(|| "stores-hidden-toggle".into())
+                                        .ghost()
+                                        .small()
+                                        .w_full()
+                                        .child(
+                                            h_flex()
+                                                .w_full()
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_2()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_medium()
+                                                        .text_color(muted)
+                                                        .truncate()
+                                                        .child(trigger_label),
+                                                )
+                                                .child(
+                                                    Icon::new(trigger_icon)
+                                                        .xsmall()
+                                                        .text_color(muted),
+                                                ),
+                                        ),
+                                )
+                                .content(move |_, window, cx| {
+                                    let theme = cx.theme();
+                                    let pop_bg = theme.popover;
+                                    let pop_muted = theme.muted_foreground;
+                                    let pop_fg = theme.foreground;
+                                    let pop_accent = theme.primary;
+                                    let pop_hover = theme.muted.opacity(0.45);
+                                    let pop_hairline = irori_ui::surface::hairline_color(cx);
+                                    let pop_radius = theme.radius;
+                                    let rem = window.rem_size();
+                                    let max_h = (irori_ui::style::visible_size(window).height
+                                        - rem * 8.)
+                                        .min(rem * 24.)
+                                        .max(rem * 10.);
+                                    let has_both =
+                                        !pop_inactive.is_empty() && !pop_importers.is_empty();
+                                    let store_rows = pop_inactive.iter().map(
+                                        |(runner, name, selected)| {
+                                            let runner = *runner;
+                                            let selected = *selected;
+                                            let id = format!("account-{}", runner.id());
+                                            let view = view.clone();
+                                            h_flex()
+                                                .id(ElementId::Name(id.clone().into()))
+                                                .debug_selector(move || id.clone())
+                                                .w_full()
+                                                .items_center()
+                                                .gap_2p5()
+                                                .px_2p5()
+                                                .py_1p5()
+                                                .rounded(pop_radius)
+                                                .cursor_pointer()
+                                                .bg(if selected {
+                                                    pop_accent.opacity(0.12)
+                                                } else {
+                                                    gpui_kit::transparent_black()
+                                                })
+                                                .hover(move |s| s.bg(pop_hover))
+                                                .on_click(move |_, _, cx| {
+                                                    let _ = view.update(cx, |this, cx| {
+                                                        this.select_source(
+                                                            SourceSelection::Store(runner),
+                                                            cx,
+                                                        );
+                                                    });
+                                                })
+                                                .child(
+                                                    store_icon(runner)
+                                                        .small()
+                                                        .text_color(if selected {
+                                                            pop_fg
+                                                        } else {
+                                                            pop_muted
+                                                        }),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .text_sm()
+                                                        .text_color(if selected {
+                                                            pop_fg
+                                                        } else {
+                                                            pop_muted
+                                                        })
+                                                        .truncate()
+                                                        .child(name.clone()),
+                                                )
+                                        },
+                                    );
+                                    let importer_rows = pop_importers.iter().map(
+                                        |(launcher, selected)| {
+                                            let launcher = *launcher;
+                                            let selected = *selected;
+                                            let id = format!("importer-rail-{}", launcher.id());
+                                            let view = view.clone();
+                                            h_flex()
+                                                .id(ElementId::Name(id.clone().into()))
+                                                .debug_selector(move || id.clone())
+                                                .w_full()
+                                                .items_center()
+                                                .gap_2p5()
+                                                .px_2p5()
+                                                .py_1p5()
+                                                .rounded(pop_radius)
+                                                .cursor_pointer()
+                                                .bg(if selected {
+                                                    pop_accent.opacity(0.12)
+                                                } else {
+                                                    gpui_kit::transparent_black()
+                                                })
+                                                .hover(move |s| s.bg(pop_hover))
+                                                .on_click(move |_, _, cx| {
+                                                    let _ = view.update(cx, |this, cx| {
+                                                        this.select_source(
+                                                            SourceSelection::Importer(launcher),
+                                                            cx,
+                                                        );
+                                                    });
+                                                })
+                                                .child(
+                                                    launcher.icon().small().text_color(
+                                                        if selected { pop_fg } else { pop_muted },
+                                                    ),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .text_sm()
+                                                        .text_color(if selected {
+                                                            pop_fg
+                                                        } else {
+                                                            pop_muted
+                                                        })
+                                                        .truncate()
+                                                        .child(launcher.short_name()),
+                                                )
+                                        },
+                                    );
+                                    v_flex()
+                                        .w(rems(RAIL_WIDTH_REM))
+                                        .max_h(max_h)
+                                        .rounded(theme.radius_lg)
+                                        .border_1()
+                                        .border_color(pop_hairline)
+                                        .bg(pop_bg)
+                                        .shadow(irori_ui::surface::elevation_shadow(cx))
+                                        .overflow_hidden()
+                                        .child(
+                                            v_flex()
+                                                .id("stores-hidden-popover-scroll")
+                                                .flex_1()
+                                                .w_full()
+                                                .overflow_y_scrollbar()
+                                                .p_2()
+                                                .gap_0p5()
+                                                .when(!pop_inactive.is_empty(), |col| {
+                                                    col.child(
+                                                        div()
+                                                            .px_2p5()
+                                                            .pt_1()
+                                                            .pb_1()
+                                                            .text_xs()
+                                                            .font_semibold()
+                                                            .text_color(pop_muted)
+                                                            .child(t(
+                                                                "manage.accounts.section.inactive",
+                                                            )),
+                                                    )
+                                                    .children(store_rows)
+                                                })
+                                                .when(has_both, |col| {
+                                                    col.child(
+                                                        div()
+                                                            .my_1()
+                                                            .h(gpui_kit::px(1.))
+                                                            .w_full()
+                                                            .bg(pop_hairline),
+                                                    )
+                                                })
+                                                .when(!pop_importers.is_empty(), |col| {
+                                                    col.child(
+                                                        div()
+                                                            .debug_selector(|| {
+                                                                "stores-undetected-importers-heading"
+                                                                    .into()
+                                                            })
+                                                            .px_2p5()
+                                                            .pt_1()
+                                                            .pb_1()
+                                                            .text_xs()
+                                                            .font_semibold()
+                                                            .text_color(pop_muted)
+                                                            .child(t(
+                                                                "manage.accounts.section.importers_undetected",
+                                                            )),
+                                                    )
+                                                    .children(importer_rows)
+                                                }),
+                                        )
+                                }),
                         ),
                 )
             });

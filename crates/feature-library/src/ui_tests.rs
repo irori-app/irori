@@ -260,9 +260,19 @@ fn keyboard_navigation_filters_and_search(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "end");
     assert_eq!(focused(cx), Some(GameId::new(Runner::Gog, "5")));
 
-    // Typing a letter in the grid starts a search with it, in the field.
+    // Search starts collapsed as an icon trigger until opened.
+    assert!(
+        !cx.read(|cx| view.read(cx).search_open),
+        "library search starts collapsed"
+    );
+
+    // Typing a letter in the grid expands and focuses the search field.
     cx.simulate_keystrokes(window, "c");
     draw(cx);
+    assert!(
+        cx.read(|cx| view.read(cx).search_open),
+        "typing expands the collapsible search field"
+    );
     let search_focused = cx
         .update_window(window, |_, window, cx| {
             view.read(cx).search_focus_handle(cx).is_focused(window)
@@ -275,6 +285,13 @@ fn keyboard_navigation_filters_and_search(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(window, "escape");
     draw(cx);
     assert_eq!(titles(cx).len(), 5);
+    // Second Escape while empty collapses the search field and returns focus to grid.
+    cx.simulate_keystrokes(window, "escape");
+    draw(cx);
+    assert!(
+        !cx.read(|cx| view.read(cx).search_open),
+        "second Escape collapses an empty search field"
+    );
     cx.update_window(window, |_, window, cx| {
         view.read(cx).grid_focus_handle().focus(window, cx);
     })
@@ -2419,7 +2436,7 @@ fn saved_views_stay_in_palette_and_tabs_auto_save_visualization_per_tab(cx: &mut
     settle(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-new-collection-tab").is_some());
+        assert!(vcx.debug_bounds("library-edit-tabs-trigger").is_some());
         assert!(vcx.debug_bounds("chip-recently-added").is_some());
         assert!(vcx.debug_bounds("view-tab:2").is_none());
         assert!(vcx.debug_bounds("view-tab:3").is_none());
@@ -2635,9 +2652,9 @@ fn filters_popover_shows_hidden_directly_without_released_or_more_accordion(
     const LONG_TAG: &str =
         "Super Extremely Long Independent Action Adventure Steam Store Tag International Edition";
     const LONG_TAG_SELECTOR: &str =
-        "tag-superextremelylongindependentactionadventuresteamstoretaginternationaledition";
+        "drill-tag-superextremelylongindependentactionadventuresteamstoretaginternationaledition";
     assert_eq!(
-        format!("tag-{}", irori_services::search::tag_key(LONG_TAG)),
+        format!("drill-tag-{}", irori_services::search::tag_key(LONG_TAG)),
         LONG_TAG_SELECTOR
     );
     cx.update(|cx| {
@@ -2658,21 +2675,29 @@ fn filters_popover_shows_hidden_directly_without_released_or_more_accordion(
     draw(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let panel_bounds = vcx
-            .debug_bounds("library-filters-panel")
-            .expect("filters panel rendered");
-        let chip_bounds = vcx
-            .debug_bounds(LONG_TAG_SELECTOR)
-            .expect("long tag chip rendered");
-        assert!(
-            chip_bounds.right() <= panel_bounds.right(),
-            "long tag chip must not overflow popover: chip={chip_bounds:?} panel={panel_bounds:?}"
-        );
         assert!(vcx.debug_bounds("library-filters-more-toggle").is_none());
         assert!(vcx.debug_bounds("library-filters-more-body").is_none());
         assert!(vcx.debug_bounds("released-0").is_none());
         assert!(vcx.debug_bounds("released-1").is_none());
         assert!(vcx.debug_bounds("hidden-0").is_some());
+        let tags_pill = vcx
+            .debug_bounds("filter-facet-tags")
+            .expect("tags facet pill rendered");
+        vcx.simulate_click(tags_pill.center(), Default::default());
+    }
+    draw(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let panel_bounds = vcx
+            .debug_bounds("library-filters-panel")
+            .expect("filters panel rendered");
+        let chip_bounds = vcx
+            .debug_bounds(LONG_TAG_SELECTOR)
+            .expect("long tag row rendered in drilldown");
+        assert!(
+            chip_bounds.right() <= panel_bounds.right(),
+            "long tag row must not overflow popover: row={chip_bounds:?} panel={panel_bounds:?}"
+        );
     }
 }
 
@@ -3154,17 +3179,21 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
         assert!(vcx.debug_bounds("library-sort-panel").is_some());
         assert!(
             vcx.debug_bounds("sort-opt-Rating").is_some(),
-            "all sort orders must be directly visible"
+            "secondary sort pills sit directly underneath the primary rail"
         );
         assert!(
             vcx.debug_bounds("group-opt-Developer").is_some(),
-            "all groupings must be directly visible"
+            "Developer grouping sits directly in Group by pills"
         );
-        // Switching to Playtime (naturally descending) resets descending=false
-        // so Desc is active; clicking Asc flips descending=true (lowest first).
+        assert!(
+            vcx.debug_bounds("group-opt-Year").is_some(),
+            "Release year grouping sits directly in Group by pills"
+        );
+        // Switching to Playtime (naturally descending) resets descending=false;
+        // clicking the circular direction toggle flips descending=true.
         let playtime = vcx
             .debug_bounds("sort-opt-Playtime")
-            .expect("Playtime sort pill");
+            .expect("Playtime sort rail item");
         vcx.simulate_click(playtime.center(), Default::default());
     }
     settle(cx);
@@ -3177,8 +3206,10 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     );
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let asc = vcx.debug_bounds("sort-dir-asc").expect("Asc button");
-        vcx.simulate_click(asc.center(), Default::default());
+        let dir = vcx
+            .debug_bounds("sort-dir-toggle")
+            .expect("Circular direction toggle button");
+        vcx.simulate_click(dir.center(), Default::default());
     }
     settle(cx);
     assert_eq!(
@@ -3203,8 +3234,10 @@ fn sort_popover_collapses_more_and_auto_expands_for_secondary(cx: &mut TestAppCo
     );
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let desc = vcx.debug_bounds("sort-dir-desc").expect("Desc button");
-        vcx.simulate_click(desc.center(), Default::default());
+        let dir = vcx
+            .debug_bounds("sort-dir-toggle")
+            .expect("Circular direction toggle button");
+        vcx.simulate_click(dir.center(), Default::default());
     }
     settle(cx);
     assert_eq!(
@@ -4626,7 +4659,8 @@ fn library_controller_navigation_covers_grid_search_toolbar_tabs_list_and_drawer
     pad(cx, Direction::Right);
     assert!(focused(cx, &grid));
 
-    // 2. Bottom row Down stops on grid; top row Up enters Search; Down escapes Search to grid.
+    // 2. Bottom row Down stops on grid; top row Up enters Toolbar (collapsed Search trigger);
+    // Enter expands & focuses Search; Down escapes Search back to grid.
     for _ in 0..5 {
         pad(cx, Direction::Down);
     }
@@ -4637,11 +4671,14 @@ fn library_controller_navigation_covers_grid_search_toolbar_tabs_list_and_drawer
             break;
         }
     }
+    assert!(!focused(cx, &grid) && !focused(cx, &sb_item));
+    cx.simulate_keystrokes(window, "enter");
+    draw(cx);
     assert!(focused(cx, &search));
     pad(cx, Direction::Down);
     assert!(focused(cx, &grid));
 
-    // 3. Right from empty Search moves across Toolbar; Up enters View Tabs; Left returns to Sidebar.
+    // 3. Up enters Toolbar; Right moves across Toolbar; Up enters View Tabs; Left returns to Sidebar.
     pad(cx, Direction::Up);
     pad(cx, Direction::Right);
     assert!(!focused(cx, &search) && !focused(cx, &sb_item));
@@ -5866,27 +5903,46 @@ fn filters_popover_tabs_and_quick_filters_toggle_criteria(cx: &mut TestAppContex
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         assert!(vcx.debug_bounds("filters-tab-filters").is_some());
         assert!(vcx.debug_bounds("filters-tab-sort").is_some());
-        assert!(
-            vcx.debug_bounds("library-filters-more").is_none(),
-            "More filters starts collapsed when inactive"
-        );
-        let more_hdr = vcx
-            .debug_bounds("filter-section-more")
-            .expect("More filters section header");
-        vcx.simulate_click(more_hdr.center(), Default::default());
-    }
-    settle(cx);
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("library-filters-more").is_some());
+        // Quick filters (Favorites, Works offline) sit promoted directly at top.
+        assert!(vcx.debug_bounds("filter-quick-favourites").is_some());
         assert!(
             vcx.debug_bounds("filter-quick-updates").is_none(),
             "Has updates stays hidden when no updates are pending"
         );
+        // Removed sections stay out of the primary popover.
+        assert!(vcx.debug_bounds("platform-0").is_none());
+        assert!(vcx.debug_bounds("filter-section-modes").is_none());
+        assert!(vcx.debug_bounds("filter-section-controller").is_none());
+        assert!(vcx.debug_bounds("filter-section-genre").is_none());
+        assert!(vcx.debug_bounds("filter-quick-hide-third-party").is_none());
+        // Hide missing sits directly in Filter by when an installed game is missing.
         assert!(
             vcx.debug_bounds("filter-quick-hide-missing").is_some(),
             "Hide missing appears when an installed game's files are missing (Hades fixture)"
         );
+        // Clicking Tags opens the rich drill-down view (library + POPULAR_TAGS).
+        let tags_pill = vcx
+            .debug_bounds("filter-facet-tags")
+            .expect("Tags facet pill rendered");
+        vcx.simulate_click(tags_pill.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(vcx.debug_bounds("library-filters-drilldown").is_some());
+        assert!(vcx.debug_bounds("filter-drill-prefix-chip").is_some());
+        assert!(
+            vcx.debug_bounds("drill-tag-action").is_some(),
+            "POPULAR_TAGS are offered in the Tags drill-down"
+        );
+        let back = vcx
+            .debug_bounds("filter-drill-back")
+            .expect("Drill-down back button");
+        vcx.simulate_click(back.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let offline = vcx
             .debug_bounds("filter-quick-offline")
             .expect("Works offline quick filter");
@@ -5895,21 +5951,13 @@ fn filters_popover_tabs_and_quick_filters_toggle_criteria(cx: &mut TestAppContex
     settle(cx);
     assert!(cx.read(|cx| view.read(cx).filter(cx).offline_only));
 
-    // Play status uses single-select: picking a second status replaces the first,
-    // and clicking the active status clears it.
-    {
-        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let status_hdr = vcx
-            .debug_bounds("filter-section-status")
-            .expect("Play status section header");
-        vcx.simulate_click(status_hdr.center(), Default::default());
-    }
-    settle(cx);
+    // Play status is directly open with semantic icon pills and uses single-select:
+    // picking a second status replaces the first, clicking active clears it.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let playing = vcx
             .debug_bounds("play-status-Playing")
-            .expect("Playing status chip");
+            .expect("Playing status chip directly visible");
         vcx.simulate_click(playing.center(), Default::default());
     }
     settle(cx);
@@ -5937,8 +5985,7 @@ fn filters_popover_tabs_and_quick_filters_toggle_criteria(cx: &mut TestAppContex
     settle(cx);
     assert!(cx.read(|cx| view.read(cx).filter(cx).statuses.is_empty()));
 
-    // Switching to Sort & Group and clicking Reset restores default sort/group
-    // without clearing the active offline_only filter.
+    // Global Reset clears BOTH active filters and custom sort/group in one click.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let sort_tab = vcx
@@ -5961,18 +6008,18 @@ fn filters_popover_tabs_and_quick_filters_toggle_criteria(cx: &mut TestAppContex
     );
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        let reset_org = vcx
-            .debug_bounds("filter-reset-organize")
-            .expect("Reset button on Sort & Group tab");
-        vcx.simulate_click(reset_org.center(), Default::default());
+        let reset_all = vcx
+            .debug_bounds("filter-reset")
+            .expect("Global Reset button");
+        vcx.simulate_click(reset_all.center(), Default::default());
     }
     settle(cx);
     let f = cx.read(|cx| view.read(cx).filter(cx));
     assert_eq!(f.sort, irori_services::LibrarySort::default());
     assert_eq!(f.group, crate::filter::Grouping::None);
     assert!(
-        f.offline_only,
-        "Resetting sort & group must keep active filters"
+        !f.offline_only,
+        "Global Reset must clear active filters alongside sort & group"
     );
 }
 

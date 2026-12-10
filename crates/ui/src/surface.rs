@@ -183,6 +183,18 @@ pub fn surface(cx: &App) -> Div {
         .border_color(hairline_color(cx))
 }
 
+/// Subtle recessed surface for nested rows or code/log blocks inside a surface
+/// without adding a second heavy card border.
+pub fn surface_inset(cx: &App) -> Div {
+    let theme = cx.theme();
+    let alpha = if theme.mode.is_dark() { 0.45 } else { 0.60 };
+    div()
+        .rounded(theme.radius)
+        .bg(theme.muted.opacity(alpha))
+        .border_1()
+        .border_color(hairline_color(cx))
+}
+
 /// Floating elevated glass panel (drawers, palettes, popovers, and sheets) with
 /// subtle pre-blurred ambient backdrop tint, soft elevation shadow, and a 1 px
 /// specular rim highlight along its top edge.

@@ -323,10 +323,11 @@ impl LoginDialog {
 
     /// Guidance shown inside the sign-in window and login dialog for stores
     /// that require an extra click after authenticating (such as itch.io's API
-    /// keys page).
+    /// keys page or PlayStation's sign-in-then-cookie flow).
     pub(super) fn window_hint(&self) -> Option<SharedString> {
         match self.runner {
             Runner::Itch => Some(t("manage.login.window.itch_hint")),
+            Runner::Psn => Some(t("manage.login.window.psn_hint")),
             _ => None,
         }
     }
@@ -344,7 +345,15 @@ impl LoginDialog {
                 capture: Some(re),
                 ..
             } => {
-                let (url, pattern) = (url.clone(), re.as_str().to_string());
+                let (start_url, after_sign_in) = if self.runner == Runner::Psn {
+                    (
+                        "https://www.playstation.com/".to_string(),
+                        Some((url.clone(), t("manage.login.window.psn_finish").to_string())),
+                    )
+                } else {
+                    (url.clone(), None)
+                };
+                let pattern = re.as_str().to_string();
                 let Some(helper) = window::helper() else {
                     tracing::warn!(
                         "No sign-in window (irori-sign-in is not installed), using the browser"
@@ -355,7 +364,15 @@ impl LoginDialog {
                 };
                 irori_ui::run(
                     cx,
-                    window::sign_in(helper, url, pattern, title, hint, cancel.clone()),
+                    window::sign_in(
+                        helper,
+                        start_url,
+                        pattern,
+                        title,
+                        hint,
+                        after_sign_in,
+                        cancel.clone(),
+                    ),
                 )
             }
             FlowState::Microsoft { url } => {

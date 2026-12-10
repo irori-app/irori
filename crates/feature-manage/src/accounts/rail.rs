@@ -65,24 +65,25 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
-        v_flex()
+        h_flex()
+            .w_full()
             .px_2p5()
             .pt_2()
             .pb_1()
-            .gap_0p5()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(muted)
+                    .child(t("manage.accounts.section.connected")),
+            )
             .child(
                 h_flex()
-                    .w_full()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.accounts.section.connected")),
-                    )
+                    .gap_1()
                     .when(can_reorder && has_custom, |row| {
                         row.child(
                             Button::new("stores-priority-reset")
@@ -96,17 +97,19 @@ impl AccountsView {
                                     this.reset_store_priority(cx);
                                 })),
                         )
+                    })
+                    .when(can_reorder, |row| {
+                        row.child(
+                            div()
+                                .debug_selector(|| "stores-priority-hint".into())
+                                .child(crate::common::info_tip(
+                                    "stores-priority-hint",
+                                    t("manage.accounts.priority.hint"),
+                                    cx,
+                                )),
+                        )
                     }),
             )
-            .when(can_reorder, |col| {
-                col.child(
-                    div()
-                        .debug_selector(|| "stores-priority-hint".into())
-                        .text_xs()
-                        .text_color(muted.opacity(0.8))
-                        .child(t("manage.accounts.priority.hint")),
-                )
-            })
             .into_any_element()
     }
 

@@ -100,7 +100,7 @@ impl Render for SideloadFooter {
                             .gap_2()
                             .child(
                                 Button::new("sideload-cancel")
-                                    .ghost()
+                                    .outline()
                                     .rounded_full()
                                     .label(t("library.common.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),

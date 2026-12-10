@@ -168,6 +168,7 @@ struct StoresTabRequest {
     tab: StoresTab,
     game: Option<GameId>,
     runner: Option<Runner>,
+    launcher: Option<irori_launchers::LauncherKind>,
 }
 
 struct StoresTabSignal(Entity<Option<StoresTabRequest>>);
@@ -195,6 +196,7 @@ pub fn request_stores_tab(tab: &str, cx: &mut gpui_kit::App) {
             tab: parsed,
             game: None,
             runner: None,
+            launcher: None,
         });
         cx.notify();
     });
@@ -209,6 +211,25 @@ pub fn request_store_runner(runner: Runner, cx: &mut gpui_kit::App) {
             tab: StoresTab::Stores,
             game: None,
             runner: Some(runner),
+            launcher: None,
+        });
+        cx.notify();
+    });
+}
+
+/// Open `Stores > Stores` pre-selected on a PC launcher (`Battle.net`, `EA app`,
+/// `Ubisoft Connect`, or `Rockstar Games`).
+pub(crate) fn request_store_launcher(
+    launcher: irori_launchers::LauncherKind,
+    cx: &mut gpui_kit::App,
+) {
+    let sig = tab_signal(cx);
+    sig.update(cx, |pending, cx| {
+        *pending = Some(StoresTabRequest {
+            tab: StoresTab::Stores,
+            game: None,
+            runner: None,
+            launcher: Some(launcher),
         });
         cx.notify();
     });
@@ -222,6 +243,7 @@ pub fn request_mod_store(game: Option<GameId>, cx: &mut gpui_kit::App) {
             tab: StoresTab::Mods,
             game,
             runner: None,
+            launcher: None,
         });
         cx.notify();
     });
@@ -287,7 +309,14 @@ impl StoresView {
             }),
             cx.observe_in(&sig, window, |this, sig, window, cx| {
                 if let Some(req) = sig.update(cx, |p, _| p.take()) {
-                    this.select_tab_with_target(req.tab, req.game, req.runner, window, cx);
+                    this.select_tab_with_target(
+                        req.tab,
+                        req.game,
+                        req.runner,
+                        req.launcher,
+                        window,
+                        cx,
+                    );
                 }
             }),
         ];
@@ -301,7 +330,7 @@ impl StoresView {
             _subscriptions: subscriptions,
         };
         if let Some(req) = sig.update(cx, |p, _| p.take()) {
-            this.select_tab_with_target(req.tab, req.game, req.runner, window, cx);
+            this.select_tab_with_target(req.tab, req.game, req.runner, req.launcher, window, cx);
         } else if let Some(mem) = memory
             && mem.tab != StoresTab::Stores
         {
@@ -316,7 +345,7 @@ impl StoresView {
     }
 
     fn select_tab(&mut self, tab: StoresTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_tab_with_target(tab, None, None, window, cx);
+        self.select_tab_with_target(tab, None, None, None, window, cx);
     }
 
     fn select_tab_with_target(
@@ -324,6 +353,7 @@ impl StoresView {
         tab: StoresTab,
         game: Option<GameId>,
         runner: Option<Runner>,
+        launcher: Option<irori_launchers::LauncherKind>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -347,6 +377,9 @@ impl StoresView {
                 if let Some(runner) = runner {
                     self.accounts
                         .update(cx, |a, cx| a.select_store_runner(runner, cx));
+                } else if let Some(launcher) = launcher {
+                    self.accounts
+                        .update(cx, |a, cx| a.select_wine_launcher(launcher, cx));
                 }
             }
             StoresTab::Deals => self.ensure_deals(window, cx),

@@ -22,30 +22,32 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, rems,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
+    Window, div, rems,
 };
-use irori_core::settings::{AppSettings, Density, LibraryLayout, UiPrefs};
+use irori_core::settings::{AppSettings, UiPrefs};
 use irori_core::{Paths, json_store};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, SidebarPalette, visible_size};
+use irori_ui::style::visible_size;
 use irori_ui::{Route, models, navigate};
 use serde::{Deserialize, Serialize};
 
 use super::launchers::{self, Imports, Launcher, import_status, on_import_ok};
-use crate::common::{backend_op, card};
+use crate::common::{PILL, backend_op};
 
 /// What the user said in the checklist.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HubState {
+    /// The user acted on bringing games in (stores or emulation).
+    #[serde(default)]
+    pub games: bool,
     /// The look is as wanted, defaults included.
     #[serde(default)]
     pub look: bool,
@@ -63,15 +65,15 @@ fn state_file() -> PathBuf {
 
 /// Shared reactive state loaded once off the UI thread so the sidebar badge
 /// and the Getting started dialog stay in sync with zero disk I/O in `render`.
-struct HubModel {
-    loaded: bool,
-    state: HubState,
+pub(super) struct HubModel {
+    pub(super) loaded: bool,
+    pub(super) state: HubState,
 }
 
 struct HubModelHandle(Entity<HubModel>);
 impl Global for HubModelHandle {}
 
-fn hub_model(cx: &mut App) -> Entity<HubModel> {
+pub(super) fn hub_model(cx: &mut App) -> Entity<HubModel> {
     if let Some(h) = cx.try_global::<HubModelHandle>() {
         return h.0.clone();
     }
@@ -102,7 +104,7 @@ fn hub_model(cx: &mut App) -> Entity<HubModel> {
     entity
 }
 
-fn update_hub_state(change: impl FnOnce(&mut HubState), cx: &mut App) {
+pub(super) fn update_hub_state(change: impl FnOnce(&mut HubState), cx: &mut App) {
     let model = hub_model(cx);
     let state = model.update(cx, |m, cx| {
         m.loaded = true;
@@ -138,7 +140,7 @@ pub(crate) fn play_switched(app: &AppSettings) -> bool {
 /// Steps done and steps in all.
 pub(crate) fn progress(has_games: bool, app: &AppSettings, state: HubState) -> (usize, usize) {
     let done = [
-        has_games,
+        has_games || state.games,
         state.look || look_changed(&app.ui),
         state.play || play_switched(app),
     ];
@@ -173,136 +175,12 @@ pub fn open_getting_started(window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| GettingStarted::new(window, cx));
     window.open_dialog(cx, move |d, window, _| {
         d.title(t("manage.hub.title"))
-            .width(window.rem_size() * 40.)
+            .width(window.rem_size() * 32.)
             .child(view.clone())
     });
 }
 
-/// Discreet, dismissible sidebar shortcut for "Getting started" that shows
-/// live progress (`done/total`) until completed or dismissed.
-pub struct GettingStartedBadge {
-    hub: Entity<HubModel>,
-    collapsed: bool,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl GettingStartedBadge {
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        crate::i18n::register();
-        let m = models(cx).clone();
-        let hub = hub_model(cx);
-        Self {
-            _subscriptions: vec![
-                cx.observe(&hub, |_, _, cx| cx.notify()),
-                cx.observe(&m.library, |_, _, cx| cx.notify()),
-                cx.observe(&m.settings, |_, _, cx| cx.notify()),
-            ],
-            hub,
-            collapsed: false,
-        }
-    }
-
-    pub fn set_collapsed(&mut self, collapsed: bool) {
-        self.collapsed = collapsed;
-    }
-}
-
-impl Render for GettingStartedBadge {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hub = self.hub.read(cx);
-        let has_games = !models(cx).library.read(cx).snapshot.is_empty();
-        let app = models(cx).settings.read(cx).app.clone();
-        if !sidebar_shortcut_visible(hub.loaded, has_games, &app, hub.state) {
-            return div().into_any_element();
-        }
-        let (done, total) = progress(has_games, &app, hub.state);
-        let done_s = done.to_string();
-        let total_s = total.to_string();
-        let count_text = t_args(
-            "manage.hub.sidebar.progress",
-            &[("done", &done_s), ("total", &total_s)],
-        );
-        let tip = t_args(
-            "manage.hub.sidebar.tooltip",
-            &[("done", &done_s), ("total", &total_s)],
-        );
-        let theme = cx.theme();
-        let palette = SidebarPalette::new(cx);
-        let hover_bg = palette.highlight;
-        let hover_fg = palette.selected_text;
-        if self.collapsed {
-            return h_flex()
-                .id("sidebar-getting-started-collapsed")
-                .keyboard_focusable(cx)
-                .h(rems(2.5))
-                .justify_center()
-                .items_center()
-                .rounded(theme.radius)
-                .text_color(palette.icon)
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                .on_click(|_, window, cx| open_getting_started(window, cx))
-                .child(Icon::new(IconName::Sparkles))
-                .into_any_element();
-        }
-        h_flex()
-            .id("sidebar-getting-started")
-            .h(rems(2.5))
-            .px_2p5()
-            .gap_2()
-            .items_center()
-            .rounded(theme.radius)
-            .border_1()
-            .border_color(theme.sidebar_border)
-            .bg(palette.highlight)
-            .child(
-                h_flex()
-                    .id("sidebar-getting-started-open")
-                    .keyboard_focusable(cx)
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .items_center()
-                    .cursor_pointer()
-                    .text_color(palette.text)
-                    .hover(move |s| s.text_color(hover_fg))
-                    .on_click(|_, window, cx| open_getting_started(window, cx))
-                    .child(
-                        Icon::new(IconName::Sparkles)
-                            .small()
-                            .text_color(palette.selected_icon),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .font_medium()
-                            .truncate()
-                            .child(t("manage.hub.title")),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(palette.caption)
-                            .child(count_text),
-                    ),
-            )
-            .child(
-                Button::new("sidebar-getting-started-dismiss")
-                    .debug_selector(|| "sidebar-getting-started-dismiss".into())
-                    .ghost()
-                    .xsmall()
-                    .compact()
-                    .icon(IconName::X)
-                    .tooltip(t("manage.hub.sidebar.dismiss"))
-                    .on_click(|_, _, cx| update_hub_state(|s| s.dismissed = true, cx)),
-            )
-            .into_any_element()
-    }
-}
+pub use super::hub_badge::GettingStartedBadge;
 
 #[cfg(test)]
 pub(crate) fn hub_state_for_tests(cx: &App) -> HubState {
@@ -324,6 +202,7 @@ pub(crate) fn reset_hub_state_for_tests(cx: &mut App) {
 pub(crate) struct GettingStarted {
     hub: Entity<HubModel>,
     launchers: Imports,
+    ludusavi_installed: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -340,6 +219,19 @@ impl GettingStarted {
             });
         })
         .detach();
+        let b = irori_ui::backend(cx);
+        let ludusavi_probe =
+            irori_ui::run(cx, async move { Ok(b.ludusavi_info().await.is_some()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let installed = ludusavi_probe.await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                if this.ludusavi_installed != installed {
+                    this.ludusavi_installed = installed;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         Self {
             _subscriptions: vec![
                 cx.observe(&hub, |_, _, cx| cx.notify()),
@@ -349,27 +241,12 @@ impl GettingStarted {
             ],
             hub,
             launchers: Imports::default(),
+            ludusavi_installed: false,
         }
     }
 
     fn remember(&mut self, change: impl FnOnce(&mut HubState), cx: &mut Context<Self>) {
         update_hub_state(change, cx);
-    }
-
-    fn select_layout(&mut self, value: LibraryLayout, cx: &mut Context<Self>) {
-        backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.ui.library_layout = value)
-        });
-        // Clicking any layout option (including the default Grid) explicitly
-        // confirms the user's choice so the step ticks off.
-        self.remember(|s| s.look = true, cx);
-    }
-
-    fn select_density(&mut self, value: Density, cx: &mut Context<Self>) {
-        backend_op(cx, move |b| b.settings.update_app(|s| s.ui.density = value));
-        // Clicking any density option (including the default Comfortable)
-        // explicitly confirms the user's choice so the step ticks off.
-        self.remember(|s| s.look = true, cx);
     }
 
     fn run_import(&mut self, launcher: Launcher, window: &mut Window, cx: &mut Context<Self>) {
@@ -395,48 +272,58 @@ impl GettingStarted {
         id: &'static str,
         done: bool,
         title: SharedString,
-        description: SharedString,
+        header_action: Option<AnyElement>,
         body: AnyElement,
         cx: &App,
     ) -> AnyElement {
         let theme = cx.theme();
-        card(cx)
+        let muted = theme.muted_foreground;
+        let success = theme.success;
+        v_flex()
             .id(id)
             .debug_selector(move || id.into())
             .flex_shrink_0()
-            .p_4()
-            .gap_3()
+            .w_full()
+            .py_3()
+            .gap_2p5()
             .child(
                 h_flex()
-                    .gap_3()
-                    .items_start()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .child(
-                        Icon::new(if done {
-                            IconName::CircleCheck
-                        } else {
-                            IconName::Circle
-                        })
-                        .text_color(if done {
-                            theme.success
-                        } else {
-                            theme.muted_foreground
-                        }),
-                    )
-                    .child(
-                        v_flex()
+                        h_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_1()
-                            .child(div().font_semibold().child(title))
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Icon::new(if done {
+                                    IconName::CircleCheck
+                                } else {
+                                    IconName::Circle
+                                })
+                                .small()
+                                .text_color(if done {
+                                    success
+                                } else {
+                                    muted
+                                }),
+                            )
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(description),
+                                    .font_semibold()
+                                    .when(done, |d| d.text_color(muted))
+                                    .child(title),
                             ),
-                    ),
+                    )
+                    .children(header_action),
             )
-            .child(body)
+            .child(div().pl(rems(1.6)).child(body))
             .into_any_element()
     }
 
@@ -459,42 +346,40 @@ impl GettingStarted {
                     .into_any_element()
             });
         let body = v_flex()
-            .gap_3()
+            .gap_2p5()
             .child(
                 h_flex()
                     .gap_2()
                     .flex_wrap()
                     .child(
                         Button::new("hub-accounts")
+                            .debug_selector(|| "hub-accounts".into())
                             .small()
+                            .rounded(PILL)
                             .when(!any_logged_in, |b| b.primary())
+                            .when(any_logged_in, |b| b.outline())
                             .icon(IconName::LogIn)
                             .label(t("manage.hub.games.log_in"))
-                            .on_click(|_, window, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.remember(|s| s.games = true, cx);
                                 window.close_dialog(cx);
                                 crate::request_stores_tab("stores", cx);
                                 navigate(Route::Stores, cx);
-                            }),
-                    )
-                    .child(
-                        Button::new("hub-roms")
-                            .small()
-                            .icon(IconName::Joystick)
-                            .label(t("manage.hub.games.roms"))
-                            .on_click(|_, window, cx| {
-                                crate::emulators::open_rom_sources_dialog(window, cx)
-                            }),
+                            })),
                     )
                     .child(
                         Button::new("hub-emulation")
+                            .debug_selector(|| "hub-emulation".into())
                             .small()
                             .outline()
+                            .rounded(PILL)
                             .icon(IconName::Gamepad2)
                             .label(t("manage.hub.games.emulation"))
-                            .on_click(|_, window, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.remember(|s| s.games = true, cx);
                                 window.close_dialog(cx);
                                 crate::open_emulation_setup(window, cx);
-                            }),
+                            })),
                     ),
             )
             .children(imports)
@@ -503,121 +388,62 @@ impl GettingStarted {
             "hub-games",
             done,
             t("manage.hub.games.title"),
-            t("manage.hub.games.description"),
+            None,
             body,
             cx,
         )
     }
 
     fn render_look(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
-        let ui = models(cx).settings.read(cx).app.ui.clone();
-        let layout = h_flex().gap_1().children(
-            [
-                (
-                    LibraryLayout::Grid,
-                    t("manage.hub.look.grid"),
-                    IconName::LayoutGrid,
-                ),
-                (
-                    LibraryLayout::List,
-                    t("manage.hub.look.list"),
-                    IconName::List,
-                ),
-                (
-                    LibraryLayout::Focus,
-                    t("manage.hub.look.focus"),
-                    IconName::PanelLeft,
-                ),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (value, text, icon))| {
-                Button::new(("hub-layout", ix))
-                    .debug_selector(move || format!("hub-layout-{ix}"))
-                    .small()
-                    .icon(icon)
-                    .label(text)
-                    .when(ui.library_layout == value, |b| b.primary())
-                    .when(ui.library_layout != value, |b| b.ghost())
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_layout(value, cx)))
-            }),
-        );
-        let density = h_flex().gap_1().children(
-            [
-                (Density::Compact, t("manage.hub.look.compact")),
-                (Density::Comfortable, t("manage.hub.look.comfortable")),
-                (Density::Spacious, t("manage.hub.look.spacious")),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(ix, (value, text))| {
-                Button::new(("hub-density", ix))
-                    .debug_selector(move || format!("hub-density-{ix}"))
-                    .small()
-                    .label(text)
-                    .when(ui.density == value, |b| b.primary())
-                    .when(ui.density != value, |b| b.ghost())
-                    .on_click(cx.listener(move |this, _, _, cx| this.select_density(value, cx)))
-            }),
-        );
-        let muted = cx.theme().muted_foreground;
-        let label = |text: SharedString| {
-            div()
-                .min_w(rems(7.))
-                .text_sm()
-                .text_color(muted)
-                .child(text)
-        };
-        let body = v_flex()
+        let keep_btn = (!done).then(|| {
+            Button::new("hub-look-done")
+                .debug_selector(|| "hub-look-done".into())
+                .outline()
+                .xsmall()
+                .rounded(PILL)
+                .icon(IconName::Check)
+                .label(t("manage.hub.look.keep"))
+                .on_click(cx.listener(|this, _, _, cx| this.remember(|s| s.look = true, cx)))
+                .into_any_element()
+        });
+        let body = h_flex()
+            .items_center()
             .gap_2()
+            .flex_wrap()
             .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(label(t("manage.hub.look.layout")))
-                    .child(layout),
+                Button::new("hub-open-view")
+                    .debug_selector(|| "hub-open-view".into())
+                    .outline()
+                    .small()
+                    .rounded(PILL)
+                    .icon(IconName::LayoutGrid)
+                    .label(t("manage.hub.look.open_view"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.remember(|s| s.look = true, cx);
+                        window.close_dialog(cx);
+                        irori_ui::hooks::open_library_look(window, cx);
+                    })),
             )
             .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(label(t("manage.hub.look.density")))
-                    .child(density),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
-                        Button::new("hub-appearance")
-                            .small()
-                            .icon(IconName::Palette)
-                            .label(t("manage.hub.look.appearance"))
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                                navigate(Route::Settings("appearance".into()), cx);
-                            }),
-                    )
-                    .when(!done, |d| {
-                        d.child(
-                            Button::new("hub-look-done")
-                                .debug_selector(|| "hub-look-done".into())
-                                .small()
-                                .outline()
-                                .icon(IconName::Check)
-                                .label(t("manage.hub.look.keep"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.remember(|s| s.look = true, cx)
-                                })),
-                        )
-                    }),
+                Button::new("hub-appearance")
+                    .debug_selector(|| "hub-appearance".into())
+                    .outline()
+                    .small()
+                    .rounded(PILL)
+                    .icon(IconName::Palette)
+                    .label(t("manage.hub.look.appearance"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.remember(|s| s.look = true, cx);
+                        window.close_dialog(cx);
+                        navigate(Route::Settings("appearance".into()), cx);
+                    })),
             )
             .into_any_element();
         self.step(
             "hub-look",
             done,
             t("manage.hub.look.title"),
-            t("manage.hub.look.description"),
+            keep_btn,
             body,
             cx,
         )
@@ -625,156 +451,121 @@ impl GettingStarted {
 
     fn render_play(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
-        let mut switches = v_flex().gap_2().child(
-            Switch::new("hub-overlay")
-                .label(t("manage.hub.play.overlay"))
-                .checked(app.overlay.enabled)
-                .on_change(|on: &bool, _, cx| {
+        let none_btn = (!done).then(|| {
+            Button::new("hub-play-done")
+                .debug_selector(|| "hub-play-done".into())
+                .outline()
+                .xsmall()
+                .rounded(PILL)
+                .icon(IconName::Check)
+                .label(t("manage.hub.play.none"))
+                .on_click(cx.listener(|this, _, _, cx| this.remember(|s| s.play = true, cx)))
+                .into_any_element()
+        });
+        let play_switch = |id: &'static str,
+                           label: SharedString,
+                           checked: bool,
+                           set: fn(&mut AppSettings, bool)| {
+            Switch::new(id)
+                .small()
+                .label(label)
+                .checked(checked)
+                .on_change(move |on: &bool, _, cx| {
                     let on = *on;
-                    backend_op(cx, move |b| {
-                        b.settings.update_app(|s| s.overlay.enabled = on)
-                    })
-                }),
-        );
+                    backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
+                })
+        };
+        let mut switches = v_flex().gap_2().child(play_switch(
+            "hub-overlay",
+            t("manage.hub.play.overlay"),
+            app.overlay.enabled,
+            |s, on| s.overlay.enabled = on,
+        ));
         if cfg!(target_os = "linux") {
-            switches = switches.child(
-                Switch::new("hub-replay")
-                    .label(t("manage.hub.play.replay"))
-                    .checked(app.game.replay.enabled)
-                    .on_change(|on: &bool, _, cx| {
-                        let on = *on;
-                        backend_op(cx, move |b| {
-                            b.settings.update_app(|s| s.game.replay.enabled = on)
-                        })
-                    }),
-            );
+            switches = switches.child(play_switch(
+                "hub-replay",
+                t("manage.hub.play.replay"),
+                app.game.replay.enabled,
+                |s, on| s.game.replay.enabled = on,
+            ));
         }
-        switches = switches
-            .child(
-                Switch::new("hub-backups")
-                    .label(t("manage.hub.play.backups"))
-                    .checked(app.game.ludusavi_auto_backup)
-                    .on_change(|on: &bool, _, cx| {
-                        let on = *on;
-                        backend_op(cx, move |b| {
-                            b.settings.update_app(|s| s.game.ludusavi_auto_backup = on)
-                        })
-                    }),
-            )
-            .child(
-                Switch::new("hub-tray")
-                    .label(t("manage.hub.play.tray"))
-                    .checked(app.exit_to_tray)
-                    .on_change(|on: &bool, _, cx| {
-                        let on = *on;
-                        backend_op(cx, move |b| b.settings.update_app(|s| s.exit_to_tray = on))
-                    }),
-            );
+        switches = switches.child(play_switch(
+            "hub-tray",
+            t("manage.hub.play.tray"),
+            app.exit_to_tray,
+            |s, on| s.exit_to_tray = on,
+        ));
+        if self.ludusavi_installed || app.game.ludusavi_auto_backup {
+            switches = switches.child(play_switch(
+                "hub-backups",
+                t("manage.hub.play.backups"),
+                app.game.ludusavi_auto_backup,
+                |s, on| s.game.ludusavi_auto_backup = on,
+            ));
+        }
         let hud_label = if cfg!(target_os = "macos") {
             t("manage.hub.play.hud_macos")
         } else {
             t("manage.hub.play.hud_linux")
         };
+        let saves_btn = if self.ludusavi_installed {
+            Button::new("hub-saves")
+                .outline()
+                .small()
+                .rounded(PILL)
+                .label(t("manage.hub.play.saves_settings"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.remember(|s| s.play = true, cx);
+                    window.close_dialog(cx);
+                    navigate(Route::Settings("saves".into()), cx);
+                }))
+        } else {
+            Button::new("hub-saves")
+                .outline()
+                .small()
+                .rounded(PILL)
+                .icon(IconName::HardDrive)
+                .label(t("manage.hub.play.setup_saves"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.remember(|s| s.play = true, cx);
+                    window.close_dialog(cx);
+                    navigate(Route::Settings("saves".into()), cx);
+                }))
+        };
         let body = v_flex()
-            .gap_3()
+            .gap_2p5()
             .child(switches)
             .child(
                 h_flex()
+                    .items_center()
                     .gap_2()
                     .flex_wrap()
                     .when(!cfg!(target_os = "windows"), |row| {
                         row.child(
                             Button::new("hub-hud")
+                                .outline()
                                 .small()
+                                .rounded(PILL)
                                 .icon(IconName::Gauge)
                                 .label(hud_label)
-                                .on_click(|_, window, cx| {
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.remember(|s| s.play = true, cx);
                                     window.close_dialog(cx);
                                     navigate(Route::Settings("hud".into()), cx);
-                                }),
-                        )
-                    })
-                    .child(
-                        Button::new("hub-saves")
-                            .small()
-                            .label(t("manage.hub.play.saves_settings"))
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                                navigate(Route::Settings("saves".into()), cx);
-                            }),
-                    )
-                    .when(!done, |d| {
-                        d.child(
-                            Button::new("hub-play-done")
-                                .small()
-                                .ghost()
-                                .icon(IconName::Check)
-                                .label(t("manage.hub.play.none"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.remember(|s| s.play = true, cx)
                                 })),
                         )
-                    }),
+                    })
+                    .child(saves_btn),
             )
             .into_any_element();
         self.step(
             "hub-play",
             done,
             t("manage.hub.play.title"),
-            t("manage.hub.play.description"),
+            none_btn,
             body,
             cx,
         )
-    }
-
-    fn render_tips(&self, cx: &App) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let palette = if cfg!(target_os = "macos") {
-            "⌘K"
-        } else {
-            "Ctrl+K"
-        };
-        let tips = [
-            (
-                IconName::Search,
-                t_args("manage.hub.tips.palette", &[("keys", palette)]),
-            ),
-            (IconName::Gamepad2, t("manage.hub.tips.big_picture")),
-            (IconName::Tag, t("manage.hub.tips.deals")),
-            (IconName::SlidersHorizontal, t("manage.hub.tips.mods")),
-            (IconName::Flag, t("manage.hub.tips.status")),
-            (IconName::NotebookPen, t("manage.hub.tips.journal")),
-            (IconName::ChartColumn, t("manage.hub.tips.stats")),
-        ];
-        v_flex()
-            .debug_selector(|| "hub-tips".into())
-            .flex_shrink_0()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .justify_between()
-                    .child(div().font_semibold().child(t("manage.hub.tips.title")))
-                    .child(
-                        Button::new("hub-tour")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Compass)
-                            .label(t("manage.hub.tour"))
-                            .on_click(|_, window, cx| {
-                                window.close_dialog(cx);
-                                irori_ui::tour::start(window, cx);
-                            }),
-                    ),
-            )
-            .children(tips.into_iter().map(|(icon, text)| {
-                h_flex()
-                    .gap_3()
-                    .items_start()
-                    .child(Icon::new(icon).small().text_color(muted))
-                    .child(div().flex_1().min_w_0().text_sm().child(text))
-            }))
-            .into_any_element()
     }
 }
 
@@ -784,28 +575,38 @@ impl Render for GettingStarted {
         let app = models(cx).settings.read(cx).app.clone();
         let state = self.hub.read(cx).state;
         let (done, total) = progress(has_games, &app, state);
+        let games_done = has_games || state.games;
         let look = state.look || look_changed(&app.ui);
         let play = state.play || play_switched(&app);
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let muted = cx.theme().muted_foreground;
         let max_steps_h = max_steps_height(
             visible_size(window).height,
             cx.theme().spacing_tokens().lg,
             window.rem_size(),
         );
+        let divider = || div().w_full().h(gpui_kit::px(1.)).bg(hairline);
         v_flex()
-            .gap_4()
+            .gap_3()
             .child(
-                v_flex()
-                    .gap_2()
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap_3()
+                    .child(div().flex_1().child(
+                        Progress::new("hub-progress").value(done as f32 * 100. / total as f32),
+                    ))
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
+                            .flex_shrink_0()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(muted)
                             .child(t_args(
-                                "manage.hub.progress",
+                                "manage.hub.sidebar.progress",
                                 &[("done", &done.to_string()), ("total", &total.to_string())],
                             )),
-                    )
-                    .child(Progress::new("hub-progress").value(done as f32 * 100. / total as f32)),
+                    ),
             )
             .child(
                 // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
@@ -823,25 +624,45 @@ impl Render for GettingStarted {
                                     .debug_selector(|| "hub-steps".into())
                                     .size_full()
                                     .overflow_y_scrollbar()
-                                    .pr_3()
-                                    .pb_1()
-                                    .gap_3()
-                                    .child(self.render_games(has_games, cx))
+                                    .child(self.render_games(games_done, cx))
+                                    .child(divider())
                                     .child(self.render_look(look, cx))
-                                    .child(self.render_play(play, cx))
-                                    .child(self.render_tips(cx)),
+                                    .child(divider())
+                                    .child(self.render_play(play, cx)),
                             ),
                         ),
                     ),
             )
             .child(
-                h_flex().justify_end().child(
-                    Button::new("hub-close")
-                        .debug_selector(|| "hub-close".into())
-                        .primary()
-                        .label(t("manage.hub.close"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .child(
+                        Button::new("hub-tour")
+                            .debug_selector(|| "hub-tour".into())
+                            .outline()
+                            .small()
+                            .rounded(PILL)
+                            .icon(IconName::Compass)
+                            .label(t("manage.hub.tour"))
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                                irori_ui::tour::start(window, cx);
+                            }),
+                    )
+                    .child(
+                        Button::new("hub-close")
+                            .debug_selector(|| "hub-close".into())
+                            .primary()
+                            .rounded(PILL)
+                            .label(t("manage.hub.close"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
             )
     }
 }
@@ -857,7 +678,7 @@ mod tests {
         assert_eq!(progress(false, &app, HubState::default()), (0, 3));
         assert_eq!(progress(true, &app, HubState::default()), (1, 3));
 
-        app.ui.density = Density::Compact;
+        app.ui.density = irori_core::settings::Density::Compact;
         assert!(look_changed(&app.ui));
         assert_eq!(progress(true, &app, HubState::default()), (2, 3));
 
@@ -872,11 +693,23 @@ mod tests {
         assert!(!look_changed(&app.ui));
         assert!(!play_switched(&app));
         let said = HubState {
+            games: false,
             look: true,
             play: true,
             dismissed: false,
         };
         assert_eq!(progress(false, &app, said), (2, 3));
+        assert_eq!(
+            progress(
+                false,
+                &app,
+                HubState {
+                    games: true,
+                    ..Default::default()
+                }
+            ),
+            (1, 3)
+        );
         let text = serde_json::to_string(&said).unwrap();
         assert_eq!(serde_json::from_str::<HubState>(&text).unwrap(), said);
         assert_eq!(
@@ -914,6 +747,7 @@ mod tests {
             true,
             &app,
             HubState {
+                games: false,
                 look: true,
                 play: true,
                 dismissed: false,

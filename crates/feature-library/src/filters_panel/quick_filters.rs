@@ -1,9 +1,10 @@
-//! Tabs (`Filters` | `Sort & Group`) and quick-filter sections (`Show only`,
-//! `Game mode`, `Controller`, `Release year`) for the library Filters popover.
+//! Tabs (`Filters` | `Sort & Group`), symmetrical top quick filters (`Install
+//! state` in equal thirds + 50/50 `Favorites` / `Works offline`), compact
+//! `Hidden` row, and global popover `Reset` footer.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -12,15 +13,12 @@ use gpui_kit::{
     AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems, transparent_black,
 };
-use irori_core::{ControllerSupport, GameMode, InstallPlatform};
-use irori_services::LibrarySnapshot;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::FilterModel;
 use super::widgets::{
-    FilterSegment, active_accent, collapsible_section_header, filter_card, filter_chip, section,
-    segmented_filter_bar,
+    FilterSegment, active_accent, filter_chip_with_leading, segmented_filter_bar,
 };
 use crate::filter::{Grouping, HiddenMode, InstallFilter, ViewFilter};
 
@@ -33,7 +31,7 @@ pub(super) enum FiltersTab {
 }
 
 /// Editorial underlined tab strip (`Filters` | `Sort & Group`) matching the
-/// Display studio popover's tab language.
+/// View popover's tab language.
 pub(super) fn render_tabs(
     active: FiltersTab,
     active_filters: usize,
@@ -119,386 +117,262 @@ pub(super) fn render_tabs(
         .into_any_element()
 }
 
-/// Collapsible extra boolean filters (`Favourites`, `Works offline`,
-/// `No 3rd-party launcher`, plus `Has updates` and `Hide missing` only when
-/// relevant games exist or the toggle is already active).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn render_more_filters(
+/// Top block: equal-thirds `Install state` rail (`All` · `Installed` · `Not
+/// installed`) paired with full-width 50/50 quick pills (`Favorites`,
+/// `Works offline`, and `Has updates` when updates exist or the toggle is active).
+pub(super) fn render_install_and_quick(
     model: &Entity<FilterModel>,
     f: &ViewFilter,
     has_updates: bool,
-    has_missing: bool,
-    expanded: bool,
-    on_toggle: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
+    let installs = [
+        (
+            InstallFilter::Any,
+            IconName::LayoutGrid,
+            t("library.filters.install.all"),
+        ),
+        (
+            InstallFilter::Installed,
+            IconName::Check,
+            t("library.filters.install.installed"),
+        ),
+        (
+            InstallFilter::NotInstalled,
+            IconName::Download,
+            t("library.filters.install.not_installed"),
+        ),
+    ];
+    let install_model = model.clone();
     let fav_m = model.clone();
-    let upd_m = model.clone();
     let off_m = model.clone();
-    let miss_m = model.clone();
-    let third_m = model.clone();
-
+    let upd_m = model.clone();
     let show_updates = has_updates || f.updates_only;
-    let show_missing = has_missing || f.hide_unavailable;
-    let active_count = usize::from(f.favourites_only)
-        + usize::from(f.updates_only)
-        + usize::from(f.offline_only)
-        + usize::from(f.hide_unavailable)
-        + usize::from(f.hide_third_party);
 
     v_flex()
         .w_full()
         .min_w_0()
+        .py_0p5()
         .gap_2()
-        .child(collapsible_section_header(
-            "filter-section-more",
-            t("library.filters.section.more_filters"),
-            active_count,
-            expanded,
-            on_toggle,
+        .child(segmented_filter_bar(
+            installs
+                .into_iter()
+                .enumerate()
+                .map(|(ix, (v, icon, label))| {
+                    let m = install_model.clone();
+                    FilterSegment::new(
+                        SharedString::from(format!("install-{ix}")),
+                        Some(icon),
+                        label,
+                        f.install == v,
+                        move |_, cx| {
+                            m.update(cx, |m, cx| m.update(move |f| f.install = v, cx));
+                        },
+                    )
+                }),
             cx,
         ))
-        .when(expanded, |el| {
-            el.child(
-                h_flex()
-                    .debug_selector(|| "library-filters-more".into())
-                    .w_full()
-                    .min_w_0()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .child(filter_chip(
-                        "filter-quick-favourites",
-                        Some(IconName::Star),
-                        t("library.filters.favourites"),
-                        f.favourites_only,
+        .child(
+            h_flex()
+                .debug_selector(|| "library-filters-quick".into())
+                .w_full()
+                .min_w_0()
+                .gap_1p5()
+                .child(filter_chip_with_leading(
+                    "filter-quick-favourites",
+                    Some(
+                        Icon::new(IconName::Star)
+                            .xsmall()
+                            .flex_shrink_0()
+                            .into_any_element(),
+                    ),
+                    t("library.filters.favourites"),
+                    f.favourites_only,
+                    true,
+                    move |_, cx| {
+                        fav_m.update(cx, |m, cx| {
+                            m.update(|f| f.favourites_only = !f.favourites_only, cx)
+                        });
+                    },
+                    cx,
+                ))
+                .child(filter_chip_with_leading(
+                    "filter-quick-offline",
+                    Some(
+                        Icon::new(IconName::WifiOff)
+                            .xsmall()
+                            .flex_shrink_0()
+                            .into_any_element(),
+                    ),
+                    t("library.filters.offline"),
+                    f.offline_only,
+                    true,
+                    move |_, cx| {
+                        off_m.update(cx, |m, cx| {
+                            m.update(|f| f.offline_only = !f.offline_only, cx)
+                        });
+                    },
+                    cx,
+                ))
+                .when(show_updates, |row| {
+                    row.child(filter_chip_with_leading(
+                        "filter-quick-updates",
+                        Some(
+                            Icon::new(IconName::CircleArrowDown)
+                                .xsmall()
+                                .flex_shrink_0()
+                                .into_any_element(),
+                        ),
+                        t("library.filters.updates"),
+                        f.updates_only,
+                        true,
                         move |_, cx| {
-                            fav_m.update(cx, |m, cx| {
-                                m.update(|f| f.favourites_only = !f.favourites_only, cx)
+                            upd_m.update(cx, |m, cx| {
+                                m.update(|f| f.updates_only = !f.updates_only, cx)
                             });
                         },
                         cx,
                     ))
-                    .when(show_updates, |row| {
-                        row.child(filter_chip(
-                            "filter-quick-updates",
-                            Some(IconName::CircleArrowDown),
-                            t("library.filters.updates"),
-                            f.updates_only,
-                            move |_, cx| {
-                                upd_m.update(cx, |m, cx| {
-                                    m.update(|f| f.updates_only = !f.updates_only, cx)
-                                });
-                            },
-                            cx,
-                        ))
-                    })
-                    .child(filter_chip(
-                        "filter-quick-offline",
-                        Some(IconName::WifiOff),
-                        t("library.filters.offline"),
-                        f.offline_only,
-                        move |_, cx| {
-                            off_m.update(cx, |m, cx| {
-                                m.update(|f| f.offline_only = !f.offline_only, cx)
-                            });
-                        },
-                        cx,
-                    ))
-                    .when(show_missing, |row| {
-                        row.child(filter_chip(
-                            "filter-quick-hide-missing",
-                            Some(IconName::TriangleAlert),
-                            t("library.filters.hide_missing"),
-                            f.hide_unavailable,
-                            move |_, cx| {
-                                miss_m.update(cx, |m, cx| {
-                                    m.update(|f| f.hide_unavailable = !f.hide_unavailable, cx)
-                                });
-                            },
-                            cx,
-                        ))
-                    })
-                    .child(filter_chip(
-                        "filter-quick-hide-third-party",
-                        Some(IconName::Layers),
-                        t("library.filters.hide_third_party"),
-                        f.hide_third_party,
-                        move |_, cx| {
-                            third_m.update(cx, |m, cx| {
-                                m.update(|f| f.hide_third_party = !f.hide_third_party, cx)
-                            });
-                        },
-                        cx,
-                    )),
-            )
-        })
+                }),
+        )
         .into_any_element()
 }
 
-/// Whether the library has any game carrying controller support metadata.
-pub(super) fn library_has_controller_data(library: &LibrarySnapshot) -> bool {
-    library
-        .games
-        .iter()
-        .any(|g| library.controller_support(g).is_some())
-}
-
-/// Distinct game modes present in the library, in canonical order.
-pub(super) fn library_present_modes(library: &LibrarySnapshot) -> Vec<GameMode> {
-    const ORDER: [GameMode; 5] = [
-        GameMode::Single,
-        GameMode::Coop,
-        GameMode::Local,
-        GameMode::Online,
-        GameMode::Mmo,
+/// Compact 1-row hidden games control: `Hidden` on the left, equal-thirds
+/// `Hide | Show | Only` pill rail + height-matched circular PIN button on the right.
+pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &App) -> AnyElement {
+    use irori_ui::hidden_lock;
+    let locked = hidden_lock::locked(cx);
+    let pin_set = hidden_lock::pin_set(cx);
+    let shown = if locked { HiddenMode::Hide } else { f.hidden };
+    let hidden = [
+        (HiddenMode::Hide, t("library.filters.hidden.hide")),
+        (HiddenMode::Show, t("library.filters.hidden.show")),
+        (HiddenMode::Only, t("library.filters.hidden.only_short")),
     ];
-    ORDER
-        .into_iter()
-        .filter(|mode| {
-            library
-                .games
-                .iter()
-                .any(|g| library.game_modes(g).contains(mode))
-        })
-        .collect()
-}
-
-/// Collapsible controller support filter (`Any` | `Partial+` | `Full`).
-pub(super) fn render_controller(
-    model: &Entity<FilterModel>,
-    f: &ViewFilter,
-    has_data: bool,
-    expanded: bool,
-    on_toggle: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> Option<AnyElement> {
-    if !has_data && f.controller.is_none() {
-        return None;
-    }
-    let active_count = usize::from(f.controller.is_some());
-    let options: [(Option<ControllerSupport>, &'static str, SharedString); 3] = [
-        (None, "filter-ctrl-any", t("library.filters.platform.any")),
-        (
-            Some(ControllerSupport::Partial),
-            "filter-ctrl-partial",
-            t("library.controller.any"),
-        ),
-        (
-            Some(ControllerSupport::Full),
-            "filter-ctrl-full",
-            t("library.controller.full"),
-        ),
-    ];
+    let theme = cx.theme();
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+    let hairline = irori_ui::surface::hairline_color(cx);
+    let idle_bg = theme.secondary.opacity(0.45);
+    let hover_bg = irori_ui::surface::hover_wash(cx);
     let model = model.clone();
-    Some(
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .child(collapsible_section_header(
-                "filter-section-controller",
-                t("library.filters.section.controller"),
-                active_count,
-                expanded,
-                on_toggle,
-                cx,
-            ))
-            .when(expanded, |el| {
-                el.child(segmented_filter_bar(
-                    options.into_iter().map(|(val, id, label)| {
-                        let m = model.clone();
-                        FilterSegment::new(id, None, label, f.controller == val, move |_, cx| {
-                            m.update(cx, |m, cx| m.update(move |f| f.controller = val, cx));
-                        })
-                    }),
-                    cx,
-                ))
-            })
-            .into_any_element(),
-    )
-}
 
-/// Collapsible game-mode multi-select filter (`Single`, `Co-op`, `Local`, `Online`, `MMO`).
-pub(super) fn render_game_modes(
-    model: &Entity<FilterModel>,
-    f: &ViewFilter,
-    present: &[GameMode],
-    expanded: bool,
-    on_toggle: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> Option<AnyElement> {
-    let mut modes: Vec<GameMode> = present.to_vec();
-    for picked in &f.modes {
-        if !modes.contains(picked) {
-            modes.push(*picked);
-        }
-    }
-    if modes.is_empty() {
-        return None;
-    }
-    let active_count = f.modes.len();
-    let model = model.clone();
-    Some(
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .child(collapsible_section_header(
-                "filter-section-modes",
-                t("library.filters.section.game_mode"),
-                active_count,
-                expanded,
-                on_toggle,
-                cx,
-            ))
-            .when(expanded, |el| {
-                el.child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                    modes.into_iter().map(|mode| {
-                        let m = model.clone();
-                        filter_chip(
-                            SharedString::from(format!("filter-mode-{mode:?}")),
-                            Some(IconName::Gamepad2),
-                            irori_ui::game_mode::label(mode),
-                            f.modes.contains(&mode),
-                            move |_, cx| {
-                                m.update(cx, |m, cx| {
-                                    m.update(
-                                        move |f| {
-                                            if !f.modes.remove(&mode) {
-                                                f.modes.insert(mode);
-                                            }
-                                        },
-                                        cx,
-                                    )
-                                });
+    type CircleClick = Box<dyn Fn(&mut gpui_kit::Window, &mut App)>;
+    let circle_action =
+        |id: &'static str, icon: IconName, tip: SharedString, on_click: CircleClick| {
+            h_flex()
+                .id(id)
+                .debug_selector(move || id.into())
+                .keyboard_focusable(cx)
+                .flex_shrink_0()
+                .size(rems(1.9))
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(idle_bg)
+                .border_1()
+                .border_color(hairline)
+                .text_color(muted)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg).text_color(fg))
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .child(Icon::new(icon).xsmall())
+                .on_click(move |_, window, cx| on_click(window, cx))
+        };
+
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .py_0p5()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .flex_shrink_0()
+                .text_xs()
+                .font_semibold()
+                .text_color(muted)
+                .child(Icon::new(IconName::EyeOff).xsmall())
+                .child(t("library.filters.hidden.short")),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .flex_shrink_0()
+                .child(div().w(rems(12.25)).child(segmented_filter_bar(
+                    hidden.into_iter().enumerate().map(|(ix, (v, label))| {
+                        let model = model.clone();
+                        FilterSegment::new(
+                            SharedString::from(format!("hidden-{ix}")),
+                            (locked && v != HiddenMode::Hide).then_some(IconName::Lock),
+                            label,
+                            shown == v,
+                            move |window, cx| {
+                                crate::apply_hidden_mode(model.clone(), v, window, cx)
                             },
-                            cx,
                         )
                     }),
-                ))
-            })
-            .into_any_element(),
-    )
+                    cx,
+                )))
+                .when(pin_set && !locked, |row| {
+                    row.child(circle_action(
+                        "hidden-lock",
+                        IconName::Lock,
+                        t("library.filters.hidden.lock"),
+                        Box::new(|_, cx| hidden_lock::lock(cx)),
+                    ))
+                })
+                .when(!locked, |row| {
+                    row.child(circle_action(
+                        "hidden-pin",
+                        IconName::KeyRound,
+                        if pin_set {
+                            t("library.filters.hidden.change_pin")
+                        } else {
+                            t("library.filters.hidden.set_pin")
+                        },
+                        Box::new(hidden_lock::open_pin_dialog),
+                    ))
+                }),
+        )
+        .into_any_element()
 }
 
-/// Collapsible release-year multi-select filter populated from the actual
-/// release years present in the library (newest first).
-pub(super) fn render_release_years(
-    model: &Entity<FilterModel>,
-    f: &ViewFilter,
-    present: &[i32],
-    expanded: bool,
-    on_toggle: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> Option<AnyElement> {
-    let mut years: Vec<i32> = present.to_vec();
-    for &picked in &f.release_years {
-        if !years.contains(&picked) {
-            years.push(picked);
-        }
-    }
-    if years.is_empty() {
-        return None;
-    }
-    irori_core::util::sort_by(&mut years, |a, b| b.cmp(a));
-    let active_count = f.release_years.len();
-    let model = model.clone();
-    Some(
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .child(collapsible_section_header(
-                "filter-section-release-years",
-                t("library.filters.section.release_year"),
-                active_count,
-                expanded,
-                on_toggle,
-                cx,
-            ))
-            .when(expanded, |el| {
-                el.child(
-                    v_flex().w_full().min_w_0().max_h(rems(8.5)).child(
-                        v_flex().flex_1().overflow_hidden().child(
-                            div().flex_1().overflow_hidden().child(
-                                v_flex()
-                                    .id("filter-release-years-scroll")
-                                    .size_full()
-                                    .overflow_y_scrollbar()
-                                    .pr_2()
-                                    .child(
-                                        h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                                            years.into_iter().map(|year| {
-                                                let m = model.clone();
-                                                let selected = f.release_years.contains(&year);
-                                                filter_chip(
-                                                    SharedString::from(format!(
-                                                        "release-year-{year}"
-                                                    )),
-                                                    None,
-                                                    year.to_string(),
-                                                    selected,
-                                                    move |_, cx| {
-                                                        m.update(cx, |m, cx| {
-                                                            m.update(
-                                                                move |f| {
-                                                                    if !f
-                                                                        .release_years
-                                                                        .remove(&year)
-                                                                    {
-                                                                        f.release_years
-                                                                            .insert(year);
-                                                                    }
-                                                                },
-                                                                cx,
-                                                            )
-                                                        });
-                                                    },
-                                                    cx,
-                                                )
-                                            }),
-                                        ),
-                                    ),
-                            ),
-                        ),
-                    ),
-                )
-            })
-            .into_any_element(),
-    )
-}
-
-/// Contextual footer bar for the Filters popover: shows active filter count
-/// and resets filters on `Filters`, or shows current Sort/Group summary and
-/// resets sorting/grouping on `Sort & Group`.
+/// Unified global footer bar for the Filters & Sort popover: summarizes both
+/// active filters and custom sorting/grouping, and resets everything in one click.
 pub(super) fn render_footer(
-    active_tab: FiltersTab,
     f: &ViewFilter,
     model: &Entity<FilterModel>,
+    on_reset: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let active_count = f.active_count();
-    let (status_text, btn_id, btn_tooltip, disabled, is_organize) = match active_tab {
-        FiltersTab::Filters => {
-            let status = match active_count {
-                0 => t("library.filters.active_none"),
-                1 => t("library.filters.active_one"),
-                n => t_args("library.filters.active_other", &[("count", &n.to_string())]),
-            };
-            (
-                status,
-                "filter-reset",
-                t("library.filters.reset"),
-                active_count == 0,
-                false,
-            )
+    let custom_organize = f.has_custom_organize();
+    let disabled = active_count == 0 && !custom_organize;
+
+    let status_text: SharedString = if disabled {
+        t("library.filters.active_none")
+    } else {
+        let mut parts: Vec<String> = Vec::new();
+        if active_count > 0 {
+            parts.push(match active_count {
+                1 => t("library.filters.active_one").to_string(),
+                n => {
+                    t_args("library.filters.active_other", &[("count", &n.to_string())]).to_string()
+                }
+            });
         }
-        FiltersTab::Organize => {
+        if custom_organize {
             let order = crate::i18n::sort_summary_label(f.sort, f.score_provider);
-            let mut parts = vec![
+            parts.push(
                 t_args("library.toolbar.filters_sort_summary", &[("order", &order)]).to_string(),
-            ];
+            );
             if f.group != Grouping::None {
                 parts.push(
                     t_args(
@@ -508,15 +382,10 @@ pub(super) fn render_footer(
                     .to_string(),
                 );
             }
-            (
-                SharedString::from(parts.join(" · ")),
-                "filter-reset-organize",
-                t("library.sort.reset"),
-                !f.has_custom_organize(),
-                true,
-            )
         }
+        SharedString::from(parts.join(" · "))
     };
+
     let model = model.clone();
     h_flex()
         .items_center()
@@ -535,181 +404,27 @@ pub(super) fn render_footer(
                 .child(status_text),
         )
         .child(
-            Button::new(btn_id)
-                .debug_selector(move || btn_id.into())
+            Button::new("filter-reset")
+                .debug_selector(|| "filter-reset".into())
                 .small()
-                .ghost()
+                .outline()
                 .rounded_full()
                 .icon(IconName::RotateCcw)
                 .label(t("library.filters.reset_short"))
-                .tooltip(btn_tooltip)
+                .tooltip(t("library.filters.reset_all"))
                 .disabled(disabled)
                 .on_click(move |_, _, cx| {
                     model.update(cx, |m, cx| {
-                        if is_organize {
-                            m.update(ViewFilter::reset_organize, cx);
-                        } else {
-                            m.update(ViewFilter::reset_filters, cx);
-                        }
+                        m.update(
+                            |f| {
+                                f.reset_filters();
+                                f.reset_organize();
+                            },
+                            cx,
+                        );
                     });
+                    on_reset(cx);
                 }),
         )
         .into_any_element()
-}
-
-/// Tonal card grouping `Install state` and `Platform` filters.
-pub(super) fn render_install_and_platform(
-    model: &Entity<FilterModel>,
-    f: &ViewFilter,
-    has_browser: bool,
-    cx: &App,
-) -> AnyElement {
-    let mut platforms: Vec<(Option<InstallPlatform>, SharedString)> = vec![
-        (None, t("library.filters.platform.any")),
-        (
-            Some(InstallPlatform::Windows),
-            InstallPlatform::Windows.label().into(),
-        ),
-        (
-            Some(InstallPlatform::Linux),
-            InstallPlatform::Linux.label().into(),
-        ),
-        (
-            Some(InstallPlatform::Mac),
-            InstallPlatform::Mac.label().into(),
-        ),
-    ];
-    if has_browser || f.platform == Some(InstallPlatform::Browser) {
-        platforms.push((
-            Some(InstallPlatform::Browser),
-            t("library.platform.browser"),
-        ));
-    }
-    let installs = [
-        (InstallFilter::Any, t("library.filters.install.all")),
-        (
-            InstallFilter::Installed,
-            t("library.filters.install.installed"),
-        ),
-        (
-            InstallFilter::NotInstalled,
-            t("library.filters.install.not_installed"),
-        ),
-    ];
-    let install_model = model.clone();
-    let platform_model = model.clone();
-    filter_card(
-        [
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_1p5()
-                .child(section(t("library.filters.section.install"), cx))
-                .child(segmented_filter_bar(
-                    installs.into_iter().enumerate().map(|(ix, (v, label))| {
-                        let m = install_model.clone();
-                        FilterSegment::new(
-                            SharedString::from(format!("install-{ix}")),
-                            None,
-                            label,
-                            f.install == v,
-                            move |_, cx| {
-                                m.update(cx, |m, cx| m.update(move |f| f.install = v, cx));
-                            },
-                        )
-                    }),
-                    cx,
-                ))
-                .into_any_element(),
-            v_flex()
-                .w_full()
-                .min_w_0()
-                .gap_1p5()
-                .child(section(t("library.filters.section.platform"), cx))
-                .child(h_flex().w_full().min_w_0().flex_wrap().gap_1p5().children(
-                    platforms.into_iter().enumerate().map(|(ix, (p, label))| {
-                        let m = platform_model.clone();
-                        filter_chip(
-                            SharedString::from(format!("platform-{ix}")),
-                            None,
-                            label,
-                            f.platform == p,
-                            move |_, cx| {
-                                m.update(cx, |m, cx| m.update(move |f| f.platform = p, cx));
-                            },
-                            cx,
-                        )
-                    }),
-                ))
-                .into_any_element(),
-        ],
-        cx,
-    )
-}
-
-/// Hide / show / only hidden games, behind the PIN when one is set, and
-/// the PIN itself: set it, lock again, or change it.
-pub(super) fn render_hidden(model: &Entity<FilterModel>, f: &ViewFilter, cx: &App) -> AnyElement {
-    use irori_ui::hidden_lock;
-    let locked = hidden_lock::locked(cx);
-    let pin_set = hidden_lock::pin_set(cx);
-    let shown = if locked { HiddenMode::Hide } else { f.hidden };
-    let hidden = [
-        (HiddenMode::Hide, t("library.filters.hidden.hide")),
-        (HiddenMode::Show, t("library.filters.hidden.show")),
-        (HiddenMode::Only, t("library.filters.hidden.only")),
-    ];
-    let model = model.clone();
-    filter_card(
-        [
-            h_flex()
-                .gap_2()
-                .justify_between()
-                .child(section(t("library.filters.section.hidden"), cx))
-                .child(
-                    h_flex()
-                        .gap_1()
-                        .when(pin_set && !locked, |row| {
-                            row.child(
-                                Button::new("hidden-lock")
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(IconName::Lock)
-                                    .label(t("library.filters.hidden.lock"))
-                                    .on_click(|_, _, cx| hidden_lock::lock(cx)),
-                            )
-                        })
-                        .when(!locked, |row| {
-                            row.child(
-                                Button::new("hidden-pin")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(if pin_set {
-                                        t("library.filters.hidden.change_pin")
-                                    } else {
-                                        t("library.filters.hidden.set_pin")
-                                    })
-                                    .on_click(|_, window, cx| {
-                                        hidden_lock::open_pin_dialog(window, cx)
-                                    }),
-                            )
-                        }),
-                )
-                .into_any_element(),
-            segmented_filter_bar(
-                hidden.into_iter().enumerate().map(|(ix, (v, label))| {
-                    let model = model.clone();
-                    FilterSegment::new(
-                        SharedString::from(format!("hidden-{ix}")),
-                        (locked && v != HiddenMode::Hide).then_some(IconName::Lock),
-                        label,
-                        shown == v,
-                        move |window, cx| crate::apply_hidden_mode(model.clone(), v, window, cx),
-                    )
-                }),
-                cx,
-            ),
-        ],
-        cx,
-    )
 }

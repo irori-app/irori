@@ -251,6 +251,27 @@ pub(crate) fn render_featured_card(
 fn cover_overlay_button(state: GroupState<'_>) -> AnyElement {
     let entry = state.active_entry;
     let btn_id = ElementId::Name(format!("poster-act-{}", entry.id).into());
+    if entry.soon {
+        let url = entry
+            .repo_url()
+            .or_else(|| entry.about.as_ref().and_then(|a| a.url.clone()));
+        return Button::new(btn_id)
+            .outline()
+            .w_full()
+            .px_4()
+            .rounded_full()
+            .shadow_md()
+            .icon(IconName::ExternalLink)
+            .label(t("manage.recomps.action.repository"))
+            .disabled(url.is_none())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                if let Some(u) = url.as_deref().and_then(irori_ui::web_url) {
+                    cx.open_url(&u);
+                }
+            })
+            .into_any_element();
+    }
     match state.status {
         CardStatus::Installed => {
             let gid = GameId::new(Runner::Recomp, entry.id.clone());
@@ -315,20 +336,20 @@ pub(crate) fn render_poster_card(
 ) -> AnyElement {
     let entry = &group.primary;
     let state = snap.resolve_group(group);
-    let (bg, fg, muted, muted_bg, border, primary, success, warning, radius_lg) = {
+    let (bg, fg, muted, muted_bg, primary, success, warning, radius_lg) = {
         let theme = cx.theme();
         (
             theme.background,
             theme.foreground,
             theme.muted_foreground,
             theme.muted,
-            theme.border,
             theme.primary,
             theme.success,
             theme.warning,
             theme.radius_lg,
         )
     };
+    let border = irori_ui::surface::hairline_color(cx);
     let scrim = bg.opacity(0.82);
     let top_scrim = linear_gradient(
         180.,
@@ -359,7 +380,9 @@ pub(crate) fn render_poster_card(
     let menu_pending = state.pending_setup;
     let card_selector = format!("recomp-card-{}", entry.id);
 
-    let meta_left = if pending_setup {
+    let meta_left = if entry.soon {
+        meta_dot_label(warning, warning, t("manage.recomps.badge.coming_soon"))
+    } else if pending_setup {
         meta_dot_label(warning, warning, t("manage.recomps.badge.setup_needed"))
     } else if let Some((native, label)) = runtime {
         meta_dot_label(if native { success } else { warning }, muted, label)
@@ -433,18 +456,34 @@ pub(crate) fn render_poster_card(
                         .right_2()
                         .items_center()
                         .gap_1()
-                        .when(state.status == CardStatus::Installed, |row| {
-                            let badge_icon = if pending_setup {
-                                Icon::new(IconName::TriangleAlert)
-                                    .xsmall()
+                        .when(entry.soon, |row| {
+                            row.child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(scrim)
+                                    .text_xs()
+                                    .font_semibold()
                                     .text_color(warning)
-                            } else {
-                                Icon::new(IconName::Check).xsmall().text_color(success)
-                            };
-                            row.child(div().p_1().rounded_full().bg(scrim).child(badge_icon))
+                                    .child(t("manage.recomps.badge.coming_soon")),
+                            )
                         })
                         .when(
-                            state.status == CardStatus::Available && state.rom_ready,
+                            !entry.soon && state.status == CardStatus::Installed,
+                            |row| {
+                                let badge_icon = if pending_setup {
+                                    Icon::new(IconName::TriangleAlert)
+                                        .xsmall()
+                                        .text_color(warning)
+                                } else {
+                                    Icon::new(IconName::Check).xsmall().text_color(success)
+                                };
+                                row.child(div().p_1().rounded_full().bg(scrim).child(badge_icon))
+                            },
+                        )
+                        .when(
+                            !entry.soon && state.status == CardStatus::Available && state.rom_ready,
                             |row| {
                                 row.child(
                                     div()

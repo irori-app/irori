@@ -327,6 +327,9 @@ pub(crate) fn status_indicator(
         let theme = cx.theme();
         (theme.muted_foreground, theme.success, theme.warning)
     };
+    if entry.soon {
+        return tinted_tag(warning, t("manage.recomps.badge.coming_soon")).into_any_element();
+    }
     if state.status == CardStatus::Installed && state.pending_setup {
         return tinted_tag(warning, t("manage.recomps.badge.setup_needed")).into_any_element();
     }
@@ -350,6 +353,24 @@ pub(crate) fn action_button(
 ) -> AnyElement {
     let entry = state.active_entry;
     let btn_id = ElementId::Name(format!("{id_prefix}-act-{}", entry.id).into());
+    if entry.soon {
+        let url = entry
+            .repo_url()
+            .or_else(|| entry.about.as_ref().and_then(|a| a.url.clone()));
+        return Button::new(btn_id)
+            .outline()
+            .small()
+            .icon(IconName::ExternalLink)
+            .label(t("manage.recomps.action.repository"))
+            .disabled(url.is_none())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                if let Some(u) = url.as_deref().and_then(irori_ui::web_url) {
+                    cx.open_url(&u);
+                }
+            })
+            .into_any_element();
+    }
     match state.status {
         CardStatus::Installed => {
             let gid = GameId::new(Runner::Recomp, entry.id.clone());

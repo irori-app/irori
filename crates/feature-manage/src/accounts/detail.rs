@@ -157,166 +157,131 @@ impl AccountsView {
             .then(|| Self::turn_off_button(runner))
             .flatten();
 
-        // KPI mini-strip inside the hero banner for connected stores.
-        let kpi_strip = is_connected.then(|| {
-            let accounts_count = card_data.accounts.iter().filter(|a| a.signed_in).count();
-            h_flex()
-                .flex_wrap()
-                .gap_3()
-                .pt_3()
-                .mt_1()
-                .border_t_1()
-                .border_color(hairline)
-                .child(kpi_pill(
-                    t("manage.accounts.kpi.games"),
-                    card_data.games.to_string(),
-                    cx,
-                ))
-                .when(!runner.is_read_only(), |row| {
-                    row.child(kpi_pill(
-                        t("manage.accounts.kpi.installed"),
-                        card_data.installed.to_string(),
-                        cx,
-                    ))
-                })
-                .when(accounts_count > 0, |row| {
-                    row.child(kpi_pill(
-                        t("manage.accounts.kpi.accounts"),
-                        accounts_count.to_string(),
-                        cx,
-                    ))
-                })
+        let add_account_header = (!card_data.disabled
+            && card_data.can_add
+            && card_data.accounts.iter().any(|a| a.signed_in))
+        .then(|| {
+            Button::new("add-account")
+                .debug_selector(|| "add-account".into())
+                .small()
+                .primary()
+                .rounded(PILL)
+                .icon(IconName::Plus)
+                .label(t("manage.accounts.add_account"))
+                .disabled(!self.online)
+                .on_click(move |_, window, cx| open_account_login_dialog(runner, None, window, cx))
         });
 
-        let hero = div()
+        let caps = store_capability_tags(runner);
+        let caps_row = (!caps.is_empty()).then(|| {
+            h_flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1p5()
+                .children(caps.into_iter().map(|cap| {
+                    div()
+                        .px_2p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(theme.secondary)
+                        .border_1()
+                        .border_color(hairline)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(cap)
+                }))
+        });
+
+        let hero = v_flex()
             .id(ElementId::Name(
                 format!("store-detail-hero-{}", runner.id()).into(),
             ))
             .debug_selector(move || format!("store-detail-{}", runner.id()))
-            .relative()
-            .overflow_hidden()
             .w_full()
-            .rounded(rems(1.0))
-            .border_1()
-            .border_color(if is_connected {
-                accent.opacity(0.28)
-            } else {
-                hairline
-            })
-            .bg(theme.group_box)
-            .shadow(irori_ui::surface::elevation_shadow(cx))
-            .p_5()
-            // Subtle top brand wash accent bar
+            .gap_2p5()
+            .pb_1()
             .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(rems(0.2))
-                    .bg(if is_connected {
-                        accent.opacity(0.55)
-                    } else {
-                        hairline
-                    }),
-            )
-            // Oversized low-opacity watermark SVG on the right
-            .child(
-                div()
-                    .absolute()
-                    .right(rems(-1.2))
-                    .top(rems(-1.5))
-                    .text_color(accent.opacity(0.055))
-                    .child(store_icon(runner).size(rems(9.5))),
-            )
-            .child(
-                v_flex()
-                    .relative()
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
                     .gap_3()
                     .child(
                         h_flex()
-                            .w_full()
-                            .flex_wrap()
+                            .flex_1()
+                            .min_w(rems(14.))
                             .items_center()
-                            .justify_between()
-                            .gap_4()
+                            .gap_3()
                             .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w(rems(16.))
+                                div()
+                                    .w_10()
+                                    .h_10()
+                                    .rounded(theme.radius_lg)
+                                    .bg(if is_connected {
+                                        accent.opacity(0.16)
+                                    } else {
+                                        theme.secondary
+                                    })
+                                    .border_1()
+                                    .border_color(if is_connected {
+                                        accent.opacity(0.32)
+                                    } else {
+                                        hairline
+                                    })
+                                    .flex()
                                     .items_center()
-                                    .gap_3p5()
-                                    .child(
-                                        div()
-                                            .w(rems(3.5))
-                                            .h(rems(3.5))
-                                            .rounded(rems(0.85))
-                                            .bg(if is_connected {
-                                                accent.opacity(0.14)
-                                            } else {
-                                                theme.background
-                                            })
-                                            .border_1()
-                                            .border_color(if is_connected {
-                                                accent.opacity(0.32)
-                                            } else {
-                                                hairline
-                                            })
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .flex_shrink_0()
-                                            .child(store_icon(runner).size(rems(1.75)).text_color(
-                                                if is_connected {
-                                                    theme.foreground
-                                                } else {
-                                                    muted
-                                                },
-                                            )),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_1()
-                                            .child(
-                                                h_flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .text_xl()
-                                                            .font_bold()
-                                                            .truncate()
-                                                            .child(runner.store_name()),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .when(steam_connected, |d| {
-                                                                d.debug_selector(|| {
-                                                                    "store-connected-steam".into()
-                                                                })
-                                                            })
-                                                            .child(state_pill),
-                                                    ),
-                                            )
-                                            .child(div().text_sm().text_color(muted).child(blurb)),
-                                    ),
+                                    .justify_center()
+                                    .flex_shrink_0()
+                                    .child(store_icon(runner).size(rems(1.35)).text_color(
+                                        if is_connected {
+                                            theme.foreground
+                                        } else {
+                                            muted
+                                        },
+                                    )),
                             )
                             .child(
                                 h_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .flex_wrap()
                                     .items_center()
                                     .gap_2()
-                                    .flex_shrink_0()
-                                    .children(open_store)
-                                    .child(primary_cta)
-                                    .children(turn_off),
+                                    .child(
+                                        div()
+                                            .text_xl()
+                                            .font_bold()
+                                            .truncate()
+                                            .child(runner.store_name()),
+                                    )
+                                    .child(
+                                        div()
+                                            .when(steam_connected, |d| {
+                                                d.debug_selector(|| "store-connected-steam".into())
+                                            })
+                                            .child(state_pill),
+                                    )
+                                    .child(info_tip(
+                                        format!("store-blurb-{}", runner.id()),
+                                        blurb,
+                                        cx,
+                                    )),
                             ),
                     )
-                    .children(kpi_strip),
-            );
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .flex_shrink_0()
+                            .children(open_store)
+                            .children(add_account_header)
+                            .child(primary_cta)
+                            .children(turn_off),
+                    ),
+            )
+            .children(caps_row);
 
         let psn_notice = (runner == Runner::Psn).then(|| {
             Alert::info("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))
@@ -360,26 +325,19 @@ impl AccountsView {
                 .into_any_element();
         }
 
-        // Non-Steam stores: paired Accounts card + Install folder card, plus
-        // any store-specific settings/tools cards below.
+        // Non-Steam stores: flat vertically stacked sections matching Less is More
+        // (Accounts -> store-specific Integration & Tools -> Installation).
         let accounts_card = self.render_accounts_panel(card_data, &app, cx);
-        let folder_card = self.render_install_folder_card(runner, &app, cx);
         let store_extras = self.render_store_extras(runner, &app, cx);
+        let folder_card = self.render_install_folder_card(runner, &app, cx);
 
         v_flex()
             .w_full()
-            .gap_4()
+            .gap_5()
             .child(hero)
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_4()
-                    .child(div().flex_1().min_w(rems(20.)).child(accounts_card))
-                    .child(div().flex_1().min_w(rems(17.)).child(folder_card)),
-            )
+            .child(accounts_card)
             .children(store_extras)
+            .child(folder_card)
             .into_any_element()
     }
 
@@ -390,9 +348,17 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let runner = card_data.runner;
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let warning = theme.warning;
+        let (muted, warning, radius, radius_lg, bg, secondary) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.warning,
+                theme.radius,
+                theme.radius_lg,
+                theme.background,
+                theme.secondary,
+            )
+        };
         let several = card_data.accounts.len() > 1;
         let explicit_default = app
             .store_default_accounts
@@ -433,20 +399,26 @@ impl AccountsView {
             .sum();
 
         let body: AnyElement = if !card_data.accounts.is_empty() {
-            v_flex()
-                .gap_2()
-                .children(card_data.accounts.iter().map(|account| {
-                    let is_default = effective_default == Some(account.account_id.as_str());
-                    self.render_account(runner, account, several, is_default, None, cx)
-                }))
-                .children(multi_summary)
-                .into_any_element()
+            let mut list = v_flex();
+            for (idx, account) in card_data.accounts.iter().enumerate() {
+                if idx > 0 {
+                    list = list.child(irori_ui::surface::hairline(cx));
+                }
+                let is_default = effective_default == Some(account.account_id.as_str());
+                list =
+                    list.child(self.render_account(runner, account, several, is_default, None, cx));
+            }
+            list.when_some(multi_summary, |col, summary| {
+                col.child(irori_ui::surface::hairline(cx))
+                    .child(div().px_3p5().py_2().child(summary))
+            })
+            .into_any_element()
         } else if let Some(reason) = &card_data.expired {
             v_flex()
                 .gap_1p5()
                 .p_3()
-                .rounded(theme.radius)
-                .bg(theme.background)
+                .rounded(radius)
+                .bg(bg)
                 .border_1()
                 .border_color(warning)
                 .child(
@@ -484,8 +456,8 @@ impl AccountsView {
                 .gap_3()
                 .px_3()
                 .py_2p5()
-                .rounded(theme.radius)
-                .bg(theme.background)
+                .rounded(radius)
+                .bg(bg)
                 .border_1()
                 .border_color(irori_ui::surface::hairline_color(cx))
                 .child(
@@ -533,8 +505,8 @@ impl AccountsView {
                 .gap_3()
                 .px_3()
                 .py_3()
-                .rounded(theme.radius)
-                .bg(theme.background)
+                .rounded(radius)
+                .bg(bg)
                 .border_1()
                 .border_color(irori_ui::surface::hairline_color(cx))
                 .child(
@@ -549,52 +521,36 @@ impl AccountsView {
                 .into_any_element()
         };
 
-        let add_account_btn = (card_data.can_add && card_data.accounts.iter().any(|a| a.signed_in))
-            .then(|| {
-                Button::new("add-account")
-                    .debug_selector(|| "add-account".into())
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .icon(IconName::Plus)
-                    .label(t("manage.accounts.add_account"))
-                    .disabled(!self.online)
-                    .on_click(move |_, window, cx| {
-                        open_account_login_dialog(runner, None, window, cx)
-                    })
-            });
-
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
-        let mut panel = card(cx)
-            .p_4()
-            .gap_3()
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.accounts.section.accounts")),
-                    )
-                    .children(add_account_btn),
-            )
+        let mut container = v_flex()
+            .w_full()
+            .overflow_hidden()
+            .rounded(radius_lg)
+            .border_1()
+            .border_color(irori_ui::surface::hairline_color(cx))
+            .bg(secondary)
             .child(body);
 
         #[cfg(target_os = "linux")]
         if runner == Runner::Xbox {
             if let Some(live_row) = self.render_xbox_live_row(cx) {
-                panel = panel.child(live_row);
+                container = container
+                    .child(irori_ui::surface::hairline(cx))
+                    .child(div().p_3().child(live_row));
             }
             if classify_card(card_data) == AccountSection::Connected {
-                panel = panel.child(self.render_xbox_market_row(cx));
+                container = container
+                    .child(irori_ui::surface::hairline(cx))
+                    .child(div().p_3().child(self.render_xbox_market_row(cx)));
             }
         }
 
-        panel.into_any_element()
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(section_heading(t("manage.accounts.section.accounts"), cx))
+            .child(container)
+            .into_any_element()
     }
 
     fn render_install_folder_card(
@@ -618,40 +574,54 @@ impl AccountsView {
         };
 
         let folder_for_open = folder.clone();
-        card(cx)
+        v_flex()
             .id(ElementId::Name(
                 format!("store-install-folder-{}", runner.id()).into(),
             ))
             .debug_selector(move || format!("store-install-folder-{}", runner.id()))
-            .p_4()
-            .gap_3()
+            .w_full()
+            .gap_2()
+            .child(section_heading(
+                t("manage.accounts.folder.install_title"),
+                cx,
+            ))
             .child(
                 h_flex()
+                    .w_full()
                     .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap_2()
+                    .gap_3()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(theme.radius_lg)
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .bg(theme.secondary)
                     .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.accounts.folder.install_title")),
+                        v_flex()
+                            .flex_1()
+                            .min_w(rems(12.))
+                            .gap_0p5()
+                            .child(div().text_sm().font_medium().truncate().child(display_path))
+                            .child(div().text_xs().text_color(muted).child(subtitle)),
                     )
                     .child(
                         h_flex()
                             .flex_wrap()
                             .items_center()
                             .gap_1p5()
+                            .flex_shrink_0()
                             .child(
                                 Button::new(ElementId::Name(
                                     format!("folder-open-{}", runner.id()).into(),
                                 ))
                                 .small()
-                                .outline()
+                                .ghost()
                                 .rounded(PILL)
                                 .icon(IconName::FolderOpen)
-                                .label(t("manage.accounts.folder.open"))
+                                .tooltip(t("manage.accounts.folder.open"))
+                                .accessibility_label(t("manage.accounts.folder.open"))
                                 .on_click(move |_, _, cx| cx.reveal_path(&folder_for_open)),
                             )
                             .child(
@@ -686,31 +656,6 @@ impl AccountsView {
                             }),
                     ),
             )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2p5()
-                    .px_3()
-                    .py_2p5()
-                    .rounded(theme.radius)
-                    .bg(theme.background)
-                    .border_1()
-                    .border_color(irori_ui::surface::hairline_color(cx))
-                    .child(
-                        Icon::new(IconName::FolderOpen)
-                            .small()
-                            .text_color(muted)
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(div().text_sm().font_medium().truncate().child(display_path))
-                            .child(div().text_xs().text_color(muted).child(subtitle)),
-                    ),
-            )
             .into_any_element()
     }
 }
@@ -722,28 +667,61 @@ mod steam;
 mod steam_bottle;
 mod steam_bottle_create;
 
-fn kpi_pill(label: SharedString, value: String, cx: &gpui_kit::App) -> gpui_kit::Div {
-    let theme = cx.theme();
-    h_flex()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_1()
-        .rounded_full()
-        .bg(theme.background)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
-        .child(
-            div()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(label),
-        )
-        .child(
-            div()
-                .text_xs()
-                .font_semibold()
-                .text_color(theme.foreground)
-                .child(value),
-        )
+pub(super) fn section_heading(label: SharedString, cx: &gpui_kit::App) -> gpui_kit::Div {
+    div()
+        .px_0p5()
+        .text_xs()
+        .font_semibold()
+        .text_color(cx.theme().muted_foreground)
+        .child(label)
+}
+
+fn store_capability_tags(runner: Runner) -> Vec<SharedString> {
+    match runner {
+        Runner::Steam => vec![
+            t("manage.accounts.cap.multi_account"),
+            t("manage.accounts.cap.cloud_saves"),
+            t("manage.accounts.cap.achievements"),
+            t("manage.accounts.cap.friends"),
+            t("manage.accounts.cap.workshop"),
+        ],
+        Runner::Legendary => vec![
+            t("manage.accounts.cap.multi_account"),
+            t("manage.accounts.cap.cloud_saves"),
+            t("manage.accounts.cap.achievements"),
+            t("manage.accounts.cap.epic_overlay"),
+        ],
+        Runner::Gog => vec![
+            t("manage.accounts.cap.multi_account"),
+            t("manage.accounts.cap.drm_free"),
+            t("manage.accounts.cap.cloud_saves"),
+            t("manage.accounts.cap.achievements"),
+        ],
+        Runner::Xbox => vec![
+            t("manage.accounts.cap.game_pass"),
+            t("manage.accounts.cap.achievements"),
+            t("manage.accounts.cap.friends"),
+            t("manage.accounts.cap.pc_offline"),
+        ],
+        Runner::Nile => vec![
+            t("manage.accounts.cap.multi_account"),
+            t("manage.accounts.cap.prime_gaming"),
+        ],
+        Runner::Itch => vec![
+            t("manage.accounts.cap.multi_account"),
+            t("manage.accounts.cap.indies"),
+            t("manage.accounts.cap.installers"),
+        ],
+        Runner::Zoom => vec![
+            t("manage.accounts.cap.multi_account"),
+            t("manage.accounts.cap.drm_free"),
+            t("manage.accounts.cap.classics"),
+        ],
+        Runner::Psn => vec![
+            t("manage.accounts.cap.read_only"),
+            t("manage.accounts.cap.ps_consoles"),
+            t("manage.accounts.cap.playtime"),
+        ],
+        _ => Vec::new(),
+    }
 }
