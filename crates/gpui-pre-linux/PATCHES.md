@@ -170,14 +170,16 @@ Now:
   and sends `SystemNotificationStyle::timeout` as `expire_timeout` (`0`,
   never expire, for `Duration::ZERO`).
 - `LiveTags` keeps the handle of each tag's notification; posting the tag
-  again closes the older notification (`CloseNotification`) before showing the
-  new one. Passing the old id as `replaces_id` instead would, on KDE Plasma,
-  silently update a notification whose popup had already timed out into its
-  history. Each post bumps the tag's generation, so an older listener never
-  answers a click or clears the newer entry.
-- The listener waits with `wait_for_action_async` on a shared handle, so the
-  next post can close it while it waits.
+  again or dismissing it closes the older notification (`CloseNotification`)
+  before showing the new one. Passing the old id as `replaces_id` instead
+  would, on KDE Plasma, silently update a notification whose popup had already
+  timed out into its history. Each post bumps the tag's generation, so an
+  older or superseded post closes itself if it arrives late and never answers a
+  click or clears a newer entry.
+- Showing, closing, and waiting with `show_async`, `close_async`, and
+  `wait_for_action_async` run on GPUI's `BackgroundExecutor` over `zbus`
+  (`async-io`), holding zero OS threads while notifications sit in history.
 - Bodies are plain text. When the server reads markup (`body-markup` in
   `GetCapabilities`, asked once off the UI thread and cached on success),
-  `&`, `<` and `>` are escaped so a game called "Ratchet & Clank" or an error
-  naming `<path>` shows as written.
+  `&`, `<` and `>` are escaped (borrowing without allocation when absent) so a
+  game called "Ratchet & Clank" or an error naming `<path>` shows as written.

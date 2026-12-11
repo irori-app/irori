@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -12,9 +13,20 @@ use tokio::sync::Semaphore;
 
 use super::{bucket, digest, produce, thumb_path, try_art_store};
 
+/// Square side length used for fitted Linux desktop notification thumbnails.
+pub(crate) const NOTIFICATION_FIT_SIZE: u32 = 96;
+
 /// How long a desktop notification waits for its picture before it shows
 /// without one.
 const NOTIFICATION_ART_WAIT: Duration = Duration::from_secs(4);
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Path of the fitted square PNG derived from `thumb`, if `thumb` has a UTF-8 stem.
+pub(super) fn fitted_path(thumb: &Path, size: u32) -> Option<PathBuf> {
+    let stem = thumb.file_stem().and_then(|s| s.to_str())?;
+    Some(thumb.with_file_name(format!("{stem}-notify{size}.png")))
+}
 
 /// A thumbnail of `url` at least `width` pixels wide for a desktop
 /// notification: the one on disk, or one made off the UI thread. With `fit`,
@@ -26,6 +38,9 @@ pub(crate) fn notification_thumb(
     fit: Option<u32>,
     cx: &App,
 ) -> Task<Option<PathBuf>> {
+    let Some(backend) = crate::state::try_backend(cx) else {
+        return Task::ready(None);
+    };
     let url = url.to_owned();
     let width = bucket(width);
     irori_services::art_cache::note_used(&digest(&url));
@@ -33,43 +48,64 @@ pub(crate) fn notification_thumb(
         || Arc::new(Semaphore::new(1)),
         |s| s.read(cx).downloads.clone(),
     );
-    let job = crate::state::run_infallible(cx, async move {
-        let thumb = thumb_path(&url, width, false);
-        let probe = thumb.clone();
-        let thumb = if irori_core::task::spawn_blocking(move || probe.is_file())
+    let job = backend.spawn(async move {
+        let work = async move {
+            let thumb = thumb_path(&url, width, false);
+            // Hot path: check disk cache (and fit immediately if the base thumb
+            // is already present) in one blocking hop instead of two.
+            let probe = thumb.clone();
+            let cached = irori_core::task::spawn_blocking(move || match fit {
+                Some(size) => {
+                    if let Some(out) = fitted_path(&probe, size)
+                        && out.is_file()
+                    {
+                        return Some(out);
+                    }
+                    if probe.is_file() {
+                        return Some(fit_or_fallback(probe, size));
+                    }
+                    None
+                }
+                None => probe.is_file().then_some(probe),
+            })
             .await
-            .unwrap_or(false)
-        {
-            thumb
-        } else {
-            let made = produce(&url, width, false, thumb, permits);
-            match tokio::time::timeout(NOTIFICATION_ART_WAIT, made).await {
-                Ok(Ok(path)) => path,
-                Ok(Err(e)) => {
+            .ok()
+            .flatten();
+            if let Some(ready) = cached {
+                return Some(ready);
+            }
+
+            let thumb = match produce(&url, width, false, thumb, permits).await {
+                Ok(path) => path,
+                Err(e) => {
                     tracing::debug!("notification art {url}: {e:#}");
                     return None;
                 }
-                Err(_) => return None,
-            }
+            };
+            let Some(size) = fit else {
+                return Some(thumb);
+            };
+            irori_core::task::spawn_blocking(move || fit_or_fallback(thumb, size))
+                .await
+                .ok()
         };
-        let Some(size) = fit else {
-            return Some(thumb);
-        };
-        let made = irori_core::task::spawn_blocking(move || {
-            fit_for_notification(&thumb, size).map_err(|e| (thumb, e))
-        })
-        .await
-        .ok()?;
-        Some(match made {
-            Ok(path) => path,
-            Err((thumb, e)) => {
-                tracing::debug!("notification art {}: {e:#}", thumb.display());
-                thumb
-            }
-        })
+        tokio::time::timeout(NOTIFICATION_ART_WAIT, work)
+            .await
+            .ok()
+            .flatten()
     });
     cx.background_executor()
-        .spawn(async move { job.await.flatten() })
+        .spawn(async move { job.await.ok().flatten() })
+}
+
+fn fit_or_fallback(thumb: PathBuf, size: u32) -> PathBuf {
+    match fit_for_notification(&thumb, size) {
+        Ok(path) => path,
+        Err(e) => {
+            tracing::debug!("notification art {}: {e:#}", thumb.display());
+            thumb
+        }
+    }
 }
 
 /// A copy of the thumbnail at `thumb` fitted in a `size`-pixel square, as a
@@ -81,11 +117,7 @@ pub(crate) fn notification_thumb(
 /// picture to fill its square box, so a cover is centered on a clear square
 /// rather than squashed.
 fn fit_for_notification(thumb: &Path, size: u32) -> Result<PathBuf> {
-    let stem = thumb
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .context("thumbnail has no file name")?;
-    let out = thumb.with_file_name(format!("{stem}-notify{size}.png"));
+    let out = fitted_path(thumb, size).context("thumbnail has no file name")?;
     if out.is_file() {
         return Ok(out);
     }
@@ -98,16 +130,36 @@ fn fit_for_notification(thumb: &Path, size: u32) -> Result<PathBuf> {
     } else {
         img
     };
-    let mut square = image::RgbaImage::new(size, size);
-    image::imageops::overlay(
-        &mut square,
-        &art.to_rgba8(),
-        i64::from((size - art.width().min(size)) / 2),
-        i64::from((size - art.height().min(size)) / 2),
-    );
-    let tmp = out.with_extension("tmp");
-    square.save_with_format(&tmp, image::ImageFormat::Png)?;
-    std::fs::rename(&tmp, &out)?;
+    let rgba = art.into_rgba8();
+    let square = if rgba.dimensions() == (size, size) {
+        rgba
+    } else {
+        let mut square = image::RgbaImage::new(size, size);
+        image::imageops::replace(
+            &mut square,
+            &rgba,
+            i64::from(size.saturating_sub(rgba.width()) / 2),
+            i64::from(size.saturating_sub(rgba.height()) / 2),
+        );
+        square
+    };
+    let stem = thumb
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("thumbnail has no file name")?;
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = thumb.with_file_name(format!(
+        "{stem}-notify{size}.{}.{seq}.tmp",
+        std::process::id()
+    ));
+    let write_res = square
+        .save_with_format(&tmp, image::ImageFormat::Png)
+        .map_err(anyhow::Error::from)
+        .and_then(|()| std::fs::rename(&tmp, &out).map_err(anyhow::Error::from));
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    write_res?;
     Ok(out)
 }
 

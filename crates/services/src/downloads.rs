@@ -391,24 +391,50 @@ impl Backend {
     /// Queue a failed download of `id` again, as it was asked for. `false`
     /// when its last download didn't fail (or is no longer in the history).
     pub fn retry_download(&self, id: &GameId) -> bool {
-        let item = {
-            let q = self.downloads.lock();
+        // Check library state before locking the queue to keep lock order
+        // consistent with `enqueue_install`.
+        let already_installed = self.game(id).is_some_and(|g| g.is_installed);
+        {
+            let mut q = self.downloads.lock();
             if q.active.iter().any(|i| &i.id == id) {
                 return false;
             }
             // Most recent first: a later success makes the failure moot.
-            match q.finished.iter().find(|i| &i.id == id) {
-                Some(i) if i.state == DownloadState::Failed => i.clone(),
-                _ => return false,
+            let Some(failed) = q
+                .finished
+                .iter()
+                .find(|i| &i.id == id)
+                .filter(|i| i.state == DownloadState::Failed)
+            else {
+                return false;
+            };
+            if matches!(failed.kind, DownloadKind::Install(_)) && already_installed {
+                return false;
             }
-        };
-        self.remove_finished_download(id);
-        match item.kind {
-            DownloadKind::Install(req) => {
-                self.enqueue_install(item.id, item.title, req, item.download_size)
-            }
-            DownloadKind::Update(req) => self.enqueue_update(item.id, item.title, req),
+            let item = failed.clone();
+            let download_size = match item.kind {
+                DownloadKind::Install(_) => item.download_size,
+                DownloadKind::Update(_) => 0,
+            };
+            q.finished.retain(|i| &i.id != id);
+            q.when_done.stop_countdown();
+            q.active.push(DownloadItem {
+                id: item.id,
+                title: item.title,
+                kind: item.kind,
+                state: DownloadState::Queued,
+                added_at: util::unix_now(),
+                started_at: None,
+                finished_at: None,
+                download_size,
+                error: None,
+                progress: None,
+            });
+            q.save();
         }
+        self.statuses.set(id, StatusKind::Queued);
+        self.bus.emit(Event::DownloadQueueChanged);
+        self.downloads_wake.notify_one();
         true
     }
 

@@ -1,6 +1,7 @@
 //! System notifications over the XDG notifications D-Bus interface, via
 //! `notify-rust`.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -9,8 +10,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
-    ForegroundExecutor, SharedString, SystemNotification, SystemNotificationResponse,
-    SystemNotificationStyle, Task,
+    BackgroundExecutor, ForegroundExecutor, SharedString, SystemNotification,
+    SystemNotificationResponse, SystemNotificationStyle, Task,
 };
 
 /// The XDG action key invoked when the user activates the notification body
@@ -50,10 +51,16 @@ impl<H> LiveTags<H> {
         (entry.generation, entry.handle.take())
     }
 
-    fn shown(&self, tag: &SharedString, generation: u64, handle: Arc<H>) {
+    /// Record `handle` if `generation` is still the latest post for `tag`.
+    /// Returns `false` when a newer post or dismissal already superseded it,
+    /// telling the caller to close `handle` immediately.
+    fn shown(&self, tag: &SharedString, generation: u64, handle: Arc<H>) -> bool {
         let mut live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(entry) = live.get_mut(tag).filter(|e| e.generation == generation) {
             entry.handle = Some(handle);
+            true
+        } else {
+            false
         }
     }
 
@@ -67,6 +74,13 @@ impl<H> LiveTags<H> {
         if live.get(tag).is_some_and(|e| e.generation == generation) {
             live.remove(tag);
         }
+    }
+
+    /// Remove `tag` and return its live handle, if already shown. Any in-flight
+    /// post for `tag` will see `shown` return `false` and close itself.
+    fn dismiss(&self, tag: &str) -> Option<Arc<H>> {
+        let mut live = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        live.remove(tag).and_then(|e| e.handle)
     }
 }
 
@@ -92,70 +106,84 @@ impl SystemNotificationState {
 
     pub(crate) fn show(
         &self,
+        executor: &BackgroundExecutor,
         app_identifier: Option<&str>,
         app_name: Option<&str>,
         notification: SystemNotification,
         style: &SystemNotificationStyle,
     ) {
-        let (built, action_ids) =
+        let (mut built, action_ids) =
             build_notification(app_identifier, app_name, &notification, style);
 
         let sender = self.response_sender.clone();
         let tag = notification.tag.clone();
         let live = self.live.clone();
         let (generation, replaces) = live.post(&tag);
-        // Closing, `show` and the wait for an action talk to the session bus
-        // and block until the notification closes, so they run off the UI
-        // thread.
-        let spawn_result = std::thread::Builder::new()
-            .name("system-notification".to_string())
-            .spawn(move || {
+        // Closing, showing, and waiting for actions run asynchronously over
+        // zbus (`async-io`) on GPUI's background executor so notifications
+        // sitting in history hold zero OS threads.
+        executor
+            .spawn(async move {
                 if let Some(older) = replaces {
-                    futures::executor::block_on(older.close_async());
+                    older.close_async().await;
                 }
-                let mut built = built;
-                if server_reads_markup() {
-                    built.body = escape_markup(&built.body);
+                if !live.is_current(&tag, generation) {
+                    return;
                 }
-                let handle = match built.show() {
+                if server_reads_markup().await
+                    && let Cow::Owned(escaped) = escape_markup(&built.body)
+                {
+                    built.body = escaped;
+                }
+                let handle = match built.show_async().await {
                     Ok(handle) => Arc::new(handle),
                     Err(error) => {
+                        live.closed(&tag, generation);
                         log::warn!("failed to show system notification: {error}");
                         return;
                     }
                 };
-                live.shown(&tag, generation, handle.clone());
-                futures::executor::block_on(handle.wait_for_action_async(|response| {
-                    if !live.is_current(&tag, generation) {
-                        return;
-                    }
-                    let transport_id = match response {
-                        notify_rust::NotificationResponse::Default => DEFAULT_ACTION,
-                        notify_rust::NotificationResponse::Action(id) => id.as_str(),
-                        _ => return,
-                    };
-                    let Some(action_id) = response_action_id(transport_id, &action_ids) else {
-                        log::warn!("system notification returned unknown action {transport_id:?}");
-                        return;
-                    };
-                    sender
-                        .unbounded_send(SystemNotificationResponse {
-                            tag: tag.clone(),
-                            action_id,
-                        })
-                        .ok();
-                }));
+                if !live.shown(&tag, generation, handle.clone()) {
+                    handle.close_async().await;
+                    return;
+                }
+                handle
+                    .wait_for_action_async(|response| {
+                        if !live.is_current(&tag, generation) {
+                            return;
+                        }
+                        let transport_id = match response {
+                            notify_rust::NotificationResponse::Default => DEFAULT_ACTION,
+                            notify_rust::NotificationResponse::Action(id) => id.as_str(),
+                            _ => return,
+                        };
+                        let Some(action_id) = response_action_id(transport_id, &action_ids) else {
+                            log::warn!(
+                                "system notification returned unknown action {transport_id:?}"
+                            );
+                            return;
+                        };
+                        sender
+                            .unbounded_send(SystemNotificationResponse {
+                                tag: tag.clone(),
+                                action_id,
+                            })
+                            .ok();
+                    })
+                    .await;
                 live.closed(&tag, generation);
-            });
-        if let Err(error) = spawn_result {
-            log::warn!("failed to spawn system notification thread: {error}");
-        }
+            })
+            .detach();
     }
 
-    pub(crate) fn dismiss(&self, _tag: &str) {
-        // The XDG notifications protocol only allows closing via the
-        // server-assigned id on a live handle, which `wait_for_action`
-        // consumes; stale notifications simply age out of the shade.
+    pub(crate) fn dismiss(&self, executor: &BackgroundExecutor, tag: &str) {
+        if let Some(handle) = self.live.dismiss(tag) {
+            executor
+                .spawn(async move {
+                    handle.close_async().await;
+                })
+                .detach();
+        }
     }
 
     pub(crate) fn on_response(
@@ -188,12 +216,12 @@ impl SystemNotificationState {
 /// Bodies are plain text, so on such a server `&`, `<` and `>` (a game called
 /// "Ratchet & Clank", an error naming `<path>`) are escaped to show as
 /// written. Asked once; a failed query is asked again next time.
-fn server_reads_markup() -> bool {
+async fn server_reads_markup() -> bool {
     static READS_MARKUP: OnceLock<bool> = OnceLock::new();
     if let Some(known) = READS_MARKUP.get() {
         return *known;
     }
-    match notify_rust::get_capabilities() {
+    match smol::unblock(notify_rust::get_capabilities).await {
         Ok(caps) => *READS_MARKUP.get_or_init(|| caps.iter().any(|c| c == "body-markup")),
         Err(error) => {
             log::warn!("failed to read notification server capabilities: {error}");
@@ -203,8 +231,11 @@ fn server_reads_markup() -> bool {
 }
 
 /// `text` with the characters notification markup reads escaped.
-fn escape_markup(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
+fn escape_markup(text: &str) -> Cow<'_, str> {
+    if !text.contains(['&', '<', '>']) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -213,7 +244,7 @@ fn escape_markup(text: &str) -> String {
             c => out.push(c),
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 fn build_notification(
@@ -366,7 +397,10 @@ mod tests {
             escape_markup("Ratchet & Clank, <Untitled> > 2"),
             "Ratchet &amp; Clank, &lt;Untitled&gt; &gt; 2"
         );
-        assert_eq!(escape_markup("Ready to play · ✅"), "Ready to play · ✅");
+        assert!(matches!(
+            escape_markup("Ready to play · ✅"),
+            Cow::Borrowed("Ready to play · ✅")
+        ));
     }
 
     #[test]
@@ -376,7 +410,7 @@ mod tests {
 
         let (first, older) = live.post(&tag);
         assert_eq!(older, None);
-        live.shown(&tag, first, Arc::new(7));
+        assert!(live.shown(&tag, first, Arc::new(7)));
 
         let (second, older) = live.post(&tag);
         assert_eq!(
@@ -384,7 +418,7 @@ mod tests {
             Some(&7),
             "closed before the new one shows"
         );
-        live.shown(&tag, second, Arc::new(8));
+        assert!(live.shown(&tag, second, Arc::new(8)));
         assert!(!live.is_current(&tag, first));
         assert!(live.is_current(&tag, second));
 
@@ -394,6 +428,23 @@ mod tests {
         live.closed(&tag, second);
         let (third, older) = live.post(&tag);
         assert_eq!((third, older), (1, None));
+    }
+
+    #[test]
+    fn superseded_or_dismissed_post_rejects_late_shown_handle() {
+        let live = LiveTags::<u32>::default();
+        let tag = SharedString::from("irori-race");
+
+        let (first, _) = live.post(&tag);
+        let (second, _) = live.post(&tag);
+        assert!(
+            !live.shown(&tag, first, Arc::new(1)),
+            "stale show must close itself"
+        );
+        assert!(live.shown(&tag, second, Arc::new(2)));
+        assert_eq!(live.dismiss(&tag).as_deref(), Some(&2));
+        assert!(!live.is_current(&tag, second));
+        assert_eq!(live.dismiss(&tag), None);
     }
 
     #[test]

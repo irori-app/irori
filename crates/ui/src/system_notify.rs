@@ -50,7 +50,7 @@ const ART_WIDTH: u32 = 480;
 /// in, so HiDPI screens show it 1:1 and others halve it smoothly. Windows
 /// shows the wide banner as it is.
 #[cfg(not(windows))]
-const ART_FIT: Option<u32> = Some(96);
+const ART_FIT: Option<u32> = Some(crate::art::NOTIFICATION_FIT_SIZE);
 #[cfg(windows)]
 const ART_FIT: Option<u32> = None;
 
@@ -169,7 +169,7 @@ fn respond(button: Option<Button>, click: Click, cx: &mut App) {
         file,
     } = click;
     match (button, game) {
-        (Some(Button::Play), Some(id)) => play(id, cx),
+        (Some(Button::Play), Some(id)) if can_act(cx) => play(id, cx),
         (Some(Button::GamePage), Some(id)) => open(Some(Route::Game(id)), cx),
         (Some(Button::ViewLogs), _) if logs.is_some() => open(logs, cx),
         (Some(Button::Open), _) => match file {
@@ -180,25 +180,24 @@ fn respond(button: Option<Button>, click: Click, cx: &mut App) {
             Some(file) => cx.reveal_path(&file),
             None => open(route, cx),
         },
-        (Some(Button::Retry), Some(id)) => {
-            let b = crate::state::backend(cx);
-            crate::state::run_infallible(cx, async move {
-                irori_core::task::spawn_blocking(move || b.retry_download(&id)).await
-            })
-            .detach();
+        (Some(Button::Retry), Some(id)) if can_act(cx) => {
+            if let Some(b) = crate::state::try_backend(cx) {
+                let worker = b.clone();
+                drop(b.spawn_blocking(move || {
+                    worker.retry_download(&id);
+                }));
+            }
         }
-        (Some(Button::Update), Some(id)) => {
-            let b = crate::state::backend(cx);
-            crate::state::run_infallible(cx, async move {
-                irori_core::task::spawn_blocking(move || {
-                    let title = b
+        (Some(Button::Update), Some(id)) if can_act(cx) => {
+            if let Some(b) = crate::state::try_backend(cx) {
+                let worker = b.clone();
+                drop(b.spawn_blocking(move || {
+                    let title = worker
                         .game(&id)
                         .map_or_else(|| id.app_name.to_string(), |g| g.title.clone());
-                    b.enqueue_update(id, title, UpdateRequest::default());
-                })
-                .await
-            })
-            .detach();
+                    worker.enqueue_update(id, title, UpdateRequest::default());
+                }));
+            }
         }
         (Some(Button::LogIn), _) => open(Some(Route::Stores), cx),
         _ => open(route, cx),
@@ -389,20 +388,21 @@ pub(crate) fn notice(notice: &Notice, cx: &mut App) {
             .iter()
             .find(|(k, _)| *k == "title")
             .map_or_else(|| notice.title.clone(), |(_, v)| v.clone());
-        let finished = cx.update_global::<SystemNotices, _>(|n, _| {
+        let grouped_body = cx.update_global::<SystemNotices, _>(|n, _| {
             n.finished.retain(|(f, _)| f != &id);
             n.finished.push((id, game_title));
-            n.finished.clone()
+            (n.finished.len() > 1).then(|| finished_downloads_text(&n.finished))
         });
-        if finished.len() > 1 {
+        if let Some(body) = grouped_body {
             let glyph = Some("✅").filter(|_| emoji_on(cx));
             post.title = look::with_glyph(glyph, &t("shell.notice.downloads_finished")).into();
-            post.body = finished_downloads_text(&finished);
+            post.body = body;
             post.click = Click {
                 route: Some(Route::Downloads),
                 ..Click::default()
             };
             post.buttons.clear();
+            post.art = None;
         }
     }
     show(post, cx);
@@ -484,7 +484,7 @@ fn show(mut post: Post, cx: &mut App) {
                 .try_global::<SystemNotices>()
                 .and_then(|n| n.targets.iter().find(|t| t.tag == post.tag))
                 .is_some_and(|t| t.seq == seq);
-            if current {
+            if current && in_background(cx) {
                 deliver(post, image, cx);
             }
         });

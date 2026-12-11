@@ -186,13 +186,7 @@ fn toast_document(
     // the app's logo, which stays.
     if let Some(image) = &style.image {
         let element = document.CreateElement(h!("image"))?;
-        let path = image
-            .to_string_lossy()
-            .replace('%', "%25")
-            .replace(' ', "%20")
-            .replace('#', "%23")
-            .replace('\\', "/");
-        let src = format!("file:///{path}");
+        let src = file_uri(image);
         element.SetAttribute(h!("src"), &src.as_str().into())?;
         binding.AppendChild(&element)?;
     }
@@ -217,6 +211,26 @@ fn toast_document(
     Ok(document)
 }
 
+/// Format a local Windows path as a `file:///` URI in a single pass,
+/// stripping any verbatim `\\?\` prefix and percent-encoding URI delimiters.
+fn file_uri(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let mut out = String::with_capacity("file:///".len() + trimmed.len() + 8);
+    out.push_str("file:///");
+    for c in trimmed.chars() {
+        match c {
+            '\\' => out.push('/'),
+            '%' => out.push_str("%25"),
+            ' ' => out.push_str("%20"),
+            '#' => out.push_str("%23"),
+            '?' => out.push_str("%3F"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// Registers the app's AUMID so toasts display correctly for an unpackaged app without a Start Menu shortcut.
 fn register_app_user_model_id(app_identifier: &str, app_name: &str) {
     let result = windows_registry::CURRENT_USER
@@ -224,5 +238,19 @@ fn register_app_user_model_id(app_identifier: &str, app_name: &str) {
         .and_then(|key| key.set_string("DisplayName", app_name));
     if let Err(error) = result {
         log::warn!("failed to register AppUserModelID; notifications may not display: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_uri;
+    use std::path::Path;
+
+    #[test]
+    fn file_uri_encodes_delimiters_and_strips_verbatim_prefix() {
+        assert_eq!(
+            file_uri(Path::new(r"\\?\C:\Users\Me\App Data\100% #1?cover.jpg")),
+            "file:///C:/Users/Me/App%20Data/100%25%20%231%3Fcover.jpg"
+        );
     }
 }

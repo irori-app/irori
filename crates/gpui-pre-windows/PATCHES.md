@@ -125,7 +125,8 @@ Upstream toasts held text and actions only and were always silent.
 
 Now `WindowsPlatform` implements `show_styled_system_notification` (the plain
 `show_system_notification` posts with the default style), and `toast_document`
-adds an inline `<image>` (a `file:///` URI, with `%`, spaces and `#` escaped)
+adds an inline `<image>` (a `file:///` URI with any verbatim `\\?\` prefix
+stripped and `%`, spaces, `#`, and `?` escaped in a single pass)
 from `SystemNotificationStyle::image`, under the text rather
 than as `appLogoOverride`, so the app's logo stays; and it omits the
 `<audio silent="true"/>` element when `SystemNotificationStyle::sound` is set.
