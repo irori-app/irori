@@ -195,9 +195,18 @@ pub fn resolve_local_media(game: &GameInfo, paths: &Paths) -> LocalMedia {
     resolve_local_media_in(game, paths, None, false)
 }
 
-/// [`resolve_local_media`] with explicit host `hicolor_root` (e.g.
-/// `~/.local/share`) and `from_exe` preference so `irori list --json` resolves
-/// a deterministic icon even when no desktop shortcut exists.
+/// Resolve existing local `icon` and `cover` files for `game` under `paths`,
+/// with explicit host `hicolor_root` (e.g. `~/.local/share`) and `from_exe`
+/// preference so `irori list --json` resolves a deterministic icon even when
+/// no desktop shortcut exists.
+///
+/// Strictly read-only and offline: never downloads or generates files.
+/// `cover` follows [`GameInfo::cover_art`] order (`art_cover` -> `art_square`
+/// -> `art_wide`). `icon` prefers explicit user overrides (`custom_art_icon`),
+/// then Irori's generated shortcut PNGs (`icon_path_in` / `exe_icon_path_in`),
+/// then dedicated local icons (GOG bundled icon, Steam Linux hicolor icon,
+/// store `art_icon`, `program_icon`), then `art_square`, and finally falls back
+/// to the resolved cover.
 pub fn resolve_local_media_in(
     game: &GameInfo,
     paths: &Paths,
