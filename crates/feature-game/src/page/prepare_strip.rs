@@ -271,15 +271,6 @@ impl GamePage {
                     .into_any_element(),
             );
         }
-        if game.is_installed && online && !game.can_run_offline {
-            return Some(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t("game.hero.needs_connection"))
-                    .into_any_element(),
-            );
-        }
         None
     }
 }

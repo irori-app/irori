@@ -255,7 +255,7 @@ impl GamePage {
         let mut head = h_flex().w_full().items_center().justify_between();
         head = head.gap_2().child(ttl);
         if let Some(b) = self.install_size_badge(game) {
-            head = head.child(Tag::secondary().xsmall().child(b));
+            head = head.child(Tag::secondary().xsmall().rounded_full().child(b));
         }
         let mut card = super::panel(self.ink.panel, cx)
             .p_4()
@@ -300,7 +300,9 @@ impl GamePage {
         if shows(DetailRow::SteamReception) {
             steam.extend(self.reception_rows(&|l, v, m| row(l, v, m), muted));
         }
-        if let Some(age) = self.render_age_rating_inline(game, cx) {
+        if shows(DetailRow::AgeRating)
+            && let Some(age) = self.render_age_rating_inline(game, cx)
+        {
             steam.push(row(t("game.age_rating.title"), age, muted));
         }
         let links = shows(DetailRow::Links).then(|| self.render_links_block(game, muted, cx));
@@ -514,10 +516,17 @@ impl GamePage {
         }
         let id = self.id.clone();
         let lbl = super::caption(t("game.links.title"), muted);
-        let mut edit = Button::new("game-links-edit").xsmall().ghost();
-        edit = edit
-            .icon(IconName::Pencil)
-            .label(t("game.links.edit_short"));
+        let has_own = !own.is_empty();
+        let mut edit = Button::new("game-links-edit")
+            .xsmall()
+            .ghost()
+            .rounded_full();
+        edit = if has_own {
+            edit.icon(IconName::Pencil)
+                .accessibility_label(t("game.links.edit"))
+        } else {
+            edit.icon(IconName::Plus).label(t("game.links.add"))
+        };
         edit = edit
             .tooltip(t("game.links.edit"))
             .on_click(move |_, w, cx| {
@@ -711,31 +720,36 @@ impl GamePage {
         let store_supports = b
             .store(self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
-        let saves = match CloudSupport::of(game, store_supports) {
+        let (saves_tag, saves_lbl) = match CloudSupport::of(game, store_supports) {
             CloudSupport::Supported => {
                 if b.settings.game(&self.id).auto_sync_saves {
-                    t("game.info.saves_auto")
+                    (Tag::success(), t("game.info.saves_auto"))
                 } else {
-                    t("game.info.saves_manual")
+                    (Tag::secondary(), t("game.info.saves_manual"))
                 }
             }
-            CloudSupport::NotInstalled => t("game.info.saves_available"),
-            CloudSupport::NativeBuild => t("game.info.saves_windows_only"),
+            CloudSupport::NotInstalled => (Tag::secondary(), t("game.info.saves_available")),
+            CloudSupport::NativeBuild => (Tag::secondary(), t("game.info.saves_windows_only")),
             CloudSupport::StoreUnsupported | CloudSupport::GameUnsupported => {
-                t("game.info.saves_not_supported")
+                (Tag::secondary(), t("game.info.saves_not_supported"))
             }
         };
         if shows(DetailRow::CloudSaves) {
-            rows.push(row(t("game.info.cloud_saves"), text(saves), muted));
+            rows.push(row(
+                t("game.info.cloud_saves"),
+                saves_tag.xsmall().rounded_full().child(saves_lbl),
+                muted,
+            ));
         }
         if shows(DetailRow::Offline) {
+            let (tag, lbl) = if game.can_run_offline {
+                (Tag::success(), t("game.info.offline_supported"))
+            } else {
+                (Tag::warning(), t("game.info.offline_needs_connection"))
+            };
             rows.push(row(
                 t("game.info.offline_play"),
-                text(if game.can_run_offline {
-                    t("game.info.offline_supported")
-                } else {
-                    t("game.info.offline_needs_connection")
-                }),
+                tag.xsmall().rounded_full().child(lbl),
                 muted,
             ));
         }

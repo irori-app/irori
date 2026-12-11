@@ -8,7 +8,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
@@ -139,17 +141,34 @@ impl LinksDialog {
 
 impl Render for LinksDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let row_bg = theme.secondary.opacity(0.5);
+        let radius = theme.radius_lg;
         let rows = self.links.iter().enumerate().map(|(i, link)| {
             let label = link.label();
             h_flex()
                 .w_full()
+                .items_center()
                 .gap_2()
+                .px_3()
+                .py_2()
+                .rounded(radius)
+                .bg(row_bg)
+                .border_1()
+                .border_color(hairline)
                 .child(
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .child(div().text_sm().truncate().child(label.clone()))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .truncate()
+                                .child(label.clone()),
+                        )
                         .child(
                             div()
                                 .text_xs()
@@ -162,6 +181,7 @@ impl Render for LinksDialog {
                     Button::new(("link-remove", i))
                         .ghost()
                         .xsmall()
+                        .rounded_full()
                         .icon(IconName::Trash)
                         .tooltip(t_args("game.links.remove", &[("name", &label)]))
                         .on_click(
@@ -170,18 +190,13 @@ impl Render for LinksDialog {
                 )
         });
         v_flex()
-            .gap_3()
-            .when(self.links.is_empty(), |c| {
-                c.child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t("game.links.empty")),
-                )
+            .gap_3p5()
+            .when(!self.links.is_empty(), |c| {
+                c.child(v_flex().gap_2().children(rows))
             })
-            .child(v_flex().gap_1().children(rows))
             .child(
                 h_flex()
+                    .items_center()
                     .gap_2()
                     .child(div().w_1_3().child(Input::new(&self.name).small()))
                     .child(
@@ -192,8 +207,9 @@ impl Render for LinksDialog {
                     )
                     .child(
                         Button::new("link-add")
-                            .outline()
+                            .primary()
                             .small()
+                            .rounded_full()
                             .icon(IconName::Plus)
                             .label(t("game.links.add"))
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
@@ -207,5 +223,20 @@ impl Render for LinksDialog {
                         .child(t("game.links.invalid")),
                 )
             })
+            .child(
+                h_flex()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .justify_end()
+                    .child(
+                        Button::new("links-done")
+                            .outline()
+                            .small()
+                            .rounded_full()
+                            .label(t("game.details.done"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+            )
     }
 }

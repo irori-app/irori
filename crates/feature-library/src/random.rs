@@ -204,7 +204,7 @@ pub fn pick_from(pool: &Pool, cx: &mut App) -> Option<GameId> {
 }
 
 /// A random number, different on every call.
-fn roll() -> u64 {
+pub(crate) fn roll() -> u64 {
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u128(
         std::time::SystemTime::now()

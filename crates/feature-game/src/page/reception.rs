@@ -4,15 +4,17 @@
 //! to). Read when the page opens (`Backend::steam_reception`, kept a few
 //! minutes), never in the background; out of reach shows nothing.
 
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::h_flex;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
-    AnyElement, Context, Hsla, IntoElement, ParentElement as _, Styled as _, Window, div,
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    Styled as _, Window, div,
 };
 use irori_services::steam_reception::SteamReception;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
 
 use super::GamePage;
 use crate::load::Load;
@@ -107,6 +109,50 @@ impl GamePage {
             .into_iter()
             .map(|(label, value)| row(label, value, muted))
             .collect()
+    }
+
+    /// Promoted Steam Reviews pill badge for the About card alongside ProtonDB
+    /// and Steam Deck.
+    pub(super) fn render_reception_badge(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let reviews = self
+            .reception
+            .ready()?
+            .as_ref()?
+            .reviews
+            .as_ref()
+            .filter(|r| r.total > 0)?;
+        let theme = cx.theme();
+        let (acc, icon) = match reviews.score {
+            7.. => (theme.success, IconName::CircleCheck),
+            5..7 => (theme.warning, IconName::CircleAlert),
+            1..5 => (theme.danger, IconName::CircleX),
+            0 => (theme.muted_foreground, IconName::Info),
+        };
+        let fg = legible(acc, &[self.ink.panel], TEXT_CONTRAST, cx);
+        let verdict = t(verdict_key(reviews.score));
+        let label: gpui_kit::SharedString = match reviews.percent() {
+            Some(pct) => format!("{verdict} · {pct}%").into(),
+            None => verdict,
+        };
+        Some(
+            h_flex()
+                .id("about-badge-steam-reviews")
+                .debug_selector(|| "about-badge-steam-reviews".into())
+                .items_center()
+                .gap_1p5()
+                .px_2p5()
+                .py_0p5()
+                .rounded_full()
+                .bg(acc.opacity(0.13))
+                .border_1()
+                .border_color(acc.opacity(0.42))
+                .text_xs()
+                .font_semibold()
+                .text_color(fg)
+                .child(Icon::new(icon).xsmall().text_color(acc))
+                .child(label)
+                .into_any_element(),
+        )
     }
 }
 

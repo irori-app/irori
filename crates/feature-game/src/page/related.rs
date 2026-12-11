@@ -4,7 +4,11 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
@@ -21,9 +25,9 @@ use super::{GamePage, GamePageEvent};
 use crate::i18n::playtime_label;
 use crate::load::Load;
 
-/// Maximum related games computed; the strip dynamically shows as many as fit
-/// in 1 clean single horizontal row without wrapping or padding weak matches.
-const SHOWN_MAX: usize = 8;
+/// Maximum related games computed; paginated via `< >` carousel arrows when
+/// more games match than fit in one clean row.
+const SHOWN_MAX: usize = 12;
 /// Compact proportional cover width (smaller than screenshots, like Heronite).
 const COVER_REM: f32 = 5.5;
 /// Horizontal gap between related covers, in rem.
@@ -34,6 +38,7 @@ const COVER_GAP_REM: f32 = 0.75;
 pub(super) struct RelatedCache {
     key: Option<(u64, usize, Vec<String>)>,
     list: Arc<Vec<Related>>,
+    offset: usize,
 }
 
 impl GamePage {
@@ -54,6 +59,7 @@ impl GamePage {
         if self.related.key.as_ref() != Some(&key) {
             self.related.list = Arc::new(related_games(game, &genres, &snapshot, &user, SHOWN_MAX));
             self.related.key = Some(key);
+            self.related.offset = 0;
         }
         self.related.list.clone()
     }
@@ -77,6 +83,11 @@ impl GamePage {
         let usable = (main_rem - 2.0).max(COVER_REM);
         let fit = (((usable + COVER_GAP_REM) / (COVER_REM + COVER_GAP_REM)).floor() as usize)
             .clamp(3, SHOWN_MAX);
+        let max_offset = list.len().saturating_sub(fit);
+        if self.related.offset > max_offset {
+            self.related.offset = max_offset;
+        }
+        let offset = self.related.offset;
         let ink = self.ink;
         let theme = cx.theme();
         let mono = theme.mono_font_family.clone();
@@ -86,6 +97,7 @@ impl GamePage {
 
         let tiles: Vec<AnyElement> = list
             .iter()
+            .skip(offset)
             .take(fit)
             .map(|r| {
                 let id = r.game.id();
@@ -167,13 +179,54 @@ impl GamePage {
             })
             .collect();
 
+        let arrows = (max_offset > 0).then(|| {
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .child(
+                    Button::new("related-prev")
+                        .xsmall()
+                        .outline()
+                        .rounded_full()
+                        .icon(IconName::ChevronLeft)
+                        .disabled(offset == 0)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.related.offset = this.related.offset.saturating_sub(1);
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("related-next")
+                        .xsmall()
+                        .outline()
+                        .rounded_full()
+                        .icon(IconName::ChevronRight)
+                        .disabled(offset >= max_offset)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.related.offset < max_offset {
+                                this.related.offset += 1;
+                                cx.notify();
+                            }
+                        })),
+                )
+        });
+
         Some(
             super::panel(ink.panel, cx)
                 .id("game-related-card")
                 .debug_selector(|| "game-related-card".into())
                 .p_4()
                 .gap_3()
-                .child(super::section_title(t("game.related.title"), ink.text))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(super::section_title(t("game.related.title"), ink.text))
+                        .children(arrows),
+                )
                 .child(
                     h_flex()
                         .w_full()

@@ -217,7 +217,7 @@ impl GamePage {
             .children(primary)
             .children(account_pill);
         let mut id_col = v_flex().flex_1().min_w_0().gap_2p5();
-        id_col = id_col.child(heading).child(act.child(tools).child(rating));
+        id_col = id_col.child(heading).child(act.child(tools));
         id_col = id_col.child(marker).children(status);
         let mut main_row = if page_rem < 32. {
             v_flex().items_start().gap_3()
@@ -226,6 +226,12 @@ impl GamePage {
             if tight { d.gap_4() } else { d.gap_6() }
         };
         main_row = main_row.w_full().children(cover).child(id_col);
+        let top_right = h_flex()
+            .items_center()
+            .gap_2()
+            .flex_wrap()
+            .child(rating)
+            .child(top_right);
         let mut top = h_flex().w_full().items_center().justify_between();
         top = top.gap_3().flex_wrap().child(top_left).child(top_right);
         let pad_x = if tight {
@@ -276,7 +282,6 @@ impl GamePage {
                         shortcuts_exist: shortcuts,
                         store_url: store_url.clone(),
                         page: Some(page.clone()),
-                        in_recent: false,
                         anchor_bottom: None,
                     },
                     window,
@@ -364,7 +369,7 @@ impl GamePage {
             .left_off
             .contains_key(&self.id.key());
         let (lo_id, lo_title) = (self.id.clone(), game.title.clone());
-        let tool_radius = px(10.);
+        let tool_radius = PILL;
         h_flex()
             .gap_2()
             .items_center()
@@ -439,19 +444,19 @@ impl GamePage {
                 )
             })
             .when(show_left_off, |row| {
-                let k = if has_note {
-                    "game.left_off.edit_short"
-                } else {
-                    "game.left_off.title"
-                };
                 let mut b = Button::new("game-left-off")
                     .outline()
                     .small()
-                    .rounded(tool_radius);
+                    .rounded(tool_radius)
+                    .selected(has_note);
                 b = b
                     .icon(IconName::Bookmark)
-                    .label(t(k))
-                    .tooltip(t("game.left_off.edit"));
+                    .label(t("game.left_off.button_short"))
+                    .tooltip(if has_note {
+                        t("game.left_off.edit")
+                    } else {
+                        t("game.left_off.title")
+                    });
                 row.child(b.on_click(move |_, w, cx| {
                     irori_ui::journal::open_left_off_editor(lo_id.clone(), &lo_title, w, cx);
                 }))
@@ -488,7 +493,6 @@ impl GamePage {
                                         shortcuts_exist: shortcuts,
                                         store_url: store_url.clone(),
                                         page: Some(page.clone()),
-                                        in_recent: false,
                                         anchor_bottom: anchor_bottom.get(),
                                     },
                                     window,
@@ -541,24 +545,6 @@ impl GamePage {
         )
     }
 
-    /// "Your rating" and five stars (kept for [`GamePanel::Drawer`]).
-    pub(super) fn render_rating(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (_, stars) = self.rating_stars("game-rating", &self.ink.surfaces, cx);
-        h_flex()
-            .w_full()
-            .gap_2()
-            .justify_between()
-            .flex_wrap()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(self.ink.muted)
-                    .child(t("game.rating.label")),
-            )
-            .child(stars)
-            .into_any_element()
-    }
-
     /// Slim bar pinned to the top once the hero action bar scrolls away.
     pub(super) fn render_sticky_bar(
         &mut self,
@@ -570,7 +556,7 @@ impl GamePage {
             .primary_action(cx)
             .filter(|a| *a != PrimaryAction::ReadOnly)
             .map(|action| match action {
-                PrimaryAction::Play => self.render_play_pill(false, true, cx),
+                PrimaryAction::Play => self.render_play_pill(false, true, false, cx),
                 other => self.render_primary(other, game, false, cx),
             });
         let thumb = game.cover_art().and_then(|u| art_img(u, 96, false, cx));
@@ -671,6 +657,8 @@ impl GamePage {
                     Button::new("primary-action")
                         .primary()
                         .large()
+                        .rounded(PILL)
+                        .when(stacked, |b| b.w_full())
                         .icon(IconName::Download)
                         .label(if backend(cx).store_manages_installs(id.runner) {
                             t("game.common.install_ellipsis")
@@ -712,6 +700,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .primary()
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::CloudDownload)
                         .label(t("game.action.update"))
                         .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
@@ -720,6 +709,7 @@ impl GamePage {
                     Button::new("play-without-update")
                         .large()
                         .outline()
+                        .rounded(PILL)
                         .icon(IconName::Play)
                         .label(t("game.action.play"))
                         .tooltip(t("game.hero.play_without_update"))
@@ -740,6 +730,7 @@ impl GamePage {
                         .debug_selector(|| "back-to-game".into())
                         .primary()
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::AppWindow)
                         .label(t("game.hero.back_to_game"))
                         .tooltip(t("game.hero.back_to_game_tooltip"))
@@ -750,6 +741,7 @@ impl GamePage {
                 .child(
                     Button::new("primary-action")
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::Square)
                         .label(t("game.action.stop"))
                         .loading(self.pending.contains("stop"))
@@ -759,6 +751,7 @@ impl GamePage {
                     Button::new("running-log")
                         .large()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::Stethoscope)
                         .label(t("game.menu.diagnostics"))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -771,6 +764,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .primary()
                         .large()
+                        .rounded(PILL)
                         .label(t("game.action.launching"))
                         .loading(true)
                         .disabled(true),
@@ -780,6 +774,7 @@ impl GamePage {
                         .debug_selector(|| "cancel-launch".into())
                         .large()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::X)
                         .label(t("game.hero.cancel_launch"))
                         .tooltip(t("game.hero.cancel_launch_tooltip"))
@@ -791,6 +786,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .large()
                         .outline()
+                        .rounded(PILL)
                         .icon(IconName::Pause)
                         .label(t("game.hero.pause"))
                         .tooltip(t("game.hero.pause_tooltip"))
@@ -800,6 +796,7 @@ impl GamePage {
                     Button::new("cancel-download")
                         .large()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::X)
                         .label(if update {
                             t("game.hero.cancel_update")
@@ -821,6 +818,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .primary()
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::Play)
                         .label(t("game.action.resume"))
                         .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
@@ -829,6 +827,7 @@ impl GamePage {
                     Button::new("cancel-download")
                         .large()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::X)
                         .label(t("game.hero.cancel_install"))
                         .on_click(move |_, window, cx| {
@@ -853,6 +852,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .large()
                         .outline()
+                        .rounded(PILL)
                         .icon(IconName::X)
                         .label(t("game.action.remove_from_queue"))
                         .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
@@ -875,6 +875,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .primary()
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::Play)
                         .label(t("game.prepare.start_when_ready"))
                         .on_click(cx.listener(|this, _, window, cx| this.play(None, window, cx))),
@@ -883,6 +884,7 @@ impl GamePage {
                     Button::new("cancel-prepare")
                         .large()
                         .ghost()
+                        .rounded(PILL)
                         .icon(IconName::X)
                         .label(t("game.common.cancel"))
                         .on_click(move |_, _, cx| ops::cancel_prepare(&id, cx)),
@@ -892,6 +894,7 @@ impl GamePage {
                 .child(
                     Button::new("primary-action")
                         .large()
+                        .rounded(PILL)
                         .label(crate::i18n::status_label(kind))
                         .loading(true)
                         .disabled(true),
@@ -902,6 +905,7 @@ impl GamePage {
                     Button::new("primary-action")
                         .primary()
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::FolderSearch)
                         .label(t("game.action.locate_files"))
                         .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
@@ -911,6 +915,7 @@ impl GamePage {
                 .child(
                     Button::new("primary-action")
                         .large()
+                        .rounded(PILL)
                         .icon(IconName::Ban)
                         .label(action.label())
                         .disabled(true),
@@ -920,12 +925,17 @@ impl GamePage {
         }
     }
 
-    /// Play as a pill in the theme's text colour, the inverse of the page, so
-    /// the main action stands out over any art in light themes and dark.
-    /// gpui-kit's own buttons only take translucent custom fills.
-    fn render_play_pill(&self, stacked: bool, compact: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// Play as a signature primary capsule (or left half of the split capsule
+    /// when `has_menu` is true).
+    fn render_play_pill(
+        &self,
+        stacked: bool,
+        compact: bool,
+        has_menu: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme();
-        let (fill, ink) = (theme.foreground, theme.background);
+        let (fill, ink) = (theme.primary, theme.primary_foreground);
         let label = t("game.action.play");
         div()
             .id("primary-action")
@@ -939,11 +949,14 @@ impl GamePage {
             .items_center()
             .justify_center()
             .gap_2()
-            .rounded(PILL)
+            .when_else(
+                has_menu,
+                |d| d.rounded_l_full().rounded_r(px(0.)),
+                |d| d.rounded(PILL).shadow_md(),
+            )
             .bg(fill)
             .text_color(ink)
-            .font_semibold()
-            .shadow_md()
+            .font_extrabold()
             .cursor_pointer()
             .hover(|s| s.bg(fill.opacity(0.88)))
             .active(|s| s.bg(fill.opacity(0.76)))

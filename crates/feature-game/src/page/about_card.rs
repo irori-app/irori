@@ -34,7 +34,11 @@ impl GamePage {
                 .line_clamp(2)
                 .child(s)
         });
-        let badges = self.render_compat_badges(game, cx);
+        let mut badges = Vec::new();
+        if let Some(reviews) = self.render_reception_badge(cx) {
+            badges.push(reviews);
+        }
+        badges.extend(self.render_compat_badges(game, cx));
         let badges = (!badges.is_empty()).then(|| {
             h_flex()
                 .w_full()

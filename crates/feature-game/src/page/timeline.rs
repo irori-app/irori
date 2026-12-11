@@ -24,7 +24,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
@@ -37,6 +36,7 @@ use gpui_kit::{
     Styled, Window, div, px, rems, size,
 };
 use irori_services::JournalEntry;
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{backend, models};
@@ -525,13 +525,11 @@ impl GamePage {
             // Every game has a journal, played or not.
             .when(!self.timeline.data.is_loading(), |row| {
                 row.child(
-                    TabBar::new("timeline-mode")
-                        .segmented()
-                        .xsmall()
+                    CapsuleTabs::new("timeline-mode")
                         .selected_index(selected)
-                        .child(Tab::new().label(t("game.timeline.view_days")))
-                        .child(Tab::new().label(t("game.timeline.view_sessions")))
-                        .child(Tab::new().label(t("game.timeline.view_journal")))
+                        .child(CapsuleTab::new(t("game.timeline.view_days")))
+                        .child(CapsuleTab::new(t("game.timeline.view_sessions")))
+                        .child(CapsuleTab::new(t("game.timeline.view_journal")))
                         .on_click(cx.listener(move |this, ix: &usize, _, cx| {
                             if let Some(mode) = modes.get(*ix) {
                                 this.timeline.mode = *mode;

@@ -170,10 +170,11 @@ impl GamePage {
         });
 
         Some(
-            v_flex()
+            super::panel(ink.panel, cx)
                 .id("focus-screenshots-strip")
                 .debug_selector(|| "focus-screenshots-strip".into())
                 .w_full()
+                .p_4()
                 .gap_3()
                 .child(
                     h_flex()

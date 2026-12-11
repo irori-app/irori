@@ -215,6 +215,7 @@ pub struct GamePage {
     news: Load<Option<irori_services::GameNewsResult>>,
     news_filter: Option<irori_services::NewsKind>,
     news_expanded: HashSet<String>,
+    news_show_all: bool,
     news_video: Entity<irori_ui::rich_text::NewsVideoHost>,
     achievement_filter: AchievementFilter,
     achievement_sort: achievements::AchievementSort,
@@ -279,6 +280,7 @@ pub struct GamePage {
     /// Where the primary action ends in the scrolled content, measured each
     /// frame; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
+    tabs_top: Rc<Cell<Pixels>>,
     /// Width of the page, measured each frame; layouts that adapt to the
     /// window (header, screenshot grid) read it.
     page_width: Rc<Cell<Pixels>>,
@@ -431,6 +433,7 @@ impl GamePage {
             news: Load::Idle,
             news_filter: None,
             news_expanded: HashSet::new(),
+            news_show_all: false,
             news_video,
             achievement_filter: AchievementFilter::All,
             achievement_sort: achievements::AchievementSort::default(),
@@ -467,6 +470,7 @@ impl GamePage {
             bundled_dismissed: false,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
+            tabs_top: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
             more_anchor_bottom: Rc::new(Cell::new(None)),
             about_height: Rc::new(Cell::new(None)),

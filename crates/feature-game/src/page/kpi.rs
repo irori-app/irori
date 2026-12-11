@@ -120,9 +120,9 @@ pub(super) fn hltb_kpi_body(
                 .relative()
                 .h_full()
                 .w(relative(width_frac))
-                .rounded(px(2.))
+                .rounded_full()
                 .overflow_hidden()
-                .child(div().absolute().inset_0().bg(color.opacity(dim_alpha)));
+                .bg(color.opacity(dim_alpha));
             if fill_frac > 0.0 {
                 seg = seg.child(
                     div()
@@ -131,7 +131,7 @@ pub(super) fn hltb_kpi_body(
                         .bottom_0()
                         .left_0()
                         .w(relative(fill_frac))
-                        .rounded(px(2.))
+                        .rounded_full()
                         .bg(color),
                 );
             }
@@ -144,10 +144,7 @@ pub(super) fn hltb_kpi_body(
         .relative()
         .w_full()
         .h(px(8.))
-        .gap(px(2.))
-        .rounded_full()
-        .overflow_hidden()
-        .bg(theme.secondary.opacity(0.6))
+        .gap(px(4.))
         .children(segments);
 
     let thumb = (played > 0.0).then(|| {

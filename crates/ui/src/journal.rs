@@ -474,41 +474,63 @@ pub fn open_editor(
 /// The "Where I left off" editor: one short note per game.
 struct LeftOffEditor {
     id: GameId,
+    had_note: bool,
     text: Entity<TextareaState>,
 }
 
 impl Render for LeftOffEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let hairline = crate::surface::hairline_color(cx);
+        let clear = self.had_note.then(|| {
+            Button::new("left-off-clear")
+                .ghost()
+                .small()
+                .rounded_full()
+                .icon(IconName::Trash)
+                .label(t("ui.journal.delete"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    window.close_dialog(cx);
+                    set_left_off(this.id.clone(), String::new(), window, cx);
+                }))
+        });
         v_flex()
             .id("left-off-editor")
-            .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("ui.left_off.help")),
-            )
+            .gap_3p5()
             .child(Textarea::new(&self.text))
             .child(
                 h_flex()
-                    .justify_end()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .items_center()
+                    .justify_between()
                     .gap_2()
+                    .child(h_flex().children(clear))
                     .child(
-                        Button::new("left-off-cancel")
-                            .ghost()
-                            .label(t("ui.journal.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("left-off-save")
-                            .primary()
-                            .label(t("ui.journal.save"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let text = this.text.read(cx).value().to_string();
-                                window.close_dialog(cx);
-                                set_left_off(this.id.clone(), text, window, cx);
-                            })),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("left-off-cancel")
+                                    .outline()
+                                    .small()
+                                    .rounded_full()
+                                    .label(t("ui.journal.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("left-off-save")
+                                    .primary()
+                                    .small()
+                                    .rounded_full()
+                                    .icon(IconName::Check)
+                                    .label(t("ui.journal.save"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let text = this.text.read(cx).value().to_string();
+                                        window.close_dialog(cx);
+                                        set_left_off(this.id.clone(), text, window, cx);
+                                    })),
+                            ),
                     ),
             )
     }
@@ -524,15 +546,16 @@ pub fn open_left_off_editor(id: GameId, title: &str, window: &mut Window, cx: &m
         .get(&id.key())
         .map(|l| l.text.clone())
         .unwrap_or_default();
+    let had_note = !current.trim().is_empty();
     let text = cx.new(|cx| {
         TextareaState::new(window, cx)
-            .auto_grow(3, 6)
+            .auto_grow(6, 12)
             .placeholder(t("ui.left_off.placeholder"))
             .default_value(current)
     });
-    let view = cx.new(|_| LeftOffEditor { id, text });
+    let view = cx.new(|_| LeftOffEditor { id, had_note, text });
     let label = t_args("ui.left_off.title", &[("title", title)]);
-    let width = window.rem_size() * 32.;
+    let width = window.rem_size() * 38.;
     let focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if focus.replace(false) {
