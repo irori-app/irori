@@ -139,4 +139,68 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn disable_playtime_sync_translations_are_positive() {
+        let spec = crate::registry::FIELDS
+            .iter()
+            .find(|f| f.path == "disablePlaytimeSync")
+            .expect("disablePlaytimeSync in registry");
+        assert!(
+            spec.inverted,
+            "disablePlaytimeSync is presented as a positive toggle"
+        );
+
+        let negative_markers = [
+            "Don't ",
+            "Nesynchronizovat",
+            "nicht synchronisieren",
+            "No sincronizar",
+            "Ne pas synchroniser",
+            "Non sincronizzare",
+            "同期しない",
+            "동기화하지 않기",
+            "niet synchroniseren",
+            "Nie synchronizuj",
+            "Não sincronizar",
+            "Nu sincroniza",
+            "Не синхронизировать",
+            "Synkronisera inte",
+            "eşitlemesini kapat",
+            "Не синхронізувати",
+            "不同步",
+        ];
+
+        for lang in LANGUAGES {
+            let cat = catalog(lang.code);
+            let label = cat
+                .get("settings.field.disable_playtime_sync.label")
+                .unwrap_or_else(|| panic!("{}: missing disable_playtime_sync.label", lang.code));
+            let tip = cat
+                .get("settings.field.disable_playtime_sync.tip")
+                .unwrap_or_else(|| panic!("{}: missing disable_playtime_sync.tip", lang.code));
+            assert!(
+                !negative_markers.iter().any(|neg| label.contains(neg)),
+                "{}: disable_playtime_sync.label is inverted: {label:?}",
+                lang.code
+            );
+            assert!(
+                !tip.trim().is_empty(),
+                "{}: disable_playtime_sync.tip is empty",
+                lang.code
+            );
+            assert!(
+                tip.contains("Epic") && tip.contains("GOG"),
+                "{}: disable_playtime_sync.tip should mention Epic and GOG: {tip:?}",
+                lang.code
+            );
+        }
+        assert_eq!(
+            catalog("es")["settings.field.disable_playtime_sync.label"],
+            "Sincronizar el tiempo de juego"
+        );
+        assert!(
+            !catalog("es")["settings.field.disable_playtime_sync.tip"].contains("en vez de subir")
+        );
+    }
 }
