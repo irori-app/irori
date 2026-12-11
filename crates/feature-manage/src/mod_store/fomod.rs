@@ -6,10 +6,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -25,9 +23,12 @@ use irori_services::mod_fomod::{Choices, GroupKind, ModuleConfig, PluginType};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::components::{art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, hover_wash, icon_halo, surface_inset};
 use irori_ui::{backend, run};
 
-use super::ModStoreSection;
+use crate::common::notify_success;
+
+use super::{ModStoreSection, ui};
 
 /// Open the multi-step FOMOD installer wizard in a centered dialog.
 pub(super) fn open_fomod_dialog(
@@ -199,11 +200,9 @@ impl Wizard {
                 match result {
                     Ok(name) => {
                         window.close_dialog(cx);
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "manage.mod_store.installed_one",
-                                &[("name", name.as_str())],
-                            )),
+                        notify_success(
+                            t_args("manage.mod_store.installed_one", &[("name", name.as_str())]),
+                            window,
                             cx,
                         );
                         let _ = section.update(cx, |s, cx| {
@@ -213,9 +212,7 @@ impl Wizard {
                             cx.notify();
                         });
                     }
-                    Err(e) => {
-                        window.push_notification(Notification::error(format!("{e:#}")), cx);
-                    }
+                    Err(e) => ui::push_error_toast(&e, window, cx),
                 }
                 cx.notify();
             });
@@ -246,53 +243,76 @@ impl Wizard {
             .and_then(|path| self.prompt.image(path))
             .and_then(|path| art_img_path(path, preview_px, false, cx));
         let theme = cx.theme();
-        v_flex()
-            .w(rems(18.))
+        let hairline = hairline_color(cx);
+        surface_inset(cx)
+            .w(rems(18.5))
             .flex_shrink_0()
-            .gap_3()
-            .child(match image {
-                Some(img) => img
+            .p_3()
+            .child(
+                v_flex()
                     .w_full()
-                    .h(rems(11.))
-                    .rounded(theme.radius_lg)
-                    .object_fit(gpui_kit::ObjectFit::Cover)
-                    .into_any_element(),
-                None => div()
-                    .w_full()
-                    .h(rems(11.))
-                    .rounded(theme.radius_lg)
-                    .bg(theme.secondary)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        Icon::new(IconName::Image)
-                            .large()
-                            .text_color(theme.muted_foreground),
-                    )
-                    .into_any_element(),
-            })
-            .when_some(plugin, |col, p| {
-                col.child(div().font_semibold().child(p.name.clone()))
+                    .gap_3()
                     .child(
                         div()
-                            .id("mod-store-fomod-description")
-                            .max_h(rems(12.))
-                            .overflow_y_scrollbar()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(if p.description.is_empty() {
-                                t("manage.mod_store.fomod.no_description").to_string()
-                            } else {
-                                p.description.clone()
+                            .w_full()
+                            .h(rems(10.5))
+                            .rounded(theme.radius)
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(hairline)
+                            .bg(theme.secondary)
+                            .child(match image {
+                                Some(img) => img
+                                    .size_full()
+                                    .object_fit(gpui_kit::ObjectFit::Cover)
+                                    .into_any_element(),
+                                None => div()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        Icon::new(IconName::Image)
+                                            .large()
+                                            .text_color(theme.muted_foreground),
+                                    )
+                                    .into_any_element(),
                             }),
                     )
-            })
+                    .when_some(plugin, |col, p| {
+                        col.child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(theme.foreground)
+                                .child(p.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("mod-store-fomod-description")
+                                .max_h(rems(11.5))
+                                .overflow_y_scrollbar()
+                                .text_xs()
+                                .line_height(rems(1.3))
+                                .text_color(theme.muted_foreground)
+                                .child(if p.description.is_empty() {
+                                    t("manage.mod_store.fomod.no_description").to_string()
+                                } else {
+                                    p.description.clone()
+                                }),
+                        )
+                    }),
+            )
             .into_any_element()
     }
 
     fn render_groups(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
+        let hairline = hairline_color(cx);
+        let hover = hover_wash(cx);
+        let primary = theme.primary;
+        let info = theme.info;
+        let warning = theme.warning;
         let p = self.prompt.clone();
         let flags = self
             .config()
@@ -309,10 +329,11 @@ impl Wizard {
                 GroupKind::All => t("manage.mod_store.fomod.all"),
                 GroupKind::Any => t("manage.mod_store.fomod.pick_any"),
             };
-            let mut options = v_flex().gap_1();
+            let mut options = v_flex().gap_1p5();
             for (ix, plugin) in group.plugins.iter().enumerate() {
                 let kind = ModuleConfig::plugin_type(plugin, &flags, &|f| p.file_state(f));
                 let chosen = self.choices.is_chosen(self.step, g, ix);
+                let focused = self.focused == Some((g, ix));
                 let locked = group.kind == GroupKind::All
                     || kind == PluginType::Required
                     || kind == PluginType::NotUsable;
@@ -338,32 +359,45 @@ impl Wizard {
                         .into_any_element()
                 };
                 let badge = match kind {
-                    PluginType::Recommended => Some(
-                        Tag::info()
-                            .xsmall()
-                            .child(t("manage.mod_store.fomod.recommended")),
-                    ),
-                    PluginType::Required => Some(
-                        Tag::secondary()
-                            .xsmall()
-                            .child(t("manage.mod_store.fomod.required")),
-                    ),
-                    PluginType::NotUsable => Some(
-                        Tag::warning()
-                            .xsmall()
-                            .child(t("manage.mod_store.fomod.not_usable")),
-                    ),
+                    PluginType::Recommended => Some(ui::tonal_badge(
+                        t("manage.mod_store.fomod.recommended"),
+                        info,
+                        None,
+                        cx,
+                    )),
+                    PluginType::Required => Some(ui::neutral_badge(
+                        t("manage.mod_store.fomod.required"),
+                        None,
+                        false,
+                        cx,
+                    )),
+                    PluginType::NotUsable => Some(ui::tonal_badge(
+                        t("manage.mod_store.fomod.not_usable"),
+                        warning,
+                        None,
+                        cx,
+                    )),
                     _ => None,
                 };
                 options = options.child(
                     h_flex()
                         .id(("ms-fomod-option", g * 1000 + ix))
+                        .items_center()
                         .gap_2()
-                        .px_2()
-                        .py_1()
+                        .px_3()
+                        .py_2()
                         .rounded(theme.radius)
-                        .when(self.focused == Some((g, ix)), |r| r.bg(theme.muted))
-                        .hover(|s| s.bg(theme.muted))
+                        .border_1()
+                        .when(chosen, |r| {
+                            r.bg(primary.opacity(0.12))
+                                .border_color(primary.opacity(0.45))
+                        })
+                        .when(!chosen && focused, |r| r.bg(hover).border_color(hairline))
+                        .when(!chosen && !focused, |r| {
+                            r.bg(theme.secondary.opacity(0.55))
+                                .border_color(hairline)
+                                .hover(move |s| s.bg(hover))
+                        })
                         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                             if *hovered && this.focused != Some((g, ix)) {
                                 this.focused = Some((g, ix));
@@ -377,22 +411,17 @@ impl Wizard {
             let valid = self.config().group_valid(self.step, g, &self.choices);
             col = col.child(
                 v_flex()
-                    .gap_1()
+                    .gap_2()
                     .child(
                         h_flex()
                             .gap_2()
-                            .items_baseline()
+                            .items_center()
                             .child(div().font_semibold().text_sm().child(group.name.clone()))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if valid {
-                                        theme.muted_foreground
-                                    } else {
-                                        theme.danger
-                                    })
-                                    .child(rule),
-                            ),
+                            .child(if valid {
+                                ui::neutral_badge(rule, None, false, cx)
+                            } else {
+                                ui::tonal_badge(rule, theme.danger, None, cx)
+                            }),
                     )
                     .child(options),
             );
@@ -404,6 +433,7 @@ impl Wizard {
 impl Render for Wizard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let primary = theme.primary;
         let visible: Vec<usize> = (0..self.config().steps.len())
             .filter(|s| self.visible(*s))
             .collect();
@@ -416,39 +446,39 @@ impl Render for Wizard {
             .get(self.step)
             .map(|s| s.name.clone())
             .unwrap_or_default();
+        let step_badge = t_args(
+            "manage.mod_store.fomod.step",
+            &[
+                ("step", &(position + 1).to_string()),
+                ("total", &visible.len().max(1).to_string()),
+            ],
+        );
         let valid = self.step_valid();
         v_flex()
             .image_cache(self.images.clone())
             .gap_4()
             .child(
                 h_flex()
-                    .gap_2()
+                    .gap_2p5()
                     .items_center()
+                    .child(icon_halo(IconName::Puzzle, primary, rems(1.75), cx))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
+                            .text_sm()
                             .font_semibold()
                             .child(step_name),
                     )
                     .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t_args(
-                                "manage.mod_store.fomod.step",
-                                &[
-                                    ("step", &(position + 1).to_string()),
-                                    ("total", &visible.len().max(1).to_string()),
-                                ],
-                            )),
+                        ui::tonal_badge(step_badge, primary, None, cx)
+                            .font_family(theme.mono_font_family.clone()),
                     ),
             )
             .child(
                 h_flex()
-                    .gap_5()
+                    .gap_4()
                     .items_start()
                     .child(
                         div()
@@ -465,7 +495,8 @@ impl Render for Wizard {
                 DialogFooter::new()
                     .child(
                         Button::new("ms-fomod-back")
-                            .ghost()
+                            .outline()
+                            .rounded_full()
                             .icon(IconName::ArrowLeft)
                             .label(t("manage.mod_store.fomod.back"))
                             .disabled(first || self.installing)
@@ -474,6 +505,7 @@ impl Render for Wizard {
                     .child(if last {
                         Button::new("ms-fomod-install")
                             .primary()
+                            .rounded_full()
                             .icon(IconName::Download)
                             .label(t("manage.mod_store.fomod.install"))
                             .loading(self.installing)
@@ -482,6 +514,7 @@ impl Render for Wizard {
                     } else {
                         Button::new("ms-fomod-next")
                             .primary()
+                            .rounded_full()
                             .label(t("manage.mod_store.fomod.next"))
                             .icon(IconName::ArrowRight)
                             .disabled(!valid)

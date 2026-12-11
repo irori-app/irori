@@ -9,6 +9,7 @@ mod installed;
 mod nexus_connect;
 mod nexus_window;
 mod scope;
+mod ui;
 mod workshop;
 
 use std::collections::HashMap;
@@ -18,13 +19,11 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
@@ -41,8 +40,12 @@ use irori_services::{
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::icon_halo;
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models, run};
 use scope::GameScope;
+
+use crate::common::notify_success;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -594,7 +597,7 @@ impl ModStoreSection {
                                 ],
                             )
                         };
-                        window.push_notification(Notification::success(summary), cx);
+                        notify_success(summary, window, cx);
                         this.load_installed(window, cx);
                     }
                     Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
@@ -633,7 +636,7 @@ impl ModStoreSection {
                         cx.notify();
                     }
                     Err(e) => {
-                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        ui::push_error_toast(&e, window, cx);
                         cx.notify();
                     }
                 }
@@ -646,7 +649,7 @@ impl ModStoreSection {
         let name = undo.entry.name.clone();
         let b = backend(cx).clone();
         let undo_for_click = undo.clone();
-        let note = Notification::info(t_args(
+        Toast::info(t_args(
             "manage.mod_store.removed_notice",
             &[("name", name.as_str())],
         ))
@@ -656,6 +659,8 @@ impl ModStoreSection {
             Button::new("mod-undo-remove")
                 .primary()
                 .xsmall()
+                .rounded_full()
+                .icon(IconName::Undo2)
                 .label(t("manage.mod_store.undo"))
                 .on_click(move |_, window, cx| {
                     let b = b.clone();
@@ -665,21 +670,14 @@ impl ModStoreSection {
                         .spawn(cx, async move |cx| {
                             let res = task.await;
                             let _ = cx.update(|w, cx| match res {
-                                Ok(()) => {
-                                    w.push_notification(
-                                        Notification::success(t("manage.mod_store.restored")),
-                                        cx,
-                                    );
-                                }
-                                Err(e) => {
-                                    w.push_notification(Notification::error(format!("{e:#}")), cx);
-                                }
+                                Ok(()) => notify_success(t("manage.mod_store.restored"), w, cx),
+                                Err(e) => ui::push_error_toast(&e, w, cx),
                             });
                         })
                         .detach();
                 })
-        });
-        window.push_notification(note, cx);
+        })
+        .push(window, cx);
     }
 
     fn render_top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -824,11 +822,13 @@ impl ModStoreSection {
                                 Button::new("mod-store-connect-nexus")
                                     .small()
                                     .outline()
-                                    .rounded(gpui_kit::px(999.0))
+                                    .rounded_full()
                                     .icon(if self.nexus_user.is_some() {
-                                        IconName::Check
+                                        Icon::new(IconName::CircleCheck)
+                                            .xsmall()
+                                            .text_color(theme.success)
                                     } else {
-                                        IconName::Link
+                                        Icon::new(IconName::Link).xsmall()
                                     })
                                     .label(nexus_btn_label)
                                     .on_click(cx.listener(|this, _, w, cx| {
@@ -859,9 +859,13 @@ impl Render for ModStoreSection {
             .child(self.render_top_bar(window, cx));
 
         if running {
-            root = root.child(Alert::warning(
+            root = root.child(ui::status_banner(
                 "mod-store-running-lock",
+                IconName::TriangleAlert,
+                cx.theme().warning,
                 t("manage.mod_store.running_lock"),
+                None,
+                cx,
             ));
         }
 
@@ -876,16 +880,17 @@ impl Render for ModStoreSection {
                 format!("{pct}%")
             };
             let fill = (pct.max(4) as f32) / 100.0;
+            let theme = cx.theme();
             root = root.child(
                 v_flex()
                     .w_full()
                     .gap_2()
                     .px_3p5()
                     .py_2p5()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().secondary)
+                    .rounded(theme.radius_lg)
+                    .bg(theme.primary.opacity(0.08))
                     .border_1()
-                    .border_color(cx.theme().primary.opacity(0.45))
+                    .border_color(theme.primary.opacity(0.32))
                     .child(
                         h_flex()
                             .w_full()
@@ -897,73 +902,60 @@ impl Render for ModStoreSection {
                                     .flex_1()
                                     .min_w_0()
                                     .items_center()
-                                    .gap_2()
+                                    .gap_2p5()
                                     .text_xs()
-                                    .child(Icon::new(IconName::Download).xsmall())
+                                    .font_medium()
+                                    .child(icon_halo(
+                                        IconName::Download,
+                                        theme.primary,
+                                        rems(1.45),
+                                        cx,
+                                    ))
                                     .child(div().truncate().child(t_args(
                                         "manage.mod_store.nexus.downloading_in_app",
                                         &[("name", prog.name.as_str())],
                                     ))),
                             )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(detail),
-                            ),
+                            .child(ui::neutral_badge(detail, None, true, cx)),
                     )
                     .child(
                         div()
                             .w_full()
                             .h(rems(0.3))
                             .rounded_full()
-                            .bg(cx.theme().muted)
+                            .bg(theme.muted)
                             .overflow_hidden()
                             .child(
                                 div()
                                     .h_full()
+                                    .rounded_full()
                                     .w(gpui_kit::relative(fill))
-                                    .bg(cx.theme().primary),
+                                    .bg(theme.primary),
                             ),
                     ),
             );
         } else if let Some((mod_name, _)) = &self.waiting_nxm {
-            root = root.child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().primary.opacity(0.12))
-                    .border_1()
-                    .border_color(cx.theme().primary.opacity(0.4))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .text_xs()
-                            .child(Icon::new(IconName::Loader).xsmall())
-                            .child(t_args(
-                                "manage.mod_store.waiting_nxm",
-                                &[("name", mod_name.as_str())],
-                            )),
-                    )
-                    .child(
-                        Button::new("mod-store-dismiss-nxm")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::X)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.waiting_nxm = None;
-                                cx.notify();
-                            })),
-                    ),
-            );
+            let dismiss_btn = Button::new("mod-store-dismiss-nxm")
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::X)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.waiting_nxm = None;
+                    cx.notify();
+                }))
+                .into_any_element();
+            root = root.child(ui::status_banner(
+                "mod-store-waiting-nxm",
+                IconName::Loader,
+                cx.theme().primary,
+                t_args(
+                    "manage.mod_store.waiting_nxm",
+                    &[("name", mod_name.as_str())],
+                ),
+                Some(dismiss_btn),
+                cx,
+            ));
         }
 
         if self.selected_game.is_none() {

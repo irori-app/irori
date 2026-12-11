@@ -13,7 +13,6 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Global, WeakEntity, Window};
 use irori_core::GameId;
 use irori_core::paths::Paths;
@@ -22,9 +21,10 @@ use irori_ui::i18n::{t, t_args};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
+use crate::common::{notify_error, notify_info, notify_success, notify_warning};
 use crate::login::window::{Helper, helper};
 
-use super::ModStoreSection;
+use super::{ModStoreSection, ui};
 
 const STORE_FLAG: &str = "--store";
 
@@ -175,11 +175,12 @@ fn open_window_inner(
                                 });
                                 cx.notify();
                             });
-                            window.push_notification(
-                                Notification::info(t_args(
+                            notify_info(
+                                t_args(
                                     "manage.mod_store.nexus.downloading_in_app",
                                     &[("name", file_name.as_str())],
-                                )),
+                                ),
+                                window,
                                 cx,
                             );
                         });
@@ -207,11 +208,12 @@ fn open_window_inner(
                             Ok(user) => {
                                 let _ = cmd_tx_close.unbounded_send(WindowCommand::Close);
                                 window.close_dialog(cx);
-                                window.push_notification(
-                                    Notification::success(t_args(
+                                notify_success(
+                                    t_args(
                                         "manage.mod_store.nexus.saved",
                                         &[("user", user.name.as_str())],
-                                    )),
+                                    ),
+                                    window,
                                     cx,
                                 );
                                 let _ = section.update(cx, |s, cx| {
@@ -221,7 +223,7 @@ fn open_window_inner(
                                 });
                             }
                             Err(e) => {
-                                window.push_notification(Notification::error(format!("{e:#}")), cx);
+                                ui::push_error_toast(&e, window, cx);
                             }
                         });
                     }
@@ -234,10 +236,9 @@ fn open_window_inner(
                         });
                         if !ok {
                             let _ = cx.update(|window, cx| {
-                                window.push_notification(
-                                    Notification::warning(t(
-                                        "manage.mod_store.nexus.download_failed",
-                                    )),
+                                notify_warning(
+                                    t("manage.mod_store.nexus.download_failed"),
+                                    window,
                                     cx,
                                 );
                             });
@@ -310,10 +311,9 @@ fn open_window_inner(
                         };
                         if !signed_in {
                             let _ = cx.update(|window, cx| {
-                                window.push_notification(
-                                    Notification::info(t(
-                                        "manage.mod_store.nexus.use_slow_download_hint",
-                                    )),
+                                notify_info(
+                                    t("manage.mod_store.nexus.use_slow_download_hint"),
+                                    window,
                                     cx,
                                 );
                             });
@@ -364,11 +364,10 @@ fn open_window_inner(
                     cx.notify();
                 });
                 if let Err(e) = result {
-                    window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t_args(
-                            "manage.store_window.failed",
-                            &[("store", "Nexus Mods")],
-                        )),
+                    notify_error(
+                        t_args("manage.store_window.failed", &[("store", "Nexus Mods")]),
+                        &e,
+                        window,
                         cx,
                     );
                 }
@@ -407,7 +406,7 @@ fn handle_install_result(
                     ],
                 )
             };
-            window.push_notification(Notification::success(summary), cx);
+            notify_success(summary, window, cx);
             let _ = section.update(cx, |s, cx| {
                 s.waiting_nxm = None;
                 s.load_installed(window, cx);
@@ -425,7 +424,7 @@ fn handle_install_result(
         }
         Ok(StoreInstallOutcome::WaitingForNxm { .. }) => {}
         Err(e) => {
-            window.push_notification(Notification::error(format!("{e:#}")), cx);
+            ui::push_error_toast(&e, window, cx);
         }
     }
 }

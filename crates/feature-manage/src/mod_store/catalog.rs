@@ -5,10 +5,7 @@
 mod detail;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -19,12 +16,13 @@ use gpui_kit::{
     StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems, uniform_list,
 };
 use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
-use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img, physical_width};
+use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 
-use crate::common::card;
+use crate::common::{capsule_input, card, info_tip, segmented_pill, segmented_track};
 
-use super::{CatalogLoad, ModStoreSection};
+use super::{CatalogLoad, ModStoreSection, ui};
 
 /// Fixed height for every catalog card so `uniform_list` measures a stable row
 /// height instead of collapsing cards with `overflow_hidden()`.
@@ -33,42 +31,45 @@ const MOD_CARD_HEIGHT_REM: f32 = 19.5;
 impl ModStoreSection {
     pub(super) fn render_catalog(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
+        let primary = theme.primary;
+        let muted = theme.muted_foreground;
         let has_query = !self.query.trim().is_empty();
 
-        let search_box = div().w(rems(24.0)).child(
-            Input::new(&self.search_input)
-                .px_3()
-                .prefix(
-                    div().pl_1().pr_0p5().flex().items_center().child(
-                        Icon::new(IconName::Search)
-                            .xsmall()
-                            .text_color(theme.muted_foreground.opacity(0.85)),
-                    ),
-                )
-                .cleanable(true)
-                .rounded_full(),
-        );
+        let search_icon = Icon::new(IconName::Search)
+            .xsmall()
+            .text_color(muted.opacity(0.85))
+            .into_any_element();
+        let search_box = div().w(rems(22.0)).child(capsule_input(
+            &self.search_input,
+            Some(search_icon),
+            true,
+            true,
+            window,
+            cx,
+        ));
 
-        let selected_prov_ix = StoreModProviderKind::FILTERS
-            .iter()
-            .position(|&p| p == self.provider)
-            .unwrap_or(0);
-        let provider_group = CapsuleTabs::new("mod-store-providers")
-            .selected_index(selected_prov_ix)
-            .children(
-                StoreModProviderKind::FILTERS
-                    .iter()
-                    .copied()
-                    .map(|prov| CapsuleTab::new(prov.label())),
-            )
-            .on_click(cx.listener(|this, ix: &usize, w, cx| {
-                if let Some(&prov) = StoreModProviderKind::FILTERS.get(*ix)
-                    && this.provider != prov
-                {
-                    this.provider = prov;
-                    this.load_catalog(1, false, w, cx);
-                }
-            }));
+        let provider_group = segmented_track(cx).id("mod-store-providers").children(
+            StoreModProviderKind::FILTERS
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(ix, prov)| {
+                    let active = self.provider == prov;
+                    segmented_pill(
+                        ElementId::Name(format!("mod-store-prov-{ix}").into()),
+                        active,
+                        primary,
+                        cx,
+                    )
+                    .child(prov.label())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        if this.provider != prov {
+                            this.provider = prov;
+                            this.load_catalog(1, false, w, cx);
+                        }
+                    }))
+                }),
+        );
 
         let results_summary = match &self.catalog {
             CatalogLoad::Ready(page) if !page.cards.is_empty() => {
@@ -94,16 +95,11 @@ impl ModStoreSection {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(search_box)
-                    .child(provider_group),
+                    .child(provider_group)
+                    .child(search_box),
             )
             .when_some(results_summary, |row, summary| {
-                row.child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(summary),
-                )
+                row.child(ui::neutral_badge(summary, None, false, cx))
             });
 
         let mut col = v_flex()
@@ -164,13 +160,7 @@ impl ModStoreSection {
                                 .justify_between()
                                 .pt_1()
                                 .child(div().w(rems(5.5)).h(rems(0.8)).rounded_sm().bg(pulse_soft))
-                                .child(
-                                    div()
-                                        .w(rems(6.5))
-                                        .h(rems(1.75))
-                                        .rounded(sk_radius)
-                                        .bg(pulse),
-                                ),
+                                .child(div().w(rems(6.5)).h(rems(1.75)).rounded_full().bg(pulse)),
                         )
                 });
                 col = col.child(
@@ -183,13 +173,24 @@ impl ModStoreSection {
                 );
             }
             CatalogLoad::Failed(err) => {
-                col = col.child(Alert::warning("mod-store-err", err.clone()));
+                col = col.child(ui::status_banner(
+                    "mod-store-err",
+                    IconName::TriangleAlert,
+                    theme.warning,
+                    err.clone(),
+                    None,
+                    cx,
+                ));
             }
             CatalogLoad::Ready(page) => {
                 for (ix, w) in page.warnings.iter().enumerate() {
-                    col = col.child(Alert::warning(
+                    col = col.child(ui::status_banner(
                         ElementId::Name(format!("mod-store-warn-{ix}").into()),
+                        IconName::TriangleAlert,
+                        theme.warning,
                         SharedString::from(w.clone()),
+                        None,
+                        cx,
                     ));
                 }
 
@@ -203,7 +204,7 @@ impl ModStoreSection {
                             .rounded(theme.radius_lg)
                             .bg(theme.secondary)
                             .border_1()
-                            .border_color(irori_ui::surface::hairline_color(cx))
+                            .border_color(hairline_color(cx))
                             .child(
                                 div()
                                     .text_sm()
@@ -221,6 +222,7 @@ impl ModStoreSection {
                                                 Button::new("mod-store-empty-clear")
                                                     .outline()
                                                     .small()
+                                                    .rounded_full()
                                                     .icon(IconName::X)
                                                     .label(t("manage.mod_store.clear_search"))
                                                     .on_click(cx.listener(|this, _, w, cx| {
@@ -233,6 +235,7 @@ impl ModStoreSection {
                                                 Button::new("mod-store-empty-connect-nexus")
                                                     .outline()
                                                     .small()
+                                                    .rounded_full()
                                                     .icon(IconName::Link)
                                                     .label(t("manage.mod_store.nexus.connect_btn"))
                                                     .on_click(cx.listener(|this, _, w, cx| {
@@ -240,10 +243,11 @@ impl ModStoreSection {
                                                     })),
                                             )
                                             .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(t("manage.mod_store.empty_nexus_hint")),
+                                                info_tip(
+                                                    "mod-store-empty-nexus",
+                                                    t("manage.mod_store.empty_nexus_hint"),
+                                                    cx,
+                                                ),
                                             )
                                         }),
                                 )
@@ -297,6 +301,8 @@ impl ModStoreSection {
                                 Button::new("mod-store-load-more")
                                     .outline()
                                     .small()
+                                    .rounded_full()
+                                    .icon(IconName::ChevronDown)
                                     .loading(self.loading_more)
                                     .disabled(self.loading_more)
                                     .label(t("manage.mod_store.load_more"))
@@ -325,18 +331,20 @@ impl ModStoreSection {
             .as_deref()
             .and_then(|u| art_img(u, physical_width(banner_w, window).min(480), false, cx));
 
-        let (bg, border, fg, muted, muted_bg, radius, primary) = {
+        let (bg, fg, muted, muted_bg, radius, primary, success, info) = {
             let theme = cx.theme();
             (
                 theme.background,
-                theme.border,
                 theme.foreground,
                 theme.muted_foreground,
                 theme.muted,
                 theme.radius,
                 theme.primary,
+                theme.success,
+                theme.info,
             )
         };
+        let hairline = hairline_color(cx);
 
         let running = self.is_selected_running(cx);
         let is_downloading = self.downloading_card_id.as_deref() == Some(item.id.as_str());
@@ -355,6 +363,7 @@ impl ModStoreSection {
                     Button::new(ElementId::Name(format!("mod-upd-{ix}").into()))
                         .primary()
                         .small()
+                        .rounded_full()
                         .icon(IconName::Download)
                         .loading(is_downloading)
                         .disabled(running || any_busy)
@@ -370,6 +379,7 @@ impl ModStoreSection {
                     .danger()
                     .outline()
                     .small()
+                    .rounded_full()
                     .icon(IconName::Trash)
                     .disabled(running || any_busy)
                     .label(t("manage.mod_store.remove"))
@@ -382,6 +392,7 @@ impl ModStoreSection {
         } else {
             let btn = Button::new(ElementId::Name(format!("mod-dl-{ix}").into()))
                 .small()
+                .rounded_full()
                 .icon(IconName::Download)
                 .loading(is_downloading)
                 .disabled(running || any_busy)
@@ -447,21 +458,23 @@ impl ModStoreSection {
                             .items_center()
                             .gap_1()
                             .when(is_installed, |r| {
-                                r.child(
-                                    Tag::success()
-                                        .xsmall()
-                                        .child(t("manage.mod_store.installed_badge")),
-                                )
+                                r.child(ui::tonal_badge(
+                                    t("manage.mod_store.installed_badge"),
+                                    success,
+                                    Some(IconName::Check),
+                                    cx,
+                                ))
                             })
                             .when(is_loader, |r| {
-                                r.child(
-                                    Tag::info()
-                                        .xsmall()
-                                        .child(t("manage.mod_store.loader_badge")),
-                                )
+                                r.child(ui::tonal_badge(
+                                    t("manage.mod_store.loader_badge"),
+                                    info,
+                                    None,
+                                    cx,
+                                ))
                             }),
                     )
-                    .child(Tag::secondary().xsmall().child(item.provider.label())),
+                    .child(ui::neutral_badge(item.provider.label(), None, false, cx)),
             );
 
         card(cx)
@@ -472,7 +485,7 @@ impl ModStoreSection {
             .p_3()
             .gap_2p5()
             .cursor_pointer()
-            .hover(move |s| s.border_color(primary))
+            .hover(move |s| s.border_color(primary.opacity(0.55)))
             .on_click(cx.listener(move |this, _, w, cx| {
                 this.open_detail_dialog(card_for_dialog.clone(), w, cx);
             }))
@@ -537,7 +550,7 @@ impl ModStoreSection {
                     .gap_2()
                     .pt_2()
                     .border_t_1()
-                    .border_color(border.opacity(0.5))
+                    .border_color(hairline)
                     .child(
                         h_flex()
                             .items_center()
