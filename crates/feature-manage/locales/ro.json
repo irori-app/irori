@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Caută articole…",
   "manage.news.gaming.sources": "Surse",
   "manage.news.gaming.sources_title": "Surse de știri",
+  "manage.news.gaming.sources_tip": "Comută fluxurile integrate de jocuri (în engleză) sau adaugă orice adresă URL RSS ori Atom cu http:// sau https://.",
   "manage.news.gaming.presets_heading": "Fluxuri gaming integrate (engleză)",
   "manage.news.gaming.custom_heading": "Fluxuri RSS sau Atom personalizate",
   "manage.news.gaming.custom_name": "Nume flux (ex. PC Gamer)",

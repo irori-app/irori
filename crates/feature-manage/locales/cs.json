@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Hledat články…",
   "manage.news.gaming.sources": "Zdroje",
   "manage.news.gaming.sources_title": "Zdroje novinek",
+  "manage.news.gaming.sources_tip": "Přepněte vestavěné herní kanály (anglicky) nebo přidejte vlastní adresu RSS či Atom s http:// nebo https://.",
   "manage.news.gaming.presets_heading": "Vestavěné herní kanály (anglicky)",
   "manage.news.gaming.custom_heading": "Vlastní kanály RSS nebo Atom",
   "manage.news.gaming.custom_name": "Název kanálu (např. PC Gamer)",

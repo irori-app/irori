@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Cerca articoli…",
   "manage.news.gaming.sources": "Fonti",
   "manage.news.gaming.sources_title": "Fonti di notizie",
+  "manage.news.gaming.sources_tip": "Attiva o disattiva i feed gaming integrati (in inglese) o aggiungi qualsiasi URL RSS o Atom con http:// o https://.",
   "manage.news.gaming.presets_heading": "Feed gaming integrati (inglese)",
   "manage.news.gaming.custom_heading": "Feed RSS o Atom personalizzati",
   "manage.news.gaming.custom_name": "Nome del feed (es. PC Gamer)",

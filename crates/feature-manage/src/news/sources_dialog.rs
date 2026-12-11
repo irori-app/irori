@@ -2,26 +2,27 @@
 //! built-in gaming-only RSS presets and adds or removes custom RSS/Atom feeds.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, ElementId, InteractiveElement as _, ParentElement as _, Styled as _,
-    Window, div,
+    AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::{CustomFeed, PRESET_FEEDS, validate_feed_url};
 use irori_ui::i18n::t;
 use irori_ui::style::visible_size;
+use irori_ui::surface::{hairline_color, icon_halo};
+use irori_ui::toast::Toast;
 
 use super::{NewsSection, now_unix};
-use crate::common::notify_success;
+use crate::common::{capsule_input, info_tip, notify_success};
 
 impl NewsSection {
     pub(super) fn open_sources_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -34,12 +35,13 @@ impl NewsSection {
         let rem = window.rem_size();
         let max_body_h = (vis.height - rem * 14.).clamp(rem * 16., rem * 34.);
 
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let cfg = view.read(cx).gaming.config.clone();
             let theme = cx.theme();
             let muted = theme.muted_foreground;
-            let border = theme.border;
-            let list_bg = theme.group_box.opacity(0.45);
+            let info = theme.info;
+            let border = hairline_color(cx);
+            let list_bg = theme.secondary.opacity(0.55);
             let radius = theme.radius_lg;
             let name_in = name_input.clone();
             let url_in = url_input.clone();
@@ -65,21 +67,32 @@ impl NewsSection {
                         .gap_3()
                         .px_3()
                         .py_2p5()
-                        .when(ix > 0, |row| {
-                            row.border_t_1().border_color(border.opacity(0.6))
-                        })
+                        .when(ix > 0, |row| row.border_t_1().border_color(border))
                         .child(
-                            v_flex()
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_0p5()
-                                .child(div().text_sm().font_medium().child(preset.name))
+                                .items_center()
+                                .gap_2p5()
+                                .child(icon_halo(
+                                    IconName::Radio,
+                                    if enabled { info } else { muted },
+                                    rems(1.55),
+                                    cx,
+                                ))
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(display_url),
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_0p5()
+                                        .child(div().text_sm().font_medium().child(preset.name))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(muted)
+                                                .truncate()
+                                                .child(display_url),
+                                        ),
                                 ),
                         )
                         .child(
@@ -122,9 +135,7 @@ impl NewsSection {
                             .gap_2()
                             .px_3()
                             .py_2()
-                            .when(ix > 0, |row| {
-                                row.border_t_1().border_color(border.opacity(0.6))
-                            })
+                            .when(ix > 0, |row| row.border_t_1().border_color(border))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -151,7 +162,7 @@ impl NewsSection {
                                 ))
                                 .xsmall()
                                 .ghost()
-                                .rounded(ButtonRounded::Large)
+                                .rounded_full()
                                 .icon(IconName::Trash)
                                 .label(t("manage.news.gaming.remove_feed"))
                                 .on_click(move |_, window, cx| {
@@ -167,6 +178,33 @@ impl NewsSection {
                 }
                 list
             });
+
+            let name_field = capsule_input(
+                &name_in,
+                Some(
+                    Icon::new(IconName::Tag)
+                        .small()
+                        .text_color(muted)
+                        .into_any_element(),
+                ),
+                true,
+                true,
+                window,
+                cx,
+            );
+            let url_field = capsule_input(
+                &url_in,
+                Some(
+                    Icon::new(IconName::Link)
+                        .small()
+                        .text_color(muted)
+                        .into_any_element(),
+                ),
+                true,
+                true,
+                window,
+                cx,
+            );
 
             let view_add = view.clone();
             let add_name = name_in.clone();
@@ -190,11 +228,23 @@ impl NewsSection {
                                         .w_full()
                                         .gap_2()
                                         .child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(muted)
-                                                .child(t("manage.news.gaming.presets_heading")),
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_semibold()
+                                                        .text_color(muted)
+                                                        .child(t(
+                                                            "manage.news.gaming.presets_heading",
+                                                        )),
+                                                )
+                                                .child(info_tip(
+                                                    "news-sources-info",
+                                                    t("manage.news.gaming.sources_tip"),
+                                                    cx,
+                                                )),
                                         )
                                         .child(presets_list),
                                 )
@@ -210,13 +260,14 @@ impl NewsSection {
                                                 .child(t("manage.news.gaming.custom_heading")),
                                         )
                                         .children(custom_list)
-                                        .child(Input::new(&name_in).rounded_full().px_3())
-                                        .child(Input::new(&url_in).rounded_full().px_3())
+                                        .child(name_field)
+                                        .child(url_field)
                                         .child(
                                             h_flex().w_full().justify_end().pt_0p5().child(
                                                 Button::new("gaming-add-custom")
+                                                    .small()
                                                     .outline()
-                                                    .rounded(ButtonRounded::Large)
+                                                    .rounded_full()
                                                     .icon(IconName::Plus)
                                                     .label(t("manage.news.gaming.add_feed"))
                                                     .on_click(move |_, window, cx| {
@@ -226,12 +277,10 @@ impl NewsSection {
                                                             match validate_feed_url(&raw_url) {
                                                                 Ok(u) => u,
                                                                 Err(_) => {
-                                                                    window.push_notification(
-                                                                    Notification::error(t(
+                                                                    Toast::error(t(
                                                                         "manage.news.gaming.invalid_url",
-                                                                    )),
-                                                                    cx,
-                                                                );
+                                                                    ))
+                                                                    .push(window, cx);
                                                                     return;
                                                                 }
                                                             };
@@ -286,8 +335,9 @@ impl NewsSection {
                 .footer(
                     DialogFooter::new().child(
                         Button::new("gaming-sources-done")
+                            .small()
                             .primary()
-                            .rounded(ButtonRounded::Large)
+                            .rounded_full()
                             .label(t("manage.news.gaming.close"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),

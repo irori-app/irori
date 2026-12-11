@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Rechercher des articles…",
   "manage.news.gaming.sources": "Sources",
   "manage.news.gaming.sources_title": "Sources d'actualités",
+  "manage.news.gaming.sources_tip": "Activez les flux gaming intégrés (en anglais) ou ajoutez n’importe quelle URL RSS ou Atom en http:// ou https://.",
   "manage.news.gaming.presets_heading": "Flux jeu vidéo intégrés (anglais)",
   "manage.news.gaming.custom_heading": "Flux RSS ou Atom personnalisés",
   "manage.news.gaming.custom_name": "Nom du flux (ex. PC Gamer)",

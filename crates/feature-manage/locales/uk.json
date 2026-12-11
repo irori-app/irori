@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Пошук статей…",
   "manage.news.gaming.sources": "Джерела",
   "manage.news.gaming.sources_title": "Джерела новин",
+  "manage.news.gaming.sources_tip": "Перемикайте вбудовані англомовні ігрові стрічки або додавайте будь-які RSS- чи Atom-посилання з http:// або https://.",
   "manage.news.gaming.presets_heading": "Вбудовані ігрові стрічки (англійською)",
   "manage.news.gaming.custom_heading": "Власні стрічки RSS або Atom",
   "manage.news.gaming.custom_name": "Назва стрічки (напр., PC Gamer)",

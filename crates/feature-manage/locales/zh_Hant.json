@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "搜尋文章…",
   "manage.news.gaming.sources": "來源",
   "manage.news.gaming.sources_title": "新聞來源",
+  "manage.news.gaming.sources_tip": "切換內建英文遊戲資訊來源，或新增任意 http:// 或 https:// 開頭的 RSS/Atom 訂閱網址。",
   "manage.news.gaming.presets_heading": "內建遊戲資訊來源（英文）",
   "manage.news.gaming.custom_heading": "自訂 RSS 或 Atom 訂閱來源",
   "manage.news.gaming.custom_name": "訂閱來源名稱（例如 PC Gamer）",

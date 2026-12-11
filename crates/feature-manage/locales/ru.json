@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Поиск статей…",
   "manage.news.gaming.sources": "Источники",
   "manage.news.gaming.sources_title": "Источники новостей",
+  "manage.news.gaming.sources_tip": "Включайте встроенные англоязычные игровые ленты или добавляйте любые RSS- и Atom-ленты с http:// или https://.",
   "manage.news.gaming.presets_heading": "Встроенные игровые ленты (на английском)",
   "manage.news.gaming.custom_heading": "Пользовательские ленты RSS или Atom",
   "manage.news.gaming.custom_name": "Название ленты (например, PC Gamer)",

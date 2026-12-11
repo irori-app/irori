@@ -49,8 +49,6 @@
   "crates/feature-manage/src/mod_store/config.rs": 1024,
   "crates/feature-manage/src/mod_store/installed.rs": 980,
   "crates/feature-manage/src/mod_store/mod.rs": 1250,
-  "crates/feature-manage/src/news/gaming_news.rs": 869,
-  "crates/feature-manage/src/news/my_games.rs": 868,
   "crates/feature-manage/src/wine/mod.rs": 1798,
   "crates/feature-settings/src/about_system/sysinfo_cards.rs": 814,
   "crates/feature-settings/src/app_update.rs": 804,

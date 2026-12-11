@@ -153,6 +153,7 @@
   "manage.news.gaming.search": "Search articles…",
   "manage.news.gaming.sources": "Sources",
   "manage.news.gaming.sources_title": "News sources",
+  "manage.news.gaming.sources_tip": "Toggle built-in English gaming feeds or add any http:// or https:// RSS or Atom feed URL.",
   "manage.news.gaming.presets_heading": "Built-in gaming feeds (English)",
   "manage.news.gaming.custom_heading": "Custom RSS or Atom feeds",
   "manage.news.gaming.custom_name": "Feed name (e.g. PC Gamer)",

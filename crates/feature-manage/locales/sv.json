@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Sök artiklar…",
   "manage.news.gaming.sources": "Källor",
   "manage.news.gaming.sources_title": "Nyhetskällor",
+  "manage.news.gaming.sources_tip": "Slå på eller av inbyggda engelska spelflöden eller lägg till valfri RSS- eller Atom-adress med http:// eller https://.",
   "manage.news.gaming.presets_heading": "Inbyggda spelflöden (engelska)",
   "manage.news.gaming.custom_heading": "Anpassade RSS- eller Atom-flöden",
   "manage.news.gaming.custom_name": "Flödesnamn (t.ex. PC Gamer)",

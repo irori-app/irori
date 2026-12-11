@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Makalelerde ara…",
   "manage.news.gaming.sources": "Kaynaklar",
   "manage.news.gaming.sources_title": "Haber kaynakları",
+  "manage.news.gaming.sources_tip": "Yerleşik İngilizce oyun akışlarını açıp kapatın veya http:// ya da https:// ile başlayan herhangi bir RSS veya Atom akışı URL'si ekleyin.",
   "manage.news.gaming.presets_heading": "Yerleşik oyun akışları (İngilizce)",
   "manage.news.gaming.custom_heading": "Özel RSS veya Atom akışları",
   "manage.news.gaming.custom_name": "Akış adı (ör. PC Gamer)",

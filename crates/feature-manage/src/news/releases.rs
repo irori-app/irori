@@ -8,11 +8,11 @@ mod model;
 
 use chrono::{Duration, NaiveDate};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Side, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -23,6 +23,7 @@ use irori_ui::backend;
 use irori_ui::dates::calendar_date;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::panel;
+use irori_ui::surface::{hairline_color, icon_halo};
 
 pub(crate) use self::model::{PlatformFilter, ReleasesState, monday_of_week};
 #[cfg(test)]
@@ -31,7 +32,7 @@ pub(crate) use self::model::{
     is_collapsed_empty_day as is_collapsed_empty_day_for_test, row_major_art_urls,
 };
 use self::model::{day_column_label, is_collapsed_empty_day, today_utc};
-use super::{NewsSection, now_unix};
+use super::{NewsSection, notice_strip, now_unix};
 
 /// Minimum width (in rem) for the 7-column weekly calendar layout.
 const CALENDAR_WIDE_REM: f32 = 58.;
@@ -172,21 +173,29 @@ impl NewsSection {
                 }))
                 .into_any_element()
         } else if self.releases.combined.is_empty() {
+            let primary = cx.theme().primary;
             panel(cx)
                 .w_full()
                 .p_6()
-                .gap_2()
+                .gap_3()
                 .items_start()
                 .child(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t("manage.news.releases.empty")),
+                    h_flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_halo(IconName::CalendarDays, primary, rems(2.), cx))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .child(t("manage.news.releases.empty")),
+                        ),
                 )
                 .child(
                     Button::new("releases-empty-refresh")
                         .small()
                         .outline()
+                        .rounded_full()
                         .icon(IconName::RefreshCw)
                         .label(t("manage.news.refresh"))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -195,16 +204,30 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else if self.releases.derived().filtered_empty {
+            let info = cx.theme().info;
             panel(cx)
                 .w_full()
                 .p_6()
                 .gap_3()
                 .items_start()
-                .child(div().text_sm().child(t("manage.news.releases.no_match")))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_halo(IconName::SearchX, info, rems(2.), cx))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .child(t("manage.news.releases.no_match")),
+                        ),
+                )
                 .child(
                     Button::new("releases-clear-filters")
                         .small()
                         .outline()
+                        .rounded_full()
+                        .icon(IconName::RotateCcw)
                         .label(t("manage.news.clear_filters"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.releases.platform = PlatformFilter::All;
@@ -395,26 +418,36 @@ impl NewsSection {
     }
 
     fn render_releases_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let muted = cx.theme().muted_foreground;
-        let msg = if let Some(err) = &self.releases.error {
-            format!("{} {}", t("manage.news.releases.load_failed"), err)
+        let theme = cx.theme();
+        let (icon, tone, msg) = if let Some(err) = &self.releases.error {
+            (
+                IconName::CircleAlert,
+                theme.danger,
+                format!("{} {}", t("manage.news.releases.load_failed"), err),
+            )
         } else if self.releases.snapshot.rate_limited {
-            t("manage.news.rate_limited").to_string()
+            (
+                IconName::Clock,
+                theme.warning,
+                t("manage.news.rate_limited").to_string(),
+            )
         } else if self.releases.snapshot.offline {
-            t("manage.news.offline_cached").to_string()
+            (
+                IconName::WifiOff,
+                theme.info,
+                t("manage.news.offline_cached").to_string(),
+            )
         } else {
             return None;
         };
-        Some(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(msg)
-                .into_any_element(),
-        )
+        Some(notice_strip(icon, tone, msg, cx))
     }
 
     fn render_releases_toolbar(&self, today: NaiveDate, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let pill_bg = theme.secondary.opacity(0.45);
+        let border = hairline_color(cx);
         let platform = self.releases.platform;
         let platform_label = match platform {
             PlatformFilter::All => t("manage.news.releases.all_platforms"),
@@ -424,21 +457,41 @@ impl NewsSection {
         };
         let view_plat = cx.entity().downgrade();
         let platform_dropdown = Button::new("releases-platform-dropdown")
+            .small()
             .outline()
-            .rounded(ButtonRounded::Large)
+            .rounded_full()
+            .icon(IconName::Monitor)
             .dropdown_caret(true)
             .label(platform_label)
             .dropdown_menu(move |mut menu, _, _| {
+                menu = menu.check_side(Side::Right);
                 let options = [
-                    (PlatformFilter::All, t("manage.news.releases.all_platforms")),
-                    (PlatformFilter::Windows, t("manage.news.releases.windows")),
-                    (PlatformFilter::Linux, t("manage.news.releases.linux")),
-                    (PlatformFilter::MacOs, t("manage.news.releases.macos")),
+                    (
+                        PlatformFilter::All,
+                        IconName::Layers,
+                        t("manage.news.releases.all_platforms"),
+                    ),
+                    (
+                        PlatformFilter::Windows,
+                        IconName::Monitor,
+                        t("manage.news.releases.windows"),
+                    ),
+                    (
+                        PlatformFilter::Linux,
+                        IconName::Monitor,
+                        t("manage.news.releases.linux"),
+                    ),
+                    (
+                        PlatformFilter::MacOs,
+                        IconName::Monitor,
+                        t("manage.news.releases.macos"),
+                    ),
                 ];
-                for (target, label) in options {
+                for (target, icon, label) in options {
                     let v = view_plat.clone();
                     menu = menu.item(
                         PopupMenuItem::new(label)
+                            .icon(icon)
                             .checked(platform == target)
                             .on_click(move |_, _, cx| {
                                 let _ = v.update(cx, |this, cx| {
@@ -463,14 +516,18 @@ impl NewsSection {
             let current_genre = selected_genre.clone();
             let view_genre = cx.entity().downgrade();
             Button::new("releases-genre-dropdown")
+                .small()
                 .outline()
-                .rounded(ButtonRounded::Large)
+                .rounded_full()
+                .icon(IconName::Tag)
                 .dropdown_caret(true)
                 .label(genre_label)
                 .dropdown_menu(move |mut menu, _, _| {
+                    menu = menu.check_side(Side::Right);
                     let v_all = view_genre.clone();
                     menu = menu.item(
                         PopupMenuItem::new(t("manage.news.releases.all_genres"))
+                            .icon(IconName::Layers)
                             .checked(current_genre.is_none())
                             .on_click(move |_, _, cx| {
                                 let _ = v_all.update(cx, |this, cx| {
@@ -485,16 +542,19 @@ impl NewsSection {
                         let v_g = view_genre.clone();
                         let val = g.clone();
                         let checked = current_genre.as_deref() == Some(g.as_str());
-                        menu = menu.item(PopupMenuItem::new(g.clone()).checked(checked).on_click(
-                            move |_, _, cx| {
-                                let _ = v_g.update(cx, |this, cx| {
-                                    if this.releases.genre.as_deref() != Some(val.as_str()) {
-                                        this.releases.genre = Some(val.clone());
-                                        cx.notify();
-                                    }
-                                });
-                            },
-                        ));
+                        menu = menu.item(
+                            PopupMenuItem::new(g.clone())
+                                .icon(IconName::Tag)
+                                .checked(checked)
+                                .on_click(move |_, _, cx| {
+                                    let _ = v_g.update(cx, |this, cx| {
+                                        if this.releases.genre.as_deref() != Some(val.as_str()) {
+                                            this.releases.genre = Some(val.clone());
+                                            cx.notify();
+                                        }
+                                    });
+                                }),
+                        );
                     }
                     menu
                 })
@@ -520,11 +580,12 @@ impl NewsSection {
             .child(
                 h_flex()
                     .items_center()
-                    .gap_1()
+                    .gap_1p5()
                     .child(
                         Button::new("releases-prev-week")
+                            .small()
                             .outline()
-                            .rounded(ButtonRounded::Large)
+                            .rounded_full()
                             .icon(IconName::ChevronLeft)
                             .tooltip(t("manage.news.releases.prev_week"))
                             .accessibility_label(t("manage.news.releases.prev_week"))
@@ -536,11 +597,24 @@ impl NewsSection {
                                 }
                             })),
                     )
-                    .child(div().px_2().text_sm().font_semibold().child(range_label))
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_3()
+                            .py_1()
+                            .rounded_full()
+                            .bg(pill_bg)
+                            .border_1()
+                            .border_color(border)
+                            .child(Icon::new(IconName::CalendarDays).xsmall().text_color(muted))
+                            .child(div().text_xs().font_semibold().child(range_label)),
+                    )
                     .child(
                         Button::new("releases-next-week")
+                            .small()
                             .outline()
-                            .rounded(ButtonRounded::Large)
+                            .rounded_full()
                             .icon(IconName::ChevronRight)
                             .tooltip(t("manage.news.releases.next_week"))
                             .accessibility_label(t("manage.news.releases.next_week"))
@@ -555,8 +629,10 @@ impl NewsSection {
                     .when(self.releases.week_offset != 0, |row| {
                         row.child(
                             Button::new("releases-this-week")
+                                .small()
                                 .ghost()
-                                .rounded(ButtonRounded::Large)
+                                .rounded_full()
+                                .icon(IconName::RotateCcw)
                                 .label(t("manage.news.releases.this_week"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.releases.week_offset = 0;

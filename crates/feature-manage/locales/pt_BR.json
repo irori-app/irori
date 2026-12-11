@@ -157,6 +157,7 @@
   "manage.news.gaming.search": "Buscar notícias…",
   "manage.news.gaming.sources": "Fontes",
   "manage.news.gaming.sources_title": "Fontes de notícias",
+  "manage.news.gaming.sources_tip": "Ative ou desative os feeds de jogos integrados (em inglês) ou adicione qualquer URL RSS ou Atom com http:// ou https://.",
   "manage.news.gaming.presets_heading": "Feeds gamer integrados (inglês)",
   "manage.news.gaming.custom_heading": "Feeds RSS ou Atom personalizados",
   "manage.news.gaming.custom_name": "Nome da fonte (ex.: Jovem Nerd)",

@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "기사 검색…",
   "manage.news.gaming.sources": "소스",
   "manage.news.gaming.sources_title": "뉴스 소스",
+  "manage.news.gaming.sources_tip": "내장 영어 게임 피드를 켜고 끄거나 http:// 또는 https://로 시작하는 RSS 또는 Atom 피드 URL을 추가할 수 있습니다.",
   "manage.news.gaming.presets_heading": "기본 제공 게임 피드 (영어)",
   "manage.news.gaming.custom_heading": "사용자 지정 RSS 또는 Atom 피드",
   "manage.news.gaming.custom_name": "피드 이름 (예: PC Gamer)",

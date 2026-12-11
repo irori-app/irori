@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "記事を検索…",
   "manage.news.gaming.sources": "ソース",
   "manage.news.gaming.sources_title": "ニュースソース",
+  "manage.news.gaming.sources_tip": "内蔵のゲームニュースフィード（英語）を切り替えるか、http:// または https:// の RSS・Atom フィード URL を追加できます。",
   "manage.news.gaming.presets_heading": "内蔵ゲームフィード（英語）",
   "manage.news.gaming.custom_heading": "カスタム RSS / Atom フィード",
   "manage.news.gaming.custom_name": "フィード名（例: PC Gamer）",

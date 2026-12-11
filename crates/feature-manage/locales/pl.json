@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Szukaj artykułów…",
   "manage.news.gaming.sources": "Źródła",
   "manage.news.gaming.sources_title": "Źródła aktualności",
+  "manage.news.gaming.sources_tip": "Włącz lub wyłącz wbudowane anglojęzyczne kanały o grach albo dodaj dowolny adres URL kanału RSS lub Atom z http:// lub https://.",
   "manage.news.gaming.presets_heading": "Wbudowane kanały o grach (angielskie)",
   "manage.news.gaming.custom_heading": "Własne kanały RSS lub Atom",
   "manage.news.gaming.custom_name": "Nazwa kanału (np. PC Gamer)",

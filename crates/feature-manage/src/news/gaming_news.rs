@@ -6,26 +6,25 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::skeleton::Skeleton;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, UniformListScrollHandle, Window, canvas, div, relative, rems, uniform_list,
+    StyledImage as _, UniformListScrollHandle, Window, canvas, div, rems, uniform_list,
 };
 use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
-use irori_ui::components::{ArtImage, CapsuleTab, CapsuleTabs, art_image, art_img};
+use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::rich_text::{prepare_html_news_cached, render_news_blocks};
 use irori_ui::style::{KeyboardFocusable as _, panel};
+use irori_ui::surface::{hairline_strong, icon_halo};
 
 use super::my_games::format_date;
-use super::{NewsSection, now_unix};
-use crate::common::{card, card_grid_capped, card_grid_columns};
+use super::{NewsSection, notice_strip, now_unix, tonal_badge};
+use crate::common::{card, card_grid_capped, card_grid_columns, tonal_pill_surface};
 
 /// Minimum card width (in rem) for the Gaming news grid.
 const MIN_ARTICLE_CARD_REM: f32 = 18.5;
@@ -264,14 +263,15 @@ impl NewsSection {
         let toolbar = self.render_gaming_toolbar(cx);
         let partial_notice = (!self.gaming.failed_sources.is_empty()).then(|| {
             let joined = self.gaming.failed_sources.join(", ");
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(t_args(
+            notice_strip(
+                IconName::CircleAlert,
+                cx.theme().warning,
+                t_args(
                     "manage.news.gaming.partial_failed",
                     &[("sources", joined.as_str())],
-                ))
-                .into_any_element()
+                ),
+                cx,
+            )
         });
 
         let body: AnyElement = if self.gaming.initial_loading && self.gaming.articles.is_empty() {
@@ -287,28 +287,41 @@ impl NewsSection {
             )
             .into_any_element()
         } else if self.gaming.articles.is_empty() {
-            let muted = cx.theme().muted_foreground;
+            let theme = cx.theme();
+            let muted = theme.muted_foreground;
             panel(cx)
                 .w_full()
                 .p_6()
-                .gap_2()
+                .gap_3()
                 .items_start()
                 .child(
-                    div()
-                        .text_sm()
-                        .font_medium()
-                        .child(t("manage.news.gaming.empty")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t("manage.news.gaming.empty_hint")),
+                    h_flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_halo(IconName::Radio, theme.primary, rems(2.), cx))
+                        .child(
+                            v_flex()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_medium()
+                                        .child(t("manage.news.gaming.empty")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted)
+                                        .child(t("manage.news.gaming.empty_hint")),
+                                ),
+                        ),
                 )
                 .child(
                     Button::new("gaming-empty-sources")
                         .small()
                         .outline()
+                        .rounded_full()
+                        .icon(IconName::Radio)
                         .label(t("manage.news.gaming.sources"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_sources_dialog(window, cx);
@@ -316,16 +329,30 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else if filtered.is_empty() {
+            let info = cx.theme().info;
             panel(cx)
                 .w_full()
                 .p_6()
                 .gap_3()
                 .items_start()
-                .child(div().text_sm().child(t("manage.news.gaming.no_match")))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_halo(IconName::SearchX, info, rems(2.), cx))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_medium()
+                                .child(t("manage.news.gaming.no_match")),
+                        ),
+                )
                 .child(
                     Button::new("gaming-clear-filters")
                         .small()
                         .outline()
+                        .rounded_full()
+                        .icon(IconName::RotateCcw)
                         .label(t("manage.news.clear_filters"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.gaming.selected_source = None;
@@ -400,6 +427,8 @@ impl NewsSection {
                         Button::new("gaming-load-more")
                             .small()
                             .outline()
+                            .rounded_full()
+                            .icon(IconName::ChevronDown)
                             .label(t("manage.news.gaming.load_more"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.load_more_gaming_news(total, cx);
@@ -451,9 +480,9 @@ impl NewsSection {
     }
 
     fn render_gaming_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut source_ids: Vec<Option<String>> = vec![None];
-        let mut source_labels: Vec<gpui_kit::SharedString> =
-            vec![t("manage.news.gaming.all_sources")];
+        let primary = cx.theme().primary;
+        let mut sources: Vec<(Option<String>, gpui_kit::SharedString)> =
+            vec![(None, t("manage.news.gaming.all_sources"))];
         for preset in PRESET_FEEDS {
             if !self
                 .gaming
@@ -462,36 +491,44 @@ impl NewsSection {
                 .iter()
                 .any(|d| d == preset.id)
             {
-                source_ids.push(Some(preset.id.to_string()));
-                source_labels.push(preset.name.into());
+                sources.push((Some(preset.id.to_string()), preset.name.into()));
             }
         }
         for custom in &self.gaming.config.custom_feeds {
-            source_ids.push(Some(custom.id.clone()));
-            source_labels.push(custom.name.clone().into());
+            sources.push((Some(custom.id.clone()), custom.name.clone().into()));
         }
 
-        let selected_ix = source_ids
-            .iter()
-            .position(|id| id.as_deref() == self.gaming.selected_source.as_deref())
-            .unwrap_or(0);
-        let ids_for_click = source_ids;
-
-        div()
+        h_flex()
             .debug_selector(|| "news-gaming-toolbar".into())
-            .child(
-                CapsuleTabs::new("gaming-source-tabs")
-                    .selected_index(selected_ix)
-                    .children(source_labels.into_iter().map(CapsuleTab::new))
-                    .on_click(cx.listener(move |this, ix: &usize, _, cx| {
-                        if let Some(target) = ids_for_click.get(*ix)
-                            && this.gaming.selected_source != *target
-                        {
-                            this.gaming.selected_source = target.clone();
-                            this.gaming.reset_pagination(&this.gaming_scroll);
-                            cx.notify();
-                        }
-                    })),
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .children(
+                sources
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ix, (target, label))| {
+                        let active = self.gaming.selected_source.as_deref() == target.as_deref();
+                        let is_all = target.is_none();
+                        tonal_pill_surface(
+                            ElementId::Name(format!("gaming-source-pill-{ix}").into()),
+                            active,
+                            primary,
+                            cx,
+                        )
+                        .when(is_all, |pill| {
+                            pill.child(Icon::new(IconName::Globe).xsmall())
+                        })
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.gaming.selected_source != target {
+                                this.gaming.selected_source = target.clone();
+                                this.gaming.reset_pagination(&this.gaming_scroll);
+                                cx.notify();
+                            }
+                        }))
+                    }),
             )
             .into_any_element()
     }
@@ -504,7 +541,8 @@ impl NewsSection {
     ) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let source_fg = theme.link;
+        let primary = theme.primary;
+        let hover_border = hairline_strong(cx);
         let placeholder_bg = theme.muted.opacity(0.35);
         let date = if article.published_at > 0 {
             format_date(article.published_at, now_ts)
@@ -522,10 +560,17 @@ impl NewsSection {
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
             Some(ArtImage::Loading) => Skeleton::new().w_full().h(rems(10.)).into_any_element(),
-            Some(ArtImage::Missing) | None => div()
+            Some(ArtImage::Missing) | None => h_flex()
                 .w_full()
                 .h(rems(10.))
+                .items_center()
+                .justify_center()
                 .bg(placeholder_bg)
+                .child(
+                    Icon::new(IconName::Newspaper)
+                        .size(rems(1.8))
+                        .text_color(muted.opacity(0.45)),
+                )
                 .into_any_element(),
         };
 
@@ -540,6 +585,7 @@ impl NewsSection {
             .p_0()
             .gap_0()
             .overflow_hidden()
+            .hover(move |s| s.border_color(hover_border))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_gaming_article(clicked.clone(), window, cx);
             }))
@@ -557,16 +603,9 @@ impl NewsSection {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(source_fg)
-                                    .truncate()
-                                    .child(article.source_name.clone()),
-                            )
+                            .child(div().min_w_0().overflow_hidden().child(
+                                tonal_badge(article.source_name.clone(), primary, cx).truncate(),
+                            ))
                             .when(!date.is_empty(), |r| {
                                 r.child(
                                     div()
@@ -593,219 +632,6 @@ impl NewsSection {
                                 .child(article.summary.clone()),
                         )
                     }),
-            )
-            .into_any_element()
-    }
-
-    fn render_gaming_reader(&self, article: &FeedArticle, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let source_fg = cx.theme().link;
-        let now_ts = now_unix();
-        let date = if article.published_at > 0 {
-            format_date(article.published_at, now_ts)
-        } else {
-            String::new()
-        };
-        let meta = if !article.author.is_empty() && !date.is_empty() {
-            format!("{date} · {}", article.author)
-        } else if !date.is_empty() {
-            date
-        } else {
-            article.author.clone()
-        };
-
-        let resolved_image = self
-            .gaming
-            .reader_content
-            .as_ref()
-            .and_then(|c| c.image_url.as_deref())
-            .or(article.image_url.as_deref());
-        let banner = resolved_image
-            .and_then(|url| art_img(url, 720, false, cx))
-            .map(|img| {
-                img.w_full()
-                    .max_h(rems(24.))
-                    .rounded_md()
-                    .object_fit(ObjectFit::Cover)
-            });
-
-        let open_url = irori_ui::web_url(&article.url);
-        let body_html: &str = self
-            .gaming
-            .reader_content
-            .as_ref()
-            .map(|c| c.body_html.as_str())
-            .unwrap_or(article.summary.as_str());
-        let show_summary_note = !self.gaming.reader_loading
-            && self
-                .gaming
-                .reader_content
-                .as_ref()
-                .is_some_and(|c| c.is_summary);
-
-        let reader_body: AnyElement = if self.gaming.reader_loading && body_html.trim().is_empty() {
-            v_flex()
-                .gap_2p5()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t("manage.news.gaming.loading_article")),
-                )
-                .child(Skeleton::new().h(rems(8.)).w_full())
-                .into_any_element()
-        } else {
-            let blocks = prepare_html_news_cached(body_html, resolved_image);
-            let blocks_key = format!(
-                "gaming-article:{}:{}",
-                article.id,
-                usize::from(self.gaming.reader_content.is_some())
-            );
-            v_flex()
-                .w_full()
-                .gap_3()
-                .when(self.gaming.reader_loading, |v| {
-                    v.child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.news.gaming.loading_article")),
-                    )
-                })
-                .child(render_news_blocks(
-                    &blocks_key,
-                    &blocks,
-                    rems(32.),
-                    Some(&self.images),
-                    Some(&self.news_video),
-                    cx,
-                ))
-                .when(show_summary_note, |v| {
-                    v.child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.news.gaming.reader_summary_note")),
-                    )
-                })
-                .into_any_element()
-        };
-
-        // Sticky reader action bar stays pinned above the scroll container so
-        // Back and Open in browser remain one click away at any scroll depth.
-        let sticky_bar = h_flex()
-            .flex_shrink_0()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2p5()
-                    .child(
-                        Button::new("gaming-reader-back")
-                            .small()
-                            .outline()
-                            .icon(IconName::ArrowLeft)
-                            .label(t("manage.news.gaming.back"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.news_video
-                                    .update(cx, |host, cx| host.stop(Some(window), cx));
-                                this.gaming.selected_article = None;
-                                this.gaming.reader_content = None;
-                                this.gaming.reader_loading = false;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate()
-                            .child(article.title.clone()),
-                    ),
-            )
-            .when_some(open_url, |r, url| {
-                let tip = irori_ui::web_url_display(&url);
-                let mut btn = Button::new("gaming-reader-open")
-                    .small()
-                    .primary()
-                    .icon(IconName::ExternalLink)
-                    .label(t("manage.news.gaming.open_browser"));
-                if let Some(dest) = tip {
-                    btn = btn.tooltip(dest);
-                }
-                r.child(btn.on_click(move |_, _, cx| cx.open_url(&url)))
-            });
-
-        let reader_column = v_flex()
-            .debug_selector(|| "gaming-reader-column".into())
-            .w_full()
-            .max_w(rems(50.))
-            .mx_auto()
-            .gap_5()
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(source_fg)
-                                    .child(article.source_name.clone()),
-                            )
-                            .when(!meta.is_empty(), |r| {
-                                r.child(div().text_xs().text_color(muted).child("·"))
-                                    .child(div().text_xs().text_color(muted).child(meta))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_semibold()
-                            .line_height(relative(1.25))
-                            .child(article.title.clone()),
-                    ),
-            )
-            .children(banner)
-            .child(
-                div()
-                    .w_full()
-                    .text_sm()
-                    .line_height(relative(1.6))
-                    .child(reader_body),
-            );
-
-        let reader_panel = panel(cx)
-            .w_full()
-            .debug_selector(|| "gaming-reader-panel".into())
-            .p_6()
-            .child(reader_column);
-
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .gap_3()
-            .child(sticky_bar)
-            .child(
-                div()
-                    .id("gaming-news-reader-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .pr_1()
-                    .child(v_flex().w_full().pb_6().child(reader_panel)),
             )
             .into_any_element()
     }

@@ -151,6 +151,7 @@
   "manage.news.gaming.search": "Artikelen zoeken…",
   "manage.news.gaming.sources": "Bronnen",
   "manage.news.gaming.sources_title": "Nieuwsbronnen",
+  "manage.news.gaming.sources_tip": "Schakel ingebouwde Engelstalige gamingfeeds in of uit, of voeg een eigen http://- of https://-URL voor een RSS- of Atom-feed toe.",
   "manage.news.gaming.presets_heading": "Ingebouwde gamefeeds (Engels)",
   "manage.news.gaming.custom_heading": "Aangepaste RSS- of Atom-feeds",
   "manage.news.gaming.custom_name": "Feednaam (bijv. PC Gamer)",
