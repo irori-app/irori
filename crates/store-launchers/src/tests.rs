@@ -1630,7 +1630,7 @@ fn validate_setup_prefix_allows_ostree_and_automount_subfolders_but_blocks_roots
         "/run/media/deck/SDCard/Prefixes/Ubisoft Connect",
     ] {
         assert!(
-            validate_setup_prefix(Path::new(ok)).is_ok(),
+            crate::setup::validate_setup_prefix(Path::new(ok)).is_ok(),
             "expected valid prefix path: {ok}"
         );
     }
@@ -1643,7 +1643,7 @@ fn validate_setup_prefix_allows_ostree_and_automount_subfolders_but_blocks_roots
         "/run/user/1000/EA app",
     ] {
         assert!(
-            validate_setup_prefix(Path::new(bad)).is_err(),
+            crate::setup::validate_setup_prefix(Path::new(bad)).is_err(),
             "expected rejected prefix path: {bad}"
         );
     }
@@ -1689,6 +1689,7 @@ fn adoptable_prefix_matches_case_variants() {
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     std::fs::write(&exe, b"MZ").unwrap();
 
-    let adopted = adoptable_prefix(Launcher::EaApp, &prefix).expect("adopt case-insensitive EA");
+    let adopted = crate::setup::adoptable_prefix(Launcher::EaApp, &prefix)
+        .expect("adopt case-insensitive EA");
     assert_eq!(adopted, prefix);
 }

@@ -380,10 +380,7 @@ use scan::library;
 #[cfg(test)]
 use scan::{game_info, library, xbox_game_info};
 #[cfg(test)]
-use setup::{
-    VARIABLES, adoptable_prefix, game_settings, installer_argv, validate_setup_prefix,
-    windows_root, wine_context,
-};
+use setup::{VARIABLES, game_settings, installer_argv, windows_root, wine_context};
 pub(crate) use setup::{launcher_program, wine_root};
 use store_impl::shell_open;
 
