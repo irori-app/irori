@@ -412,6 +412,8 @@ fn general_subtab(path: &str) -> Option<&'static str> {
         | "exitToTray"
         | "minimizeOnLaunch"
         | "hideWindowOnProtocolLaunch"
+        | "iroriNotificationEmoji"
+        | "iroriNotificationTime"
         | "iroriUi.middleClickScroll"
         | "iroriUi.quickLaunchShortcut"
         | "panel.quick_launch" => Some("window"),

@@ -37,6 +37,30 @@ pub(super) const WINDOWS_GPU: &[ChoiceOption] = &[
     ),
 ];
 
+/// `iroriNotificationTime`: how long notifications with buttons stay up.
+pub(super) const NOTIFICATION_TIME: &[ChoiceOption] = &[
+    opt(
+        ChoiceValue::Str("desktop"),
+        Key("settings.option.notification_time.desktop"),
+    ),
+    opt(
+        ChoiceValue::Str("10"),
+        Key("settings.option.notification_time.seconds_10"),
+    ),
+    opt(
+        ChoiceValue::Str("15"),
+        Key("settings.option.notification_time.seconds_15"),
+    ),
+    opt(
+        ChoiceValue::Str("30"),
+        Key("settings.option.notification_time.seconds_30"),
+    ),
+    opt(
+        ChoiceValue::Str("dismiss"),
+        Key("settings.option.notification_time.dismiss"),
+    ),
+];
+
 pub(crate) const NETWORK_MODE: &[ChoiceOption] = &[
     opt(
         ChoiceValue::Str("auto"),

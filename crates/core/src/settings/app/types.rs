@@ -87,3 +87,51 @@ impl LauncherImports {
         self.heroic || self.lutris || self.bottles || self.faugus
     }
 }
+
+/// How long a desktop notification with buttons stays up
+/// (`iroriNotificationTime`). Values a newer Irori writes read as the
+/// default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub enum NotificationTime {
+    /// The desktop's own setting (5 seconds on KDE Plasma).
+    #[serde(rename = "desktop")]
+    Desktop,
+    #[default]
+    #[serde(rename = "10")]
+    Seconds10,
+    #[serde(rename = "15")]
+    Seconds15,
+    #[serde(rename = "30")]
+    Seconds30,
+    /// Until the user closes it.
+    #[serde(rename = "dismiss")]
+    UntilDismissed,
+}
+
+impl NotificationTime {
+    /// The time to ask the desktop for: `None` for its own setting,
+    /// `Duration::ZERO` for until dismissed.
+    pub fn duration(self) -> Option<std::time::Duration> {
+        let secs = |s| Some(std::time::Duration::from_secs(s));
+        match self {
+            NotificationTime::Desktop => None,
+            NotificationTime::Seconds10 => secs(10),
+            NotificationTime::Seconds15 => secs(15),
+            NotificationTime::Seconds30 => secs(30),
+            NotificationTime::UntilDismissed => Some(std::time::Duration::ZERO),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for NotificationTime {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str().unwrap_or_default() {
+            "desktop" => NotificationTime::Desktop,
+            "15" => NotificationTime::Seconds15,
+            "30" => NotificationTime::Seconds30,
+            "dismiss" => NotificationTime::UntilDismissed,
+            _ => NotificationTime::Seconds10,
+        })
+    }
+}
