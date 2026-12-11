@@ -1,23 +1,44 @@
-# Third-Party Notices
+<p align="center">
+  <img alt="Irori" src="assets/brand/irori-glyph.svg" height="64">
+</p>
 
-This document records the upstream projects, vendored crates, bundled assets, and behavioral references used in Irori. The license of Irori itself is defined in [`LICENSE`](LICENSE).
+<h1 align="center">Third-Party Notices</h1>
+
+<p align="center"><b>Built with gratitude on open-source foundations.</b></p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-ff6b2c"></a>
+  <img alt="Open-source attributions" src="https://img.shields.io/badge/attributions-verified-ff6b2c">
+  <a href="SECURITY.md"><img alt="Security & Privacy" src="https://img.shields.io/badge/security-policy-ff6b2c"></a>
+</p>
+
+<p align="center">
+  <a href="#protocol-ports"><b>Protocol Ports</b></a> ·
+  <a href="#vendored-and-patched-crates"><b>Vendored Crates</b></a> ·
+  <a href="#bundled-fonts-themes-and-brand-assets"><b>Assets & Binaries</b></a> ·
+  <a href="#external-catalog-feeds"><b>Feeds</b></a> ·
+  <a href="#behavioral-references"><b>References</b></a> ·
+  <a href="#trademark-notice"><b>Trademarks</b></a>
+</p>
+
+Irori itself is licensed under [GPL-3.0-or-later](LICENSE). This page credits the upstream projects, vendored crates, bundled assets, and behavioral references that make it possible.
 
 ## Protocol Ports
 
-Several Rust crates in this workspace implement clean protocol support ported from open-source store clients:
+Clean-room Rust protocol implementations ported from open-source store clients:
 
-| Workspace Crate | Upstream Reference | Upstream License | Notes |
+| Workspace Crate | Upstream Reference | License | Notes |
 | --- | --- | --- | --- |
 | `crates/epic` | [derrod/legendary](https://github.com/derrod/legendary) | GPL-3.0 | Epic Games Store manifest, chunk download, library, cloud save, and overlay protocols |
 | `crates/gog` | [Heroic-Games-Launcher/heroic-gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) | GPL-3.0 | GOG auth, content metadata, depot manifests, installers, and cloud saves |
 | `crates/amazon` | [imLinguin/nile](https://github.com/imLinguin/nile) | GPL-3.0 | Amazon Games authentication, signed manifests, and SDK handling |
 | `crates/msixvc` | [domsvoboda/nexus-launcher](https://github.com/domsvoboda/nexus-launcher) (Xodus) | MIT | MSIXVC package parsing, AES-XTS decryption, and streaming installation |
 | `crates/msstore` | [domsvoboda/nexus-launcher](https://github.com/domsvoboda/nexus-launcher) (Xodus) | MIT | Microsoft Store and Xbox Live device auth, tokens, licensing, and catalog APIs |
-| `crates/core` (`src/fs_part.rs`) | [agalwood/Motrix](https://github.com/agalwood/Motrix) (`packages/finalize-fs`) | MIT | Resilient `.irori-part` finalization with Windows lock retry backoff and download filename sanitization |
+| `crates/core` (`src/fs_part.rs`) | [agalwood/Motrix](https://github.com/agalwood/Motrix) (`packages/finalize-fs`) | MIT | Resilient `.irori-part` finalization with Windows lock retry backoff and filename sanitization |
 
 ## Vendored and Patched Crates
 
-These crates live inside the workspace with their upstream licenses preserved intact:
+These crates live inside the repository with their upstream licenses preserved intact:
 
 | Workspace Path | Component | License | License Files |
 | --- | --- | --- | --- |
@@ -45,11 +66,11 @@ These crates live inside the workspace with their upstream licenses preserved in
 
 | Feature | Feed Source | Notes |
 | --- | --- | --- |
-| PC Recompilations (`Stores -> Recomp`) | [RecompLauncher](https://recomplauncher.com) (`pc-catalog.json`) | Supplies the open PC recompilation catalog metadata (consoles, project links, artwork, and BYOD instructions). Irori downloads all release archives directly from each recompilation project's official GitHub releases. |
+| PC Recompilations (`Stores -> Recomp`) | [RecompLauncher](https://recomplauncher.com) (`pc-catalog.json`) | Supplies open PC recompilation catalog metadata (consoles, project links, artwork, and BYOD notes). Release archives download directly from each project's official GitHub releases. |
 
 ## Behavioral References
 
-Irori also studies expected launcher, compatibility, and install-script behaviors from other open-source Linux gaming projects without copying their source code:
+Irori also studies expected launcher, compatibility, and install-script behaviors from fellow open-source Linux gaming projects without copying their source code:
 
 - [Bottles](https://github.com/bottlesdevs/Bottles) (GPL-3.0)
 - [Heroic Games Launcher](https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher) (GPL-3.0)
@@ -58,4 +79,4 @@ Irori also studies expected launcher, compatibility, and install-script behavior
 
 ## Trademark Notice
 
-Steam, Epic Games, GOG, Amazon Games, Prime Gaming, itch.io, Xbox, Microsoft Store, ZOOM Platform, Battle.net, EA, Ubisoft, Rockstar Games, RetroArch, Dolphin, Lutris, and all associated logos and marks belong to their respective owners. Names and marks appear in Irori solely to identify compatible stores, runtimes, and games owned by the user and do not imply affiliation, sponsorship, or endorsement.
+Steam, Steam Deck, Valve, Epic Games, GOG, Amazon Games, Prime Gaming, itch.io, Xbox, Microsoft Store, PlayStation, PlayStation Network, Sony, Nintendo, ZOOM Platform, Battle.net, EA, Ubisoft, Rockstar Games, RetroArch, Dolphin, Lutris, and all associated logos and marks belong to their respective owners. Names and marks appear in Irori solely to identify compatible stores, platforms, runtimes, and games owned by the user and do not imply affiliation, sponsorship, or endorsement.

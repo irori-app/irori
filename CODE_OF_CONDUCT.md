@@ -1,132 +1,82 @@
-# Contributor Covenant Code of Conduct
+<p align="center">
+  <img alt="Irori" src="assets/brand/irori-glyph.svg" height="64">
+</p>
 
-## Our Pledge
+<h1 align="center">Code of Conduct</h1>
 
-We as members, contributors, and leaders pledge to make participation in our
-community a harassment-free experience for everyone, regardless of age, body
-size, visible or invisible disability, ethnicity, sex characteristics, gender
-identity and expression, level of experience, education, socio-economic status,
-nationality, personal appearance, race, caste, color, religion, or sexual
-identity and orientation.
+<p align="center"><b>Keep the fire warm for everyone.</b></p>
 
-We pledge to act and interact in ways that contribute to an open, welcoming,
-diverse, inclusive, and healthy community.
+<p align="center">
+  <a href="https://github.com/irori-app/irori/discussions"><img alt="GitHub Discussions" src="https://img.shields.io/badge/space-GitHub%20%2B%20Discord-ff6b2c"></a>
+  <a href="https://discord.gg/SxqY7ExZxY"><img alt="Join the Irori Discord" src="https://img.shields.io/badge/discord-join%20the%20hearth-ff6b2c?logo=discord&logoColor=white"></a>
+  <a href="mailto:conduct@irori.app"><img alt="Report privately" src="https://img.shields.io/badge/report-conduct%40irori.app-ff6b2c"></a>
+</p>
 
-## Our Standards
+<p align="center">
+  <a href="#where-this-applies"><b>Where This Applies</b></a> ·
+  <a href="#around-the-fire"><b>Around the Fire</b></a> ·
+  <a href="#reporting-a-problem"><b>Reporting</b></a> ·
+  <a href="#how-maintainers-respond"><b>Enforcement</b></a>
+</p>
 
-Examples of behavior that contributes to a positive environment for our
-community include:
+> [!NOTE]
+> Irori is built by volunteers and players in their spare time. Everyone is welcome here regardless of age, body size, visible or invisible disability, ethnicity, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, religion, or sexual identity and orientation.
 
-* Demonstrating empathy and kindness toward other people
-* Being respectful of differing opinions, viewpoints, and experiences
-* Giving and gracefully accepting constructive feedback
-* Accepting responsibility and apologizing to those affected by our mistakes,
-  and learning from the experience
-* Focusing on what is best not just for us as individuals, but for the overall
-  community
+## Where This Applies
 
-Examples of unacceptable behavior include:
+These standards cover every community space connected to Irori:
 
-* The use of sexualized language or imagery, and sexual attention or advances of
-  any kind
-* Trolling, insulting or derogatory comments, and personal or political attacks
-* Public or private harassment
-* Publishing others' private information, such as a physical or email address,
-  without their explicit permission
-* Other conduct which could reasonably be considered inappropriate in a
-  professional setting
+- 💬 GitHub issues, pull requests, code reviews, discussions, and commit messages.
+- 🔥 The [Irori Discord](https://discord.gg/SxqY7ExZxY) server and its channels.
+- 🌐 Any public space where someone officially represents the project (events, social accounts, or official project emails).
 
-## Enforcement Responsibilities
+## Around the Fire
 
-Community leaders are responsible for clarifying and enforcing our standards of
-acceptable behavior and will take appropriate and fair corrective action in
-response to any behavior that they deem inappropriate, threatening, offensive,
-or harmful.
+Good open-source communities are built on small, everyday habits. Here is what keeps Irori welcoming and what crosses the line:
 
-Community leaders have the right and responsibility to remove, edit, or reject
-comments, commits, code, wiki edits, issues, and other contributions that are
-not aligned to this Code of Conduct, and will communicate reasons for moderation
-decisions when appropriate.
+| ✅ Keeps the fire warm | ❌ Puts the fire out |
+| --- | --- |
+| Assuming good faith and leaving room for people new to Rust, GPUI, Linux gaming, or GitHub. | Insults, slurs, trolling, derogatory jokes, or personal and political attacks. |
+| Critiquing code, trade-offs, and ideas instead of the person behind them. | Public or private harassment, stalking, or intimidation of any kind. |
+| Being patient with maintainers, testers, and translators working on their own time. | Sexualized language, imagery, or unwelcome sexual attention and advances. |
+| Giving constructive feedback and receiving it with grace. | Sharing someone else's private details (addresses, emails, DMs, or credentials) without permission. |
+| Owning mistakes, apologizing when you mess up, and moving forward. | Intentional disruption, bad-faith spamming of issues or PRs, or evading moderation. |
+| Looking out for what helps the whole community, not just winning an argument. | Any other behavior that makes community spaces unsafe or hostile. |
 
-## Scope
+## Reporting a Problem
 
-This Code of Conduct applies within all community spaces, and also applies when
-an individual is officially representing the community in public spaces.
-Examples of representing our community include using an official email address,
-posting via an official social media account, or acting as an appointed
-representative at an online or offline event.
+> [!IMPORTANT]
+> If someone makes you or another member feel unsafe, unwelcome, or harassed, please speak up privately. You do not need to wait until a situation gets worse.
 
-## Enforcement
+Reach the maintainers privately through whichever channel feels most comfortable:
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-conduct@irori.app.
-All complaints will be reviewed and investigated promptly and fairly.
+- 📧 Email [conduct@irori.app](mailto:conduct@irori.app).
+- 💬 Send a direct message to `@countradooku` or `@EdwardTheBanker` on the [Irori Discord](https://discord.gg/SxqY7ExZxY) or via GitHub.
 
-All community leaders are obligated to respect the privacy and security of the
-reporter of any incident.
+Include whatever context helps us understand what happened (links, screenshots, dates, or channel names). Every report is treated confidentially and reviewed promptly.
 
-## Enforcement Guidelines
+If a report involves one of the maintainers, reach out to the other maintainer directly. Nobody named in a report takes part in reviewing or deciding on it.
 
-Community leaders will follow these Community Impact Guidelines in determining
-the consequences for any action they deem in violation of this Code of Conduct:
+```mermaid
+flowchart LR
+    R["Private report (email or DM)"] --> T["Maintainers review privately"]
+    T --> D["Fair, proportionate action"]
+    D --> F["Private follow-up with reporter"]
+```
 
-### 1. Correction
+## How Maintainers Respond
 
-**Community Impact**: Use of inappropriate language or other behavior deemed
-unprofessional or unwelcome in the community.
+Maintainers may edit, hide, or remove comments, issues, pull requests, or messages that break these rules. Depending on the severity and history of an incident, we follow four steps:
 
-**Consequence**: A private, written warning from community leaders, providing
-clarity around the nature of the violation and an explanation of why the
-behavior was inappropriate. A public apology may be requested.
+| Step | When it applies | What happens |
+| --- | --- | --- |
+| 1. 💬 Private nudge | A rough comment, careless wording, or minor misstep. | A private note explaining what went wrong and how to course-correct. |
+| 2. ⚠️ Formal warning | A clear violation or repeated rough behavior after a nudge. | A written warning with clear boundaries and consequences if it continues. |
+| 3. ⏳ Temporary timeout | Serious or sustained disruptive behavior. | A timed ban from GitHub and Discord spaces, with no unsolicited contact with those involved. |
+| 4. 🚪 Permanent ban | Severe harassment, threats, doxxing, hate speech, or a repeated pattern of harm. | Permanent removal from all Irori community spaces. |
 
-### 2. Warning
+Severe incidents do not need to start at step 1. Maintainers may skip directly to a temporary or permanent ban when needed to protect the community.
 
-**Community Impact**: A violation through a single incident or series of
-actions.
+## Credits
 
-**Consequence**: A warning with consequences for continued behavior. No
-interaction with the people involved, including unsolicited interaction with
-those enforcing the Code of Conduct, for a specified period of time. This
-includes avoiding interactions in community spaces as well as external channels
-like social media. Violating these terms may lead to a temporary or permanent
-ban.
-
-### 3. Temporary Ban
-
-**Community Impact**: A serious violation of community standards, including
-sustained inappropriate behavior.
-
-**Consequence**: A temporary ban from any sort of interaction or public
-communication with the community for a specified period of time. No public or
-private interaction with the people involved, including unsolicited interaction
-with those enforcing the Code of Conduct, is allowed during this period.
-Violating these terms may lead to a permanent ban.
-
-### 4. Permanent Ban
-
-**Community Impact**: Demonstrating a pattern of violation of community
-standards, including sustained inappropriate behavior, harassment of an
-individual, or aggression toward or disparagement of classes of individuals.
-
-**Consequence**: A permanent ban from any sort of public interaction within the
-community.
-
-## Attribution
-
-This Code of Conduct is adapted from the [Contributor Covenant][homepage],
-version 2.1, available at
-[https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
-
-Community Impact Guidelines were inspired by
-[Mozilla's code of conduct enforcement ladder][Mozilla CoC].
-
-For answers to common questions about this code of conduct, see the FAQ at
-[https://www.contributor-covenant.org/faq][FAQ]. Translations are available at
-[https://www.contributor-covenant.org/translations][translations].
-
-[homepage]: https://www.contributor-covenant.org
-[v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
-[Mozilla CoC]: https://github.com/mozilla/diversity
-[FAQ]: https://www.contributor-covenant.org/faq
-[translations]: https://www.contributor-covenant.org/translations
+This Code of Conduct is inspired by the [Contributor Covenant](https://www.contributor-covenant.org/) and written in plain language for the Irori community.
