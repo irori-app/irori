@@ -5,19 +5,20 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, Div, ElementId, FocusHandle, InteractiveElement as _,
-    IntoElement as _, KeyDownEvent, ParentElement as _, Pixels, SharedString, Styled as _, Window,
-    canvas, div, px,
+    AnyElement, AnyView, App, Div, ElementId, Entity, FocusHandle, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement as _, KeyDownEvent, ParentElement as _, Pixels,
+    SharedString, Stateful, Styled as _, Window, canvas, div, px, rems, transparent_black,
 };
 use irori_services::Backend;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hover_wash, icon_halo};
+use irori_ui::toast::Toast;
 
 /// Pill/capsule border radius for buttons and chips across management screens.
 pub(crate) const PILL: Pixels = px(999.);
@@ -42,12 +43,178 @@ pub(crate) fn notify_error(
     window: &mut Window,
     cx: &mut App,
 ) {
-    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
+    Toast::error(format!("{error:#}"))
+        .title(title)
+        .push(window, cx);
 }
 
 /// Show a success message whose result is not otherwise visible.
 pub(crate) fn notify_success(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::success(message), cx);
+    Toast::success(message).push(window, cx);
+}
+
+/// Show an informational toast notification.
+#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
+pub(crate) fn notify_info(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    Toast::info(message).push(window, cx);
+}
+
+/// Show a warning toast notification.
+#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
+pub(crate) fn notify_warning(message: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+    Toast::warning(message).push(window, cx);
+}
+
+/// Clean tonal capsule input (`appearance(false)`) with a hairline border that
+/// shifts to accent on focus without clipped rectangular rings.
+#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
+pub(crate) fn capsule_input(
+    state: &Entity<InputState>,
+    prefix: Option<AnyElement>,
+    small: bool,
+    cleanable: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
+    };
+    let mut input = Input::new(state).appearance(false).cleanable(cleanable);
+    if small {
+        input = input.small();
+    }
+    h_flex()
+        .w_full()
+        .h(if small { rems(1.9) } else { rems(2.35) })
+        .px_3()
+        .gap_2()
+        .items_center()
+        .rounded_full()
+        .bg(theme.secondary.opacity(0.45))
+        .border_1()
+        .border_color(border)
+        .children(prefix)
+        .child(div().flex_1().min_w_0().child(input))
+        .into_any_element()
+}
+
+/// Interactive standalone capsule pill using translucent tonal active fills
+/// (`tone.opacity(0.16)` fill, `tone.opacity(0.55)` border, legible ink)
+/// instead of solid inverted blocks.
+#[allow(dead_code)] // Shared Phase 0 primitive for Stores hub tabs.
+pub(crate) fn tonal_pill_surface(
+    id: impl Into<ElementId>,
+    active: bool,
+    tone: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let active_bg = tone.opacity(0.16);
+    let active_border = tone.opacity(0.55);
+    let active_fg = legible(
+        tone,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+    let hairline = hairline_color(cx);
+    let idle_bg = theme.secondary.opacity(0.45);
+    let hover = hover_wash(cx);
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+
+    h_flex()
+        .id(id)
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .when(active, |el| {
+            el.bg(active_bg)
+                .border_color(active_border)
+                .font_semibold()
+                .text_color(active_fg)
+        })
+        .when(!active, |el| {
+            el.bg(idle_bg)
+                .border_color(hairline)
+                .font_medium()
+                .text_color(muted)
+                .hover(move |s| s.bg(hover).text_color(fg))
+        })
+}
+
+/// Hairline-bordered capsule track for grouped segmented controls.
+pub(crate) fn segmented_track(cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .p(rems(0.16))
+        .gap(rems(0.14))
+        .rounded_full()
+        .bg(theme.secondary.opacity(0.55))
+        .border_1()
+        .border_color(hairline_color(cx))
+}
+
+/// Interactive capsule item inside a [`segmented_track`] using translucent
+/// tonal active fills (`tone.opacity(0.16)` fill, `tone.opacity(0.55)` border,
+/// legible ink) and transparent idle chrome.
+pub(crate) fn segmented_pill(
+    id: impl Into<ElementId>,
+    active: bool,
+    tone: Hsla,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let active_bg = tone.opacity(0.16);
+    let active_border = tone.opacity(0.55);
+    let active_fg = legible(
+        tone,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+    let hover = hover_wash(cx);
+    let fg = theme.foreground;
+    let muted = theme.muted_foreground;
+
+    h_flex()
+        .id(id)
+        .items_center()
+        .justify_center()
+        .gap_1p5()
+        .px_2p5()
+        .py_1()
+        .rounded_full()
+        .border_1()
+        .text_xs()
+        .cursor_pointer()
+        .keyboard_focusable(cx)
+        .when(active, |el| {
+            el.bg(active_bg)
+                .border_color(active_border)
+                .font_semibold()
+                .text_color(active_fg)
+        })
+        .when(!active, |el| {
+            el.bg(transparent_black())
+                .border_color(transparent_black())
+                .font_medium()
+                .text_color(muted)
+                .hover(move |s| s.bg(hover).text_color(fg))
+        })
 }
 
 /// Navigate directly to the GitHub API token setting under Settings -> System -> Advanced.
@@ -63,10 +230,17 @@ pub(crate) fn github_rate_limit_banner(
     message: SharedString,
     cx: &App,
 ) -> AnyElement {
-    let (warning, radius) = {
-        let theme = cx.theme();
-        (theme.warning, theme.radius)
-    };
+    let theme = cx.theme();
+    let warning = theme.warning;
+    let radius = theme.radius_lg;
+    let muted = theme.muted_foreground;
+    let title_fg = legible(
+        warning,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+    let has_title = title.is_some();
     let btn_id = ElementId::Name(format!("{id}-add-token").into());
     h_flex()
         .id(id)
@@ -74,13 +248,13 @@ pub(crate) fn github_rate_limit_banner(
         .flex_wrap()
         .gap_2p5()
         .px_3()
-        .py_2()
+        .py_1p5()
         .rounded(radius)
-        .bg(warning.opacity(0.12))
+        .bg(warning.opacity(0.10))
         .border_1()
-        .border_color(warning.opacity(0.30))
+        .border_color(warning.opacity(0.32))
         .items_center()
-        .child(Icon::new(IconName::Clock).small().text_color(warning))
+        .child(icon_halo(IconName::Clock, warning, rems(1.45), cx))
         .child(
             v_flex()
                 .flex_1()
@@ -91,17 +265,23 @@ pub(crate) fn github_rate_limit_banner(
                         div()
                             .text_xs()
                             .font_semibold()
-                            .text_color(warning)
+                            .text_color(title_fg)
                             .child(title),
                     )
                 })
-                .child(div().text_xs().text_color(warning).child(message)),
+                .child(
+                    div()
+                        .text_xs()
+                        .when(!has_title, |el| el.font_medium())
+                        .text_color(if has_title { muted } else { title_fg })
+                        .child(message),
+                ),
         )
         .child(
             Button::new(btn_id)
                 .outline()
                 .xsmall()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::KeyRound)
                 .label(t("manage.github.add_token"))
                 .on_click(|_, _, cx| open_github_token_settings(cx)),
