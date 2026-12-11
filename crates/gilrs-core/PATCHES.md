@@ -14,7 +14,20 @@ patches below again, or drop this folder once upstream has the fixes.
 
 Patches are marked `Irori patch` across the Windows, macOS, and Linux backends.
 
-### Windows (`src/platform/windows_wgi/gamepad.rs`)
+### Windows (`src/platform/windows_wgi/gamepad.rs`, `src/platform/windows_wgi/guide.rs`)
+
+#### Read the Guide button via `XInputGetStateEx` (ordinal 100)
+
+`Windows.Gaming.Input.GamepadReading.Buttons` omits the Guide button, and
+`native_ev_codes::BUTTONS` omitted `BTN_MODE` (causing `gilrs::Mapping::default`
+to strip the `Button::Mode` mapping). The WGI polling thread now includes
+`BTN_MODE` in `BUTTONS`, loads `XInputGetStateEx` (ordinal `100`) from
+`xinput1_4.dll` (fallback `xinput1_3.dll`) in `System32` via
+`LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`, and reads the
+`0x0400` Guide bit while at least one WGI `Gamepad` is connected. `GuideTracker`
+reconciles XInput's four slots onto connected WGI `Gamepad` instances with
+balanced press/release edges and clears state when no controller is connected
+(preserving 0% idle CPU). Non-XInput `RawGameController` pads are unaffected.
 
 #### Never abort the program
 

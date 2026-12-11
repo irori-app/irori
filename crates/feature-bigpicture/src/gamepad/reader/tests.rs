@@ -189,3 +189,16 @@ fn stick_sample_batch_coalesces_same_timestamp_xy_without_phantom_spike() {
     let sampled = left.iter().filter(|&&r| r >= 0.95).count();
     assert_eq!(sampled, 2, "expected both distinct packets to be recorded");
 }
+
+#[test]
+fn mode_button_maps_to_guide_and_telemetry_bit() {
+    assert_eq!(pad_button(Button::Mode), Some(PadButton::Guide));
+    let bit = super::super::telemetry::button_bit(PadButton::Guide);
+    assert_ne!(bit, 0, "Guide must have a non-zero telemetry mask bit");
+    let snap = LivePadSnapshot {
+        pressed_mask: bit,
+        ..LivePadSnapshot::default()
+    };
+    assert!(snap.is_pressed(PadButton::Guide));
+    assert!(!snap.is_pressed(PadButton::Start));
+}

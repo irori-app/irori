@@ -71,8 +71,20 @@ impl StatusRegistry {
         let emit = {
             let mut map = self.inner.lock();
             let Some(entry) = map.get_mut(id) else { return };
+            let prev_had_progress = entry.status.progress.is_some_and(|p| {
+                p.percent.is_some()
+                    || p.bytes_done.is_some()
+                    || p.bytes_total.is_some()
+                    || p.preparing.is_some()
+            });
+            let cleared = prev_had_progress
+                && progress.percent.is_none()
+                && progress.bytes_done.is_none()
+                && progress.bytes_total.is_none()
+                && progress.preparing.is_none();
             entry.status.progress = Some(progress);
-            let due = entry.last_emit.elapsed() >= PROGRESS_INTERVAL
+            let due = cleared
+                || entry.last_emit.elapsed() >= PROGRESS_INTERVAL
                 || progress.percent.is_some_and(|p| p >= 100.0);
             if due {
                 entry.last_emit = Instant::now();
@@ -197,5 +209,38 @@ mod tests {
         drop(guard);
         assert!(statuses.get(&id).is_none());
         assert!(!statuses.cancel_launch(&id), "the launch is over");
+    }
+
+    #[test]
+    fn progress_reset_is_not_throttled_after_context_change() {
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        let statuses = StatusRegistry::new(bus);
+        let id = GameId::new(Runner::Zoom, "ubersoldier");
+
+        statuses.set(&id, StatusKind::Installing);
+        statuses.progress(
+            &id,
+            InstallProgress {
+                percent: Some(100.0),
+                bytes_done: Some(1_000),
+                bytes_total: Some(1_000),
+                ..Default::default()
+            },
+        );
+        statuses.context(&id, "Running installer");
+        // Immediately resetting progress to indeterminate must emit instead of
+        // being dropped by the 250 ms throttle, or the UI stays stuck at 100%.
+        statuses.progress(&id, InstallProgress::default());
+
+        let mut last = None;
+        while let Ok(ev) = rx.try_recv() {
+            if let Event::Status(s) = ev {
+                last = Some(s);
+            }
+        }
+        let last = last.expect("status event emitted");
+        assert_eq!(last.context.as_deref(), Some("Running installer"));
+        assert_eq!(last.progress.and_then(|p| p.percent), None);
     }
 }

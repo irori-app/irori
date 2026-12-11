@@ -572,10 +572,19 @@ fn build_prefix_command_adds_external_paths_to_steam_compat_mounts() {
         r"/EXTRA=Z:\home\u\Games\InsideHome".into(),
     ];
     let cmd = build_prefix_command_with_home(target, argv, true, &wc, Some(Path::new("/home/u")));
+    assert_eq!(cmd.run_step, Some("Running installer"));
     assert_eq!(
         cmd.env.get("STEAM_COMPAT_MOUNTS").map(String::as_str),
         Some("/mnt/games/.zoom-download/1:/mnt/games/UberSoldier")
     );
+    let detached = build_prefix_command_with_home(
+        target,
+        vec!["winecfg".into()],
+        false,
+        &wc,
+        Some(Path::new("/home/u")),
+    );
+    assert_eq!(detached.run_step, None);
 
     // Paths inside $HOME do not need STEAM_COMPAT_MOUNTS.
     let home_only = vec![

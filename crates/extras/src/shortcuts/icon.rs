@@ -22,7 +22,6 @@ use crate::util;
 const ICON_SIZE: u32 = 256;
 
 /// Standard hicolor icon sizes Steam populates on Linux, largest first.
-#[cfg(any(target_os = "linux", test))]
 const STEAM_HICOLOR_SIZES: [&str; 7] = [
     "256x256", "128x128", "96x96", "64x64", "48x48", "32x32", "16x16",
 ];
@@ -239,8 +238,7 @@ pub async fn extract_custom_exe_icon_in(paths: &Paths, exe: &Path) -> Result<Pat
 
 /// Largest Steam hicolor desktop icon installed on Linux under `data_root`
 /// (e.g. `~/.local/share/icons/hicolor/256x256/apps/steam_icon_<app>.png`).
-#[cfg(any(target_os = "linux", test))]
-pub(crate) fn steam_hicolor_icon_in(data_root: &Path, app_name: &str) -> Option<PathBuf> {
+pub fn steam_hicolor_icon_in(data_root: &Path, app_name: &str) -> Option<PathBuf> {
     let id = irori_core::paths::sanitize(app_name);
     if id.is_empty() {
         return None;
@@ -254,6 +252,21 @@ pub(crate) fn steam_hicolor_icon_in(data_root: &Path, app_name: &str) -> Option<
         }
     }
     None
+}
+
+/// Bundled icon inside a GOG game's install directory (`support/icon.png` or
+/// `goggame-<app_name>.ico`), when present on disk.
+pub fn gog_local_icon(game: &GameInfo) -> Option<PathBuf> {
+    if game.runner() != Runner::Gog {
+        return None;
+    }
+    let dir = game.install_path()?;
+    [
+        dir.join("support/icon.png"),
+        dir.join(format!("goggame-{}.ico", game.app_name)),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
 }
 
 #[cfg(target_os = "linux")]

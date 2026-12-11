@@ -243,8 +243,8 @@ pub(super) fn effective_sideload_art(
 }
 
 /// Reconcile `UserData::overrides` after saving a sideloaded app in "Edit app":
-/// apply `modes` and clear `art_cover` and `art_background` so the freshly
-/// saved `SideloadStore` artwork takes effect immediately without being
+/// apply `modes` and clear `art_cover`, `art_background`, and `art_icon` so the
+/// freshly saved `SideloadStore` artwork takes effect immediately without being
 /// shadowed by stale overrides. Keeps unrelated overrides (`art_wide`,
 /// `art_logo`, etc.) intact. Returns `true` if `overrides` changed.
 /// Circular tinted icon halo used in Add game collapsible/sandbox cards.

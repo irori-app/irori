@@ -402,6 +402,7 @@ pub fn parse_inno_error(log_text: &str) -> Option<String> {
             continue;
         }
 
+        let is_generic_eabort = lower.contains("got eabort exception");
         if [
             "error",
             "failed",
@@ -416,6 +417,7 @@ pub fn parse_inno_error(log_text: &str) -> Option<String> {
         ]
         .iter()
         .any(|kw| lower.contains(kw))
+            && (!is_generic_eabort || keyword_line.is_none())
         {
             keyword_line = Some(msg.to_string());
         }
@@ -425,6 +427,15 @@ pub fn parse_inno_error(log_text: &str) -> Option<String> {
     flush(&mut current_block, &mut last_block);
     let picked = last_block.or(keyword_line).or(last_meaningful)?;
     Some(truncate_summary(&picked, 240))
+}
+
+/// Whether a failed silent Inno Setup log aborted because a wizard page could
+/// not advance automatically (for example a custom EULA checkbox or `[Code]`
+/// `NextButtonClick` check that blocks `/VERYSILENT`).
+pub fn inno_needs_interactive(log_text: &str) -> bool {
+    log_text
+        .to_ascii_lowercase()
+        .contains("failed to proceed to next wizard page; aborting")
 }
 
 /// Whether a failed Inno Setup log indicates a missing `mfc42.dll` runtime
