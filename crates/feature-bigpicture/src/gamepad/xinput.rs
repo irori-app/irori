@@ -1,13 +1,15 @@
 //! Back + Start for the in-game overlay on Windows (`iroriOverlay.backStart`).
 //!
 //! Windows.Gaming.Input, which the reader thread uses, reports nothing to a
-//! program in the background, and no documented Windows API reports the
-//! Guide button. So while a game Irori started runs (and the overlay and
-//! the chord are on), a thread asks XInput, which answers whichever window
-//! is in front, for Back + Start pressed together on any controller, and
-//! opens or closes the overlay. The thread waits without polling when that
-//! isn't wanted, rescans every second while no controller is connected and
-//! reads every [`POLL`] while one is: a chord is held far longer than that.
+//! program in the background, and Xbox Game Bar may intercept the Guide button
+//! unless the user disables that capture (the patched `gilrs-core` WGI backend
+//! reads Guide via XInput's `XInputGetStateEx` ordinal 100 when available).
+//! So while a game Irori started runs (and the overlay and the chord are on),
+//! a thread asks XInput, which answers whichever window is in front, for
+//! Back + Start pressed together on any controller, and opens or closes the
+//! overlay. The thread waits without polling when that isn't wanted, rescans
+//! every second while no controller is connected and reads every [`POLL`] while
+//! one is: a chord is held far longer than that.
 
 use std::sync::Arc;
 use std::time::Duration;
