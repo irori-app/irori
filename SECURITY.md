@@ -59,13 +59,13 @@ flowchart LR
 
 ## Supported Versions
 
-Security fixes ship on `main` and in the latest `v1.x` release. Older `v1.x` versions receive fixes by upgrading to the latest `v1.x` release rather than backported patch branches.
+Security fixes ship on `main` and in the [latest stable release](https://github.com/irori-app/irori/releases/latest). Older releases receive fixes by upgrading to the latest release rather than backported patch branches.
 
 | Version | Status |
 | --- | --- |
 | `main` | ✅ Supported |
-| Latest `v1.x` release | ✅ Supported |
-| Older `v1.x` releases | ⬆️ Upgrade to latest `v1.x` |
+| [Latest stable release](https://github.com/irori-app/irori/releases/latest) | ✅ Supported |
+| Older releases | ⬆️ Upgrade to latest release |
 
 ## Reporting a Vulnerability
 
