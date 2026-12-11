@@ -40,6 +40,10 @@ use crate::common::{card, notify_error};
 /// Game update rows rendered per "Show more" step, as a library can hold hundreds.
 pub(super) const GAMES_PAGE: usize = 50;
 
+fn pill_btn(id: impl Into<ElementId>) -> Button {
+    Button::new(id).small().rounded_full()
+}
+
 /// Short label for a component's kind.
 pub(super) fn kind_label(kind: ComponentKind) -> SharedString {
     match kind {
@@ -305,19 +309,17 @@ impl DownloadsView {
 
         let has_primary = command.is_some() || ready || installable;
         let mut actions: Vec<AnyElement> = vec![
-            Button::new("irori-release-notes")
+            pill_btn("irori-release-notes")
                 .debug_selector(|| "irori-release-notes".into())
                 .map(|b| if has_primary { b.ghost() } else { b.primary() })
-                .small()
                 .icon(IconName::ExternalLink)
                 .label(t("manage.updates.release_notes"))
                 .on_click(move |_, _, cx| cx.open_url(&url))
                 .into_any_element(),
         ];
         if let Some(command) = command {
-            let copy_btn = Button::new("irori-copy-command")
+            let copy_btn = pill_btn("irori-copy-command")
                 .debug_selector(|| "irori-copy-command".into())
-                .small()
                 .map(|b| {
                     if run_in_terminal {
                         b.outline()
@@ -342,9 +344,8 @@ impl DownloadsView {
             actions.push(copy_btn);
             if run_in_terminal {
                 actions.push(
-                    Button::new("irori-run-in-terminal")
+                    pill_btn("irori-run-in-terminal")
                         .debug_selector(|| "irori-run-in-terminal".into())
-                        .small()
                         .primary()
                         .icon(IconName::Terminal)
                         .label(t("manage.updates.irori_update_terminal"))
@@ -354,9 +355,8 @@ impl DownloadsView {
             }
         } else if ready {
             actions.push(
-                Button::new("irori-restart-update")
+                pill_btn("irori-restart-update")
                     .debug_selector(|| "irori-restart-update".into())
-                    .small()
                     .primary()
                     .icon(IconName::RotateCw)
                     .label(t("manage.updates.irori_restart"))
@@ -368,9 +368,8 @@ impl DownloadsView {
         } else if installable {
             let downloading = downloading_percent.is_some();
             actions.push(
-                Button::new("irori-install-update")
+                pill_btn("irori-install-update")
                     .debug_selector(|| "irori-install-update".into())
-                    .small()
                     .primary()
                     .icon(IconName::Download)
                     .label(t("manage.updates.irori_install"))
@@ -474,7 +473,7 @@ impl DownloadsView {
             .iter()
             .any(|i| i.id == id);
         let theme = cx.theme();
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let key = id.key();
         let open_key = format!("game-update-open-{key}");
         let open_id = id.clone();
@@ -491,17 +490,15 @@ impl DownloadsView {
             let (update_id, update_title) = (id.clone(), title.clone());
             let (ignore_id, ignore_title) = (id.clone(), title.clone());
             vec![
-                Button::new(ElementId::Name(format!("ignore-{key}").into()))
+                pill_btn(ElementId::Name(format!("ignore-{key}").into()))
                     .ghost()
-                    .small()
                     .label(t("manage.updates.ignore"))
                     .tooltip(t("manage.updates.ignore_tooltip"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.ignore_game(&ignore_id, &ignore_title, window, cx)
                     }))
                     .into_any_element(),
-                Button::new(ElementId::Name(format!("queue-update-{key}").into()))
-                    .small()
+                pill_btn(ElementId::Name(format!("queue-update-{key}").into()))
                     .outline()
                     .label(t("manage.updates.update"))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -587,9 +584,8 @@ impl DownloadsView {
                 .when(more, |this| {
                     this.child(
                         h_flex().justify_center().child(
-                            Button::new("updates-more")
+                            pill_btn("updates-more")
                                 .ghost()
-                                .small()
                                 .label(t("manage.updates.show_more"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.games_shown += GAMES_PAGE;
@@ -663,9 +659,8 @@ impl DownloadsView {
         let mut actions: Vec<AnyElement> = Vec::new();
         if let Some(url) = update.notes_url.clone() {
             actions.push(
-                Button::new(element("notes"))
+                pill_btn(element("notes"))
                     .ghost()
-                    .small()
                     .icon(IconName::ExternalLink)
                     .tooltip(t("manage.updates.release_notes"))
                     .accessibility_label(t("manage.updates.release_notes"))
@@ -680,16 +675,14 @@ impl DownloadsView {
         if running {
             let target = id.clone();
             actions.push(
-                Button::new(element("cancel"))
+                pill_btn(element("cancel"))
                     .ghost()
-                    .small()
                     .label(t("manage.updates.cancel"))
                     .on_click(move |_, _, cx| backend(cx).cancel_component_update(&target))
                     .into_any_element(),
             );
             actions.push(
-                Button::new(element("updating"))
-                    .small()
+                pill_btn(element("updating"))
                     .loading(true)
                     .label(match percent {
                         Some(p) => t_args(
@@ -703,9 +696,8 @@ impl DownloadsView {
         } else if update.skipped {
             let target = id.clone();
             actions.push(
-                Button::new(element("unskip"))
+                pill_btn(element("unskip"))
                     .ghost()
-                    .small()
                     .label(t("manage.updates.unskip"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.skip_component(target.clone(), false, cx)
@@ -715,9 +707,8 @@ impl DownloadsView {
         } else {
             let (skip, install) = (id.clone(), id.clone());
             actions.push(
-                Button::new(element("skip"))
+                pill_btn(element("skip"))
                     .ghost()
-                    .small()
                     .label(t("manage.updates.skip"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.skip_component(skip.clone(), true, cx)
@@ -725,8 +716,7 @@ impl DownloadsView {
                     .into_any_element(),
             );
             actions.push(
-                Button::new(element("update"))
-                    .small()
+                pill_btn(element("update"))
                     .outline()
                     .label(t("manage.updates.update"))
                     .on_click(

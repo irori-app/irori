@@ -45,7 +45,6 @@ use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
-use crate::common::card;
 use crate::{DOWNLOADS_CONTEXT, format};
 pub(crate) use queue::{Estimates, HistoryFilter, QueuePresentation, Step};
 use speed::{SPEED_SAMPLES, SpeedHistory};
@@ -491,8 +490,8 @@ impl DownloadsView {
         );
 
         let has_primary = !primary_actions.is_empty();
+        let border = irori_ui::surface::hairline_color(cx);
         let theme = cx.theme();
-        let border = theme.border;
         let muted = theme.muted_foreground;
         let status_dot = if active || self.running_components > 0 || self.pending_updates > 0 {
             theme.primary
@@ -540,48 +539,6 @@ impl DownloadsView {
                         row.child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(border))
                     })
                     .children(utility_actions),
-            )
-    }
-
-    /// Compact horizontal idle card shown above History/Files when nothing is
-    /// downloading and no updates are pending, keeping the warm hearth mark and
-    /// configured drive space pills visible post-download.
-    fn render_idle_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        card(cx)
-            .id("downloads-idle-banner")
-            .debug_selector(|| "downloads-idle-banner".into())
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_4()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .p_2p5()
-                                    .rounded_full()
-                                    .bg(theme.primary.opacity(0.10))
-                                    .border_1()
-                                    .border_color(theme.primary.opacity(0.18))
-                                    .flex_shrink_0()
-                                    .child(BrandMark::new(rems(2.5))),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .text_base()
-                                    .font_semibold()
-                                    .child(t("manage.downloads.empty.title")),
-                            ),
-                    )
-                    .children(space::render_compact_idle_pills(&self.install_disks, cx)),
             )
     }
 
@@ -695,7 +652,20 @@ impl Render for DownloadsView {
                 )
                 .into_any_element()
         } else {
-            let has_history = !self.queue.history.is_empty() || has_web_finished;
+            let lower = sections::arrange_lower_sections(
+                [
+                    web_active,
+                    (!self.queue.waiting.is_empty())
+                        .then(|| self.render_queue(cx).into_any_element()),
+                    game_updates,
+                    component_updates,
+                    files,
+                ],
+                (!self.queue.history.is_empty() || has_web_finished)
+                    .then(|| self.render_history(cx).into_any_element()),
+                self.viewport_width.get(),
+                window,
+            );
             let sections = v_flex()
                 .gap_6()
                 .when(!alerts.is_empty(), |d| {
@@ -705,14 +675,7 @@ impl Render for DownloadsView {
                 .children(irori)
                 .children(current)
                 .children(telemetry)
-                .children(web_active)
-                .when(!self.queue.waiting.is_empty(), |this| {
-                    this.child(self.render_queue(cx))
-                })
-                .children(game_updates)
-                .children(component_updates)
-                .children(files)
-                .when(has_history, |this| this.child(self.render_history(cx)));
+                .children(lower);
             div()
                 .id("downloads-body")
                 .flex_1()

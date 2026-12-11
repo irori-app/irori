@@ -41,7 +41,7 @@ impl DownloadsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let muted_bg = theme.muted;
         let hover_bg = theme.muted.opacity(0.35);
@@ -137,6 +137,7 @@ impl DownloadsView {
                         Button::new(ElementId::Name(format!("web-play-{key}").into()))
                             .small()
                             .primary()
+                            .rounded_full()
                             .icon(IconName::Play)
                             .label(t("manage.downloads.history.play"))
                             .loading(launching)
@@ -156,6 +157,7 @@ impl DownloadsView {
                         Button::new(ElementId::Name(format!("web-install-{key}").into()))
                             .small()
                             .primary()
+                            .rounded_full()
                             .label(t("manage.downloads.web.install"))
                             .loading(installing)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -177,6 +179,7 @@ impl DownloadsView {
                             .debug_selector(move || format!("web-add-library-{sel_key}"))
                             .small()
                             .outline()
+                            .rounded_full()
                             .icon(IconName::Plus)
                             .label(t("manage.downloads.web.add_to_library"))
                             .on_click(move |_, window, cx| {
@@ -191,6 +194,7 @@ impl DownloadsView {
                         Button::new(ElementId::Name(format!("web-show-{key}").into()))
                             .small()
                             .outline()
+                            .rounded_full()
                             .icon(IconName::FolderOpen)
                             .label(t("manage.downloads.files.show"))
                             .on_click(move |_, _, cx| cx.reveal_path(&show_path))
@@ -204,6 +208,7 @@ impl DownloadsView {
                     Button::new(ElementId::Name(format!("web-retry-{key}").into()))
                         .small()
                         .outline()
+                        .rounded_full()
                         .icon(IconName::RotateCcw)
                         .label(t("manage.downloads.history.retry"))
                         .on_click(move |_, window, cx| retry_web(retry_id.clone(), window, cx))
@@ -301,6 +306,7 @@ impl DownloadsView {
                         ))
                         .ghost()
                         .small()
+                        .rounded_full()
                         .icon(IconName::EllipsisVertical)
                         .tooltip(t("manage.downloads.web.more"))
                         .dropdown_menu(move |mut menu, _, _| {

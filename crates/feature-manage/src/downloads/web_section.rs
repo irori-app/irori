@@ -287,6 +287,7 @@ impl DownloadsView {
                             .debug_selector(move || format!("web-cancel-install-{sel_key}"))
                             .outline()
                             .small()
+                            .rounded_full()
                             .icon(IconName::X)
                             .label(t("manage.downloads.cancel"))
                             .on_click(move |_, _, cx| {
@@ -302,6 +303,7 @@ impl DownloadsView {
                             ))
                             .ghost()
                             .small()
+                            .rounded_full()
                             .icon(if paused {
                                 IconName::Play
                             } else {
@@ -328,6 +330,7 @@ impl DownloadsView {
                         ))
                         .ghost()
                         .small()
+                        .rounded_full()
                         .icon(IconName::EllipsisVertical)
                         .tooltip(t("manage.downloads.web.more"))
                         .dropdown_menu(move |mut menu, _, _| {
