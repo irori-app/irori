@@ -30,14 +30,14 @@ fn build_reel_samples_across_collection_varies_by_seed_and_skips_winner() {
     // and different seeds yield different sequences.
     let pool = make_pool(200);
     let winner = &pool[42];
-    let reel_a = build_reel(&pool, winner, SHUFFLE_STEPS + 1, 11);
-    let reel_b = build_reel(&pool, winner, SHUFFLE_STEPS + 1, 999_983);
-    assert_eq!(reel_a.len(), SHUFFLE_STEPS + 1);
-    assert_eq!(reel_b.len(), SHUFFLE_STEPS + 1);
+    let reel_a = build_reel(&pool, winner, SHUFFLE_STEPS, 11);
+    let reel_b = build_reel(&pool, winner, SHUFFLE_STEPS, 999_983);
+    assert_eq!(reel_a.len(), SHUFFLE_STEPS);
+    assert_eq!(reel_b.len(), SHUFFLE_STEPS);
     assert!(!reel_a.contains(&42));
     assert_eq!(
         reel_a.iter().copied().collect::<HashSet<_>>().len(),
-        SHUFFLE_STEPS + 1
+        SHUFFLE_STEPS
     );
     assert_ne!(reel_a, reel_b);
     assert!(reel_a.iter().any(|&ix| ix >= 50));
