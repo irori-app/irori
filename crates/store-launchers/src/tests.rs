@@ -1619,3 +1619,76 @@ async fn set_up_uses_custom_prefix_and_preserves_none_default() {
     );
     assert!(status.installed);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn validate_setup_prefix_allows_ostree_and_automount_subfolders_but_blocks_roots() {
+    for ok in [
+        "/var/mnt/Games - M2/Irori Launcher/EA app",
+        "/var/mnt/Games - M2/Ubisoft Connect",
+        "/run/media/mmcblk0p1/EA app",
+        "/run/media/deck/SDCard/Prefixes/Ubisoft Connect",
+    ] {
+        assert!(
+            validate_setup_prefix(Path::new(ok)).is_ok(),
+            "expected valid prefix path: {ok}"
+        );
+    }
+    for bad in [
+        "/var/mnt",
+        "/var/mnt/Games - M2",
+        "/run/media",
+        "/run/media/deck",
+        "/var/lib/irori/EA app",
+        "/run/user/1000/EA app",
+    ] {
+        assert!(
+            validate_setup_prefix(Path::new(bad)).is_err(),
+            "expected rejected prefix path: {bad}"
+        );
+    }
+}
+
+#[cfg(not(windows))]
+#[test]
+fn windows_root_preserves_existing_flat_prefix_with_proton() {
+    let dir = tempfile::tempdir().unwrap();
+    let flat = dir.path().join("flat-ea");
+    std::fs::create_dir_all(flat.join("drive_c")).unwrap();
+    let proton = WineInstallation {
+        bin: "/opt/proton/proton".into(),
+        name: "Proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    let flat_setup = Setup {
+        prefix: flat.clone(),
+        wine: proton.clone(),
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    assert_eq!(windows_root(&flat_setup), flat);
+
+    let uninitialized = dir.path().join("fresh-ea");
+    let fresh_setup = Setup {
+        prefix: uninitialized.clone(),
+        wine: proton,
+        set_up_at: String::new(),
+        settings: Default::default(),
+    };
+    assert_eq!(windows_root(&fresh_setup), uninitialized.join("pfx"));
+}
+
+#[cfg(unix)]
+#[test]
+fn adoptable_prefix_matches_case_variants() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = dir.path().join("EA app");
+    let exe = prefix
+        .join("pfx/drive_c/program files/electronic arts/ea desktop/ea desktop/eadesktop.exe");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, b"MZ").unwrap();
+
+    let adopted = adoptable_prefix(Launcher::EaApp, &prefix).expect("adopt case-insensitive EA");
+    assert_eq!(adopted, prefix);
+}

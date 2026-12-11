@@ -108,11 +108,13 @@ pub fn drive_label(path: &Path) -> String {
         let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
         return match parts.as_slice() {
             ["run", "media", user, vol, ..] => format!("/run/media/{user}/{vol}"),
+            ["run", "media", vol] => format!("/run/media/{vol}"),
             ["media", user, vol, ..] => format!("/media/{user}/{vol}"),
             ["media", vol] => format!("/media/{vol}"),
             ["mnt", vol, ..] => format!("/mnt/{vol}"),
+            ["var", "mnt", vol, ..] => format!("/var/mnt/{vol}"),
             ["Volumes", vol, ..] => format!("/Volumes/{vol}"),
-            ["home", ..] => "/home".into(),
+            ["home", ..] | ["var", "home", ..] => "/home".into(),
             _ => "/".into(),
         };
     }

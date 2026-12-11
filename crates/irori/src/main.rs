@@ -412,11 +412,23 @@ fn init_logging(gui: bool) {
 }
 
 fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
-    tracing_subscriber::EnvFilter::try_from_env("IRORI_LOG")
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(default))
-        // comet logs network errors with their address, and the address of a
-        // token refresh holds the GOG refresh token. Logs get shared.
-        .add_directive("comet=off".parse().expect("valid directive"))
+    let mut filter =
+        tracing_subscriber::EnvFilter::try_from_env("IRORI_LOG").unwrap_or_else(|_| {
+            let mut base = tracing_subscriber::EnvFilter::new(default);
+            // ashpd creates short-lived portal Request/Session proxies whose
+            // default zbus GetAll property cache races object lifetime and logs
+            // harmless UnknownMethod warnings.
+            if let Ok(directive) = "zbus::proxy=error".parse() {
+                base = base.add_directive(directive);
+            }
+            base
+        });
+    // comet logs network errors with their address, and the address of a
+    // token refresh holds the GOG refresh token. Logs get shared.
+    if let Ok(directive) = "comet=off".parse() {
+        filter = filter.add_directive(directive);
+    }
+    filter
 }
 
 /// Logs can hold paths and account names: only the user may enter the folder.
