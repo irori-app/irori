@@ -4,8 +4,9 @@
 
 mod controls;
 mod detail_dialog;
+mod ggdeals_dialog;
 mod sections;
-use detail_dialog::open_ggdeals_key_dialog;
+use ggdeals_dialog::open_ggdeals_key_dialog;
 use sections::owned_titles;
 
 use std::cell::Cell;
