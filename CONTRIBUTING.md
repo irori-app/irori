@@ -45,7 +45,7 @@ Irori is a lightweight, native Rust and GPUI game launcher for Linux, macOS, and
 | ✅ Fits Irori | ❌ Out of scope |
 | --- | --- |
 | Native Rust and GPUI screens with near-zero idle CPU and low memory usage. | Parallel UI toolkits or rewrites (Electron, Qt, Kirigami, or embedded web engines inside the main window). |
-| Official store protocols, legitimate launcher importers, and open preservation tools. | Unofficial downloaders, DRM bypasses, or piracy sources. |
+| Store integrations, legitimate launcher importers, user-supplied direct or magnet downloads, and open preservation tools. | Piracy sources or indexers, cracks, DRM bypasses, or unauthorized game distribution. |
 | Focused, first-party features that work cleanly with keyboard, mouse, and gamepad. | General-purpose third-party plugin runtimes. |
 | Local-first privacy with transparent, opt-in integrations. | Telemetry, analytics SDKs, or automatic crash uploaders. |
 
