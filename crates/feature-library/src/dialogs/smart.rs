@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
@@ -23,8 +23,8 @@ use gpui_kit::component::select::{
     SearchableVec, Select, SelectEvent, SelectGroup, SelectItem, SelectState,
 };
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -1201,54 +1201,84 @@ impl SmartEditor {
 }
 
 impl Render for SmartEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let draft = self.draft(cx);
         let count = self.count(&draft, cx);
         // Categories the rules name that another computer synced.
         let missing = draft.missing_categories(&models(cx).library.read(cx).user);
-        let warning = cx.theme().warning;
+        let rules = self.render_rows(List::Rules, cx);
+        let leave_out = self.render_rows(List::LeaveOut, cx);
+        let has_rules = !rules.is_empty();
         let name = self.name_result(cx);
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let surface = theme.popover;
+        let warning = theme.warning;
+        let danger = theme.danger;
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let primary_ink = irori_ui::style::legible(theme.primary, &[surface], 4.5, cx);
+        let muted = theme.muted_foreground;
         let modes = [
             (Match::All, "library.smart.match_all"),
             (Match::Any, "library.smart.match_any"),
         ];
         let unknown_mode = matches!(self.matching, Match::Unknown(_));
-        let rules = self.render_rows(List::Rules, cx);
-        let leave_out = self.render_rows(List::LeaveOut, cx);
-        let has_rules = !rules.is_empty();
         v_flex()
             .gap_3()
-            .child(v_flex().gap_1().child(Input::new(&self.name)).when(
-                name == Err(NameError::Exists),
-                |el| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().danger)
-                            .child(NameError::Exists.message()),
-                    )
-                },
-            ))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(super::collection_look::capsule_input(
+                        &self.name, None, false, false, window, cx,
+                    ))
+                    .when(name == Err(NameError::Exists), |el| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .text_color(danger)
+                                .child(NameError::Exists.message()),
+                        )
+                    }),
+            )
             .child(
                 h_flex()
-                    .gap_2()
+                    .gap_2p5()
+                    .items_center()
                     .flex_wrap()
                     .child(div().text_sm().child(t("library.smart.show_games")))
                     .child(
-                        ButtonGroup::new("smart-match")
-                            .small()
-                            .outline()
+                        h_flex()
+                            .p(gpui_kit::px(2.))
+                            .rounded_full()
+                            .bg(theme.secondary.opacity(0.45))
+                            .border_1()
+                            .border_color(hairline)
+                            .gap_1()
                             .children(modes.iter().enumerate().map(|(ix, (m, key))| {
-                                Button::new(SharedString::from(format!("smart-match-{ix}")))
-                                    .label(t(key))
-                                    .selected(self.matching == *m)
-                            }))
-                            .on_click(cx.listener(move |this, clicked: &Vec<usize>, _, cx| {
-                                if let Some(&ix) = clicked.first() {
-                                    this.matching = if ix == 0 { Match::All } else { Match::Any };
-                                    cx.notify();
-                                }
+                                let active = self.matching == *m;
+                                let m = m.clone();
+                                div()
+                                    .id(("smart-match", ix))
+                                    .cursor_pointer()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_full()
+                                    .text_xs()
+                                    .font_medium()
+                                    .when(active, |el| {
+                                        el.bg(theme.primary.opacity(0.16))
+                                            .border_1()
+                                            .border_color(theme.primary.opacity(0.55))
+                                            .text_color(primary_ink)
+                                    })
+                                    .when(!active, |el| {
+                                        el.text_color(muted)
+                                            .hover(|s| s.text_color(theme.foreground))
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.matching = m.clone();
+                                        cx.notify();
+                                    }))
+                                    .child(t(key))
                             })),
                     ),
             )
@@ -1298,26 +1328,56 @@ impl Render for SmartEditor {
                     &[("names", &missing.join(&t("library.filter.list_separator")))],
                 )))
             })
-            .child(div().text_sm().text_color(muted).child(match count {
-                1 => t("library.smart.matches_one"),
-                n => t_args("library.smart.matches_other", &[("count", &n.to_string())]),
-            }))
             .child(
                 h_flex()
-                    .justify_end()
+                    .w_full()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .items_center()
+                    .justify_between()
                     .gap_2()
                     .child(
-                        Button::new("smart-cancel")
-                            .ghost()
-                            .label(t("library.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                        div()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_full()
+                            .bg(theme.secondary.opacity(0.45))
+                            .border_1()
+                            .border_color(hairline)
+                            .font_family(theme.mono_font_family.clone())
+                            .text_xs()
+                            .text_color(muted)
+                            .child(match count {
+                                1 => t("library.smart.matches_one"),
+                                n => t_args(
+                                    "library.smart.matches_other",
+                                    &[("count", &n.to_string())],
+                                ),
+                            }),
                     )
                     .child(
-                        Button::new("smart-save")
-                            .primary()
-                            .label(t("library.smart.save"))
-                            .disabled(name.is_err())
-                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                Button::new("smart-cancel")
+                                    .outline()
+                                    .rounded_full()
+                                    .label(t("library.common.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("smart-save")
+                                    .primary()
+                                    .rounded_full()
+                                    .icon(IconName::Check)
+                                    .label(t("library.smart.save"))
+                                    .disabled(name.is_err())
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.save(window, cx)),
+                                    ),
+                            ),
                     ),
             )
     }
@@ -1363,93 +1423,5 @@ pub fn open_smart_category_editor(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn typed_values_read_back_as_they_were_written() {
-        let playtime = with_texts(&Kind::Playtime.new_rule(), "2", "10");
-        assert_eq!(
-            playtime,
-            Rule::Playtime {
-                min_minutes: Some(120),
-                max_minutes: Some(659)
-            }
-        );
-        assert_eq!(texts_of(&playtime), ("2".into(), "10".into()));
-        let days = with_texts(&Kind::LastPlayed.new_rule(), "30", "not a number");
-        assert_eq!(
-            days,
-            Rule::LastPlayed {
-                min_days: Some(30),
-                max_days: None
-            }
-        );
-        let tags = with_texts(&Kind::Tags.new_rule(), " Co-op , ,Puzzle", "");
-        assert_eq!(texts_of(&tags), ("Co-op, Puzzle".into(), String::new()));
-        // Short scales are held to their top.
-        assert_eq!(
-            with_texts(&Kind::Rating.new_rule(), "4", "9"),
-            Rule::Rating {
-                min_stars: Some(4),
-                max_stars: Some(5)
-            }
-        );
-        assert_eq!(
-            with_texts(&Kind::Score.new_rule(), "", "250"),
-            Rule::Score {
-                min_score: None,
-                max_score: Some(100)
-            }
-        );
-        let years = with_texts(&Kind::ReleaseYear.new_rule(), "1998", "2004");
-        assert_eq!(texts_of(&years), ("1998".into(), "2004".into()));
-        let devs = with_texts(&Kind::Developer.new_rule(), "Valve, id Software", "");
-        assert_eq!(
-            devs,
-            Rule::Developer {
-                names: vec!["Valve".into(), "id Software".into()]
-            }
-        );
-        for kind in [
-            Kind::DateAdded,
-            Kind::Size,
-            Kind::TimesPlayed,
-            Kind::AverageSession,
-            Kind::FirstPlayed,
-            Kind::HltbProgress,
-        ] {
-            let rule = with_texts(&kind.new_rule(), "3", "7");
-            assert_eq!(texts_of(&rule), ("3".into(), "7".into()), "{kind:?}");
-        }
-        // Kinds picked from lists keep their values.
-        let installed = Rule::Installed { installed: false };
-        assert_eq!(with_texts(&installed, "x", "y"), installed);
-        crate::i18n::register();
-        for (ix, kind) in Kind::ALL.into_iter().enumerate() {
-            assert_eq!(Kind::of(&kind.new_rule()), kind);
-            assert!(!Kind::ALL[..ix].contains(&kind), "{kind:?} twice");
-            // Every kind has values to type, a list to pick from or a hint.
-            let picked = matches!(
-                kind,
-                Kind::Store
-                    | Kind::Installed
-                    | Kind::Controller
-                    | Kind::Status
-                    | Kind::Mode
-                    | Kind::AgeRating
-                    | Kind::System
-                    | Kind::Category
-            );
-            let ways = [kind.typed(), kind.hint().is_some(), picked];
-            assert_eq!(ways.iter().filter(|w| **w).count(), 1, "{kind:?}");
-            assert_eq!(
-                kind.unit().is_some(),
-                kind.ranged() && kind != Kind::ReleaseYear
-            );
-        }
-        for group in Group::ALL {
-            assert!(Kind::ALL.iter().any(|k| k.group() == group));
-        }
-    }
-}
+#[path = "smart_tests.rs"]
+mod tests;

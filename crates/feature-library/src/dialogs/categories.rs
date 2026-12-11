@@ -39,7 +39,7 @@ use irori_ui::components::{ColorWheel, ColorWheelLabels, ColorWheelPick, ColorWh
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use super::collection_look::{collection_quick_swatches, initial_wheel_hex};
+use super::collection_look::{capsule_input, collection_quick_swatches, initial_wheel_hex};
 use super::{dialog_width, text};
 use crate::filters_panel::active_filters;
 
@@ -104,7 +104,6 @@ fn userdata(cx: &App, f: impl FnOnce(&irori_services::UserDataService) + Send + 
 
 /// The category manager.
 pub struct CategoriesDialog {
-    new_name: Entity<InputState>,
     editing: Option<(String, Entity<InputState>)>,
     confirm_delete: Option<CategoryRef>,
     color_wheel: Entity<ColorWheel>,
@@ -117,9 +116,6 @@ pub struct CategoriesDialog {
 
 impl CategoriesDialog {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let new_name = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(t("library.categories.new_placeholder"))
-        });
         let colour_target: Rc<RefCell<Option<CategoryRef>>> = Rc::new(RefCell::new(None));
         let target_for_cb = Rc::clone(&colour_target);
         let weak_self = cx.entity().downgrade();
@@ -166,20 +162,8 @@ impl CategoriesDialog {
             )
         });
         let library = models(cx).library.clone();
-        let subscriptions = vec![
-            cx.observe(&library, |_, _, cx| cx.notify()),
-            cx.subscribe_in(
-                &new_name,
-                window,
-                |this, _, event, window, cx| match event {
-                    InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { .. } => this.create(window, cx),
-                    _ => {}
-                },
-            ),
-        ];
+        let subscriptions = vec![cx.observe(&library, |_, _, cx| cx.notify())];
         Self {
-            new_name,
             editing: None,
             confirm_delete: None,
             color_wheel,
@@ -225,17 +209,6 @@ impl CategoriesDialog {
             self.open_colour_for = None;
             self.preview_colour = None;
         }
-        cx.notify();
-    }
-
-    fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Ok(name) = validate_name(&text(&self.new_name, cx), &existing_categories(cx), None)
-        else {
-            return;
-        };
-        userdata(cx, move |u| u.create_category(&name));
-        self.new_name
-            .update(cx, |s, cx| s.set_value(SharedString::default(), window, cx));
         cx.notify();
     }
 
@@ -314,7 +287,11 @@ impl CategoriesDialog {
     }
 
     /// The buttons of a category's row: pin, colour, edit and delete.
-    fn row_actions(&self, entry: &CategoryEntry, cx: &mut Context<Self>) -> impl IntoElement {
+    fn row_actions(
+        &self,
+        entry: &CategoryEntry,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let (pin_category, colour_category) = (entry.category.clone(), entry.category.clone());
         let current = entry.colour.clone();
         let edit = match &entry.category {
@@ -323,6 +300,7 @@ impl CategoriesDialog {
                 Button::new("rename")
                     .small()
                     .ghost()
+                    .rounded_full()
                     .icon(IconName::Pencil)
                     .tooltip(t("library.categories.rename"))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -334,17 +312,13 @@ impl CategoriesDialog {
                 Button::new("edit-smart")
                     .small()
                     .ghost()
+                    .rounded_full()
                     .icon(IconName::Pencil)
                     .tooltip(t("library.categories.edit_rules"))
                     .disabled(self.is_unreadable(&id, cx))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
-                        super::smart::open_smart_category_editor(
-                            Some(id.clone()),
-                            None,
-                            window,
-                            cx,
-                        );
+                        super::collection::open_collection_dialog(Some(id.clone()), window, cx);
                     })
             }
         };
@@ -356,6 +330,7 @@ impl CategoriesDialog {
                 Button::new("pin")
                     .small()
                     .ghost()
+                    .rounded_full()
                     .icon(if entry.pinned {
                         IconName::PinOff
                     } else {
@@ -382,12 +357,14 @@ impl CategoriesDialog {
                 let is_open = self.open_colour_for.as_ref() == Some(&entry.category);
                 let wheel = self.color_wheel.clone();
                 Popover::new(popover_id)
+                    .appearance(false)
                     .anchor(Anchor::BottomRight)
                     .open(is_open)
                     .trigger(
                         Button::new(button_id)
                             .small()
                             .ghost()
+                            .rounded_full()
                             .icon(IconName::Palette)
                             .selected(is_open)
                             .tooltip(t("library.categories.colour")),
@@ -402,7 +379,7 @@ impl CategoriesDialog {
                             cx,
                         );
                     }))
-                    .content(move |_, _, _| wheel.clone())
+                    .content(move |_, _, cx| irori_ui::surface::popover_frame(wheel.clone(), cx))
             })
             .child(edit)
             .child(
@@ -537,50 +514,78 @@ impl CategoriesDialog {
             .as_ref()
             .filter(|(cat, _)| *cat == entry.category)
             .map_or(entry.colour.as_deref(), |(_, c)| c.as_deref());
-        let colour = irori_ui::categories::colour(shown_colour, cx);
-        let detail = if entry.is_smart() && !entry.readable {
-            t("library.categories.unreadable")
-        } else {
-            match entry.count {
-                1 => t("library.common.games_one"),
-                n => t_args("library.common.games_other", &[("count", &n.to_string())]),
-            }
-        };
         let actions = self.row_actions(entry, cx);
+        let colour = irori_ui::categories::colour(shown_colour, cx);
+        let theme = cx.theme();
+        let surface = theme.popover;
+        let tone = colour.unwrap_or(theme.primary);
+        let icon_ink = irori_ui::style::legible(tone, &[surface], 4.5, cx);
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let unreadable = entry.is_smart() && !entry.readable;
         base.justify_between()
+            .px_2p5()
+            .py_1p5()
+            .rounded_full()
+            .border_1()
+            .border_color(hairline)
+            .bg(theme.secondary.opacity(0.28))
             .child(
                 h_flex()
                     .min_w_0()
-                    .gap_2()
+                    .gap_2p5()
+                    .items_center()
                     .child(
-                        Icon::new(irori_ui::categories::icon_for(
-                            &entry.category,
-                            entry.icon.as_deref(),
-                        ))
-                        .small()
-                        .text_color(colour.unwrap_or(muted)),
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(gpui_kit::rems(1.6))
+                            .rounded_full()
+                            .flex_shrink_0()
+                            .bg(tone.opacity(0.16))
+                            .border_1()
+                            .border_color(tone.opacity(0.32))
+                            .child(
+                                Icon::new(irori_ui::categories::icon_for(
+                                    &entry.category,
+                                    entry.icon.as_deref(),
+                                ))
+                                .xsmall()
+                                .text_color(icon_ink),
+                            ),
                     )
                     .child(
-                        v_flex()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .truncate()
-                                    .child(name.to_string()),
-                            )
-                            .child(div().text_xs().text_color(muted).truncate().child(
-                                if entry.is_smart() {
-                                    t_args(
-                                        "library.categories.smart_detail",
-                                        &[("detail", &detail)],
-                                    )
-                                } else {
-                                    detail
-                                },
-                            )),
-                    ),
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .truncate()
+                            .child(name.to_string()),
+                    )
+                    .when(entry.count > 0 && !unreadable, |row| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .px_1p5()
+                                .py(gpui_kit::px(1.))
+                                .rounded_full()
+                                .bg(theme.secondary.opacity(0.6))
+                                .border_1()
+                                .border_color(hairline)
+                                .font_family(theme.mono_font_family.clone())
+                                .text_xs()
+                                .text_color(muted)
+                                .child(entry.count.to_string()),
+                        )
+                    })
+                    .when(unreadable, |row| {
+                        row.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.warning)
+                                .truncate()
+                                .child(t("library.categories.unreadable")),
+                        )
+                    }),
             )
             .child(actions)
     }
@@ -592,53 +597,43 @@ impl Render for CategoriesDialog {
             let lib = models(cx).library.read(cx);
             irori_ui::categories::entries(&lib.user, &lib.categories)
         };
-        let candidate = validate_name(&text(&self.new_name, cx), &existing_categories(cx), None);
-        let exists = candidate == Err(NameError::Exists);
         let mut rows = Vec::with_capacity(categories.len());
         for entry in &categories {
             rows.push(self.render_row(entry, cx).into_any_element());
         }
+        let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
 
         v_flex()
             .gap_3()
             .child(
-                v_flex()
-                    .gap_1()
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.new_name)))
-                            .child(
-                                Button::new("create-category")
-                                    .icon(IconName::Plus)
-                                    .label(t("library.categories.create"))
-                                    .disabled(candidate.is_err())
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.create(window, cx)),
-                                    ),
-                            ),
+                        Button::new("create-smart-category")
+                            .primary()
+                            .small()
+                            .rounded_full()
+                            .icon(IconName::Plus)
+                            .label(t("library.categories.create_smart"))
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                                super::collection::open_collection_dialog(None, window, cx);
+                            }),
                     )
                     .child(
                         h_flex()
-                            .gap_1()
-                            .flex_wrap()
-                            .child(
-                                Button::new("create-smart-category")
-                                    .small()
-                                    .ghost()
-                                    .icon(IconName::Sparkles)
-                                    .label(t("library.categories.create_smart"))
-                                    .on_click(|_, window, cx| {
-                                        window.close_dialog(cx);
-                                        super::smart::open_smart_category_editor(
-                                            None, None, window, cx,
-                                        );
-                                    }),
-                            )
+                            .gap_1p5()
+                            .items_center()
                             .child(
                                 Button::new("export-categories")
                                     .small()
-                                    .ghost()
+                                    .outline()
+                                    .rounded_full()
                                     .icon(IconName::Upload)
                                     .label(t("library.categories.export"))
                                     .disabled(categories.is_empty())
@@ -647,33 +642,49 @@ impl Render for CategoriesDialog {
                             .child(
                                 Button::new("import-categories")
                                     .small()
-                                    .ghost()
+                                    .outline()
+                                    .rounded_full()
                                     .icon(IconName::Download)
                                     .label(t("library.categories.import"))
                                     .on_click(|_, window, cx| import_categories(window, cx)),
                             ),
-                    )
-                    .when(exists, |this| {
-                        this.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(NameError::Exists.message()),
-                        )
-                    }),
+                    ),
             )
             .child(
                 v_flex()
                     .id("category-list")
+                    .gap_1p5()
                     .max_h_96()
                     .overflow_y_scroll()
                     .when(categories.is_empty(), |this| {
                         this.child(
-                            div()
-                                .py_4()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(t("library.categories.empty_manager")),
+                            v_flex()
+                                .py_6()
+                                .gap_2()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(gpui_kit::rems(2.4))
+                                        .rounded_full()
+                                        .bg(theme.secondary.opacity(0.5))
+                                        .border_1()
+                                        .border_color(hairline)
+                                        .child(
+                                            Icon::new(IconName::Folder)
+                                                .small()
+                                                .text_color(theme.muted_foreground),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(theme.muted_foreground)
+                                        .child(t("library.categories.empty_manager")),
+                                ),
                         )
                     })
                     .children(rows),
@@ -789,12 +800,7 @@ pub fn open_categories_dialog(game: Option<&GameId>, window: &mut Window, cx: &m
 fn open_manager(window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| CategoriesDialog::new(window, cx));
     let width = dialog_width(window, 30.);
-    let focus = Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if focus.replace(false) {
-            let input = view.read(cx).new_name.clone();
-            input.focus_handle(cx).focus(window, cx);
-        }
+    window.open_dialog(cx, move |dialog, _, _| {
         dialog
             .title(t("library.categories.title"))
             .w(width)
@@ -852,7 +858,7 @@ impl GameCategoriesDialog {
 }
 
 impl Render for GameCategoriesDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let key = self.game.key();
         let entries: Vec<(String, bool)> = models(cx)
             .library
@@ -925,9 +931,19 @@ impl Render for GameCategoriesDialog {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.new_name)))
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(capsule_input(
+                                &self.new_name,
+                                None,
+                                false,
+                                false,
+                                window,
+                                cx,
+                            )))
                             .child(
                                 Button::new("game-category-create")
+                                    .outline()
+                                    .rounded_full()
                                     .icon(IconName::Plus)
                                     .label(t("library.categories.create"))
                                     .disabled(candidate.is_err())
@@ -950,7 +966,8 @@ impl Render for GameCategoriesDialog {
                     .justify_between()
                     .child(
                         Button::new("game-category-manage")
-                            .ghost()
+                            .outline()
+                            .rounded_full()
                             .icon(IconName::Settings2)
                             .label(t("library.categories.manage"))
                             .on_click(|_, window, cx| {
@@ -961,6 +978,7 @@ impl Render for GameCategoriesDialog {
                     .child(
                         Button::new("game-category-done")
                             .primary()
+                            .rounded_full()
                             .label(t("library.categories.done"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
@@ -1037,7 +1055,7 @@ impl NewCategoryDialog {
 }
 
 impl Render for NewCategoryDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let target = self.target(cx);
         let label = match &target {
             Some((name, false)) => t_args("library.categories.add_to", &[("name", name)]),
@@ -1045,7 +1063,7 @@ impl Render for NewCategoryDialog {
         };
         v_flex()
             .gap_3()
-            .child(Input::new(&self.name))
+            .child(capsule_input(&self.name, None, false, false, window, cx))
             .when(matches!(target, Some((_, false))), |this| {
                 this.child(
                     div()
@@ -1060,13 +1078,15 @@ impl Render for NewCategoryDialog {
                     .gap_2()
                     .child(
                         Button::new("new-category-cancel")
-                            .ghost()
+                            .outline()
+                            .rounded_full()
                             .label(t("library.common.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("new-category-create")
                             .primary()
+                            .rounded_full()
                             .label(label)
                             .disabled(target.is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
@@ -1093,35 +1113,5 @@ pub fn open_new_category_dialog(game: GameId, window: &mut Window, cx: &mut App)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn validates_names() {
-        let existing = vec!["RPG".to_string(), "Co-op".to_string()];
-        assert_eq!(
-            validate_name("  Shooters ", &existing, None),
-            Ok("Shooters".into())
-        );
-        assert_eq!(validate_name("   ", &existing, None), Err(NameError::Empty));
-        // Creating an existing name is refused (Heroic wiped its members).
-        assert_eq!(
-            validate_name("rpg", &existing, None),
-            Err(NameError::Exists)
-        );
-        // Renaming onto another existing name is refused.
-        assert_eq!(
-            validate_name("co-op", &existing, Some("RPG")),
-            Err(NameError::Exists)
-        );
-        assert_eq!(
-            validate_name("RPG", &existing, Some("RPG")),
-            Err(NameError::Unchanged)
-        );
-        // Changing only the case of the category being renamed is fine.
-        assert_eq!(
-            validate_name("rpg", &existing, Some("RPG")),
-            Ok("rpg".into())
-        );
-    }
-}
+#[path = "categories_tests.rs"]
+mod tests;

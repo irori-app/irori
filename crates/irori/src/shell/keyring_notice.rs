@@ -1,9 +1,9 @@
 //! Notification action for retrying a locked system keyring unlock.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use irori_ui::i18n::t;
+use irori_ui::toast::Toast;
 
 struct LoginsLockedNote;
 
@@ -14,7 +14,7 @@ pub(super) fn is_logins_locked(n: &irori_core::Notice) -> bool {
 }
 
 /// Attach the persistent "Retry unlock" action to a locked-keyring notice.
-pub(super) fn apply_logins_locked_action(note: Notification) -> Notification {
+pub(super) fn apply_logins_locked_action(note: Toast) -> Toast {
     let retrying = std::rc::Rc::new(std::cell::Cell::new(false));
     note.id::<LoginsLockedNote>()
         .autohide(false)

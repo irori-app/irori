@@ -91,6 +91,7 @@ pub struct LibraryView {
     pub(super) look_open: bool,
     look_tab: look::LookTab,
     pub(super) tabs_manager_open: bool,
+    pub(super) tabs_manager_menu_open: Option<String>,
     tile_slider: Entity<SliderState>,
     scroll: VirtualListScrollHandle,
     images: Entity<LruImageCache>,
@@ -102,9 +103,6 @@ pub struct LibraryView {
     /// `None` while custom Filters-popover criteria are active.
     pub(super) active_tab: Option<crate::views::TabKey>,
     layout: LibraryLayout,
-    /// Last non-Focus layout chosen (`Grid` or `List`), restored when switching
-    /// from `Focus` back to `Browse` in the Display studio popover.
-    pub(super) last_browse_layout: LibraryLayout,
     /// The view the user chose (`libraryLayout` or the active tab's saved
     /// layout); `layout` differs from it while `libraryAutoLayout` switched
     /// with the window's width.
@@ -246,10 +244,6 @@ impl LibraryView {
         let focus_sidebar_mode = initial_prefs
             .focus_sidebar_mode
             .unwrap_or(ui.library_focus_sidebar_mode);
-        let last_browse_layout = match initial_layout {
-            LibraryLayout::List => LibraryLayout::List,
-            LibraryLayout::Grid | LibraryLayout::Focus => LibraryLayout::Grid,
-        };
         let focus_list_rem = ui.library_focus_list_width;
         let tile_slider = cx.new(|_| {
             SliderState::new()
@@ -298,9 +292,6 @@ impl LibraryView {
                     // Switched from elsewhere (Settings → Appearance).
                     this.chosen_layout = ui.library_layout;
                     this.layout = ui.library_layout;
-                    if matches!(ui.library_layout, LibraryLayout::Grid | LibraryLayout::List) {
-                        this.last_browse_layout = ui.library_layout;
-                    }
                     this.scroll_to_focused();
                 }
                 if prev.cover_shape != ui.cover_shape && tab_prefs.cover_shape.is_none() {
@@ -393,6 +384,7 @@ impl LibraryView {
             look_open: crate::take_pending_open_look(cx),
             look_tab: look::LookTab::Layout,
             tabs_manager_open: false,
+            tabs_manager_menu_open: None,
             tile_slider,
             scroll: VirtualListScrollHandle::new(),
             images: LruImageCache::with_budget(IMAGE_CACHE_CAPACITY, GRID_IMAGE_BUDGET_BYTES, cx),
@@ -401,7 +393,6 @@ impl LibraryView {
             found_sources: None,
             active_tab,
             layout: initial_layout,
-            last_browse_layout,
             chosen_layout: initial_layout,
             auto_wide: None,
             cover_shape,
@@ -858,10 +849,14 @@ impl LibraryView {
             )
             .child({
                 let view = cx.entity().downgrade();
+                let theme = cx.theme();
+                let info_tint = theme.info;
+                let success_tint = theme.success;
+                let warning_tint = theme.warning;
                 h_flex()
                     .items_center()
                     .rounded_full()
-                    .bg(cx.theme().background)
+                    .bg(theme.background)
                     .border_1()
                     .border_color(border)
                     .overflow_hidden()
@@ -869,7 +864,8 @@ impl LibraryView {
                         Button::new("library-add-game")
                             .small()
                             .ghost()
-                            .rounded(px(0.))
+                            .rounded_l_full()
+                            .rounded_r(px(0.))
                             .pl_2p5()
                             .pr_2()
                             .icon(IconName::Plus)
@@ -883,20 +879,30 @@ impl LibraryView {
                         Button::new("library-add-game-more")
                             .small()
                             .ghost()
-                            .rounded(px(0.))
+                            .rounded_r_full()
+                            .rounded_l(px(0.))
                             .px_1p5()
                             .icon(IconName::ChevronDown)
                             .tooltip(t("library.header.more_add_options"))
                             .dropdown_menu(move |mut menu, _, _| {
                                 let view = view.clone();
+                                let row =
+                                    |icon: IconName, tint: gpui_kit::Hsla, label: SharedString| {
+                                        move |_: &mut Window, cx: &mut App| {
+                                            helpers::add_game_menu_row(
+                                                icon,
+                                                tint,
+                                                label.clone(),
+                                                cx,
+                                            )
+                                        }
+                                    };
                                 menu = menu.item(
-                                    PopupMenuItem::element(move |_, _| {
-                                        h_flex()
-                                            .h(rems(2.05))
-                                            .items_center()
-                                            .child(t("library.sideload.scan_folder"))
-                                    })
-                                    .icon(Icon::new(IconName::FolderPlus))
+                                    PopupMenuItem::element(row(
+                                        IconName::FolderPlus,
+                                        info_tint,
+                                        t("library.sideload.scan_folder"),
+                                    ))
                                     .on_click(
                                         |_, window, cx| {
                                             dialogs::folder::open_add_folder_dialog(window, cx)
@@ -906,13 +912,11 @@ impl LibraryView {
                                 if gog_signed_in {
                                     menu =
                                         menu.item(
-                                            PopupMenuItem::element(move |_, _| {
-                                                h_flex()
-                                                    .h(rems(2.05))
-                                                    .items_center()
-                                                    .child(t("library.header.import_installers"))
-                                            })
-                                            .icon(Icon::new(IconName::FolderInput))
+                                            PopupMenuItem::element(row(
+                                                IconName::FolderInput,
+                                                success_tint,
+                                                t("library.header.import_installers"),
+                                            ))
                                             .on_click(move |_, _, cx| {
                                                 view.update(cx, |_, cx| {
                                                     cx.emit(LibraryEvent::RequestImportInstallers)
@@ -922,13 +926,11 @@ impl LibraryView {
                                         );
                                 }
                                 menu.separator().item(
-                                    PopupMenuItem::element(move |_, _| {
-                                        h_flex()
-                                            .h(rems(2.05))
-                                            .items_center()
-                                            .child(t("library.duplicates.open"))
-                                    })
-                                    .icon(Icon::new(IconName::Copy))
+                                    PopupMenuItem::element(row(
+                                        IconName::Copy,
+                                        warning_tint,
+                                        t("library.duplicates.open"),
+                                    ))
                                     .on_click(
                                         |_, window, cx| {
                                             dialogs::duplicates::open_duplicates_dialog(window, cx)
@@ -1172,6 +1174,7 @@ impl LibraryView {
                     this.filters_open = false;
                     this.look_open = false;
                     this.tabs_manager_open = false;
+                    this.tabs_manager_menu_open = None;
                     cx.notify();
                 }
             }))

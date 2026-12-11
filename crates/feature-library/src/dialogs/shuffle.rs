@@ -13,6 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::skeleton::Skeleton;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -26,9 +27,9 @@ use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 use irori_extras::wiki::WikiInfo;
 use irori_services::audio::sfx::{ShuffleSfx, stop_shuffle_sfx};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtBackdrop, GameCover};
+use irori_ui::components::{ArtBackdrop, GameCover, StoreLogo};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible, reduce_motion};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, reduce_motion};
 use irori_ui::{Route, backend, models, navigate};
 
 use super::dialog_width;
@@ -438,6 +439,39 @@ fn wiki_hltb_hours(wiki: &WikiInfo) -> Option<u32> {
     }
 }
 
+fn wiki_hltb_tooltip(wiki: &WikiInfo) -> Option<SharedString> {
+    let hltb = wiki.howlongtobeat.as_ref()?;
+    let mut parts: Vec<String> = Vec::new();
+    if hltb.main_story > 0 {
+        parts.push(
+            t_args(
+                "library.shuffle.hltb_main",
+                &[("hours", &hltb.main_story.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    if hltb.main_extra > 0 {
+        parts.push(
+            t_args(
+                "library.shuffle.hltb_extra",
+                &[("hours", &hltb.main_extra.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    if hltb.completionist > 0 {
+        parts.push(
+            t_args(
+                "library.shuffle.hltb_complete",
+                &[("hours", &hltb.completionist.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")))
+}
+
 fn wiki_year(wiki: &WikiInfo) -> Option<String> {
     if let Some(y) = wiki
         .howlongtobeat
@@ -782,7 +816,6 @@ impl Render for ShuffleDialog {
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
-        let border = theme.border;
         let secondary = theme.secondary;
         let radius = theme.radius_lg;
         let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
@@ -865,14 +898,20 @@ impl Render for ShuffleDialog {
             }
         });
         let hltb_hours = wiki.and_then(wiki_hltb_hours);
+        let hltb_tip = wiki.and_then(wiki_hltb_tooltip);
+        let loading_hltb = hltb_hours.is_none() && self._wiki_task.is_some();
         let playtime_text = crate::format::playtime(minutes);
         let compat_pill = self
             .compat
             .map(|badge| render_cover_pill(badge, secondary.opacity(0.85), cx));
         let has_stats = score.is_some()
             || hltb_hours.is_some()
+            || loading_hltb
             || playtime_text.is_some()
             || compat_pill.is_some();
+        let hltb_color = legible(theme.info, &[theme.background], ICON_CONTRAST, cx);
+        let playtime_color = legible(theme.chart_5, &[theme.background], ICON_CONTRAST, cx);
+        let store_logo = StoreLogo::of_runner(winner.runner());
 
         let mut tag_pills = collect_tag_pills(&winner, extra);
         if tag_pills.len() < MAX_TAG_PILLS
@@ -936,11 +975,15 @@ impl Render for ShuffleDialog {
                         .child(winner.title.clone()),
                 )
                 .child(
-                    div()
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
                         .text_xs()
                         .text_color(muted)
-                        .truncate()
-                        .child(meta_line),
+                        .when_some(store_logo, |row, logo| {
+                            row.child(logo.icon().size(px(13.)).text_color(fg.opacity(0.82)))
+                        })
+                        .child(div().min_w_0().truncate().child(meta_line)),
                 )
                 .when(has_stats, |el| {
                     el.child(
@@ -957,18 +1000,45 @@ impl Render for ShuffleDialog {
                                 ))
                             })
                             .when_some(hltb_hours, |row, hours| {
-                                row.child(stat_pill(
-                                    IconName::Timer,
-                                    muted,
-                                    t_args(
-                                        "library.shuffle.hltb",
-                                        &[("hours", &hours.to_string())],
-                                    ),
-                                    cx,
-                                ))
+                                let label = t_args(
+                                    "library.shuffle.hltb",
+                                    &[("hours", &hours.to_string())],
+                                );
+                                let tip = hltb_tip.clone();
+                                row.child(
+                                    h_flex()
+                                        .id("shuffle-hltb-pill")
+                                        .debug_selector(|| "shuffle-hltb-pill".into())
+                                        .gap_1()
+                                        .px_2p5()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .bg(theme.info.opacity(0.14))
+                                        .border_1()
+                                        .border_color(theme.info.opacity(0.45))
+                                        .items_center()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(fg)
+                                        .child(
+                                            Icon::new(IconName::Timer)
+                                                .xsmall()
+                                                .text_color(hltb_color),
+                                        )
+                                        .child(label)
+                                        .when_some(tip, |el, text| {
+                                            el.tooltip(move |window, cx| {
+                                                Tooltip::new(text.clone()).build(window, cx)
+                                            })
+                                        }),
+                                )
+                            })
+                            .when(loading_hltb, |row| {
+                                row.child(Skeleton::new().h_5().w(rems(4.8)).rounded_full())
                             })
                             .when_some(playtime_text, |row, pt| {
-                                row.child(stat_pill(IconName::Clock, muted, pt.into(), cx))
+                                row.child(stat_pill(IconName::Clock, playtime_color, pt.into(), cx))
                             })
                             .children(compat_pill),
                     )
@@ -980,12 +1050,12 @@ impl Render for ShuffleDialog {
                             .gap_1p5()
                             .children(tag_pills.into_iter().map(|tag| {
                                 div()
-                                    .px_2()
+                                    .px_2p5()
                                     .py_0p5()
-                                    .rounded_md()
-                                    .bg(secondary.opacity(0.6))
+                                    .rounded_full()
+                                    .bg(secondary.opacity(0.58))
                                     .border_1()
-                                    .border_color(border.opacity(0.55))
+                                    .border_color(irori_ui::surface::hairline_color(cx))
                                     .text_xs()
                                     .text_color(muted)
                                     .child(tag)
@@ -999,7 +1069,7 @@ impl Render for ShuffleDialog {
                             .pt_0p5()
                             .text_sm()
                             .text_color(fg.opacity(0.88))
-                            .line_clamp(4)
+                            .line_clamp(3)
                             .child(text),
                     )
                 })
@@ -1072,31 +1142,40 @@ impl Render for ShuffleDialog {
                     })),
             )
             .child(h_flex().items_center().gap_2().when(landed, |el| {
-                let fav_btn = Button::new("shuffle-favourite")
-                    .ghost()
-                    .rounded_full()
-                    .icon(if fav {
-                        Icon::new(IconName::StarFill).text_color(fav_color)
-                    } else {
-                        Icon::new(IconName::Star)
-                    })
-                    .tooltip(if fav {
-                        t("library.command.remove_favourite")
-                    } else {
-                        t("library.command.add_favourite")
-                    })
-                    .on_click(move |_, _, cx| {
-                        let b = backend(cx);
-                        let id = fav_id.clone();
-                        let next = !fav;
-                        irori_ui::state::run_infallible(cx, async move {
-                            b.userdata.set_favourite(&id, next);
+                let fav_btn = {
+                    let btn = Button::new("shuffle-favourite")
+                        .rounded_full()
+                        .icon(if fav {
+                            Icon::new(IconName::StarFill).text_color(fav_color)
+                        } else {
+                            Icon::new(IconName::Star)
                         })
-                        .detach();
-                    });
+                        .tooltip(if fav {
+                            t("library.command.remove_favourite")
+                        } else {
+                            t("library.command.add_favourite")
+                        })
+                        .on_click(move |_, _, cx| {
+                            let b = backend(cx);
+                            let id = fav_id.clone();
+                            let next = !fav;
+                            irori_ui::state::run_infallible(cx, async move {
+                                b.userdata.set_favourite(&id, next);
+                            })
+                            .detach();
+                        });
+                    if fav {
+                        btn.outline()
+                            .bg(theme.warning.opacity(0.16))
+                            .border_color(theme.warning.opacity(0.55))
+                    } else {
+                        btn.outline()
+                    }
+                };
                 let open_btn = Button::new("shuffle-open")
                     .debug_selector(|| "shuffle-open".into())
                     .rounded_full()
+                    .icon(IconName::ExternalLink)
                     .label(t("library.command.open_page"))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
@@ -1216,15 +1295,21 @@ impl Render for ShuffleDialog {
             .child(
                 h_flex()
                     .absolute()
-                    .top_2p5()
-                    .right_2p5()
+                    .top_3()
+                    .right_3()
                     .items_center()
-                    .gap_1()
+                    .gap_0p5()
+                    .p_0p5()
+                    .rounded_full()
+                    .bg(secondary.opacity(0.72))
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_strong(cx))
                     .child(
                         Button::new("shuffle-mute")
                             .debug_selector(|| "shuffle-mute".into())
                             .ghost()
                             .xsmall()
+                            .rounded_full()
                             .icon(if self.muted {
                                 IconName::VolumeX
                             } else {
@@ -1242,6 +1327,7 @@ impl Render for ShuffleDialog {
                             .debug_selector(|| "shuffle-close".into())
                             .ghost()
                             .xsmall()
+                            .rounded_full()
                             .icon(IconName::X)
                             .tooltip(t("library.shuffle.close"))
                             .on_click(|_, window, cx| {

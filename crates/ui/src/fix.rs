@@ -5,9 +5,7 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, ClipboardItem, SharedString, Task, Window};
 use irori_core::prefix_profiles::PROFILE_GAMING_ID;
 use irori_core::process::CancellationToken;
@@ -285,19 +283,22 @@ pub fn push_undo_toast(id: GameId, saved: Undo, window: &mut Window, cx: &mut Ap
     if saved.is_empty() {
         return;
     }
-    let note = Notification::success(t("ui.diagnostics.fixed_toast")).action(move |_, _, _| {
-        let id = id.clone();
-        let saved = saved.clone();
-        Button::new("diagnostics-toast-undo")
-            .outline()
-            .xsmall()
-            .label(t("ui.diagnostics.undo"))
-            .on_click(move |_, window, cx| {
-                undo(&id, saved.clone(), cx);
-                window.push_notification(Notification::info(t("ui.diagnostics.undone_toast")), cx);
-            })
-    });
-    window.push_notification(note, cx);
+    crate::toast::Toast::success(t("ui.diagnostics.fixed_toast"))
+        .action(move |_, _, cx| {
+            let id = id.clone();
+            let saved = saved.clone();
+            Button::new("diagnostics-toast-undo")
+                .outline()
+                .xsmall()
+                .label(t("ui.diagnostics.undo"))
+                .on_click(cx.listener(move |note, _, window, cx| {
+                    cx.stop_propagation();
+                    undo(&id, saved.clone(), cx);
+                    note.dismiss(window, cx);
+                    crate::toast::Toast::info(t("ui.diagnostics.undone_toast")).push(window, cx);
+                }))
+        })
+        .push(window, cx);
 }
 
 /// Execute `action` for `id`, marking any [`Fix`] as tried, relaunching the
@@ -314,7 +315,7 @@ pub fn run_fix(
         CardAction::None => Task::ready(Ok(None)),
         CardAction::CopyCommand(cmd) => {
             cx.write_to_clipboard(ClipboardItem::new_string(cmd));
-            window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
+            crate::toast::Toast::success(t("ui.logs.command_copied")).push(window, cx);
             Task::ready(Ok(None))
         }
         CardAction::TryWine(wine) => {
@@ -347,7 +348,7 @@ pub fn run_fix(
             b.mark_fix_tried(&id, &fix);
             if let Some(cmd) = terminal_command(&fix) {
                 cx.write_to_clipboard(ClipboardItem::new_string(cmd));
-                window.push_notification(Notification::success(t("ui.logs.command_copied")), cx);
+                crate::toast::Toast::success(t("ui.logs.command_copied")).push(window, cx);
                 return Task::ready(Ok(None));
             }
             match fix {

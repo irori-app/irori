@@ -2784,8 +2784,9 @@ fn look_popover_slider_clearance_and_single_line_segments(cx: &mut TestAppContex
         "Top of page segments must stay within Look panel"
     );
     assert!(
-        top_bounds[1].size.width > top_bounds[2].size.width,
-        "Favourites should receive more width than Off with flex_auto: {top_bounds:?}"
+        (top_bounds[0].size.width - top_bounds[1].size.width).abs() <= px(2.)
+            && (top_bounds[1].size.width - top_bounds[2].size.width).abs() <= px(2.),
+        "Top of page segments should share equal widths: {top_bounds:?}"
     );
 
     // Under covers (4 segments: Full | Title | Hover | None) also stays on one line.
@@ -5764,7 +5765,7 @@ fn display_popover_unifies_browse_and_focus_and_resets_active_tab(cx: &mut TestA
     };
     settle(cx);
 
-    // Open Display popover: top strip offers Browse | Focus, Layout tab offers Grid | List.
+    // Open Display popover: top strip offers direct Grid | List | Focus modes.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
         let trigger = vcx
@@ -5775,12 +5776,24 @@ fn display_popover_unifies_browse_and_focus_and_resets_active_tab(cx: &mut TestA
     settle(cx);
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
-        assert!(vcx.debug_bounds("look-mode-browse").is_some());
+        assert!(vcx.debug_bounds("look-layout-grid").is_some());
+        assert!(vcx.debug_bounds("look-layout-list").is_some());
         assert!(vcx.debug_bounds("look-mode-focus").is_some());
-        assert!(vcx.debug_bounds("look-tab-cards").is_some());
+        let cards_tab = vcx
+            .debug_bounds("look-tab-cards")
+            .expect("Cards tab visible in Grid mode");
+        vcx.simulate_click(cards_tab.center(), Default::default());
+    }
+    settle(cx);
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("look-cards-preview").is_some(),
+            "Cards tab must render live mini-card preview"
+        );
         let list_btn = vcx
             .debug_bounds("look-layout-list")
-            .expect("Browse List sub-style");
+            .expect("Top List mode button");
         vcx.simulate_click(list_btn.center(), Default::default());
     }
     settle(cx);
@@ -5792,6 +5805,10 @@ fn display_popover_unifies_browse_and_focus_and_resets_active_tab(cx: &mut TestA
     // Switch to Focus, then switch Focus sidebar to List: Row style is gone and Cards tab hides.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        assert!(
+            vcx.debug_bounds("look-tab-cards").is_none(),
+            "Cards tab must hide in List mode"
+        );
         let focus_btn = vcx
             .debug_bounds("look-mode-focus")
             .expect("Focus mode button");
@@ -5821,11 +5838,11 @@ fn display_popover_unifies_browse_and_focus_and_resets_active_tab(cx: &mut TestA
             vcx.debug_bounds("look-tab-cards").is_none(),
             "Cards tab must hide in Focus List mode"
         );
-        // Switching back to Browse restores the previously picked Browse style (List).
-        let browse_btn = vcx
-            .debug_bounds("look-mode-browse")
-            .expect("Browse mode button");
-        vcx.simulate_click(browse_btn.center(), Default::default());
+        // Switching directly to List from the 3-mode top strip activates List.
+        let list_btn = vcx
+            .debug_bounds("look-layout-list")
+            .expect("List mode button");
+        vcx.simulate_click(list_btn.center(), Default::default());
     }
     settle(cx);
     assert_eq!(
@@ -6057,4 +6074,98 @@ fn release_years_extracts_newest_first_filters_and_resets() {
 
     f.reset_filters();
     assert!(f.release_years.is_empty());
+}
+
+#[gpui_kit::test]
+fn edit_tabs_overflow_delete_removes_collection(cx: &mut TestAppContext) {
+    use irori_services::{Match, Rule, SmartCategory};
+
+    let backend = start(cx);
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1400.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| LibraryView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+    settle(cx);
+
+    let col = SmartCategory::new(
+        "Story Rich",
+        Match::Any,
+        vec![Rule::Tags {
+            tags: vec!["Story Rich".into()],
+        }],
+        vec![],
+    );
+    let col_id = backend.userdata.save_smart_category(Some("s-story"), col);
+    settle(cx);
+
+    // 1. Open Edit tabs popover.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let trigger = vcx
+            .debug_bounds("library-edit-tabs-trigger")
+            .expect("Edit tabs trigger rendered");
+        vcx.simulate_click(trigger.center(), Default::default());
+    }
+    settle(cx);
+
+    // 2. Open the collection's overflow menu (`…`).
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let more = vcx
+            .debug_bounds("tab-more-col-s-story")
+            .expect("overflow menu button rendered");
+        vcx.simulate_click(more.center(), Default::default());
+    }
+    settle(cx);
+
+    // 3. Click Delete inside the overflow menu.
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let delete = vcx
+            .debug_bounds("tab-more-delete-col-s-story")
+            .expect("Delete item rendered inside overflow menu");
+        vcx.simulate_click(delete.center(), Default::default());
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        settle(cx);
+        let exists = cx.read(|cx| {
+            models(cx)
+                .library
+                .read(cx)
+                .user
+                .smart_categories
+                .contains_key(&col_id)
+        });
+        if !exists || std::time::Instant::now() >= deadline {
+            assert!(
+                !exists,
+                "clicking Delete in Edit tabs overflow menu must remove the collection"
+            );
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }

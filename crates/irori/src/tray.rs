@@ -2,11 +2,14 @@
 //! "Save clip" while the replay buffer records.
 
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::{GameId, TrayIconMode};
+use irori_core::TrayIconMode;
+use irori_ui::Route;
 use irori_ui::i18n::t;
 use ksni::TrayMethods as _;
 
 use crate::ShellCommand;
+use crate::tray_icons::TrayMenuIcons;
+use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
 
 const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
@@ -84,9 +87,12 @@ fn build_tray_icon(mode: TrayIconMode) -> TrayIcon {
 
 pub struct IroriTray {
     tx: UnboundedSender<ShellCommand>,
-    recent: Vec<(GameId, String)>,
+    recent: Vec<TrayGameEntry>,
+    favorites: Vec<TrayGameEntry>,
     icon: TrayIcon,
     icon_rev: u64,
+    /// Theme-matched custom 24x24 Lucide icons for static menu entries.
+    menu_icons: TrayMenuIcons,
     /// The replay buffer records, so a clip can be saved.
     replay: bool,
 }
@@ -125,22 +131,64 @@ impl ksni::Tray for IroriTray {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        use ksni::menu::{StandardItem, SubMenu};
-        let mut items: Vec<ksni::MenuItem<Self>> = vec![
-            StandardItem {
-                label: t("shell.tray.show").to_string(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.tx.unbounded_send(ShellCommand::Show);
-                }),
-                ..Default::default()
-            }
-            .into(),
-        ];
+        use ksni::menu::{Disposition, StandardItem, SubMenu};
+        let mut items: Vec<ksni::MenuItem<Self>> = Vec::new();
+        for game in self.recent.iter().take(MAX_TRAY_RECENT) {
+            let id = game.id.clone();
+            let icon_data = game
+                .icon
+                .as_ref()
+                .map(|b| b.png.clone())
+                .unwrap_or_else(|| self.menu_icons.game_fallback.png.clone());
+            items.push(
+                StandardItem {
+                    label: crate::tray_recent::truncate_tray_title(&game.title),
+                    icon_data,
+                    activate: Box::new(move |t: &mut Self| {
+                        let _ = t.tx.unbounded_send(ShellCommand::Launch(id.clone()));
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+        if !self.favorites.is_empty() {
+            let submenu = self
+                .favorites
+                .iter()
+                .map(|game| {
+                    let id = game.id.clone();
+                    let icon_data = game
+                        .icon
+                        .as_ref()
+                        .map(|b| b.png.clone())
+                        .unwrap_or_else(|| self.menu_icons.game_fallback.png.clone());
+                    StandardItem {
+                        label: crate::tray_recent::truncate_tray_title(&game.title),
+                        icon_data,
+                        activate: Box::new(move |t: &mut Self| {
+                            let _ = t.tx.unbounded_send(ShellCommand::Launch(id.clone()));
+                        }),
+                        ..Default::default()
+                    }
+                    .into()
+                })
+                .collect();
+            items.push(
+                SubMenu {
+                    label: t("shell.tray.favorites").to_string(),
+                    icon_data: self.menu_icons.favorites.png.clone(),
+                    submenu,
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
         if self.replay {
             items.push(
                 StandardItem {
                     label: t("shell.tray.save_clip").to_string(),
-                    icon_name: "media-record".into(),
+                    icon_data: self.menu_icons.save_clip.png.clone(),
                     activate: Box::new(|t: &mut Self| {
                         let _ = t.tx.unbounded_send(ShellCommand::SaveClip);
                     }),
@@ -149,33 +197,33 @@ impl ksni::Tray for IroriTray {
                 .into(),
             );
         }
-        if !self.recent.is_empty() {
-            items.push(
-                SubMenu {
-                    label: t("shell.tray.recent").to_string(),
-                    submenu: self
-                        .recent
-                        .iter()
-                        .map(|(id, title)| {
-                            let id = id.clone();
-                            StandardItem {
-                                label: title.clone(),
-                                activate: Box::new(move |t: &mut Self| {
-                                    let _ = t.tx.unbounded_send(ShellCommand::Launch(id.clone()));
-                                }),
-                                ..Default::default()
-                            }
-                            .into()
-                        })
-                        .collect(),
-                    ..Default::default()
-                }
-                .into(),
-            );
+        if !items.is_empty() {
+            items.push(ksni::MenuItem::Separator);
         }
         items.extend([
             StandardItem {
+                label: t("shell.nav.library").to_string(),
+                icon_data: self.menu_icons.library.png.clone(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.tx.unbounded_send(ShellCommand::OpenRoute(Route::Library));
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: t("shell.nav.settings").to_string(),
+                icon_data: self.menu_icons.settings.png.clone(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t
+                        .tx
+                        .unbounded_send(ShellCommand::OpenRoute(Route::Settings("general".into())));
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
                 label: t("shell.nav.big_picture").to_string(),
+                icon_data: self.menu_icons.big_picture.png.clone(),
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.tx.unbounded_send(ShellCommand::BigPicture);
                 }),
@@ -184,7 +232,9 @@ impl ksni::Tray for IroriTray {
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: t("shell.tray.quit").to_string(),
+                label: t("shell.tray.exit").to_string(),
+                icon_data: self.menu_icons.exit.png.clone(),
+                disposition: Disposition::Alert,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.tx.unbounded_send(ShellCommand::Quit);
                 }),
@@ -198,12 +248,18 @@ impl ksni::Tray for IroriTray {
 
 /// Start the tray on the backend runtime. Returns `None` when no tray host is
 /// available (the app then quits on window close regardless of settings).
-pub async fn start(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> Option<TrayHandle> {
+pub async fn start(
+    tx: UnboundedSender<ShellCommand>,
+    mode: TrayIconMode,
+    dark: bool,
+) -> Option<TrayHandle> {
     let tray = IroriTray {
         tx,
         recent: Vec::new(),
+        favorites: Vec::new(),
         icon: build_tray_icon(mode),
         icon_rev: 0,
+        menu_icons: TrayMenuIcons::for_theme(dark),
         replay: false,
     };
     match tray.spawn().await {
@@ -228,9 +284,24 @@ pub async fn set_icon(handle: &TrayHandle, mode: TrayIconMode, rev: u64) {
     handle.update(move |t| t.apply_icon(icon, rev)).await;
 }
 
-/// Replace the recent games shown in the tray menu.
-pub async fn set_recent(handle: &TrayHandle, recent: Vec<(GameId, String)>) {
-    handle.update(move |t| t.recent = recent).await;
+/// Refresh menu item SVG icon colors when the active theme switches Light/Dark.
+pub async fn set_dark(handle: &TrayHandle, dark: bool) {
+    let icons = TrayMenuIcons::for_theme(dark);
+    handle.update(move |t| t.menu_icons = icons).await;
+}
+
+/// Replace the recent and favorite games shown in the tray menu.
+pub async fn set_games(
+    handle: &TrayHandle,
+    recent: Vec<TrayGameEntry>,
+    favorites: Vec<TrayGameEntry>,
+) {
+    handle
+        .update(move |t| {
+            t.recent = recent;
+            t.favorites = favorites;
+        })
+        .await;
 }
 
 /// Show or hide "Save clip".
@@ -241,6 +312,7 @@ pub async fn set_replay(handle: &TrayHandle, replay: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use irori_core::GameId;
     use ksni::Tray as _;
 
     #[test]
@@ -292,8 +364,10 @@ mod tests {
         let mut with_pixmap = IroriTray {
             tx: tx.clone(),
             recent: Vec::new(),
+            favorites: Vec::new(),
             icon: build_tray_icon(TrayIconMode::Show),
             icon_rev: 0,
+            menu_icons: TrayMenuIcons::for_theme(true),
             replay: false,
         };
         assert_eq!(with_pixmap.icon_name(), "");
@@ -314,11 +388,13 @@ mod tests {
         let fallback = IroriTray {
             tx,
             recent: Vec::new(),
+            favorites: Vec::new(),
             icon: TrayIcon {
                 name: "irori".into(),
                 pixmap: Vec::new(),
             },
             icon_rev: 0,
+            menu_icons: TrayMenuIcons::for_theme(true),
             replay: false,
         };
         assert_eq!(fallback.icon_name(), "irori");
@@ -401,6 +477,181 @@ mod tests {
                     .all(|&[_, r, g, b]| r == g && g == b && r >= 250),
                 "monochrome tray pixmap must not contain muddy mid-gray shaded pixels"
             );
+        }
+    }
+
+    #[test]
+    fn tray_menu_places_up_to_five_recent_games_above_navigation_and_exit() {
+        irori_ui::i18n::register(crate::strings::CATALOGS);
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let recent: Vec<TrayGameEntry> = (1..=7)
+            .map(|n| TrayGameEntry {
+                id: GameId::new(irori_core::Runner::Steam, format!("{n}")),
+                title: format!("Game {n}"),
+                icon: None,
+            })
+            .collect();
+        let mut tray = IroriTray {
+            tx,
+            recent,
+            favorites: Vec::new(),
+            icon: build_tray_icon(TrayIconMode::Generic),
+            icon_rev: 0,
+            menu_icons: TrayMenuIcons::for_theme(true),
+            replay: false,
+        };
+
+        let items = tray.menu();
+        let labels: Vec<String> = items
+            .iter()
+            .map(|item| match item {
+                ksni::MenuItem::Standard(s) => {
+                    assert!(
+                        s.icon_name.is_empty(),
+                        "menu items must use custom icon_data instead of OS theme icon_name"
+                    );
+                    assert!(
+                        s.icon_data.starts_with(b"\x89PNG\r\n\x1a\n"),
+                        "every tray menu item must embed a valid PNG icon"
+                    );
+                    s.label.clone()
+                }
+                ksni::MenuItem::Separator => "---".into(),
+                _ => "other".into(),
+            })
+            .collect();
+
+        assert_eq!(
+            labels,
+            vec![
+                "Game 1".to_string(),
+                "Game 2".into(),
+                "Game 3".into(),
+                "Game 4".into(),
+                "Game 5".into(),
+                "---".into(),
+                t("shell.nav.library").to_string(),
+                t("shell.nav.settings").to_string(),
+                t("shell.nav.big_picture").to_string(),
+                "---".into(),
+                t("shell.tray.exit").to_string(),
+            ]
+        );
+
+        // Static navigation items omit shortcut hints; Exit carries Alert disposition.
+        if let ksni::MenuItem::Standard(ref item) = items[6] {
+            assert!(item.shortcut.is_empty());
+            (item.activate)(&mut tray);
+        }
+        if let ksni::MenuItem::Standard(ref item) = items[7] {
+            assert!(item.shortcut.is_empty());
+            (item.activate)(&mut tray);
+        }
+        if let ksni::MenuItem::Standard(ref item) = items[8] {
+            assert!(item.shortcut.is_empty());
+        }
+        if let ksni::MenuItem::Standard(ref item) = items[10] {
+            assert_eq!(item.disposition, ksni::menu::Disposition::Alert);
+        }
+        assert!(matches!(
+            rx.try_recv().ok(),
+            Some(ShellCommand::OpenRoute(Route::Library))
+        ));
+        assert!(matches!(
+            rx.try_recv().ok(),
+            Some(ShellCommand::OpenRoute(Route::Settings(_)))
+        ));
+    }
+
+    #[test]
+    fn tray_menu_without_recent_games_starts_at_library_and_supports_replay() {
+        irori_ui::i18n::register(crate::strings::CATALOGS);
+        let (tx, _rx) = futures::channel::mpsc::unbounded();
+        let empty_tray = IroriTray {
+            tx: tx.clone(),
+            recent: Vec::new(),
+            favorites: Vec::new(),
+            icon: build_tray_icon(TrayIconMode::Generic),
+            icon_rev: 0,
+            menu_icons: TrayMenuIcons::for_theme(false),
+            replay: false,
+        };
+        let empty_items = empty_tray.menu();
+        let empty_labels: Vec<String> = empty_items
+            .iter()
+            .map(|item| match item {
+                ksni::MenuItem::Standard(s) => {
+                    assert!(s.icon_name.is_empty());
+                    assert!(s.icon_data.starts_with(b"\x89PNG\r\n\x1a\n"));
+                    s.label.clone()
+                }
+                ksni::MenuItem::Separator => "---".into(),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(
+            empty_labels,
+            vec![
+                t("shell.nav.library").to_string(),
+                t("shell.nav.settings").to_string(),
+                t("shell.nav.big_picture").to_string(),
+                "---".into(),
+                t("shell.tray.exit").to_string(),
+            ]
+        );
+
+        let replay_tray = IroriTray {
+            tx: tx.clone(),
+            recent: Vec::new(),
+            favorites: Vec::new(),
+            icon: build_tray_icon(TrayIconMode::Generic),
+            icon_rev: 0,
+            menu_icons: TrayMenuIcons::for_theme(true),
+            replay: true,
+        };
+        let replay_items = replay_tray.menu();
+        let replay_labels: Vec<String> = replay_items
+            .iter()
+            .map(|item| match item {
+                ksni::MenuItem::Standard(s) => s.label.clone(),
+                ksni::MenuItem::Separator => "---".into(),
+                _ => "other".into(),
+            })
+            .collect();
+        assert_eq!(
+            replay_labels,
+            vec![
+                t("shell.tray.save_clip").to_string(),
+                "---".into(),
+                t("shell.nav.library").to_string(),
+                t("shell.nav.settings").to_string(),
+                t("shell.nav.big_picture").to_string(),
+                "---".into(),
+                t("shell.tray.exit").to_string(),
+            ]
+        );
+
+        let fav_tray = IroriTray {
+            tx,
+            recent: Vec::new(),
+            favorites: vec![TrayGameEntry {
+                id: GameId::new(irori_core::Runner::Steam, "730"),
+                title: "Counter-Strike 2".into(),
+                icon: None,
+            }],
+            icon: build_tray_icon(TrayIconMode::Generic),
+            icon_rev: 0,
+            menu_icons: TrayMenuIcons::for_theme(true),
+            replay: false,
+        };
+        let fav_items = fav_tray.menu();
+        match &fav_items[0] {
+            ksni::MenuItem::SubMenu(sub) => {
+                assert_eq!(sub.label, t("shell.tray.favorites").to_string());
+                assert!(sub.icon_data.starts_with(b"\x89PNG\r\n\x1a\n"));
+                assert_eq!(sub.submenu.len(), 1);
+            }
+            other => panic!("expected Favorites submenu at top, got {other:?}"),
         }
     }
 }

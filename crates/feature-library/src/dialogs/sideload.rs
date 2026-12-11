@@ -19,14 +19,13 @@
 //! with a live Library preview panel on the right for cover/banner art, and
 //! Add stays in the dialog's footer.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -117,14 +116,16 @@ pub struct SideloadDialog {
     user_agent: Entity<InputState>,
     cover: Entity<InputState>,
     background: Entity<InputState>,
+    icon: Entity<InputState>,
     pub(crate) description: Entity<TextareaState>,
     developer: Entity<InputState>,
     release_date: Entity<InputState>,
     genres: Entity<InputState>,
-    /// The app's modes as PCGamingWiki says.
-    known_modes: Vec<GameMode>,
-    /// The app's modes as ticked; kept as the user's own (`GameOverrides`).
-    modes: BTreeSet<GameMode>,
+    /// Preserved stored `game_modes` override so editing never wipes prior data.
+    existing_game_modes: Option<Vec<GameMode>>,
+    /// Steam App ID or IGDB match chosen via "Download metadata", applied on save.
+    pending_steam_link: Option<u32>,
+    pending_igdb_id: Option<u64>,
     platform: SideloadPlatform,
     /// Whether adding a console/retro game through `EmulationStore` instead of
     /// a PC/Web sideload app.
@@ -183,9 +184,12 @@ pub struct SideloadDialog {
     /// Active 2x border-flash generation on "Find online…" after a Steam miss.
     find_online_flash: Option<u64>,
     next_flash_seq: u64,
+    /// Playnite-style metadata & artwork fetcher, shown instead of the form while open.
+    fetcher: Option<Entity<super::metadata_fetch::MetadataFetcher>>,
     /// The SteamGridDB picker, shown instead of the form while open.
     picker: Option<Entity<ArtPicker>>,
     images: Entity<irori_ui::art::LruImageCache>,
+    _fetcher_subscription: Option<Subscription>,
     _picker_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -249,10 +253,14 @@ impl SideloadDialog {
                 .get(&id.key())
                 .cloned()
         });
-        let (initial_cover, initial_background) = if editing.is_some() {
+        let (initial_cover, initial_background, initial_icon) = if editing.is_some() {
             effective_sideload_art(&existing, user_overrides.as_ref())
         } else {
-            (existing.cover_art.clone(), existing.background_art.clone())
+            (
+                existing.cover_art.clone(),
+                existing.background_art.clone(),
+                existing.icon_art.clone(),
+            )
         };
         let mut input = |placeholder: SharedString, value: String| {
             cx.new(|cx| {
@@ -295,6 +303,10 @@ impl SideloadDialog {
             t("library.sideload.placeholder.image"),
             initial_background.unwrap_or_default(),
         );
+        let icon = input(
+            t("library.sideload.placeholder.image"),
+            initial_icon.unwrap_or_default(),
+        );
         let developer = input(
             t("library.sideload.placeholder.optional"),
             existing.developer.clone().unwrap_or_default(),
@@ -314,16 +326,7 @@ impl SideloadDialog {
                 .default_value(existing.description.clone().unwrap_or_default())
         });
 
-        let (known_modes, modes) = match &editing {
-            Some(name) => {
-                let id = GameId::new(Runner::Sideload, name.as_str());
-                let known = backend(cx).known_game_modes(&id);
-                let own = user_overrides.as_ref().and_then(|o| o.game_modes.clone());
-                let ticked = own.unwrap_or_else(|| known.clone()).into_iter().collect();
-                (known, ticked)
-            }
-            None => (Vec::new(), BTreeSet::new()),
-        };
+        let existing_game_modes = user_overrides.as_ref().and_then(|o| o.game_modes.clone());
 
         let wine =
             (irori_core::HostPlatform::current() != irori_core::HostPlatform::Windows).then(|| {
@@ -359,8 +362,7 @@ impl SideloadDialog {
                     .is_some_and(|d| !d.is_empty())
                 || existing.developer.is_some()
                 || existing.release_date.is_some()
-                || existing.genres.iter().any(|g| !g.trim().is_empty())
-                || !modes.is_empty());
+                || existing.genres.iter().any(|g| !g.trim().is_empty()));
 
         let rom_system_select = cx.new(|cx| {
             SelectState::new(sections::rom_system_items(), None, window, cx).searchable(true)
@@ -415,6 +417,7 @@ impl SideloadDialog {
         for state in [
             &cover,
             &background,
+            &icon,
             &arguments,
             &command,
             &install_folder,
@@ -453,12 +456,14 @@ impl SideloadDialog {
             user_agent,
             cover,
             background,
+            icon,
             description,
             developer,
             release_date,
             genres,
-            known_modes,
-            modes,
+            existing_game_modes,
+            pending_steam_link: None,
+            pending_igdb_id: None,
             saving: false,
             saved: false,
             provisional: None,
@@ -479,8 +484,10 @@ impl SideloadDialog {
             _fetch_art_task: None,
             find_online_flash: None,
             next_flash_seq: 0,
+            fetcher: None,
             picker: None,
             images: irori_ui::art::LruImageCache::new(16, cx),
+            _fetcher_subscription: None,
             _picker_subscription: None,
             _subscriptions: subscriptions,
         };
@@ -512,10 +519,15 @@ impl SideloadDialog {
     }
 
     pub(super) fn dialog_title(&self, cx: &App) -> SharedString {
-        match (&self.picker, &self.editing) {
-            (Some(p), _) => p.read(cx).kind().title(),
-            (None, Some(_)) => t("library.sideload.title.edit"),
-            (None, None) => t("library.sideload.title.add"),
+        if let Some(p) = &self.picker {
+            return p.read(cx).kind().title();
+        }
+        if self.fetcher.is_some() {
+            return t("library.meta_fetch.title");
+        }
+        match &self.editing {
+            Some(_) => t("library.sideload.title.edit"),
+            None => t("library.sideload.title.add"),
         }
     }
 
@@ -530,6 +542,7 @@ impl SideloadDialog {
             launch_fullscreen: self.fullscreen,
             cover_art: optional_text(&self.cover, cx),
             background_art: optional_text(&self.background, cx),
+            icon_art: optional_text(&self.icon, cx),
             install_folder: path(&self.install_folder),
             launcher_args: text(&self.arguments, cx),
             description: Some(self.description.read(cx).value().to_string()),
@@ -584,7 +597,9 @@ impl SideloadDialog {
         let mode = save_mode(self.editing.as_deref(), self.provisional.as_deref());
         let b = backend(cx);
         let settings = b.settings.app();
-        let modes = super::chosen_modes(&self.known_modes, &self.modes);
+        let modes = self.existing_game_modes.clone();
+        let pending_steam_link = self.pending_steam_link;
+        let pending_igdb_id = self.pending_igdb_id;
         let setup = self.wine_setup(cx);
         let had_env_override = self.had_env_override;
         let sandbox = self.sandbox;
@@ -654,7 +669,14 @@ impl SideloadDialog {
             if sync_saved_sideload_overrides(&mut own, modes) {
                 b.userdata.set_overrides(&id, own);
             }
+            if let Some(app_id) = pending_steam_link {
+                b.set_steam_link(&id, Some(app_id.to_string()));
+            }
+            if let Some(igdb_id) = pending_igdb_id {
+                b.set_igdb_match(&id, Some(igdb_id.to_string()));
+            }
             if !added {
+                b.refresh_game_shortcuts(&id).await;
                 return Ok(false);
             }
             if let Some(rom) = &replaces {
@@ -686,7 +708,10 @@ impl SideloadDialog {
                         } else {
                             t_args("library.sideload.notify.saved", &[("title", &title)])
                         };
-                        window.push_notification(Notification::success(message), cx);
+                        window.push_notification(
+                            irori_ui::toast::Toast::success(message).build(cx),
+                            cx,
+                        );
                     }
                     Err(e) => this.error = Some(format!("{e:#}").into()),
                 }
@@ -695,94 +720,5 @@ impl SideloadDialog {
             .ok();
         })
         .detach();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn toggle_more_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.more = open;
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn toggle_compat_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.compat_expanded = open;
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_env_vars_for_test(
-        &mut self,
-        value: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let value = value.to_string();
-        self.env_vars
-            .update(cx, |s, cx| s.set_value(value, window, cx));
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn find_online_flash_for_test(&self) -> Option<u64> {
-        self.find_online_flash
-    }
-
-    #[cfg(test)]
-    pub(crate) fn error_for_test(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
-        self.picker.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_art_for_test(
-        &mut self,
-        cover: Option<&str>,
-        background: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(cover) = cover {
-            let cover = cover.to_string();
-            self.cover
-                .update(cx, |s, cx| s.set_value(cover, window, cx));
-        }
-        if let Some(background) = background {
-            let background = background.to_string();
-            self.background
-                .update(cx, |s, cx| s.set_value(background, window, cx));
-        }
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_title_for_test(
-        &mut self,
-        value: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let value = value.to_string();
-        self.title
-            .update(cx, |s, cx| s.set_value(value, window, cx));
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save(window, cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn wine_setup_for_test(&self, cx: &App) -> Option<WineSetup> {
-        self.wine_setup(cx)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn created_prefix_for_test(&self) -> Option<&irori_runtime::CreatedPrefix> {
-        self.created_prefix.as_ref()
     }
 }

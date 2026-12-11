@@ -7,6 +7,9 @@ impl Render for SideloadDialog {
         if let Some(picker) = &self.picker {
             return v_flex().id("sideload-art").child(picker.clone());
         }
+        if let Some(fetcher) = &self.fetcher {
+            return v_flex().id("sideload-meta-fetcher").child(fetcher.clone());
+        }
         let emulated = self.emulated;
         let can_emulate = self.editing.is_none()
             && self.replaces.is_none()
@@ -45,9 +48,21 @@ impl Render for SideloadDialog {
             .border_color(hairline)
             .children(PLATFORMS.iter().enumerate().map(|(ix, &p)| {
                 let selected = !emulated && platform == p;
+                let plat_tint = match p {
+                    SideloadPlatform::Windows => theme.info,
+                    SideloadPlatform::Linux | SideloadPlatform::Mac => theme.warning,
+                    SideloadPlatform::Browser => theme.success,
+                };
+                let icon_color = irori_ui::style::legible(
+                    plat_tint,
+                    &[theme.background, theme.secondary],
+                    irori_ui::style::ICON_CONTRAST,
+                    cx,
+                );
                 h_flex()
                     .id(SharedString::from(format!("platform-{ix}")))
                     .flex_1()
+                    .w_0()
                     .min_w_0()
                     .justify_center()
                     .items_center()
@@ -70,7 +85,12 @@ impl Render for SideloadDialog {
                             .text_color(muted)
                             .hover(move |s| s.bg(hover_bg).text_color(fg))
                     })
-                    .child(Icon::new(platform_icon(p)).xsmall().flex_shrink_0())
+                    .child(
+                        Icon::new(platform_icon(p))
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(icon_color),
+                    )
                     .child(div().min_w_0().truncate().child(platform_label(p)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.emulated || this.platform != p {
@@ -86,11 +106,18 @@ impl Render for SideloadDialog {
                     }))
             }))
             .when(can_emulate, |row| {
+                let emu_icon_color = irori_ui::style::legible(
+                    theme.chart_5,
+                    &[theme.background, theme.secondary],
+                    irori_ui::style::ICON_CONTRAST,
+                    cx,
+                );
                 row.child(
                     h_flex()
                         .id("platform-emulator")
                         .debug_selector(|| "platform-emulator".into())
                         .flex_1()
+                        .w_0()
                         .min_w_0()
                         .justify_center()
                         .items_center()
@@ -113,7 +140,12 @@ impl Render for SideloadDialog {
                                 .text_color(muted)
                                 .hover(move |s| s.bg(hover_bg).text_color(fg))
                         })
-                        .child(Icon::new(IconName::Gamepad2).xsmall().flex_shrink_0())
+                        .child(
+                            Icon::new(IconName::Gamepad2)
+                                .xsmall()
+                                .flex_shrink_0()
+                                .text_color(emu_icon_color),
+                        )
                         .child(
                             div()
                                 .min_w_0()
@@ -233,13 +265,45 @@ impl Render for SideloadDialog {
                     ),
                 )
                 .child(
-                    field()
-                        .label(t("library.sideload.field.system"))
-                        .when_some(selected_sys_hint.clone(), |f, hint| f.description(hint))
-                        .child(
-                            Select::new(&self.rom_system_select)
-                                .placeholder(t("library.sideload.system_placeholder")),
-                        ),
+                    field().label_indent(false).child(
+                        v_flex()
+                            .w_full()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .text_color(fg)
+                                            .child(t("library.sideload.field.system")),
+                                    )
+                                    .when_some(selected_sys_hint.clone(), |row, hint| {
+                                        row.child(
+                                            div()
+                                                .id("sideload-system-hint")
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .text_color(muted)
+                                                .hover(move |s| s.text_color(fg))
+                                                .tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(
+                                                        hint.clone(),
+                                                    )
+                                                    .build(window, cx)
+                                                })
+                                                .child(Icon::new(IconName::Info).xsmall()),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                Select::new(&self.rom_system_select)
+                                    .placeholder(t("library.sideload.system_placeholder")),
+                            ),
+                    ),
                 )
                 .when_some(bios_row, |form, row| {
                     form.child(

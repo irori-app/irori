@@ -283,6 +283,37 @@ impl Backend {
     pub fn game_log(&self, id: &GameId) -> PathBuf {
         Paths::get().game_log_file(id)
     }
+
+    /// Refresh existing desktop and application-menu shortcuts of `id` (e.g.
+    /// after changing its icon or title). Never creates shortcuts that do not
+    /// already exist, and is a no-op on isolated test backends.
+    pub async fn refresh_game_shortcuts(&self, id: &GameId) {
+        if self.isolated {
+            return;
+        }
+        let Some(game) = self.game(id) else {
+            return;
+        };
+        let app = self.settings.app();
+        if let Err(e) = irori_extras::shortcuts::refresh_existing(&game, &app).await {
+            tracing::warn!("refreshing shortcuts for {id}: {e:#}");
+        }
+    }
+
+    /// Replace a game's user overrides and refresh any existing desktop/menu
+    /// shortcuts when the custom icon or title changed.
+    pub async fn set_game_overrides(&self, id: &GameId, overrides: irori_core::GameOverrides) {
+        let prev = self.userdata.snapshot().overrides.get(&id.key()).cloned();
+        let prev_icon = prev.as_ref().and_then(|o| o.art_icon.clone());
+        let prev_title = prev.as_ref().and_then(|o| o.title.clone());
+        let icon_or_title_changed =
+            prev_icon != overrides.art_icon || prev_title != overrides.title;
+        self.userdata.set_overrides(id, overrides);
+        if icon_or_title_changed {
+            self.rebuild_library();
+            self.refresh_game_shortcuts(id).await;
+        }
+    }
 }
 
 /// The notice after an uninstall: success, or a warning listing every

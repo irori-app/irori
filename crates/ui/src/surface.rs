@@ -8,15 +8,17 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Icon, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, BoxShadow, Div, ElementId, Entity, Global, Hsla, InteractiveElement as _, ObjectFit,
-    ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, div, img, point, px, rems,
+    AnyElement, App, BoxShadow, Div, ElementId, Entity, Global, Hsla, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Pixels, Rems, Stateful,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, point, px, rems,
 };
 
 use crate::art::LruImageCache;
+use crate::style::{ICON_CONTRAST, legible};
 use crate::theme::reduce_transparency;
 
 /// Active ambient blurred backdrop file for the current page, published by
@@ -252,6 +254,58 @@ pub fn glass_panel(radius: Pixels, cx: &App) -> Div {
 /// Floating glass container tailored for context menus and dropdowns.
 pub fn glass_menu_surface(cx: &App) -> Div {
     glass_panel(cx.theme().radius_lg, cx).p_1p5()
+}
+
+/// Frosted glass popover container matching Library Display, Filters, and Edit tabs
+/// popovers. Use with `Popover::new(...).appearance(false)`.
+pub fn popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let is_dark = theme.mode.is_dark();
+    let solid = reduce_transparency(cx);
+    let glass_bg = if solid {
+        theme.popover
+    } else {
+        theme.popover.opacity(if is_dark { 0.95 } else { 0.98 })
+    };
+    let specular = specular_color(cx);
+    v_flex()
+        .relative()
+        .overflow_hidden()
+        .p_3()
+        .rounded(rems(0.9))
+        .bg(glass_bg)
+        .text_color(theme.popover_foreground)
+        .border_1()
+        .border_color(hairline_strong(cx))
+        .shadow(elevation_shadow(cx))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left(rems(0.85))
+                .right(rems(0.85))
+                .h(px(1.))
+                .bg(specular),
+        )
+        .child(content)
+        .into_any_element()
+}
+
+/// Circular colored icon halo (`tone.opacity(0.16)` circle + contrast-checked icon)
+/// shared by toasts, tour balloons, popovers, and status banners.
+pub fn icon_halo(icon: IconName, tone: Hsla, diameter: Rems, cx: &App) -> Div {
+    let theme = cx.theme();
+    let fg = legible(tone, &[theme.popover, theme.secondary], ICON_CONTRAST, cx);
+    let icon_size = diameter * 0.52;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(diameter)
+        .rounded_full()
+        .bg(tone.opacity(0.16))
+        .child(Icon::new(icon).size(icon_size).text_color(fg))
 }
 
 /// Compact rounded squircle icon button with a translucent hover wash.

@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -11,7 +10,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, rems, transparent_black,
+    Styled as _, Window, div, px, transparent_black,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -41,16 +40,7 @@ pub(crate) struct RowState {
 
 /// Wrapped plain-language tooltip built lazily on hover.
 pub(crate) fn plain_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
-    Tooltip::element(move |_, _| {
-        div()
-            .max_w(rems(22.))
-            .text_xs()
-            .whitespace_normal()
-            .child(text.clone())
-    })
-    .py_1p5()
-    .px_2p5()
-    .build(window, cx)
+    irori_ui::tooltip::plain(text, window, cx)
 }
 
 fn label_with_tooltip(

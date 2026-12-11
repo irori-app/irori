@@ -1,19 +1,24 @@
 //! Tab 3 (`Backdrop`) for Irori's Display studio popover: ambient library art,
 //! intensity, darkening, and window glass.
 
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
 };
 use irori_core::settings::{LibraryBackground, Translucency, UiPrefs};
 use irori_ui::i18n::t;
 
-use super::previews::{backdrop_glyph, inline_segmented_row, visual_tile};
-use super::{Segment, control_label, offers_background, segmented_bar, surface_card};
+use super::card_preview::glass_swatch;
+use super::previews::{backdrop_glyph, visual_tile};
+use super::{
+    Segment, control_label, control_label_with_icon, offers_background, segmented_bar, surface_card,
+};
 use crate::view::persist_ui;
 
 /// Tab 3 (`Backdrop`): ambient library art, intensity, darkening, and window glass.
 pub(super) fn build_backdrop_tab(ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
+    let theme = cx.theme();
     let bg_items: [(LibraryBackground, &'static str, &'static str); 3] = [
         (
             LibraryBackground::None,
@@ -61,80 +66,105 @@ pub(super) fn build_backdrop_tab(ui: &UiPrefs, cx: &App) -> Vec<AnyElement> {
     if ui.library_background != LibraryBackground::None {
         let strength = ui.library_background_strength;
         let dim = ui.library_background_dim;
-        bg_card.push(inline_segmented_row(
-            t("library.look.bg_strength"),
-            [
-                (35u32, "look-bg-str-35", "35%"),
-                (55, "look-bg-str-55", "55%"),
-                (70, "look-bg-str-70", "70%"),
-                (100, "look-bg-str-100", "100%"),
-            ]
-            .into_iter()
-            .map(|(val, id, lbl)| {
-                let active = (strength as i32 - val as i32).abs() <= 10;
-                Segment::new(id, lbl.into(), active, move |cx| {
-                    persist_ui(cx, move |u| u.library_background_strength = val);
-                })
-            }),
-            cx,
-        ));
-        bg_card.push(inline_segmented_row(
-            t("library.look.bg_dim"),
-            [
-                (0u32, "look-bg-dim-0", "0%"),
-                (20, "look-bg-dim-20", "20%"),
-                (40, "look-bg-dim-40", "40%"),
-                (65, "look-bg-dim-65", "65%"),
-            ]
-            .into_iter()
-            .map(|(val, id, lbl)| {
-                let active = (dim as i32 - val as i32).abs() <= 10;
-                Segment::new(id, lbl.into(), active, move |cx| {
-                    persist_ui(cx, move |u| u.library_background_dim = val);
-                })
-            }),
-            cx,
-        ));
-    }
-    vec![
-        surface_card(bg_card, cx),
-        surface_card(
-            [v_flex()
+        bg_card.push(
+            v_flex()
                 .gap_1()
-                .child(control_label(t("library.look.window_glass"), cx))
+                .child(control_label_with_icon(
+                    IconName::Sparkles,
+                    theme.warning,
+                    t("library.look.bg_strength"),
+                    cx,
+                ))
                 .child(segmented_bar(
                     [
-                        (
-                            Translucency::Auto,
-                            "look-panel-auto",
-                            "library.look.panels_auto",
-                        ),
-                        (
-                            Translucency::Off,
-                            "look-panel-solid",
-                            "library.look.panels_solid",
-                        ),
-                        (
-                            Translucency::Subtle,
-                            "look-panel-subtle",
-                            "library.look.panels_subtle",
-                        ),
-                        (
-                            Translucency::Strong,
-                            "look-panel-strong",
-                            "library.look.panels_strong",
-                        ),
+                        (35u32, "look-bg-str-35", "35%"),
+                        (55, "look-bg-str-55", "55%"),
+                        (70, "look-bg-str-70", "70%"),
+                        (100, "look-bg-str-100", "100%"),
                     ]
                     .into_iter()
-                    .map(|(value, id, key)| {
-                        Segment::new(id, t(key), ui.translucency == value, move |cx| {
-                            persist_ui(cx, move |u| u.translucency = value);
+                    .map(|(val, id, lbl)| {
+                        let active = (strength as i32 - val as i32).abs() <= 10;
+                        Segment::new(id, lbl.into(), active, move |cx| {
+                            persist_ui(cx, move |u| u.library_background_strength = val);
                         })
                     }),
                     cx,
                 ))
-                .into_any_element()],
-            cx,
-        ),
+                .into_any_element(),
+        );
+        bg_card.push(
+            v_flex()
+                .gap_1()
+                .child(control_label_with_icon(
+                    IconName::MoonStar,
+                    theme.info,
+                    t("library.look.bg_dim"),
+                    cx,
+                ))
+                .child(segmented_bar(
+                    [
+                        (0u32, "look-bg-dim-0", "0%"),
+                        (20, "look-bg-dim-20", "20%"),
+                        (40, "look-bg-dim-40", "40%"),
+                        (65, "look-bg-dim-65", "65%"),
+                    ]
+                    .into_iter()
+                    .map(|(val, id, lbl)| {
+                        let active = (dim as i32 - val as i32).abs() <= 10;
+                        Segment::new(id, lbl.into(), active, move |cx| {
+                            persist_ui(cx, move |u| u.library_background_dim = val);
+                        })
+                    }),
+                    cx,
+                ))
+                .into_any_element(),
+        );
+    }
+    vec![
+        surface_card(bg_card, cx),
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(control_label_with_icon(
+                IconName::Layers,
+                theme.chart_5,
+                t("library.look.window_glass"),
+                cx,
+            ))
+            .child(segmented_bar(
+                [
+                    (
+                        Translucency::Auto,
+                        "look-panel-auto",
+                        "library.look.panels_auto",
+                    ),
+                    (
+                        Translucency::Off,
+                        "look-panel-solid",
+                        "library.look.panels_solid",
+                    ),
+                    (
+                        Translucency::Subtle,
+                        "look-panel-subtle",
+                        "library.look.panels_subtle",
+                    ),
+                    (
+                        Translucency::Strong,
+                        "look-panel-strong",
+                        "library.look.panels_strong",
+                    ),
+                ]
+                .into_iter()
+                .map(|(value, id, key)| {
+                    let selected = ui.translucency == value;
+                    Segment::new(id, t(key), selected, move |cx| {
+                        persist_ui(cx, move |u| u.translucency = value);
+                    })
+                    .with_leading(glass_swatch(value, selected, cx))
+                }),
+                cx,
+            ))
+            .into_any_element(),
     ]
 }

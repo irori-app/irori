@@ -3471,5 +3471,11 @@
   "settings.field.ui_viewer_mode.tip": "Turn on to use Irori as a catalog and library browser on any machine. Click the Viewer mode pill in the title bar or use the Command Palette to exit at any time.",
   "settings.field.ui_sidebar_recent_games.help": "List your most recently played games in the left sidebar for quick access.",
   "settings.field.ui_sidebar_recent_games.label": "Show recent games in sidebar",
-  "settings.field.ui_sidebar_recent_games.tip": "Turn off to keep the sidebar focused on navigation and pinned collections."
+  "settings.field.ui_sidebar_recent_games.tip": "Turn off to keep the sidebar focused on navigation and pinned collections.",
+  "settings.art.icon": "Icon",
+  "settings.art.icon_hint": "Used for Desktop and Start Menu shortcuts.",
+  "settings.art.not_an_icon": "Choose a PNG, JPEG, WebP, ICO, or Windows .exe file.",
+  "settings.art.source.program": "From the game’s program",
+  "settings.art.use_default": "Use default",
+  "settings.art.use_exe_icon": "Use executable icon"
 }

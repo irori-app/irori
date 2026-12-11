@@ -7,11 +7,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Task, div,
+    Styled as _, Task, div, rems,
 };
 use irori_core::LauncherPaths;
 use irori_extras::launchers_detect::{self, ExternalLauncherKind};
@@ -19,8 +19,10 @@ use irori_ui::components::StoreLogo;
 use irori_ui::hooks::{self, ImportSummary, LutrisSummary};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::style::{TEXT_CONTRAST, legible};
 
 use super::import_summary_lines;
+use crate::common::PILL;
 
 /// A launcher Irori imports games from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -231,9 +233,38 @@ pub fn import_status(
     run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
+    import_status_styled(launcher, state, true, run, cx)
+}
+
+/// Compact non-primary capsule variant of [`import_status`] for regions that
+/// already own a single `.primary()` CTA (onboarding and Getting started).
+pub fn import_status_tonal(
+    launcher: Launcher,
+    state: &ImportState,
+    run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    import_status_styled(launcher, state, false, run, cx)
+}
+
+fn import_status_styled(
+    launcher: Launcher,
+    state: &ImportState,
+    primary_cta: bool,
+    run: impl Fn(&mut gpui_kit::Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
     let id = launcher.id();
     let name = launcher.name();
-    let muted = cx.theme().muted_foreground;
+    let theme = cx.theme();
+    let (muted, primary, success, secondary) = (
+        theme.muted_foreground,
+        theme.primary,
+        theme.success,
+        theme.secondary,
+    );
+    let success_fg = legible(success, &[secondary], TEXT_CONTRAST, cx);
+    let accent_fg = legible(primary, &[secondary], TEXT_CONTRAST, cx);
     match state {
         ImportState::Idle | ImportState::Running => {
             let label = match launcher {
@@ -243,7 +274,16 @@ pub fn import_status(
             Button::new(SharedString::from(format!("import-{id}")))
                 .debug_selector(move || format!("import-{id}"))
                 .small()
-                .primary()
+                .rounded(PILL)
+                .when(primary_cta, |b| b.primary())
+                .when(!primary_cta, |b| {
+                    b.ghost()
+                        .bg(primary.opacity(0.15))
+                        .border_1()
+                        .border_color(primary.opacity(0.45))
+                        .text_color(accent_fg)
+                        .font_semibold()
+                })
                 .icon(IconName::Import)
                 .label(label)
                 .loading(matches!(state, ImportState::Running))
@@ -258,13 +298,22 @@ pub fn import_status(
                 lines.join(" · ")
             };
             v_flex()
-                .gap_1p5()
+                .gap_1()
                 .child(
-                    div().child(
-                        Tag::success()
-                            .xsmall()
-                            .child(t("manage.onboarding.import.done")),
-                    ),
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_2p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(success.opacity(0.14))
+                        .border_1()
+                        .border_color(success.opacity(0.32))
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(success_fg)
+                        .child(div().size(rems(0.35)).rounded_full().bg(success))
+                        .child(t("manage.onboarding.import.done")),
                 )
                 .child(div().text_xs().text_color(muted).child(text))
                 .into_any_element()
@@ -287,6 +336,8 @@ pub fn import_status(
                     div().child(
                         Button::new(SharedString::from(format!("import-{id}-details")))
                             .small()
+                            .outline()
+                            .rounded(PILL)
                             .label(t("manage.onboarding.lutris.details"))
                             .on_click(move |_, window, cx| {
                                 irori_ui::lutris_summary::open_lutris_summary(
@@ -317,6 +368,8 @@ pub fn import_status(
                     div().child(
                         Button::new(SharedString::from(format!("import-{id}-retry")))
                             .small()
+                            .outline()
+                            .rounded(PILL)
                             .label(t("manage.onboarding.import.retry"))
                             .on_click(move |_, window, cx| run(window, cx)),
                     ),

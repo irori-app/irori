@@ -10,8 +10,9 @@ use gpui_kit::{
     AnyElement, App, Entity, IntoElement, ObjectFit, ParentElement as _, SharedString, Styled as _,
     StyledImage as _, div, px, rems,
 };
-use irori_core::GameInfo;
 use irori_core::settings::CoverShape;
+use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
+use irori_services::PlayStatus;
 use irori_ui::art::LruImageCache;
 use irori_ui::components::{ArtImage, GameCover, art_image};
 use irori_ui::i18n::t;
@@ -72,21 +73,27 @@ fn render_header_inner(
             });
     // Popup menus paint inside GPUI `deferred()`, where `window.image_cache_stack`
     // is empty, so attach the bounded cache directly inside the deferred subtree.
+    let hairline = irori_ui::surface::hairline_color(cx);
     let thumb: AnyElement = match icon_img {
         Some(img) => div()
             .size(rems(thumb_rem))
             .flex_shrink_0()
             .rounded(icon_radius)
             .overflow_hidden()
+            .border_1()
+            .border_color(hairline)
             .bg(muted_bg)
             .child(
                 img.image_cache(images)
                     .size_full()
-                    .object_fit(ObjectFit::Cover),
+                    .object_fit(ObjectFit::Contain),
             )
             .into_any_element(),
         None => div()
             .image_cache(images.clone())
+            .rounded(icon_radius)
+            .border_1()
+            .border_color(hairline)
             .child(
                 GameCover::new(game.clone())
                     .shape(CoverShape::Square)
@@ -109,9 +116,7 @@ fn render_header_inner(
         meta_parts.push(t("library.status.playing").to_string());
     } else if state.unavailable {
         meta_parts.push(t("library.caption.files_missing").to_string());
-    } else if state.installed {
-        meta_parts.push(t("library.caption.installed").to_string());
-    } else {
+    } else if !state.installed {
         meta_parts.push(t("library.caption.not_installed").to_string());
     }
     if let Some(pt) = crate::format::playtime(playtime_minutes) {
@@ -121,7 +126,7 @@ fn render_header_inner(
     h_flex()
         .flex_1()
         .min_w_0()
-        .max_w(rems(16.5))
+        .max_w(rems(18.5))
         .py_1()
         .gap_2()
         .items_center()
@@ -176,4 +181,59 @@ fn render_header_inner(
                 ),
         )
         .into_any_element()
+}
+
+/// Whether `game` supports running first-launch / prefix setup from `Manage >`.
+pub(super) fn can_prepare_prefix(game: &GameInfo, state: &GameState) -> bool {
+    state.installed
+        && !state.viewer_mode
+        && !state.browser
+        && !state.is_busy()
+        && game.runner().manages_installs()
+        && game.runner() != Runner::Emulation
+        && game
+            .installed_platform()
+            .is_none_or(|p| p == InstallPlatform::Windows)
+}
+
+/// Menu row triggering `irori_ui::hooks::prepare_game` for Wine/Proton prefixes.
+pub(super) fn prepare_prefix_item(id: GameId, cx: &App) -> PopupMenuItem {
+    let info = cx.theme().info;
+    PopupMenuItem::element(move |_, cx| {
+        h_flex()
+            .h(rems(1.85))
+            .items_center()
+            .font_medium()
+            .text_color(cx.theme().info)
+            .child(t("library.menu.prepare_prefix"))
+    })
+    .icon(Icon::new(IconName::Wrench).text_color(info))
+    .on_click(move |_, window, cx| {
+        irori_ui::hooks::prepare_game(id.clone(), window, cx);
+    })
+}
+
+/// Menu row opening the PC Mod Store pre-focused on `id`.
+pub(super) fn mods_item(id: GameId) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, _| {
+        h_flex()
+            .h(rems(1.85))
+            .items_center()
+            .child(t("library.menu.mods"))
+    })
+    .icon(Icon::new(IconName::Puzzle))
+    .on_click(move |_, window, cx| {
+        irori_ui::hooks::open_mod_store(id.clone(), window, cx);
+    })
+}
+
+/// Semantic icon for the `Play status >` submenu, tinted with the active status color.
+pub(super) fn play_status_submenu_icon(status: Option<PlayStatus>, cx: &App) -> Icon {
+    match status {
+        Some(st) => {
+            let color = irori_ui::play_status::color(st, cx);
+            Icon::new(irori_ui::play_status::icon(st)).text_color(color)
+        }
+        None => Icon::new(IconName::Flag),
+    }
 }

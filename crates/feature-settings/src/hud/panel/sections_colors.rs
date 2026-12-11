@@ -221,6 +221,7 @@ impl HudPanel {
                 let wheel = self.color_wheel.clone();
                 let is_open = self.open_color_slot == Some(slot);
                 let popover = Popover::new(slot.popover_id())
+                    .appearance(false)
                     .anchor(Anchor::TopLeft)
                     .open(is_open)
                     .trigger(ColorTileTrigger::new(
@@ -232,7 +233,7 @@ impl HudPanel {
                     .on_open_change(cx.listener(move |this, open: &bool, w, cx| {
                         this.on_color_popover_change(slot, *open, w, cx);
                     }))
-                    .content(move |_, _, _| wheel.clone());
+                    .content(move |_, _, cx| irori_ui::surface::popover_frame(wheel.clone(), cx));
 
                 h_flex()
                     .id(slot.id())

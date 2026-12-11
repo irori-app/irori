@@ -10,7 +10,6 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::radio::RadioGroup;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::spinner::Spinner;
@@ -25,7 +24,7 @@ use gpui_kit::{
     Role, SharedString, Styled, div, point, px, relative, rems,
 };
 use irori_core::util::format_bytes;
-use irori_core::{InstallInfo, InstallPlatform, Runner};
+use irori_core::{InstallInfo, Runner};
 use irori_extras::anticheat::InstallGate;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -34,7 +33,6 @@ use irori_ui::{Route, navigate};
 use super::proton::ProtonDownload;
 use super::{InstallSheet, nothing_to_install_text};
 use crate::hooks::{self, AnticheatStatus};
-use crate::i18n::platform_label;
 use crate::load::{Load, language_name};
 use crate::sizes::{DiskVerdict, bar_summary, disk_bar_fractions, drive_label, same_dir};
 use crate::state::is_unsupported_third_party;
@@ -74,6 +72,7 @@ impl InstallSheet {
                         Button::new("retry-install-info")
                             .small()
                             .outline()
+                            .rounded_full()
                             .icon(IconName::RefreshCw)
                             .label(t("game.common.retry"))
                             .on_click(
@@ -142,6 +141,7 @@ impl InstallSheet {
                         Button::new("open-advanced")
                             .small()
                             .outline()
+                            .rounded_full()
                             .label(t("game.install.open_settings"))
                             .on_click(|_, window, cx| {
                                 window.close_dialog(cx);
@@ -159,165 +159,6 @@ impl InstallSheet {
             out.push(Alert::info("anticheat-online-only", note).into_any_element());
         }
         out
-    }
-
-    fn platform_chip_label(platform: InstallPlatform) -> (IconName, SharedString) {
-        let native = irori_core::HostPlatform::current().native();
-        match platform {
-            InstallPlatform::Linux if native == InstallPlatform::Linux => (
-                IconName::Terminal,
-                t_args(
-                    "game.install.native",
-                    &[("platform", &platform_label(platform))],
-                ),
-            ),
-            InstallPlatform::Mac if native == InstallPlatform::Mac => (
-                IconName::Monitor,
-                t_args(
-                    "game.install.native",
-                    &[("platform", &platform_label(platform))],
-                ),
-            ),
-            InstallPlatform::Windows if platform.needs_wine() => {
-                (IconName::AppWindow, t("game.install.windows_wine"))
-            }
-            InstallPlatform::Windows => (IconName::AppWindow, platform_label(platform)),
-            InstallPlatform::Browser => (IconName::Globe, platform_label(platform)),
-            _ => (IconName::Monitor, platform_label(platform)),
-        }
-    }
-
-    pub(super) fn render_platform(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.platforms.len() < 2 || self.is_modify() {
-            return None;
-        }
-        let theme = cx.theme();
-        let active_bg = theme.primary.opacity(0.14);
-        let active_border = theme.primary;
-        let hover_bg = theme.secondary.opacity(0.8);
-        let fg = theme.foreground;
-        let muted = theme.muted_foreground;
-        let radius = theme.radius;
-        let border = theme.border;
-        let seg_bg = theme.secondary.opacity(0.6);
-
-        let buttons = self.platforms.iter().enumerate().map(|(ix, &p)| {
-            let active = p == self.platform;
-            let (icon, label) = Self::platform_chip_label(p);
-            h_flex()
-                .id(("install-platform-opt", ix))
-                .role(Role::Button)
-                .keyboard_focusable(cx)
-                .cursor_pointer()
-                .items_center()
-                .gap_1p5()
-                .px_2p5()
-                .py_1()
-                .rounded(radius)
-                .border_1()
-                .text_xs()
-                .when(active, |el| {
-                    el.bg(active_bg)
-                        .border_color(active_border)
-                        .text_color(fg)
-                        .font_semibold()
-                })
-                .when(!active, |el| {
-                    el.border_color(gpui_kit::transparent_black())
-                        .text_color(muted)
-                        .hover(move |s| s.bg(hover_bg).text_color(fg))
-                })
-                .child(Icon::new(icon).xsmall())
-                .child(label)
-                .on_action(cx.listener(move |this, _: &Confirm, window, cx| {
-                    this.set_platform(p, window, cx);
-                }))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_platform(p, window, cx);
-                }))
-        });
-
-        Some(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .flex_wrap()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Gamepad2).small().text_color(muted))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("game.common.platform")),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .p_0p5()
-                        .gap_1()
-                        .rounded(radius)
-                        .bg(seg_bg)
-                        .border_1()
-                        .border_color(border)
-                        .children(buttons),
-                )
-                .into_any_element(),
-        )
-    }
-
-    /// Which account installs a game several accounts own. Updates and
-    /// launches use the same account afterwards.
-    pub(super) fn render_account(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.owners.is_empty() {
-            return None;
-        }
-        let selected = self
-            .owners
-            .iter()
-            .position(|(id, _)| Some(id) == self.account.as_ref());
-        let owners = self.owners.clone();
-        let muted = cx.theme().muted_foreground;
-        Some(
-            Self::card(cx)
-                .debug_selector(|| "install-account".into())
-                .p_3p5()
-                .gap_2p5()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Users).small().text_color(muted))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("game.info.account")),
-                        ),
-                )
-                .child(
-                    RadioGroup::horizontal("install-account")
-                        .children(owners.iter().map(|(_, name)| name.clone()))
-                        .selected_index(selected)
-                        .on_change(cx.listener(move |this, ix: &usize, _, cx| {
-                            if let Some((id, _)) = owners.get(*ix) {
-                                this.account = Some(id.clone());
-                                cx.notify();
-                            }
-                        })),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(t("game.install.account_hint")),
-                )
-                .into_any_element(),
-        )
     }
 
     pub(super) fn render_location(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -344,7 +185,6 @@ impl InstallSheet {
         let danger = theme.danger;
         let success = legible(theme.success, &[theme.background], TEXT_CONTRAST, cx);
         let danger_text = legible(theme.danger, &[theme.background], TEXT_CONTRAST, cx);
-        let radius = theme.radius;
         let chip_active_bg = primary.opacity(0.14);
         let chip_idle_bg = theme.background.opacity(0.55);
         let chip_hover_bg = theme.secondary;
@@ -371,12 +211,12 @@ impl InstallSheet {
                         .gap_1p5()
                         .px_2p5()
                         .py_1()
-                        .rounded(radius)
+                        .rounded_full()
                         .border_1()
                         .text_xs()
                         .when(active, |el| {
                             el.bg(chip_active_bg)
-                                .border_color(primary)
+                                .border_color(primary.opacity(0.65))
                                 .text_color(fg)
                                 .font_semibold()
                         })
@@ -386,6 +226,7 @@ impl InstallSheet {
                                 .text_color(muted)
                                 .hover(move |s| s.bg(chip_hover_bg).text_color(fg))
                         })
+                        .child(Icon::new(IconName::HardDrive).xsmall())
                         .child(name)
                         .when_some(free_text, |el, free| {
                             el.child(
@@ -493,11 +334,29 @@ impl InstallSheet {
                         .child(
                             h_flex()
                                 .w_full()
+                                .items_center()
                                 .gap_2()
-                                .child(div().flex_1().min_w_0().child(Input::new(&self.path)))
+                                .child(
+                                    h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .px_3()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .bg(theme.background.opacity(0.6))
+                                        .border_1()
+                                        .border_color(irori_ui::surface::hairline_color(cx))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(Input::new(&self.path).appearance(false)),
+                                        ),
+                                )
                                 .child(
                                     Button::new("browse-install-dir")
                                         .outline()
+                                        .rounded_full()
                                         .icon(IconName::FolderOpen)
                                         .label(t("game.common.browse"))
                                         .on_click(cx.listener(|this, _, window, cx| {

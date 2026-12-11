@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Es läuft unter dem eingeschränkten Windows-Konto irori-sandbox mit begrenzten Ordnerrechten.",
   "settings.field.ui_sidebar_recent_games.help": "Zeigt zuletzt gespielte Spiele für den Schnellzugriff in der linken Seitenleiste an.",
   "settings.field.ui_sidebar_recent_games.label": "Zuletzt gespielte Spiele in der Seitenleiste anzeigen",
-  "settings.field.ui_sidebar_recent_games.tip": "Ausschalten, um die Seitenleiste auf Navigation und angeheftete Sammlungen zu beschränken."
+  "settings.field.ui_sidebar_recent_games.tip": "Ausschalten, um die Seitenleiste auf Navigation und angeheftete Sammlungen zu beschränken.",
+  "settings.art.icon": "Symbol",
+  "settings.art.icon_hint": "Wird für Desktop- und Startmenü-Verknüpfungen verwendet.",
+  "settings.art.not_an_icon": "Wähle eine PNG-, JPEG-, WebP-, ICO- oder Windows-.exe-Datei.",
+  "settings.art.source.program": "Aus dem Programm des Spiels",
+  "settings.art.use_default": "Standard verwenden",
+  "settings.art.use_exe_icon": "Symbol der ausführbaren Datei verwenden"
 }

@@ -52,6 +52,8 @@ pub mod surface;
 pub mod system_notify;
 mod text_scale;
 pub mod theme;
+pub mod toast;
+pub mod tooltip;
 pub mod tour;
 pub mod trailer;
 pub mod user_actions;

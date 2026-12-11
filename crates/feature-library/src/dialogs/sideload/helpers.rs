@@ -50,6 +50,7 @@ pub(super) fn active_accent(cx: &App) -> Hsla {
 pub(super) enum ArtUrlTarget {
     Cover,
     Background,
+    Icon,
 }
 
 pub(super) const FIND_ONLINE_FLASH_DURATION: Duration = Duration::from_millis(1300);
@@ -216,13 +217,13 @@ pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
     }
 }
 
-/// Effective cover and background art when editing an existing sideloaded app:
-/// per-game overrides (written by Game Settings) take precedence over the
+/// Effective cover, background, and icon art when editing an existing sideloaded
+/// app: per-game overrides (written by Game Settings) take precedence over the
 /// values stored in `SideloadStore`.
 pub(super) fn effective_sideload_art(
     existing: &SideloadApp,
     overrides: Option<&GameOverrides>,
-) -> (Option<String>, Option<String>) {
+) -> (Option<String>, Option<String>, Option<String>) {
     let non_empty = |value: Option<&str>| {
         value
             .map(str::trim)
@@ -235,7 +236,10 @@ pub(super) fn effective_sideload_art(
     let background = overrides
         .and_then(|o| non_empty(o.art_background.as_deref()))
         .or_else(|| non_empty(existing.background_art.as_deref()));
-    (cover, background)
+    let icon = overrides
+        .and_then(|o| non_empty(o.art_icon.as_deref()))
+        .or_else(|| non_empty(existing.icon_art.as_deref()));
+    (cover, background, icon)
 }
 
 /// Reconcile `UserData::overrides` after saving a sideloaded app in "Edit app":
@@ -243,6 +247,34 @@ pub(super) fn effective_sideload_art(
 /// saved `SideloadStore` artwork takes effect immediately without being
 /// shadowed by stale overrides. Keeps unrelated overrides (`art_wide`,
 /// `art_logo`, etc.) intact. Returns `true` if `overrides` changed.
+/// Circular tinted icon halo used in Add game collapsible/sandbox cards.
+pub(super) fn icon_halo(
+    icon: IconName,
+    tint: gpui_kit::Hsla,
+    cx: &gpui_kit::App,
+) -> gpui_kit::AnyElement {
+    use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
+    use gpui_kit::{IntoElement as _, ParentElement as _, Styled as _, div, px};
+    let theme = cx.theme();
+    let color = irori_ui::style::legible(
+        tint,
+        &[theme.background, theme.secondary],
+        irori_ui::style::ICON_CONTRAST,
+        cx,
+    );
+    div()
+        .flex_shrink_0()
+        .w(px(26.))
+        .h(px(26.))
+        .rounded_full()
+        .bg(tint.opacity(0.16))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::new(icon).xsmall().text_color(color))
+        .into_any_element()
+}
+
 pub(super) fn sync_saved_sideload_overrides(
     overrides: &mut GameOverrides,
     modes: Option<Vec<GameMode>>,
@@ -256,6 +288,9 @@ pub(super) fn sync_saved_sideload_overrides(
         changed = true;
     }
     if overrides.art_background.take().is_some() {
+        changed = true;
+    }
+    if overrides.art_icon.take().is_some() {
         changed = true;
     }
     changed

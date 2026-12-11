@@ -107,13 +107,28 @@ impl LibraryView {
                     .text_color(muted)
             });
 
+        let menu_open_valid = self.tabs_manager_menu_open.as_deref().is_some_and(|slug| {
+            slug.strip_prefix("col-").is_some_and(|id| {
+                models(cx)
+                    .library
+                    .read(cx)
+                    .user
+                    .smart_categories
+                    .contains_key(id)
+            })
+        });
+
         Popover::new("library-edit-tabs-popover")
             .appearance(false)
             .anchor(Anchor::TopLeft)
             .open(open)
+            .overlay_closable(!menu_open_valid)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
                 if this.tabs_manager_open != *open {
                     this.tabs_manager_open = *open;
+                    if !*open {
+                        this.tabs_manager_menu_open = None;
+                    }
                     cx.notify();
                 }
             }))
@@ -229,7 +244,10 @@ impl LibraryView {
                             let down_key = key.clone();
                             let down_smart = smart_ids.clone();
                             let edit_view = view.clone();
+                            let menu_view = view.clone();
+                            let menu_slug = row_slug.clone();
                             let slug = row_slug.clone();
+                            let del_row_slug = row_slug.clone();
                             let can_up = ix > 0;
                             let can_down = ix + 1 < total;
                             Some(
@@ -240,44 +258,49 @@ impl LibraryView {
                                     .rounded_full()
                                     .icon(IconName::Ellipsis)
                                     .tooltip(t("library.views.tab_menu"))
-                                    .dropdown_menu(move |mut menu, _, _| {
-                                        let pin_id = pin_id.clone();
-                                        let edit_id = edit_id.clone();
-                                        let del_id = del_id.clone();
-                                        let up_key = up_key.clone();
-                                        let up_smart = up_smart.clone();
-                                        let down_key = down_key.clone();
-                                        let down_smart = down_smart.clone();
-                                        let edit_view = edit_view.clone();
-                                        menu = menu
-                                            .item(
-                                                PopupMenuItem::new(if pinned {
-                                                    t("library.categories.unpin")
-                                                } else {
-                                                    t("library.categories.pin")
-                                                })
-                                                .icon(Icon::new(if pinned {
-                                                    IconName::PinOff
-                                                } else {
-                                                    IconName::Pin
-                                                }))
-                                                .on_click(move |_, _, cx| {
-                                                    crate::set_category_pinned(
-                                                        &irori_services::CategoryRef::Smart(
-                                                            pin_id.clone(),
-                                                        ),
-                                                        !pinned,
-                                                        cx,
-                                                    );
-                                                }),
-                                            )
-                                            .item(
-                                                PopupMenuItem::new(t("library.collection.edit"))
+                                    .dropdown_menu_with_anchor(
+                                        Anchor::TopRight,
+                                        move |mut menu, _, _| {
+                                            let pin_id = pin_id.clone();
+                                            let edit_id = edit_id.clone();
+                                            let del_id = del_id.clone();
+                                            let up_key = up_key.clone();
+                                            let up_smart = up_smart.clone();
+                                            let down_key = down_key.clone();
+                                            let down_smart = down_smart.clone();
+                                            let edit_view = edit_view.clone();
+                                            menu = menu
+                                                .item(
+                                                    PopupMenuItem::new(if pinned {
+                                                        t("library.categories.unpin")
+                                                    } else {
+                                                        t("library.categories.pin")
+                                                    })
+                                                    .icon(Icon::new(if pinned {
+                                                        IconName::PinOff
+                                                    } else {
+                                                        IconName::Pin
+                                                    }))
+                                                    .on_click(move |_, _, cx| {
+                                                        crate::set_category_pinned(
+                                                            &irori_services::CategoryRef::Smart(
+                                                                pin_id.clone(),
+                                                            ),
+                                                            !pinned,
+                                                            cx,
+                                                        );
+                                                    }),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new(t(
+                                                        "library.collection.edit",
+                                                    ))
                                                     .icon(Icon::new(IconName::Pencil))
                                                     .on_click(move |_, window, cx| {
                                                         edit_view
                                                             .update(cx, |this, cx| {
                                                                 this.tabs_manager_open = false;
+                                                                this.tabs_manager_menu_open = None;
                                                                 cx.notify();
                                                             })
                                                             .ok();
@@ -287,12 +310,14 @@ impl LibraryView {
                                                             cx,
                                                         );
                                                     }),
-                                            );
-                                        if can_up || can_down {
-                                            menu = menu.separator();
-                                            if can_up {
-                                                menu = menu.item(
-                                                    PopupMenuItem::new(t("library.tabs.move_up"))
+                                                );
+                                            if can_up || can_down {
+                                                menu = menu.separator();
+                                                if can_up {
+                                                    menu = menu.item(
+                                                        PopupMenuItem::new(t(
+                                                            "library.tabs.move_up",
+                                                        ))
                                                         .icon(Icon::new(IconName::ChevronUp))
                                                         .on_click(move |_, _, cx| {
                                                             let smart = up_smart.clone();
@@ -311,11 +336,13 @@ impl LibraryView {
                                                                 },
                                                             );
                                                         }),
-                                                );
-                                            }
-                                            if can_down {
-                                                menu = menu.item(
-                                                    PopupMenuItem::new(t("library.tabs.move_down"))
+                                                    );
+                                                }
+                                                if can_down {
+                                                    menu = menu.item(
+                                                        PopupMenuItem::new(t(
+                                                            "library.tabs.move_down",
+                                                        ))
                                                         .icon(Icon::new(IconName::ChevronDown))
                                                         .on_click(move |_, _, cx| {
                                                             let smart = down_smart.clone();
@@ -334,11 +361,20 @@ impl LibraryView {
                                                                 },
                                                             );
                                                         }),
-                                                );
+                                                    );
+                                                }
                                             }
-                                        }
-                                        menu.separator().item(
-                                            PopupMenuItem::new(t("library.views.delete"))
+                                            let del_slug = del_row_slug.clone();
+                                            menu.separator().item(
+                                                PopupMenuItem::element(move |_, cx| {
+                                                    let sel = format!("tab-more-delete-{del_slug}");
+                                                    h_flex()
+                                                        .debug_selector(move || sel.clone())
+                                                        .items_center()
+                                                        .text_color(cx.theme().danger)
+                                                        .font_medium()
+                                                        .child(t("library.views.delete"))
+                                                })
                                                 .icon(Icon::new(IconName::Trash))
                                                 .on_click(move |_, window, cx| {
                                                     delete_collection_with_undo(
@@ -347,7 +383,21 @@ impl LibraryView {
                                                         cx,
                                                     );
                                                 }),
-                                        )
+                                            )
+                                        },
+                                    )
+                                    .on_open_change(move |menu_open, _, cx| {
+                                        let slug = menu_slug.clone();
+                                        let _ = menu_view.update(cx, |this, cx| {
+                                            if *menu_open {
+                                                this.tabs_manager_menu_open = Some(slug);
+                                            } else if this.tabs_manager_menu_open.as_deref()
+                                                == Some(slug.as_str())
+                                            {
+                                                this.tabs_manager_menu_open = None;
+                                            }
+                                            cx.notify();
+                                        });
                                     })
                                     .into_any_element(),
                             )
@@ -564,6 +614,7 @@ impl LibraryView {
                         new_col_view
                             .update(cx, |this, cx| {
                                 this.tabs_manager_open = false;
+                                this.tabs_manager_menu_open = None;
                                 cx.notify();
                             })
                             .ok();

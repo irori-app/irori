@@ -1,6 +1,7 @@
 //! Per-game artwork panel of the Artwork section: replace the store's cover,
-//! background and logo with a file, a SteamGridDB image or one of the
-//! user's screenshots of the game, and fetch the store's details again.
+//! wide cover, background, logo, and shortcut icon with a file, a SteamGridDB
+//! image, the game's executable icon, or one of the user's screenshots, and
+//! fetch the store's details again.
 //!
 //! Choices are the library's art overrides (`UserData::overrides`), the
 //! same ones the "Edit details" dialog writes; the store never sees them.
@@ -18,9 +19,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, PathPromptOptions, Rems, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
-    rems,
+    ParentElement as _, PathPromptOptions, Rems, Render, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo, GameOverrides};
 use irori_ui::art_picker::{self, ArtSlot};
@@ -31,147 +31,16 @@ use irori_ui::{backend, models};
 use crate::i18n::LanguageStamp;
 use crate::widgets::muted;
 
-/// The art this panel replaces, in display order.
-const SLOTS: [ArtSlot; 4] = [
-    ArtSlot::Cover,
-    ArtSlot::Wide,
-    ArtSlot::Background,
-    ArtSlot::Logo,
-];
+mod slots;
+use slots::{SLOTS, override_of, preview_size, slot_hint, slot_id, slot_label};
+#[cfg(test)]
+use slots::{Source, is_exe, is_icon_file, is_image, source, source_with_exe, store_art, with_art};
+#[cfg(not(test))]
+use slots::{Source, is_exe, is_icon_file, is_image, source_with_exe, store_art, with_art};
+
 /// Screenshots offered at once, newest first. Older ones are rarely the
 /// picture someone wants as art, and each costs a thumbnail.
 const MAX_SCREENSHOTS: usize = 24;
-/// Image formats the art store reads.
-const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
-
-/// Where a slot's art comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Source {
-    Store,
-    /// A local file (picked, or a screenshot).
-    File,
-    /// An address on the web (SteamGridDB).
-    Web,
-    None,
-}
-
-/// The override field holding `slot`.
-fn override_of(o: &GameOverrides, slot: ArtSlot) -> Option<&str> {
-    match slot {
-        ArtSlot::Cover => o.art_cover.as_deref(),
-        ArtSlot::Wide => o.art_wide.as_deref(),
-        ArtSlot::Background => o.art_background.as_deref(),
-        ArtSlot::Logo => o.art_logo.as_deref(),
-    }
-}
-
-/// Canonical form for comparing two art references so a local path and its
-/// `file://` URL (as `SideloadStore` exposes it) compare equal.
-fn canonical_art(value: &str) -> String {
-    let trimmed = value.trim();
-    if let Ok(parsed) = url::Url::parse(trimmed)
-        && parsed.scheme() == "file"
-        && let Ok(path) = parsed.to_file_path()
-    {
-        return path.to_string_lossy().into_owned();
-    }
-    trimmed.to_string()
-}
-
-/// The store's own art for `slot`.
-///
-/// For sideloaded apps, `SideloadStore` mirrors `background_art` into
-/// `art_square` when `cover_art` is empty so grid tiles still have a fallback.
-/// Read `art_cover` directly here so clearing Cover in "Edit app" does not
-/// bleed the background image into the Cover slot.
-fn store_art(game: &GameInfo, slot: ArtSlot) -> Option<&str> {
-    match slot {
-        ArtSlot::Cover if game.runner() == irori_core::Runner::Sideload => {
-            game.art_cover.as_deref()
-        }
-        ArtSlot::Cover => game.cover_art(),
-        ArtSlot::Wide => game.art_wide.as_deref(),
-        ArtSlot::Background => game.art_background.as_deref(),
-        ArtSlot::Logo => game.art_logo.as_deref(),
-    }
-    .filter(|s| !s.is_empty())
-}
-
-/// `overrides` with `slot` set to `value`. A value equal to the store's art
-/// (or empty) removes the override, so later store changes apply again.
-pub(crate) fn with_art(
-    overrides: &GameOverrides,
-    store: Option<&GameInfo>,
-    slot: ArtSlot,
-    value: Option<String>,
-) -> GameOverrides {
-    let original = store.and_then(|g| store_art(g, slot)).map(canonical_art);
-    let value = value
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty() && Some(canonical_art(v)) != original);
-    let mut next = overrides.clone();
-    match slot {
-        ArtSlot::Cover => next.art_cover = value,
-        ArtSlot::Wide => next.art_wide = value,
-        ArtSlot::Background => next.art_background = value,
-        ArtSlot::Logo => next.art_logo = value,
-    }
-    next
-}
-
-/// Where the art shown for `slot` comes from.
-pub(crate) fn source(overrides: &GameOverrides, store: Option<&GameInfo>, slot: ArtSlot) -> Source {
-    match override_of(overrides, slot) {
-        Some(v) if v.starts_with("http://") || v.starts_with("https://") => Source::Web,
-        Some(_) => Source::File,
-        None if store.and_then(|g| store_art(g, slot)).is_some() => Source::Store,
-        None => Source::None,
-    }
-}
-
-/// Whether a picked file is an image the art store can show.
-pub(crate) fn is_image(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-fn slot_id(slot: ArtSlot) -> &'static str {
-    match slot {
-        ArtSlot::Cover => "cover",
-        ArtSlot::Wide => "wide",
-        ArtSlot::Background => "background",
-        ArtSlot::Logo => "logo",
-    }
-}
-
-fn slot_label(slot: ArtSlot) -> SharedString {
-    match slot {
-        ArtSlot::Cover => t("settings.art.cover"),
-        ArtSlot::Wide => t("settings.art.wide"),
-        ArtSlot::Background => t("settings.art.background"),
-        ArtSlot::Logo => t("settings.art.logo"),
-    }
-}
-
-fn slot_hint(slot: ArtSlot) -> SharedString {
-    match slot {
-        ArtSlot::Cover => t("settings.art.cover_hint"),
-        ArtSlot::Wide => t("settings.art.wide_hint"),
-        ArtSlot::Background => t("settings.art.background_hint"),
-        ArtSlot::Logo => t("settings.art.logo_hint"),
-    }
-}
-
-/// Preview size in rem: a 2:3 cover, a wide cover, a wide background, a logo strip.
-fn preview_size(slot: ArtSlot) -> (f32, f32) {
-    match slot {
-        ArtSlot::Cover => (5.0, 7.5),
-        ArtSlot::Wide => (10.0, 4.67),
-        ArtSlot::Background => (13.33, 7.5),
-        ArtSlot::Logo => (13.33, 7.5),
-    }
-}
 
 /// Screenshots of the game, once listed.
 enum Shots {
@@ -185,26 +54,50 @@ pub(crate) struct ArtworkPanel {
     shots: Shots,
     /// The slot a screenshot is being chosen for.
     choosing: Option<ArtSlot>,
+    /// Extracted PNG path of the game's Windows `.exe` icon, loaded off the UI thread.
+    exe_icon: Option<String>,
     refetching: bool,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
 impl ArtworkPanel {
-    pub(crate) fn new(id: GameId, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let library = models(cx).library.clone();
+        let settings = models(cx).settings.clone();
         let art = irori_ui::art::art_store(cx);
-        Self {
+        let game_for_exe = backend(cx).game(&id);
+        let this = Self {
             id,
             shots: Shots::NotLoaded,
             choosing: None,
+            exe_icon: None,
             refetching: false,
             language: LanguageStamp::new(),
             _subscriptions: vec![
                 cx.observe(&library, |_, _, cx| cx.notify()),
+                cx.observe(&settings, |_, _, cx| cx.notify()),
                 cx.observe(&art, |_, _, cx| cx.notify()),
             ],
+        };
+        if let Some(game) = game_for_exe
+            && irori_extras::shortcuts::icon::windows_program(&game).is_some()
+        {
+            let task = irori_ui::run(cx, async move {
+                Ok(irori_extras::shortcuts::icon::ensure_exe_icon(&game).await)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                if let Ok(Some(path)) = task.await {
+                    this.update_in(cx, |this, _, cx| {
+                        this.exe_icon = Some(path.to_string_lossy().into_owned());
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            })
+            .detach();
         }
+        this
     }
 
     fn overrides(&self, cx: &App) -> GameOverrides {
@@ -238,10 +131,51 @@ impl ArtworkPanel {
         let next = with_art(&self.overrides(cx), store.as_deref(), slot, value);
         let b = backend(cx);
         let id = self.id.clone();
-        irori_ui::state::run_infallible(cx, async move { b.userdata.set_overrides(&id, next) })
+        irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
             .detach();
         self.choosing = None;
         cx.notify();
+    }
+
+    fn use_exe_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
+        if from_exe
+            && override_of(&self.overrides(cx), ArtSlot::Icon).is_some()
+            && self.store_game(cx).is_none_or(|g| {
+                g.runner() != irori_core::Runner::Sideload || store_art(&g, ArtSlot::Icon).is_none()
+            })
+        {
+            self.set_art(ArtSlot::Icon, None, cx);
+            return;
+        }
+        let Some(exe) = backend(cx)
+            .game(&self.id)
+            .and_then(|g| irori_extras::shortcuts::icon::windows_program(&g))
+        else {
+            return;
+        };
+        let task = irori_ui::run(cx, async move {
+            irori_extras::shortcuts::icon::extract_custom_exe_icon(&exe).await
+        });
+        cx.spawn_in(window, async move |this, cx| match task.await {
+            Ok(png) => {
+                this.update_in(cx, |this, _, cx| {
+                    this.set_art(ArtSlot::Icon, Some(png.to_string_lossy().into_owned()), cx);
+                })
+                .ok();
+            }
+            Err(e) => {
+                this.update_in(cx, |_, window, cx| {
+                    window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("settings.art.choose_failed")),
+                        cx,
+                    );
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     fn choose_file(&mut self, slot: ArtSlot, window: &mut Window, cx: &mut Context<Self>) {
@@ -268,13 +202,46 @@ impl ArtworkPanel {
                 _ => None,
             };
             let Some(path) = picked else { return };
+            if slot == ArtSlot::Icon && is_exe(&path) {
+                let Ok(task) = cx.update(|_, cx| {
+                    irori_ui::run(cx, async move {
+                        irori_extras::shortcuts::icon::extract_custom_exe_icon(&path).await
+                    })
+                }) else {
+                    return;
+                };
+                let extracted = task.await;
+                this.update_in(cx, |this, window, cx| match extracted {
+                    Ok(png) => {
+                        this.set_art(slot, Some(png.to_string_lossy().into_owned()), cx);
+                    }
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("settings.art.choose_failed")),
+                            cx,
+                        );
+                    }
+                })
+                .ok();
+                return;
+            }
             this.update_in(cx, |this, window, cx| {
-                if is_image(&path) {
+                let valid = if slot == ArtSlot::Icon {
+                    is_icon_file(&path)
+                } else {
+                    is_image(&path)
+                };
+                if valid {
                     this.set_art(slot, Some(path.to_string_lossy().into_owned()), cx);
                 } else {
+                    let message = if slot == ArtSlot::Icon {
+                        t("settings.art.not_an_icon")
+                    } else {
+                        t("settings.art.not_an_image")
+                    };
                     window.push_notification(
-                        Notification::error(t("settings.art.not_an_image"))
-                            .title(t("settings.art.choose_failed")),
+                        Notification::error(message).title(t("settings.art.choose_failed")),
                         cx,
                     );
                 }
@@ -400,7 +367,7 @@ impl ArtworkPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (w, h) = preview_size(slot);
-        let logo = slot == ArtSlot::Logo;
+        let contain = matches!(slot, ArtSlot::Logo | ArtSlot::Icon);
         let theme = cx.theme();
         let frame = div()
             .w(rems(w))
@@ -409,11 +376,11 @@ impl ArtworkPanel {
             .overflow_hidden()
             .rounded(theme.radius)
             .bg(theme.muted);
-        let image = url.map(|u| art_image(u, physical_width(Rems(w), window), logo, cx));
+        let image = url.map(|u| art_image(u, physical_width(Rems(w), window), contain, cx));
         match image {
             Some(ArtImage::Ready(img)) => frame
-                .when(logo, |f| f.p_2())
-                .child(img.size_full().object_fit(if logo {
+                .when(contain, |f| f.p_2())
+                .child(img.size_full().object_fit(if contain {
                     ObjectFit::Contain
                 } else {
                     ObjectFit::Cover
@@ -443,17 +410,30 @@ impl ArtworkPanel {
     ) -> AnyElement {
         let name = slot_id(slot);
         let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
-        let shown = override_of(overrides, slot).or_else(|| store.and_then(|g| store_art(g, slot)));
-        let source = source(overrides, store, slot);
+        let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
+        let has_exe_icon = self.exe_icon.is_some();
+        let source = source_with_exe(overrides, store, slot, from_exe, has_exe_icon);
+        let shown = if source == Source::Program {
+            self.exe_icon.as_deref()
+        } else {
+            override_of(overrides, slot).or_else(|| store.and_then(|g| store_art(g, slot)))
+        };
         let source_text = t(match source {
             Source::Store => "settings.art.source.store",
+            Source::Program => "settings.art.source.program",
             Source::File => "settings.art.source.file",
             Source::Web => "settings.art.source.web",
             Source::None => "settings.art.source.none",
         });
         let custom = matches!(source, Source::File | Source::Web);
+        let show_exe_button = slot == ArtSlot::Icon && has_exe_icon && source != Source::Program;
         let online = art_picker::available(cx);
         let choosing = self.choosing == Some(slot);
+        let reset_label = if slot == ArtSlot::Icon {
+            t("settings.art.use_default")
+        } else {
+            t("settings.art.use_store")
+        };
         let buttons = h_flex()
             .gap_2()
             .flex_wrap()
@@ -481,24 +461,36 @@ impl ArtworkPanel {
                         }),
                     ),
             )
-            .child(
-                Button::new(id("shot"))
-                    .outline()
-                    .small()
-                    .icon(IconName::Camera)
-                    .label(t("settings.art.use_screenshot"))
-                    .selected(choosing)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.choose_screenshot(slot, window, cx)
-                    })),
-            )
+            .when(slot != ArtSlot::Icon, |row| {
+                row.child(
+                    Button::new(id("shot"))
+                        .outline()
+                        .small()
+                        .icon(IconName::Camera)
+                        .label(t("settings.art.use_screenshot"))
+                        .selected(choosing)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.choose_screenshot(slot, window, cx)
+                        })),
+                )
+            })
+            .when(show_exe_button, |row| {
+                row.child(
+                    Button::new(id("exe"))
+                        .outline()
+                        .small()
+                        .icon(IconName::AppWindow)
+                        .label(t("settings.art.use_exe_icon"))
+                        .on_click(cx.listener(|this, _, window, cx| this.use_exe_icon(window, cx))),
+                )
+            })
             .when(custom, |row| {
                 row.child(
                     Button::new(id("reset"))
                         .ghost()
                         .small()
                         .icon(IconName::RotateCcw)
-                        .label(t("settings.art.use_store"))
+                        .label(reset_label)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_art(slot, None, cx))),
                 )
             });

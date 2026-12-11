@@ -7,7 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
@@ -19,6 +19,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
 use irori_ui::nav::{self, Route};
 use irori_ui::style::{KeyboardFocusable as _, art_tint};
+use irori_ui::toast::Toast;
 
 /// How often the pill's elapsed time is refreshed while a game runs. It shows
 /// whole minutes, so this only bounds how late a minute ticks over.
@@ -66,12 +67,13 @@ pub(crate) fn session_note(id: &GameId, seconds: u64, cx: &App) -> Option<Notifi
     let total = duration_text(total);
     let id = id.clone();
     Some(
-        Notification::info(t_args("shell.session.total", &[("total", &total)]))
+        Toast::info(t_args("shell.session.total", &[("total", &total)]))
             .title(t_args(
                 "shell.session.played",
                 &[("title", &game.title), ("duration", &played)],
             ))
-            .on_click(move |_, _, cx| nav::navigate(Route::Game(id.clone()), cx)),
+            .on_click(move |_, _, cx| nav::navigate(Route::Game(id.clone()), cx))
+            .build(cx),
     )
 }
 
@@ -171,8 +173,9 @@ fn stop(id: GameId, failed: SharedString, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
-                    window
-                        .push_notification(Notification::error(format!("{e:#}")).title(failed), cx);
+                    Toast::error(format!("{e:#}"))
+                        .title(failed)
+                        .push(window, cx);
                 });
             }
         })

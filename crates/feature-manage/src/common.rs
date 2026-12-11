@@ -4,17 +4,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Div, ElementId, FocusHandle, InteractiveElement as _,
-    IntoElement as _, KeyDownEvent, ParentElement as _, Pixels, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px, rems,
+    IntoElement as _, KeyDownEvent, ParentElement as _, Pixels, SharedString, Styled as _, Window,
+    canvas, div, px,
 };
 use irori_services::Backend;
 use irori_ui::backend;
@@ -134,17 +133,7 @@ pub(crate) fn wrapped_tooltip(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    let text: SharedString = text.into();
-    Tooltip::element(move |_, _| {
-        div()
-            .max_w(rems(22.))
-            .text_xs()
-            .whitespace_normal()
-            .child(text.clone())
-    })
-    .py_1p5()
-    .px_2p5()
-    .build(window, cx)
+    irori_ui::tooltip::plain(text, window, cx)
 }
 
 /// A flat hairline-bordered tonal surface for one object (a store, deal card,
@@ -164,38 +153,12 @@ pub(crate) fn card(cx: &App) -> Div {
 
 /// Wrapped plain-language tooltip built lazily on hover.
 pub(crate) fn plain_tooltip(text: SharedString, window: &mut Window, cx: &mut App) -> AnyView {
-    Tooltip::element(move |_, _| {
-        div()
-            .max_w(rems(22.))
-            .text_xs()
-            .whitespace_normal()
-            .child(text.clone())
-    })
-    .py_1p5()
-    .px_2p5()
-    .build(window, cx)
+    irori_ui::tooltip::plain(text, window, cx)
 }
 
 /// Compact info icon button that shows `text` in a wrapped hover tooltip.
 pub(crate) fn info_tip(id: impl Into<SharedString>, text: SharedString, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let key = id.into();
-    let tip_id = ElementId::Name(format!("info-tip-{key}").into());
-    let icon_id = ElementId::Name(format!("info-icon-{key}").into());
-    let hover_text = text.clone();
-    div()
-        .id(tip_id)
-        .tooltip(move |window, cx| plain_tooltip(hover_text.clone(), window, cx))
-        .child(
-            Button::new(icon_id)
-                .ghost()
-                .xsmall()
-                .compact()
-                .icon(IconName::Info)
-                .text_color(muted)
-                .accessibility_label(text),
-        )
-        .into_any_element()
+    irori_ui::tooltip::info_tip(id, text, cx)
 }
 
 /// Columns of cards at least `min_card` rem wide that fit `available` rem,

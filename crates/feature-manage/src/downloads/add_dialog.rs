@@ -655,6 +655,13 @@ impl Render for AddDownloadDialog {
         let surface = theme.secondary;
         let muted_fg = theme.muted_foreground;
         let primary = theme.primary;
+        let info = theme.info;
+        let info_ink = irori_ui::style::legible(
+            info,
+            &[theme.background, surface],
+            irori_ui::style::ICON_CONTRAST,
+            cx,
+        );
         let danger = theme.danger;
         let mono = theme.mono_font_family.clone();
 
@@ -769,22 +776,58 @@ impl Render for AddDownloadDialog {
                                     .justify_between()
                                     .gap_3()
                                     .child(
-                                        div()
+                                        h_flex()
                                             .flex_1()
                                             .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .font_family(mono)
-                                            .child(self.destination.display().to_string()),
+                                            .items_center()
+                                            .gap_2p5()
+                                            .child(
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .w(gpui_kit::px(26.))
+                                                    .h(gpui_kit::px(26.))
+                                                    .rounded_full()
+                                                    .bg(info.opacity(0.16))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(
+                                                        gpui_kit::component::Icon::new(
+                                                            IconName::HardDrive,
+                                                        )
+                                                        .xsmall()
+                                                        .text_color(info_ink),
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_xs()
+                                                    .font_family(mono.clone())
+                                                    .child(self.destination.display().to_string()),
+                                            ),
                                     )
                                     .child(
                                         h_flex()
                                             .flex_shrink_0()
                                             .items_center()
-                                            .gap_2p5()
+                                            .gap_2()
                                             .when_some(free_text, |row, free| {
                                                 row.child(
                                                     div()
+                                                        .px_2()
+                                                        .py_0p5()
+                                                        .rounded_full()
+                                                        .bg(theme.background.opacity(0.55))
+                                                        .border_1()
+                                                        .border_color(if low_space {
+                                                            danger.opacity(0.55)
+                                                        } else {
+                                                            hairline
+                                                        })
+                                                        .font_family(mono.clone())
                                                         .text_xs()
                                                         .text_color(if low_space {
                                                             danger
@@ -882,6 +925,7 @@ impl Render for AddDownloadFooter {
                         Button::new("add-download-submit")
                             .primary()
                             .rounded(PILL)
+                            .icon(IconName::Download)
                             .label(t("manage.downloads.add.submit"))
                             .loading(submitting)
                             .disabled(!ready)

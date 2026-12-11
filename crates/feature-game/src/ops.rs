@@ -6,12 +6,12 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, PathPromptOptions, SharedString, Task, Window};
 use irori_core::{ClientAction, GameId, LaunchOption, PrepareMode, Runner, UpdateRequest};
 use irori_extras::shortcuts::{self, ShortcutTargets};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{Route, backend, navigate};
 
 /// Run a backend future; on failure show `failure` with the error. Resolves
@@ -56,11 +56,14 @@ pub(crate) fn notify_error(
     if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
         return;
     }
-    window.push_notification(Notification::error(format!("{error:#}")).title(title), cx);
+    window.push_notification(
+        Toast::error(format!("{error:#}")).title(title).build(cx),
+        cx,
+    );
 }
 
 pub(crate) fn notify_success(window: &mut Window, cx: &mut App, message: impl Into<SharedString>) {
-    window.push_notification(Notification::success(message.into()), cx);
+    window.push_notification(Toast::success(message.into()).build(cx), cx);
 }
 
 fn title_of(id: &GameId, cx: &App) -> String {
@@ -209,8 +212,10 @@ pub(crate) fn prepare_with_bundled(
                 false
             }
             Ok(_) => {
-                window
-                    .push_notification(Notification::success(ready).id::<GamePrepareNotice>(), cx);
+                window.push_notification(
+                    Toast::success(ready).id::<GamePrepareNotice>().build(cx),
+                    cx,
+                );
                 true
             }
             Err(e) if irori_services::LaunchCancelled::of(&e) => false,
@@ -440,7 +445,7 @@ pub fn open_captures_folder(id: &GameId, window: &mut Window, cx: &mut App) {
         move |folder, window, cx| match folder {
             Some(folder) => open_path(folder, window, cx),
             None => window.push_notification(
-                Notification::info(t_args("game.ops.no_captures", &[("title", &title)])),
+                Toast::info(t_args("game.ops.no_captures", &[("title", &title)])).build(cx),
                 cx,
             ),
         },

@@ -292,6 +292,38 @@ pub async fn exists(game: &GameInfo) -> bool {
         .is_some_and(|files| files.iter().any(|p| p.exists()))
 }
 
+/// Update any existing desktop or menu shortcuts owned by `game` (e.g. after
+/// customizing its icon). Never creates shortcuts that do not already exist.
+pub async fn refresh_existing(
+    game: &GameInfo,
+    launcher: &LauncherCommand,
+    icon: Option<&Path>,
+) -> Result<usize> {
+    let _guard = LOCK.lock().await;
+    let state = manifest().await;
+    let existing: Vec<PathBuf> = state
+        .games
+        .get(&game.id().key())
+        .into_iter()
+        .flatten()
+        .filter(|p| p.exists())
+        .cloned()
+        .collect();
+    if existing.is_empty() {
+        return Ok(0);
+    }
+    let native = match icon {
+        Some(png) => native_icon(png).await,
+        None => None,
+    };
+    let mut updated = 0usize;
+    for path in existing {
+        write_shortcut(&path, game, launcher, native.as_deref()).await?;
+        updated += 1;
+    }
+    Ok(updated)
+}
+
 /// Only Linux desktops let Irori make itself the program for Windows files:
 /// on macOS the app bundle offers itself (Finder's "Open With"), and on
 /// Windows the files run on their own.

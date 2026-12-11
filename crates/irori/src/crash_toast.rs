@@ -3,15 +3,14 @@
 //! execution to [`irori_ui::fix`].
 
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, SharedString, Window};
 use irori_core::GameId;
 use irori_services::troubleshoot::Diagnosis;
 use irori_ui::backend;
 use irori_ui::fix::{CardAction, card_action, card_action_label, diagnosis_headline, run_fix};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 
 /// Marker type for deduplicating crash toasts per game via `Notification::id_with`.
 struct CrashToastId;
@@ -63,7 +62,7 @@ fn push_toast(
     let act_id = id.clone();
     let key = SharedString::from(id.key());
 
-    let note = Notification::error(body)
+    Toast::error(body)
         .title(heading)
         .id1::<CrashToastId>(key)
         .autohide(false)
@@ -78,6 +77,7 @@ fn push_toast(
                 .xsmall()
                 .label(action_label.clone())
                 .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
                     let handle = window.window_handle();
                     let act_id = act_id.clone();
                     let action = action.clone();
@@ -87,9 +87,8 @@ fn push_toast(
                         });
                     });
                 })
-        });
-
-    window.push_notification(note, cx);
+        })
+        .push(window, cx);
 }
 
 fn run_toast_action(id: GameId, action: CardAction, window: &mut Window, cx: &mut App) {
@@ -102,10 +101,9 @@ fn run_toast_action(id: GameId, action: CardAction, window: &mut Window, cx: &mu
     cx.spawn(async move |cx| {
         if let Err(e) = task.await {
             let _ = handle.update(cx, |_, window, cx| {
-                window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("shell.crash_toast.fix_failed")),
-                    cx,
-                );
+                Toast::error(format!("{e:#}"))
+                    .title(t("shell.crash_toast.fix_failed"))
+                    .push(window, cx);
             });
         }
     })

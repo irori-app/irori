@@ -172,6 +172,41 @@ pub(super) fn nearest_offset(
     }
 }
 
+/// Compact dropdown menu row with a circular tinted icon halo for the
+/// `+ Add game` split-button menu.
+pub(super) fn add_game_menu_row(
+    icon: IconName,
+    tint: gpui_kit::Hsla,
+    label: SharedString,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Div {
+    use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+    use gpui_kit::{ParentElement as _, Styled as _, div, px, rems};
+    let color = irori_ui::style::legible(
+        tint,
+        &[cx.theme().popover],
+        irori_ui::style::ICON_CONTRAST,
+        cx,
+    );
+    h_flex()
+        .h(rems(1.75))
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .w(px(22.))
+                .h(px(22.))
+                .rounded_full()
+                .bg(tint.opacity(0.16))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .child(Icon::new(icon).xsmall().text_color(color)),
+        )
+        .child(div().text_sm().child(label))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

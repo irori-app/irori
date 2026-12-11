@@ -10,9 +10,26 @@ Categories=Game;
 Keywords=epic;gog;amazon;zoom;launcher;wine;proton;heroic;
 MimeType=x-scheme-handler/irori;application/x-msdownload;application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msi;application/x-bat;text/x-ms-regedit;
 StartupWMClass=irori
+SingleMainWindow=true
 X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
-Actions=BigPicture;
+Actions=QuickLaunch;BigPicture;Downloads;Settings;
+
+[Desktop Action QuickLaunch]
+Name=Quick Launcher
+Icon=system-search
+Exec=irori --quick-launch
 
 [Desktop Action BigPicture]
 Name=Big Picture
+Icon=input-gaming
 Exec=irori --big-picture
+
+[Desktop Action Downloads]
+Name=Downloads
+Icon=folder-download
+Exec=irori irori://downloads
+
+[Desktop Action Settings]
+Name=Settings
+Icon=preferences-system
+Exec=irori irori://settings

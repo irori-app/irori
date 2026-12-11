@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, TITLE_BAR_HEIGHT, h_flex, v_flex,
@@ -20,15 +21,19 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, Edges, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Render,
-    Styled as _, Window, canvas, div, point, px,
+    AnyElement, App, AppContext as _, Bounds, Context, Edges, ElementId, Entity, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels,
+    Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px, rems,
 };
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
 use crate::i18n::{t, t_args};
 use crate::nav::{Route, navigate};
+use crate::surface::{
+    elevation_shadow, hairline_color, hairline_strong, icon_halo, specular_color,
+};
+use crate::theme::reduce_transparency;
 
 /// Anchor ids the parts of the window carry; never change one a step uses.
 pub mod anchors {
@@ -39,10 +44,11 @@ pub mod anchors {
     pub const BIG_PICTURE: &str = "tour.big_picture";
 }
 
-/// One step: the part it lights and what it says (translation keys).
+/// One step: the part it lights, its icon, and what it says (translation keys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Step {
     pub anchor: &'static str,
+    pub icon: IconName,
     pub title: &'static str,
     pub body: &'static str,
 }
@@ -51,26 +57,31 @@ pub struct Step {
 pub const STEPS: [Step; 5] = [
     Step {
         anchor: anchors::SIDEBAR,
+        icon: IconName::PanelLeft,
         title: "ui.tour.sidebar.title",
         body: "ui.tour.sidebar.body",
     },
     Step {
         anchor: anchors::LIBRARY_HEADER,
+        icon: IconName::SlidersHorizontal,
         title: "ui.tour.header.title",
         body: "ui.tour.header.body",
     },
     Step {
         anchor: anchors::LIBRARY_GAMES,
+        icon: IconName::Gamepad2,
         title: "ui.tour.games.title",
         body: "ui.tour.games.body",
     },
     Step {
         anchor: anchors::PALETTE,
+        icon: IconName::Search,
         title: "ui.tour.palette.title",
         body: "ui.tour.palette.body",
     },
     Step {
         anchor: anchors::BIG_PICTURE,
+        icon: IconName::Tv,
         title: "ui.tour.big_picture.title",
         body: "ui.tour.big_picture.body",
     },
@@ -277,7 +288,7 @@ impl Render for Tour {
         let theme = cx.theme();
         let dim = crate::theme::dim_colour(cx);
         let rem = window.rem_size();
-        let card_size = gpui_kit::size(rem * 24., rem * 11.);
+        let card_size = gpui_kit::size(rem * 22., rem * 10.5);
         let card_area = Bounds::new(
             point(area.origin.x, area.origin.y + occlude_top),
             gpui_kit::size(
@@ -287,6 +298,29 @@ impl Render for Tour {
         );
         let origin = card_origin(target, card_size, card_area, rem);
         let last = index + 1 == STEPS.len();
+        let solid = reduce_transparency(cx);
+        let is_dark = theme.mode.is_dark();
+        let card_bg = if solid {
+            theme.popover
+        } else {
+            theme.popover.opacity(if is_dark { 0.95 } else { 0.98 })
+        };
+        let card_fg = theme.popover_foreground;
+        let muted = theme.muted_foreground;
+        let primary = theme.primary;
+        let dot_track_bg = theme.secondary.opacity(0.75);
+        let dot_idle_bg = muted.opacity(0.42);
+        let card_border = hairline_strong(cx);
+        let dot_border = hairline_color(cx);
+        let specular = specular_color(cx);
+        let shadow = elevation_shadow(cx);
+        let progress_label = t_args(
+            "ui.tour.progress",
+            &[
+                ("step", &(index + 1).to_string()),
+                ("total", &STEPS.len().to_string()),
+            ],
+        );
 
         // The dim around the lit part, as four bands; all of it without one.
         let band = |x: Pixels, y: Pixels, w: Pixels, h: Pixels| {
@@ -328,39 +362,91 @@ impl Render for Tour {
             None => vec![band(ax, ay, aw, ah).into_any_element()],
         };
 
+        let dots = h_flex()
+            .id("tour-dots")
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .rounded_full()
+            .bg(dot_track_bg)
+            .border_1()
+            .border_color(dot_border)
+            .tooltip(move |window, cx| crate::tooltip::plain(progress_label.clone(), window, cx))
+            .children((0..STEPS.len()).map(|step_ix| {
+                let active = step_ix == index;
+                div()
+                    .id(ElementId::Name(format!("tour-dot-{step_ix}").into()))
+                    .h(rems(0.34))
+                    .w(if active { rems(0.95) } else { rems(0.34) })
+                    .rounded_full()
+                    .bg(if active { primary } else { dot_idle_bg })
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.go(Some(step_ix), window, cx);
+                    }))
+            }));
+
         let card = v_flex()
             .id("tour-card")
             .absolute()
             .left(origin.x)
             .top(origin.y)
             .w(card_size.width)
-            .gap_2()
+            .overflow_hidden()
+            .gap_2p5()
             .p_4()
-            .rounded(theme.radius_lg)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
+            .rounded(rems(0.95))
+            .bg(card_bg)
+            .text_color(card_fg)
             .border_1()
-            .border_color(theme.border)
-            .shadow_lg()
+            .border_color(card_border)
+            .shadow(shadow)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(rems(0.9))
+                    .right(rems(0.9))
+                    .h(px(1.))
+                    .bg(specular),
+            )
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(icon_halo(step.icon, primary, rems(1.65), cx))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(t(step.title)),
+                            ),
+                    )
+                    .child(dots),
+            )
             .child(
                 div()
                     .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t_args(
-                        "ui.tour.progress",
-                        &[
-                            ("step", &(index + 1).to_string()),
-                            ("total", &STEPS.len().to_string()),
-                        ],
-                    )),
+                    .text_color(muted)
+                    .whitespace_normal()
+                    .child(t(step.body)),
             )
-            .child(div().font_semibold().child(t(step.title)))
-            .child(div().text_sm().child(t(step.body)))
             .when(target.is_none(), |el| {
                 el.child(
                     div()
                         .text_xs()
-                        .text_color(theme.muted_foreground)
+                        .text_color(muted)
                         .child(t("ui.tour.not_shown")),
                 )
             })
@@ -368,10 +454,12 @@ impl Render for Tour {
                 h_flex()
                     .gap_2()
                     .pt_1()
+                    .items_center()
                     .child(
                         Button::new("tour-skip")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .label(t("ui.tour.skip"))
                             .on_click(cx.listener(|this, _, window, cx| this.go(None, window, cx))),
                     )
@@ -379,7 +467,9 @@ impl Render for Tour {
                     .when(index > 0, |el| {
                         el.child(
                             Button::new("tour-back")
+                                .outline()
                                 .small()
+                                .rounded_full()
                                 .label(t("ui.tour.back"))
                                 .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
                         )
@@ -388,6 +478,7 @@ impl Render for Tour {
                         Button::new("tour-next")
                             .primary()
                             .small()
+                            .rounded_full()
                             .label(if last {
                                 t("ui.tour.done")
                             } else {

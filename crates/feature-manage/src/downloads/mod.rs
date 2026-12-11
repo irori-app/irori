@@ -415,6 +415,7 @@ impl DownloadsView {
                 .debug_selector(|| "downloads-add".into())
                 .small()
                 .outline()
+                .rounded_full()
                 .icon(IconName::Plus)
                 .label(t("manage.downloads.add.button"))
                 .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
@@ -424,6 +425,7 @@ impl DownloadsView {
             primary_actions.push(
                 Button::new("update-all")
                     .small()
+                    .rounded_full()
                     .when(!all_paused, |b| b.primary())
                     .label(t_args(
                         "manage.downloads.update_all",
@@ -438,6 +440,7 @@ impl DownloadsView {
             primary_actions.push(
                 Button::new("toggle-pause")
                     .small()
+                    .rounded_full()
                     .when(all_paused, |b| b.primary())
                     .when(!all_paused, |b| b.outline())
                     .icon(if all_paused {
@@ -462,6 +465,7 @@ impl DownloadsView {
         let check_btn = Button::new("updates-check")
             .small()
             .ghost()
+            .rounded_full()
             .icon(IconName::RefreshCw)
             .loading(checking)
             .on_click(cx.listener(|this, _, window, cx| this.check_now(window, cx)));
@@ -478,6 +482,7 @@ impl DownloadsView {
                 .debug_selector(|| "downloads-settings".into())
                 .small()
                 .ghost()
+                .rounded_full()
                 .icon(IconName::Settings)
                 .tooltip(t("manage.downloads.settings"))
                 .accessibility_label(t("manage.downloads.settings"))
@@ -569,29 +574,19 @@ impl DownloadsView {
                                     .child(BrandMark::new(rems(2.5))),
                             )
                             .child(
-                                v_flex()
+                                div()
                                     .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_base()
-                                            .font_semibold()
-                                            .child(t("manage.downloads.empty.title")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(theme.muted_foreground)
-                                            .child(t("manage.downloads.empty.description")),
-                                    ),
+                                    .text_base()
+                                    .font_semibold()
+                                    .child(t("manage.downloads.empty.title")),
                             ),
                     )
                     .children(space::render_compact_idle_pills(&self.install_disks, cx)),
             )
     }
 
-    /// Cozy idle empty state with the static Irori bonfire mark (~72 px, 0%
-    /// idle CPU), warm subtle halo, OS-neutral copy and configured drive pills.
+    /// Cozy idle empty state with the static Irori bonfire mark, 1-line title,
+    /// primary `+ Add download` CTA, and configured drive pills.
     fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         v_flex()
@@ -617,12 +612,13 @@ impl DownloadsView {
                     .child(t("manage.downloads.empty.title")),
             )
             .child(
-                div()
-                    .max_w_96()
-                    .text_sm()
-                    .text_center()
-                    .text_color(theme.muted_foreground)
-                    .child(t("manage.downloads.empty.description")),
+                Button::new("downloads-empty-add")
+                    .primary()
+                    .small()
+                    .rounded_full()
+                    .icon(IconName::Download)
+                    .label(t("manage.downloads.add.button"))
+                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx)),
             )
             .children(space::render_idle_pills(&self.install_disks, cx))
     }

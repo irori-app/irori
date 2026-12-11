@@ -317,7 +317,18 @@ fn search_pill(
             cx.stop_propagation();
             open_palette(ev, window, cx);
         })
-        .tooltip(|window, cx| Tooltip::new(t("shell.search.placeholder")).build(window, cx))
+        .tooltip(|window, cx| {
+            irori_ui::tooltip::with_kbd(
+                t("shell.search.placeholder"),
+                if cfg!(target_os = "macos") {
+                    "⌘K"
+                } else {
+                    "Ctrl+K"
+                },
+                window,
+                cx,
+            )
+        })
         .child(
             h_flex()
                 .min_w_0()

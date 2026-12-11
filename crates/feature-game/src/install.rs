@@ -3,6 +3,7 @@
 //! storage metrics and progressive disclosure.
 
 mod chrome;
+mod controls;
 mod fetch;
 mod offline;
 mod offline_detect;

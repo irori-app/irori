@@ -288,9 +288,6 @@ impl SideloadDialog {
         if !text(&self.genres, cx).is_empty() {
             count += 1;
         }
-        if !self.modes.is_empty() {
-            count += 1;
-        }
         if !self.description.read(cx).value().trim().is_empty() {
             count += 1;
         }
@@ -370,7 +367,7 @@ impl SideloadDialog {
         let primary = theme.primary;
         let success = theme.success;
         let warning = theme.warning;
-        let icon_bg = theme.muted.opacity(0.65);
+        let info = theme.info;
         let pill_muted_bg = theme.muted.opacity(0.75);
         let active_fg = active_accent(cx);
         let ready_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
@@ -431,17 +428,7 @@ impl SideloadDialog {
                             .min_w_0()
                             .items_center()
                             .gap_2p5()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .p_1p5()
-                                    .rounded(rems(0.45))
-                                    .bg(icon_bg)
-                                    .border_1()
-                                    .border_color(hairline)
-                                    .text_color(muted)
-                                    .child(Icon::new(IconName::Cpu).xsmall()),
-                            )
+                            .child(icon_halo(IconName::Cpu, info, cx))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -541,7 +528,7 @@ impl SideloadDialog {
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
-        let icon_bg = theme.muted.opacity(0.65);
+        let chart_5 = theme.chart_5;
         let active_fg = active_accent(cx);
 
         let count_pill = (count > 0).then(|| {
@@ -600,17 +587,7 @@ impl SideloadDialog {
                             .min_w_0()
                             .items_center()
                             .gap_2p5()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .p_1p5()
-                                    .rounded(rems(0.45))
-                                    .bg(icon_bg)
-                                    .border_1()
-                                    .border_color(hairline)
-                                    .text_color(muted)
-                                    .child(Icon::new(IconName::SlidersHorizontal).xsmall()),
-                            )
+                            .child(icon_halo(IconName::SlidersHorizontal, chart_5, cx))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -765,13 +742,6 @@ impl SideloadDialog {
                                         .description(t("library.sideload.genres_hint"))
                                         .child(Input::new(&self.genres)),
                                 )
-                                .child(field().label(irori_ui::game_mode::title()).child(
-                                    crate::dialogs::mode_boxes(
-                                        &self.modes,
-                                        |this: &mut Self| &mut this.modes,
-                                        cx,
-                                    ),
-                                ))
                                 .child(
                                     field()
                                         .label(t("library.sideload.field.description"))

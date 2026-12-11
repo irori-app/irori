@@ -196,7 +196,7 @@ impl LibraryView {
                 .rounded(icon_radius)
                 .overflow_hidden()
                 .bg(muted_bg)
-                .child(img.size_full().object_fit(ObjectFit::Cover))
+                .child(img.size_full().object_fit(ObjectFit::Contain))
                 .into_any_element(),
             None => GameCover::new(game.clone())
                 .shape(CoverShape::Square)

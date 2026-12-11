@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Det körs under det begränsade Windows-kontot irori-sandbox med avgränsade mappbehörigheter.",
   "settings.field.ui_sidebar_recent_games.help": "Visar dina senast spelade spel i det vänstra sidofältet för snabb åtkomst.",
   "settings.field.ui_sidebar_recent_games.label": "Visa senaste spel i sidofältet",
-  "settings.field.ui_sidebar_recent_games.tip": "Stäng av för att hålla sidofältet fokuserat på navigering och fästa samlingar."
+  "settings.field.ui_sidebar_recent_games.tip": "Stäng av för att hålla sidofältet fokuserat på navigering och fästa samlingar.",
+  "settings.art.icon": "Ikon",
+  "settings.art.icon_hint": "Används för genvägar på skrivbordet och i startmenyn.",
+  "settings.art.not_an_icon": "Välj en PNG-, JPEG-, WebP-, ICO- eller Windows .exe-fil.",
+  "settings.art.source.program": "Från spelets program",
+  "settings.art.use_default": "Använd standard",
+  "settings.art.use_exe_icon": "Använd körbara filens ikon"
 }

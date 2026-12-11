@@ -3,6 +3,7 @@
 //! detected drives, and completion leading into the library, the guided tour,
 //! or Getting started ([`hub`]).
 
+mod done;
 mod folder;
 pub(crate) mod found;
 pub(crate) mod hub;
@@ -18,23 +19,19 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::TITLE_BAR_HEIGHT;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::select::{SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, PathPromptOptions,
-    Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    Window, div, px, rems,
+    Pixels, Render, SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
-use irori_core::settings::same_folder;
-use irori_core::util::format_bytes;
 use irori_core::{LauncherPaths, Paths, Runner, json_store};
+use irori_ui::components::{BrandMark, BrandWordmark};
 use irori_ui::hooks::ImportSummary;
 use irori_ui::i18n::{LANGUAGES, Language, t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::accounts::{AccountSection, StoreCard, classify_card, store_cards};
@@ -569,223 +566,50 @@ impl OnboardingView {
         }
     }
 
-    fn render_done(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_top_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let hairline = irori_ui::surface::hairline_color(cx);
-        let (muted, bg, secondary, primary, radius) = (
-            theme.muted_foreground,
-            theme.background,
-            theme.secondary,
-            theme.primary,
-            theme.radius,
-        );
-        let connected = self.connected_source_labels();
-        let sources_value: SharedString = if connected.is_empty() {
-            t("manage.onboarding.done.summary_none")
-        } else {
-            connected.join(", ").into()
-        };
-        let folder_value = self
-            .drives
-            .iter()
-            .find(|d| same_folder(&self.install_path, &d.path))
-            .and_then(|d| d.free.map(|f| format!("{} ({})", d.path, format_bytes(f))))
-            .unwrap_or_else(|| self.install_path.clone());
-        let lang_code = models(cx).settings.read(cx).app.ui_language.clone();
-        let lang_name = LANGUAGES[language_index(&lang_code)].native_name;
-
-        let summary_box = |label: SharedString, value: SharedString| {
-            v_flex()
-                .flex_1()
-                .min_w(rems(11.))
-                .gap_1()
-                .p_3()
-                .rounded(radius)
-                .border_1()
-                .border_color(hairline)
-                .bg(bg)
-                .child(div().text_xs().text_color(muted).child(label))
-                .child(div().text_xs().font_semibold().truncate().child(value))
-        };
-
-        let action_card =
-            |id: &'static str, icon: IconName, title: SharedString, desc: SharedString| {
-                h_flex()
-                    .id(id)
-                    .debug_selector(move || id.into())
-                    .flex_1()
-                    .min_w(rems(15.))
-                    .items_start()
-                    .gap_3()
-                    .p_3p5()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(hairline)
-                    .bg(bg)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(secondary).border_color(primary.opacity(0.45)))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .p_2()
-                            .rounded(radius)
-                            .bg(secondary)
-                            .child(Icon::new(icon).small().text_color(primary)),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(div().text_sm().font_semibold().child(title))
-                            .child(div().text_xs().text_color(muted).child(desc)),
-                    )
-            };
-
-        v_flex()
-            .gap_4()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2p5()
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_bold()
-                            .child(t("manage.onboarding.done.title")),
-                    )
-                    .child(
-                        Tag::success()
-                            .xsmall()
-                            .child(t("manage.onboarding.steps.done")),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_2p5()
-                    .child(summary_box(
-                        t("manage.onboarding.done.summary_sources"),
-                        sources_value,
-                    ))
-                    .child(summary_box(
-                        t("manage.onboarding.done.summary_folder"),
-                        folder_value.into(),
-                    ))
-                    .child(summary_box(
-                        t("manage.onboarding.done.summary_language"),
-                        lang_name.into(),
-                    )),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(
-                        action_card(
-                            "onboarding-take-tour",
-                            IconName::Compass,
-                            t("manage.onboarding.done.take_tour"),
-                            t("manage.onboarding.done.take_tour_desc"),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.finish(cx);
-                            irori_ui::tour::start(window, cx);
-                        })),
-                    )
-                    .child(
-                        action_card(
-                            "onboarding-getting-started",
-                            IconName::Sparkles,
-                            t("manage.onboarding.done.getting_started"),
-                            t("manage.onboarding.done.getting_started_desc"),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.finish(cx);
-                            hub::open_getting_started(window, cx);
-                        })),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_stepper(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let (primary, primary_fg, secondary, fg, muted) = (
-            theme.primary,
-            theme.primary_foreground,
-            theme.secondary,
-            theme.foreground,
-            theme.muted_foreground,
-        );
+        let (fg, muted, secondary) = (theme.foreground, theme.muted_foreground, theme.secondary);
+        let stepper = self.render_stepper(cx);
         h_flex()
             .flex_shrink_0()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap_3()
-            .children(STEPS.iter().enumerate().map(|(i, s)| {
-                let done = i < self.ix;
-                let active = i == self.ix;
-                let label = match s {
-                    OnboardingStep::Sources => t("manage.onboarding.steps.sources"),
-                    OnboardingStep::InstallFolder => t("manage.onboarding.steps.folder"),
-                    OnboardingStep::Done => t("manage.onboarding.steps.done"),
-                };
-                let badge: AnyElement = if done {
-                    Icon::new(IconName::Check)
-                        .xsmall()
-                        .text_color(primary_fg)
-                        .into_any_element()
-                } else {
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(if active { primary_fg } else { muted })
-                        .child((i + 1).to_string())
-                        .into_any_element()
-                };
-                v_flex()
-                    .id(("onboarding-step", i))
-                    .debug_selector(move || format!("onboarding-step-{i}"))
-                    .flex_1()
-                    .min_w_0()
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_2()
+                    .child(BrandMark::new(rems(1.75)))
+                    .child(BrandWordmark::new(rems(1.1), fg)),
+            )
+            .child(stepper)
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .items_center()
                     .gap_1p5()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.go_to_step(i, cx)))
+                    .pl_2p5()
+                    .pr_1()
+                    .rounded_full()
+                    .bg(secondary)
+                    .border_1()
+                    .border_color(hairline)
                     .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .w_5()
-                                    .h_5()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .when(done || active, |d| d.bg(primary))
-                                    .when(!done && !active, |d| {
-                                        d.bg(secondary).border_1().border_color(hairline)
-                                    })
-                                    .child(badge),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .truncate()
-                                    .text_color(if active || done { fg } else { muted })
-                                    .when(active, |d| d.font_semibold())
-                                    .child(label),
-                            ),
+                        Icon::new(IconName::Globe)
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(muted),
                     )
-                    .child(div().w_full().h_1().rounded_full().bg(if i <= self.ix {
-                        primary
-                    } else {
-                        hairline
-                    }))
-            }))
+                    .child(
+                        div()
+                            .w(rems(9.2))
+                            .child(Select::new(&self.language).appearance(false).small()),
+                    ),
+            )
             .into_any_element()
     }
 }
@@ -793,10 +617,10 @@ impl OnboardingView {
 /// Maximum height for the scrollable onboarding card viewport inside
 /// `visible_size(window).height`, leaving room for the desktop title bar
 /// (`2.55 rem`, floor `TITLE_BAR_HEIGHT`), outer vertical padding (`py_4`),
-/// stepper, two `gap_3` spacers, and footer controls without clipping.
+/// persistent header bar, two `gap_3` spacers, and footer controls without clipping.
 pub(super) fn max_body_height(visible_height: Pixels, rem: Pixels) -> Pixels {
     let title_bar = (rem * 2.55).max(TITLE_BAR_HEIGHT);
-    (visible_height - title_bar - rem * 7.8).max(px(160.))
+    (visible_height - title_bar - rem * 8.2).max(px(160.))
 }
 
 impl Render for OnboardingView {
@@ -812,19 +636,20 @@ impl Render for OnboardingView {
             OnboardingStep::Done => t("manage.onboarding.finish"),
             _ => t("manage.onboarding.continue"),
         };
-        let stepper = self.render_stepper(cx);
-        let footer_status: Option<SharedString> = (step == OnboardingStep::Sources).then(|| {
-            let count = self.connected_source_labels().len();
-            match count {
-                0 => t("manage.onboarding.sources.none_connected"),
+        let top_bar = self.render_top_bar(cx);
+        let connected_count = self.connected_source_labels().len();
+        let footer_connected: Option<SharedString> = (step == OnboardingStep::Sources
+            && connected_count > 0)
+            .then(|| match connected_count {
                 1 => t("manage.onboarding.sources.connected_one"),
                 n => t_args(
                     "manage.onboarding.sources.connected_other",
                     &[("count", &n.to_string())],
                 ),
-            }
-        });
-        let muted = cx.theme().muted_foreground;
+            });
+        let theme = cx.theme();
+        let success = theme.success;
+        let success_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
         let rem = window.rem_size();
         let visible_h = irori_ui::style::visible_size(window).height;
         let title_bar = (rem * 2.55).max(TITLE_BAR_HEIGHT);
@@ -851,15 +676,15 @@ impl Render for OnboardingView {
                     .h(content_h)
                     .flex()
                     .justify_center()
-                    .items_center()
+                    .items_start()
                     .child(
                         v_flex()
                             .w_full()
-                            .max_w(rems(72.))
+                            .max_w(rems(56.))
                             .px_6()
                             .py_4()
                             .gap_3()
-                            .child(stepper)
+                            .child(top_bar)
                             .child(
                                 // Keep `max_h` outside `overflow_y_scrollbar()`: `Scrollable`
                                 // retains `max_size` on its inner content element, which caps
@@ -892,25 +717,47 @@ impl Render for OnboardingView {
                                     .flex_shrink_0()
                                     .items_center()
                                     .gap_2p5()
-                                    .child(
-                                        Button::new("onboarding-skip")
-                                            .debug_selector(|| "onboarding-skip".into())
-                                            .ghost()
-                                            .rounded(PILL)
-                                            .label(t("manage.onboarding.skip"))
-                                            .when(last, |b| b.disabled(true))
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| this.finish(cx)),
-                                            ),
-                                    )
+                                    .when(!last, |row| {
+                                        row.child(
+                                            Button::new("onboarding-skip")
+                                                .debug_selector(|| "onboarding-skip".into())
+                                                .ghost()
+                                                .rounded(PILL)
+                                                .label(t("manage.onboarding.skip"))
+                                                .on_click(
+                                                    cx.listener(|this, _, _, cx| this.finish(cx)),
+                                                ),
+                                        )
+                                    })
                                     .child(div().flex_1())
-                                    .when_some(footer_status, |row, status| {
-                                        row.child(div().text_xs().text_color(muted).child(status))
+                                    .when_some(footer_connected, |row, status| {
+                                        row.child(
+                                            h_flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .px_2p5()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(success.opacity(0.14))
+                                                .border_1()
+                                                .border_color(success.opacity(0.32))
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(success_fg)
+                                                .child(
+                                                    div()
+                                                        .size(rems(0.35))
+                                                        .rounded_full()
+                                                        .bg(success),
+                                                )
+                                                .child(status),
+                                        )
                                     })
                                     .when(self.ix > 0, |this| {
                                         this.child(
                                             Button::new("onboarding-back")
                                                 .debug_selector(|| "onboarding-back".into())
+                                                .outline()
                                                 .rounded(PILL)
                                                 .label(t("manage.onboarding.back"))
                                                 .on_click(

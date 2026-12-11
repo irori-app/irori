@@ -3,7 +3,8 @@
 //! duplicating field tables.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::{App, SharedString};
+use gpui_kit::{App, SharedString, Window};
+use irori_ui::backend;
 use irori_ui::i18n::t;
 use irori_ui::models;
 use serde_json::Value;
@@ -11,7 +12,7 @@ use serde_json::Value;
 use crate::i18n::english;
 use crate::layout::{ADVANCED_TABS, BACKUP_TABS, CONTROLLER_TABS, GENERAL_TABS, SubTab, subtab_of};
 use crate::registry::{CustomKind, FIELDS, FieldKind, FieldSpec, Scope, TextKind, find};
-use crate::value::{bool_at, get_path, value_to_text};
+use crate::value::{bool_at, get_path, value_to_text, with_path};
 use crate::view::SettingsSection;
 
 /// One editable App or Game-defaults setting exposed to global search.
@@ -352,4 +353,43 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
         }
         FieldKind::Action(_) | FieldKind::Panel(_) => None,
     }
+}
+
+/// Current boolean state of an editable app toggle setting, or `None` when
+/// `path` is not a host-supported toggle field.
+pub fn toggle_state(path: &str, cx: &App) -> Option<bool> {
+    let spec = find(path)?;
+    if !available_in_app(spec) || !matches!(spec.kind, FieldKind::Toggle) {
+        return None;
+    }
+    let app = models(cx).settings.read(cx).app.clone();
+    let snapshot = serde_json::to_value(&app).ok()?;
+    Some(bool_at(&snapshot, spec.path))
+}
+
+/// Flip an editable app toggle setting in place (used by the command palette
+/// preview pane) and return the new state.
+pub fn toggle_app_setting(path: &str, window: &mut Window, cx: &mut App) -> Option<bool> {
+    let current = toggle_state(path, cx)?;
+    let next = !current;
+    let b = backend(cx);
+    let clearing_motion = path == "iroriUi.reduceMotion" && !next;
+    let clearing_start_maximized = path == "iroriUi.startMaximized" && !next;
+    let mut ok = false;
+    b.settings.update_app(|s| {
+        if let Ok(mut updated) = with_path(s, path, Value::Bool(next)) {
+            if clearing_motion {
+                updated.disable_animations = false;
+            }
+            if clearing_start_maximized {
+                updated.ui.window_maximized = false;
+            }
+            *s = updated;
+            ok = true;
+        }
+    });
+    if ok && path.starts_with("iroriUi.") {
+        irori_ui::theme::apply(&b.settings.app().ui, Some(window), cx);
+    }
+    ok.then_some(next)
 }

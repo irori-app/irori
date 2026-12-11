@@ -310,6 +310,7 @@ impl Render for AccentPicker {
 
         let wheel = self.wheel.clone();
         let custom_popover = Popover::new("accent-color-wheel-popover")
+            .appearance(false)
             .anchor(Anchor::TopLeft)
             .open(self.popover_open)
             .on_open_change(cx.listener(|this, open: &bool, _, cx| {
@@ -323,6 +324,7 @@ impl Render for AccentPicker {
                     .debug_selector(|| "accent-custom-trigger".into())
                     .small()
                     .outline()
+                    .rounded_full()
                     .selected(picked || self.popover_open)
                     .child(
                         h_flex()
@@ -333,7 +335,7 @@ impl Render for AccentPicker {
                                     .w(px(14.))
                                     .h(px(14.))
                                     .flex_shrink_0()
-                                    .rounded(px(4.))
+                                    .rounded_full()
                                     .bg(primary)
                                     .border_1()
                                     .border_color(border),
@@ -341,7 +343,7 @@ impl Render for AccentPicker {
                             .child(custom_label),
                     ),
             )
-            .content(move |_, _, _| wheel.clone());
+            .content(move |_, _, cx| irori_ui::surface::popover_frame(wheel.clone(), cx));
 
         let swatches = FEATURED_ACCENTS.into_iter().map(|value| {
             let swatch_color = rgb(value);

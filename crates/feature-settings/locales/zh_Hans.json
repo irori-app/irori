@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "它在受限的 irori-sandbox Windows 账户下运行，并具有限定的文件夹权限。",
   "settings.field.ui_sidebar_recent_games.help": "在左侧边栏列出最近启动的游戏以便快速访问。",
   "settings.field.ui_sidebar_recent_games.label": "在侧边栏显示最近玩过的游戏",
-  "settings.field.ui_sidebar_recent_games.tip": "关闭后侧边栏仅保留导航和固定的合集。"
+  "settings.field.ui_sidebar_recent_games.tip": "关闭后侧边栏仅保留导航和固定的合集。",
+  "settings.art.icon": "图标",
+  "settings.art.icon_hint": "用于桌面和开始菜单快捷方式。",
+  "settings.art.not_an_icon": "请选择 PNG、JPEG、WebP、ICO 或 Windows .exe 文件。",
+  "settings.art.source.program": "来自游戏程序",
+  "settings.art.use_default": "使用默认",
+  "settings.art.use_exe_icon": "使用可执行文件图标"
 }

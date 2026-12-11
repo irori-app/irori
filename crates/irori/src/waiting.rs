@@ -19,8 +19,6 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use futures::channel::mpsc;
 use gpui_kit::App;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use irori_core::{Event, GameId};
 use irori_ui::i18n::t;
 use irori_ui::{Route, nav};
@@ -248,11 +246,9 @@ fn game(id: GameId, wait: Arc<Wait>, app: &Arc<Mutex<AppHandles>>, cx: &mut App)
                             cx,
                         );
                         if !asked {
-                            window.push_notification(
-                                Notification::error(format!("{e:#}"))
-                                    .title(t("shell.launch_failed")),
-                                cx,
-                            );
+                            irori_ui::toast::Toast::error(format!("{e:#}"))
+                                .title(t("shell.launch_failed"))
+                                .push(window, cx);
                         }
                         asked
                     })

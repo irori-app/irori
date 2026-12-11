@@ -1,22 +1,31 @@
 //! Game icons for shortcuts: picks the best source art, converts it to a
-//! square PNG and stores it under Irori's data directory. With
-//! `iroriShortcutIconFromExe`, a Windows program's own icon
-//! ([`super::pe_icon`]) comes first, stored apart from the art's, so turning
-//! the setting off or on takes effect at the next shortcut.
+//! square PNG and stores it under Irori's data directory.
+//!
+//! Precedence: a user's custom icon (`GameInfo::custom_art_icon`) always wins;
+//! otherwise, with `iroriShortcutIconFromExe`, a Windows program's own icon
+//! ([`super::pe_icon`]) comes before store art, stored apart from the art's so
+//! turning the setting off or on takes effect cleanly.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, anyhow};
 use image::{DynamicImage, GenericImageView as _, ImageFormat, RgbaImage, imageops};
 use irori_core::{GameInfo, Paths, Runner};
+use md5::{Digest as _, Md5};
 use serde::Deserialize;
 
 use crate::util;
 
 /// Edge length of generated icons, in pixels.
 const ICON_SIZE: u32 = 256;
+
+/// Standard hicolor icon sizes Steam populates on Linux, largest first.
+#[cfg(any(target_os = "linux", test))]
+const STEAM_HICOLOR_SIZES: [&str; 7] = [
+    "256x256", "128x128", "96x96", "64x64", "48x48", "32x32", "16x16",
+];
 
 /// `<data>/icons`, owned by Irori.
 pub fn icons_dir() -> PathBuf {
@@ -26,6 +35,23 @@ pub fn icons_dir() -> PathBuf {
 /// `<data>/icons` under `paths`.
 pub fn icons_dir_in(paths: &Paths) -> PathBuf {
     paths.data.join("icons")
+}
+
+/// `<data>/custom-icons`, holding user-chosen icons extracted from `.exe` files.
+/// Stored separately from `<data>/icons` so removing shortcuts never deletes a
+/// user's chosen game icon.
+pub fn custom_icons_dir() -> PathBuf {
+    custom_icons_dir_in(Paths::get())
+}
+
+/// `<data>/custom-icons` under `paths`.
+pub fn custom_icons_dir_in(paths: &Paths) -> PathBuf {
+    paths.data.join("custom-icons")
+}
+
+/// Sibling stamp recording which source produced `png`.
+fn stamp_path(png: &Path) -> PathBuf {
+    png.with_extension("source")
 }
 
 /// Where the icon of a game lives.
@@ -73,76 +99,309 @@ pub fn windows_program(game: &GameInfo) -> Option<PathBuf> {
     })
 }
 
-/// The icon of the game's Windows program as a square PNG, stored once.
-async fn ensure_exe_icon(game: &GameInfo) -> Option<PathBuf> {
-    let target = exe_icon_path(game);
-    if tokio::fs::try_exists(&target).await.unwrap_or(false) {
+/// Local file fingerprint (`path|size|mtime_secs`).
+async fn local_file_stamp(prefix: &str, path: &Path) -> Option<String> {
+    let meta = tokio::fs::metadata(path).await.ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    Some(format!(
+        "{prefix}:{}|{}|{mtime}",
+        path.display(),
+        meta.len()
+    ))
+}
+
+/// Resolve a local path from a `file://` URL or filesystem path string.
+fn local_source_path(source: &str) -> Option<PathBuf> {
+    let source = source.trim();
+    if source.starts_with("http://")
+        || source.starts_with("https://")
+        || source.starts_with("data:")
+    {
+        return None;
+    }
+    Some(match source.strip_prefix("file://") {
+        Some(p) => PathBuf::from(util::decode_component(p).unwrap_or_else(|| p.to_string())),
+        None => irori_core::paths::expand_home(source),
+    })
+}
+
+/// Fingerprint of an image source (URL or local file with size + mtime).
+async fn source_stamp(prefix: &str, source: &str) -> String {
+    let trimmed = source.trim();
+    if let Some(path) = local_source_path(trimmed)
+        && let Some(stamp) = local_file_stamp(prefix, &path).await
+    {
+        return stamp;
+    }
+    format!("{prefix}:{trimmed}")
+}
+
+/// Whether `target` exists and its sibling stamp matches `expected`.
+async fn cached_matches(target: &Path, expected: &str) -> bool {
+    if !tokio::fs::try_exists(target).await.unwrap_or(false) {
+        return false;
+    }
+    tokio::fs::read_to_string(stamp_path(target))
+        .await
+        .ok()
+        .as_deref()
+        == Some(expected)
+}
+
+/// Write `png` to `target` and record `stamp` beside it.
+async fn write_icon_with_stamp(target: &Path, png: &[u8], stamp: &str) -> Result<()> {
+    util::write_atomic(target, png)
+        .await
+        .context("saving the game icon")?;
+    if let Err(e) = util::write_atomic(&stamp_path(target), stamp.as_bytes()).await {
+        tracing::debug!("writing icon stamp for {}: {e:#}", target.display());
+    }
+    Ok(())
+}
+
+/// Convert `source` to a square PNG and write it to `target` with `stamp`.
+async fn write_icon_from_source(target: &Path, source: &str, stamp: &str) -> Result<()> {
+    let bytes = util::load_image_source(source).await?;
+    let png = irori_core::task::spawn_blocking(move || square_png(&bytes, ICON_SIZE))
+        .await
+        .map_err(|e| anyhow!("icon conversion task failed: {e}"))??;
+    write_icon_with_stamp(target, &png, stamp).await
+}
+
+/// The icon of the game's Windows program as a square PNG, stored once and
+/// refreshed whenever the `.exe` changes on disk.
+pub async fn ensure_exe_icon(game: &GameInfo) -> Option<PathBuf> {
+    ensure_exe_icon_in(Paths::get(), game).await
+}
+
+/// [`ensure_exe_icon`] rooted under `paths`.
+pub async fn ensure_exe_icon_in(paths: &Paths, game: &GameInfo) -> Option<PathBuf> {
+    let exe = windows_program(game)?;
+    let target = exe_icon_path_in(paths, game);
+    let stamp = local_file_stamp("exe", &exe).await?;
+    if cached_matches(&target, &stamp).await {
         return Some(target);
     }
-    let exe = windows_program(game)?;
+    let exe_clone = exe.clone();
     let png = irori_core::task::spawn_blocking(move || {
-        let ico = super::pe_icon::icon_of(&exe)?;
+        let ico = super::pe_icon::icon_of(&exe_clone)?;
         square_png(&ico, ICON_SIZE).ok()
     })
     .await
     .ok()??;
-    util::write_atomic(&target, &png).await.ok()?;
+    write_icon_with_stamp(&target, &png, &stamp).await.ok()?;
     Some(target)
 }
 
+/// Extract the largest icon embedded in `exe` into a persistent square PNG
+/// under `<data>/custom-icons/<hash>.png` so it can be stored in
+/// `GameOverrides::art_icon` or `SideloadApp::icon_art` and displayed in the UI.
+pub async fn extract_custom_exe_icon(exe: &Path) -> Result<PathBuf> {
+    extract_custom_exe_icon_in(Paths::get(), exe).await
+}
+
+/// [`extract_custom_exe_icon`] rooted under `paths`.
+pub async fn extract_custom_exe_icon_in(paths: &Paths, exe: &Path) -> Result<PathBuf> {
+    let meta = tokio::fs::metadata(exe)
+        .await
+        .with_context(|| format!("reading {}", exe.display()))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let mut hash = Md5::new();
+    hash.update(exe.as_os_str().as_encoded_bytes());
+    hash.update(meta.len().to_le_bytes());
+    hash.update(mtime.to_le_bytes());
+    let name = format!("{:x}", hash.finalize());
+    let target = custom_icons_dir_in(paths).join(format!("{name}.png"));
+    if tokio::fs::try_exists(&target).await.unwrap_or(false) {
+        return Ok(target);
+    }
+    let exe_owned = exe.to_path_buf();
+    let png = irori_core::task::spawn_blocking(move || {
+        let ico = super::pe_icon::icon_of(&exe_owned)
+            .ok_or_else(|| anyhow!("No icon was found inside {}", exe_owned.display()))?;
+        square_png(&ico, ICON_SIZE)
+    })
+    .await
+    .map_err(|e| anyhow!("icon extraction task failed: {e}"))??;
+    util::write_atomic(&target, &png)
+        .await
+        .context("saving the extracted icon")?;
+    Ok(target)
+}
+
+/// Largest Steam hicolor desktop icon installed on Linux under `data_root`
+/// (e.g. `~/.local/share/icons/hicolor/256x256/apps/steam_icon_<app>.png`).
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn steam_hicolor_icon_in(data_root: &Path, app_name: &str) -> Option<PathBuf> {
+    let id = irori_core::paths::sanitize(app_name);
+    if id.is_empty() {
+        return None;
+    }
+    let hicolor = data_root.join("icons").join("hicolor");
+    let filename = format!("steam_icon_{id}.png");
+    for size in STEAM_HICOLOR_SIZES {
+        let candidate = hicolor.join(size).join("apps").join(&filename);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn steam_hicolor_icon(app_name: &str) -> Option<PathBuf> {
+    let apps_dir = irori_core::host::host_applications_dir();
+    let data_root = apps_dir.parent()?;
+    steam_hicolor_icon_in(data_root, app_name)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn steam_hicolor_icon(_app_name: &str) -> Option<PathBuf> {
+    None
+}
+
 /// Make sure the game's icon exists and return its path. Sources, in order:
-/// the Windows program's own icon (with `from_exe`), GOG's bundled icons in
-/// the install folder, the store's icon art, GOG's product API icon, then
-/// the square and cover art. Returns `Ok(None)` when no source produced an
-/// image.
+/// 1. The user's explicit custom icon (`game.custom_art_icon` + `art_icon`).
+/// 2. The Windows program's own icon (with `from_exe`, or for launcher clients).
+/// 3. Dedicated store icons (GOG bundled files, Steam Linux hicolor icon,
+///    store `art_icon`, GOG product API icon).
+/// 4. Artwork fallbacks (`art_square`, `art_cover`, `art_logo`).
+///
+/// Reuses the cached PNG when its sibling `.source` stamp still matches, and
+/// regenerates atomically whenever the selected icon source changes.
 pub async fn ensure_icon(game: &GameInfo, from_exe: bool) -> Result<Option<PathBuf>> {
-    // A launcher's own shortcut has no art: its program's icon is all.
+    ensure_icon_in(Paths::get(), game, from_exe).await
+}
+
+/// [`ensure_icon`] rooted under `paths`.
+pub async fn ensure_icon_in(
+    paths: &Paths,
+    game: &GameInfo,
+    from_exe: bool,
+) -> Result<Option<PathBuf>> {
+    let target = icon_path_in(paths, game);
+
+    // 1. User's explicit custom icon always takes precedence over `.exe` and store art.
+    if game.custom_art_icon
+        && let Some(custom) = game
+            .art_icon
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        let stamp = source_stamp("custom", custom).await;
+        if cached_matches(&target, &stamp).await {
+            return Ok(Some(target));
+        }
+        match write_icon_from_source(&target, custom, &stamp).await {
+            Ok(()) => return Ok(Some(target)),
+            Err(e) => tracing::warn!(
+                "custom icon for {} ({custom}) unusable, falling back: {e:#}",
+                game.app_name
+            ),
+        }
+    }
+
+    // 2. Executable icon (launcher clients always use their program's icon).
     let client = super::client_of(&game.id()).is_some();
     if (from_exe || client)
-        && let Some(icon) = ensure_exe_icon(game).await
+        && let Some(icon) = ensure_exe_icon_in(paths, game).await
     {
         return Ok(Some(icon));
     }
-    let target = icon_path(game);
-    if tokio::fs::try_exists(&target).await.unwrap_or(false) {
-        return Ok(Some(target));
+
+    // 3. Dedicated store icons (local/in-memory first), then artwork fallbacks.
+    let fast_sources = fast_icon_sources(game).await;
+    if let Some(first) = fast_sources.first() {
+        let stamp = source_stamp("art", first).await;
+        if cached_matches(&target, &stamp).await {
+            return Ok(Some(target));
+        }
     }
-    for source in icon_sources(game).await {
-        let bytes = match util::load_image_source(&source).await {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::debug!("icon source for {} skipped: {e:#}", game.app_name);
-                continue;
+    for source in &fast_sources {
+        let stamp = source_stamp("art", source).await;
+        if cached_matches(&target, &stamp).await {
+            return Ok(Some(target));
+        }
+        match write_icon_from_source(&target, source, &stamp).await {
+            Ok(()) => return Ok(Some(target)),
+            Err(e) => tracing::debug!("icon source for {} skipped: {e:#}", game.app_name),
+        }
+    }
+
+    // GOG product API icon: only queried if no earlier local/store icon worked,
+    // and skipped when a cached `gog-api:` icon already exists on disk.
+    if game.runner() == Runner::Gog {
+        let existing_stamp = tokio::fs::read_to_string(stamp_path(&target)).await.ok();
+        if existing_stamp
+            .as_deref()
+            .is_some_and(|s| s.starts_with("gog-api:"))
+            && tokio::fs::try_exists(&target).await.unwrap_or(false)
+        {
+            return Ok(Some(target));
+        }
+        if let Some(url) = gog_api_icon(&game.app_name).await {
+            let stamp = format!("gog-api:{url}");
+            if cached_matches(&target, &stamp).await {
+                return Ok(Some(target));
             }
-        };
-        let png =
-            match irori_core::task::spawn_blocking(move || square_png(&bytes, ICON_SIZE)).await {
-                Ok(Ok(png)) => png,
-                Ok(Err(e)) => {
-                    tracing::debug!("icon source for {} unusable: {e:#}", game.app_name);
-                    continue;
-                }
-                Err(e) => return Err(anyhow!("icon conversion task failed: {e}")),
-            };
-        util::write_atomic(&target, &png)
-            .await
-            .context("saving the game icon")?;
+            if let Ok(()) = write_icon_from_source(&target, &url, &stamp).await {
+                return Ok(Some(target));
+            }
+        }
+    }
+
+    // 4. Fallback artwork (square, cover, logo).
+    let fallback_sources: Vec<String> = [&game.art_square, &game.art_cover, &game.art_logo]
+        .into_iter()
+        .flatten()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    for source in &fallback_sources {
+        let stamp = source_stamp("fallback", source).await;
+        if cached_matches(&target, &stamp).await {
+            return Ok(Some(target));
+        }
+        match write_icon_from_source(&target, source, &stamp).await {
+            Ok(()) => return Ok(Some(target)),
+            Err(e) => tracing::debug!("fallback icon for {} skipped: {e:#}", game.app_name),
+        }
+    }
+
+    // Offline resilience: if every source failed (e.g. uncached remote URL)
+    // but an older generated PNG still exists on disk, keep using it.
+    if tokio::fs::try_exists(&target).await.unwrap_or(false) {
         return Ok(Some(target));
     }
     Ok(None)
 }
 
-/// Delete the stored icons of a game (with their `.ico` and `.icns`
-/// copies), if any.
+/// Delete the stored icons of a game (with their `.ico`, `.icns`, and
+/// `.source` copies), if any.
 pub async fn remove_icon(game: &GameInfo) {
     for png in [icon_path(game), exe_icon_path(game)] {
-        for path in [png.with_extension("ico"), png.with_extension("icns"), png] {
+        for path in [
+            png.with_extension("ico"),
+            png.with_extension("icns"),
+            stamp_path(&png),
+            png,
+        ] {
             let _ = tokio::fs::remove_file(path).await;
         }
     }
 }
 
-async fn icon_sources(game: &GameInfo) -> Vec<String> {
+async fn fast_icon_sources(game: &GameInfo) -> Vec<String> {
     let mut out = Vec::new();
     let is_gog = game.runner() == Runner::Gog;
     if is_gog && let Some(dir) = game.install_path() {
@@ -155,17 +414,23 @@ async fn icon_sources(game: &GameInfo) -> Vec<String> {
             }
         }
     }
-    out.extend(game.art_icon.iter().filter(|s| !s.is_empty()).cloned());
-    if is_gog && let Some(url) = gog_api_icon(&game.app_name).await {
-        out.push(url);
+    if game.runner() == Runner::Steam {
+        let app_name = game.app_name.clone();
+        if let Ok(Some(path)) =
+            irori_core::task::spawn_blocking(move || steam_hicolor_icon(&app_name)).await
+        {
+            out.push(path.to_string_lossy().into_owned());
+        }
     }
-    out.extend(
-        [&game.art_square, &game.art_cover, &game.art_logo]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .cloned(),
-    );
+    if !game.custom_art_icon {
+        out.extend(
+            game.art_icon
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+        );
+    }
     out
 }
 
@@ -268,102 +533,4 @@ pub(crate) fn encode_png(img: &DynamicImage) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_programs_icon_becomes_a_square_png() {
-        let mut png = Cursor::new(Vec::new());
-        DynamicImage::ImageRgba8(RgbaImage::from_pixel(48, 48, image::Rgba([0, 0, 255, 255])))
-            .write_to(&mut png, ImageFormat::Png)
-            .unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("Game.EXE");
-        std::fs::write(
-            &exe,
-            super::super::pe_icon::tests::program_with_icon(png.get_ref()),
-        )
-        .unwrap();
-        let ico = super::super::pe_icon::icon_of(&exe).unwrap();
-        let out = square_png(&ico, 64).unwrap();
-        let img = image::load_from_memory(&out).unwrap();
-        assert_eq!(img.dimensions(), (64, 64));
-        assert_eq!(img.to_rgba8().get_pixel(32, 32)[2], 255);
-
-        let game = GameInfo {
-            install: Some(irori_core::InstalledInfo {
-                install_path: dir.path().display().to_string(),
-                executable: "Game.EXE".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(windows_program(&game), Some(exe));
-        let native = GameInfo {
-            install: Some(irori_core::InstalledInfo {
-                executable: "game.sh".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(windows_program(&native), None);
-    }
-
-    #[test]
-    fn icon_files_for_macos_and_windows() {
-        let src =
-            DynamicImage::ImageRgba8(RgbaImage::from_pixel(256, 256, image::Rgba([9, 9, 9, 255])));
-        let png = encode_png(&src).unwrap();
-        let mac = icns(&png).unwrap();
-        assert_eq!(&mac[..4], b"icns");
-        assert_eq!(
-            u32::from_be_bytes(mac[4..8].try_into().unwrap()) as usize,
-            mac.len()
-        );
-        assert_eq!(&mac[8..12], b"ic07");
-        let first = u32::from_be_bytes(mac[12..16].try_into().unwrap()) as usize;
-        assert_eq!(&mac[8 + first..12 + first], b"ic08");
-        assert_eq!(
-            image::load_from_memory(&mac[16..8 + first])
-                .unwrap()
-                .dimensions(),
-            (128, 128)
-        );
-
-        let win = ico(&png).unwrap();
-        let back = image::load_from_memory_with_format(&win, ImageFormat::Ico).unwrap();
-        assert_eq!(back.dimensions(), (256, 256));
-    }
-
-    #[test]
-    fn converts_to_square_png() {
-        let src =
-            DynamicImage::ImageRgba8(RgbaImage::from_pixel(40, 80, image::Rgba([255, 0, 0, 255])));
-        let mut jpg = Cursor::new(Vec::new());
-        src.to_rgb8().write_to(&mut jpg, ImageFormat::Jpeg).unwrap();
-        let png = square_png(jpg.get_ref(), 64).unwrap();
-        let out = image::load_from_memory_with_format(&png, ImageFormat::Png).unwrap();
-        assert_eq!(out.dimensions(), (64, 64));
-        assert_eq!(out.to_rgba8().get_pixel(0, 0)[3], 0);
-        assert_eq!(out.to_rgba8().get_pixel(32, 32)[3], 255);
-    }
-
-    #[test]
-    fn icon_paths_resolve_under_explicit_paths_and_sanitize_app_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let paths = Paths::under(dir.path());
-        let game = GameInfo {
-            runner: Some(Runner::Steam),
-            app_name: "1970580/bad:name".into(),
-            ..Default::default()
-        };
-        assert_eq!(
-            icon_path_in(&paths, &game),
-            paths.data.join("icons/steam-1970580_bad_name.png")
-        );
-        assert_eq!(
-            exe_icon_path_in(&paths, &game),
-            paths.data.join("icons/steam-1970580_bad_name-exe.png")
-        );
-    }
-}
+mod tests;

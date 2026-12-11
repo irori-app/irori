@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Het draait onder het beperkte Windows-account irori-sandbox met afgebakende mapmachtigingen.",
   "settings.field.ui_sidebar_recent_games.help": "Toont je laatst gespeelde games in de linkerzijbalk voor snelle toegang.",
   "settings.field.ui_sidebar_recent_games.label": "Recente games in zijbalk tonen",
-  "settings.field.ui_sidebar_recent_games.tip": "Zet uit om de zijbalk op navigatie en vastgezette collecties te richten."
+  "settings.field.ui_sidebar_recent_games.tip": "Zet uit om de zijbalk op navigatie en vastgezette collecties te richten.",
+  "settings.art.icon": "Pictogram",
+  "settings.art.icon_hint": "Gebruikt voor snelkoppelingen op het bureaublad en in het startmenu.",
+  "settings.art.not_an_icon": "Kies een PNG-, JPEG-, WebP-, ICO- of Windows-.exe-bestand.",
+  "settings.art.source.program": "Uit het programma van de game",
+  "settings.art.use_default": "Standaard gebruiken",
+  "settings.art.use_exe_icon": "Pictogram van uitvoerbaar bestand gebruiken"
 }

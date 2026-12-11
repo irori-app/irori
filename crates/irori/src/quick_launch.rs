@@ -29,7 +29,7 @@ use crate::palette::{Host, PaletteTarget, PaletteView, run_target};
 /// The launcher's largest size in logical pixels (the window exists before
 /// any rem does); room for the list and its preview.
 const WIDTH: f32 = 860.;
-const HEIGHT: f32 = 500.;
+const HEIGHT: f32 = 550.;
 
 /// Plays a game as a shortcut would.
 type Launch = Rc<dyn Fn(GameId, &mut App)>;
@@ -276,10 +276,10 @@ fn open(cx: &mut App) {
         Err(e) => {
             tracing::error!("opening the quick launcher: {e:#}");
             show_in_main(PaletteTarget::Route(irori_ui::Route::Library), cx);
-            notify_main(
-                Notification::error(format!("{e:#}")).title(t("shell.quick_launch.failed")),
-                cx,
-            );
+            let note = irori_ui::toast::Toast::error(format!("{e:#}"))
+                .title(t("shell.quick_launch.failed"))
+                .build(cx);
+            notify_main(note, cx);
         }
     }
 }

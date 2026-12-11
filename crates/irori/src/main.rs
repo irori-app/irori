@@ -43,8 +43,11 @@ mod tray;
 #[cfg(not(target_os = "linux"))]
 #[path = "tray_native.rs"]
 mod tray;
+mod tray_icons;
 mod tray_recent;
-use tray_recent::{recent_games_for_tray, watch_recent_for_tray};
+#[cfg(test)]
+use tray_recent::recent_games_for_tray;
+use tray_recent::{resolve_tray_entries, tray_game_specs, watch_recent_for_tray};
 mod tray_hide;
 mod waiting;
 
@@ -74,6 +77,7 @@ use crate::shell::AppShell;
 #[derive(Debug, Clone)]
 pub enum ShellCommand {
     Show,
+    OpenRoute(Route),
     Quit,
     Launch(GameId),
     BigPicture,
@@ -613,6 +617,10 @@ fn listen(
             let app = app.clone();
             cx.update(|cx| match cmd {
                 ShellCommand::Show => open_main_window(&app, cx),
+                ShellCommand::OpenRoute(route) => {
+                    open_main_window(&app, cx);
+                    nav::navigate(route, cx);
+                }
                 ShellCommand::Quit => cx.quit(),
                 ShellCommand::Launch(id) => launch_from_outside(id, &app, cx),
                 ShellCommand::BigPicture => {
@@ -668,76 +676,88 @@ fn start_tray(
         starting: false,
     }));
 
-    let spawn_tray = {
-        let state = state.clone();
-        let app = app.clone();
-        let tx = tx.clone();
-        move |mode: TrayIconMode, open_window_on_unavailable: bool, cx: &mut App| {
-            let my_gen = {
-                let mut s = state.borrow_mut();
-                s.generation = s.generation.wrapping_add(1);
-                s.starting = true;
-                s.generation
-            };
-            let tx = tx.clone();
-            let task =
-                irori_ui::state::run_infallible(cx, async move { tray::start(tx, mode).await });
+    let spawn_tray =
+        {
             let state = state.clone();
             let app = app.clone();
-            cx.spawn(async move |cx| {
-                let Some(Some(handle)) = task.await else {
-                    cx.update(|cx| {
-                        let mut s = state.borrow_mut();
-                        if s.generation == my_gen {
-                            s.starting = false;
-                        }
-                        if open_window_on_unavailable {
-                            open_main_window(&app, cx);
-                        }
-                    });
-                    return;
+            let tx = tx.clone();
+            move |mode: TrayIconMode, open_window_on_unavailable: bool, cx: &mut App| {
+                let my_gen = {
+                    let mut s = state.borrow_mut();
+                    s.generation = s.generation.wrapping_add(1);
+                    s.starting = true;
+                    s.generation
                 };
-                cx.update(|cx| {
-                    let b = irori_ui::backend(cx);
-                    let stale_or_off = {
-                        let mut s = state.borrow_mut();
-                        if s.generation != my_gen || s.mode == TrayIconMode::Off {
-                            true
-                        } else {
-                            s.starting = false;
-                            false
-                        }
-                    };
-                    if stale_or_off {
-                        b.spawn(async move { tray::stop(&handle).await });
-                        return;
-                    }
-                    app.lock().tray = Some(handle.clone());
-                    let desired = state.borrow().mode;
-                    if desired != mode {
-                        let rev = {
-                            let mut s = state.borrow_mut();
-                            s.icon_rev = s.icon_rev.wrapping_add(1);
-                            s.icon_rev
-                        };
-                        let h = handle.clone();
-                        b.spawn(async move { tray::set_icon(&h, desired, rev).await });
-                    }
-                    let recent = recent_games_for_tray(&b);
-                    let replay = b.replay().is_some();
-                    let h = handle.clone();
-                    b.spawn(async move {
-                        tray::set_recent(&h, recent).await;
-                        tray::set_replay(&h, replay).await;
-                    });
+                let tx = tx.clone();
+                let dark = gpui_kit::component::ActiveTheme::theme(cx).is_dark();
+                let task = irori_ui::state::run_infallible(cx, async move {
+                    tray::start(tx, mode, dark).await
                 });
-            })
-            .detach();
-        }
-    };
+                let state = state.clone();
+                let app = app.clone();
+                cx.spawn(async move |cx| {
+                    let Some(Some(handle)) = task.await else {
+                        cx.update(|cx| {
+                            let mut s = state.borrow_mut();
+                            if s.generation == my_gen {
+                                s.starting = false;
+                            }
+                            if open_window_on_unavailable {
+                                open_main_window(&app, cx);
+                            }
+                        });
+                        return;
+                    };
+                    cx.update(|cx| {
+                        let b = irori_ui::backend(cx);
+                        let stale_or_off = {
+                            let mut s = state.borrow_mut();
+                            if s.generation != my_gen || s.mode == TrayIconMode::Off {
+                                true
+                            } else {
+                                s.starting = false;
+                                false
+                            }
+                        };
+                        if stale_or_off {
+                            b.spawn(async move { tray::stop(&handle).await });
+                            return;
+                        }
+                        app.lock().tray = Some(handle.clone());
+                        let desired = state.borrow().mode;
+                        if desired != mode {
+                            let rev = {
+                                let mut s = state.borrow_mut();
+                                s.icon_rev = s.icon_rev.wrapping_add(1);
+                                s.icon_rev
+                            };
+                            let h = handle.clone();
+                            b.spawn(async move { tray::set_icon(&h, desired, rev).await });
+                        }
+                        let (recent_specs, fav_specs) = tray_game_specs(&b);
+                        let replay = b.replay().is_some();
+                        let h = handle.clone();
+                        b.spawn(async move {
+                            let (recent, favorites) = irori_core::task::spawn_blocking(move || {
+                                (
+                                    resolve_tray_entries(recent_specs),
+                                    resolve_tray_entries(fav_specs),
+                                )
+                            })
+                            .await
+                            .unwrap_or_default();
+                            tray::set_games(&h, recent, favorites).await;
+                            tray::set_replay(&h, replay).await;
+                        });
+                    });
+                })
+                .detach();
+            }
+        };
 
     watch_replay_for_tray(app.clone(), cx);
     watch_recent_for_tray(app.clone(), cx);
+    watch_theme_for_tray(app.clone(), cx);
 
     if initial != TrayIconMode::Off {
         spawn_tray(initial, true, cx);
@@ -796,6 +816,22 @@ fn watch_replay_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
     .detach();
 }
 
+/// Keep Linux tray menu Lucide icon colors aligned with Irori's Light/Dark theme.
+#[cfg(target_os = "linux")]
+fn watch_theme_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
+    use gpui_kit::component::{ActiveTheme as _, Theme};
+    let last = std::rc::Rc::new(std::cell::Cell::new(Some(cx.theme().is_dark())));
+    cx.observe_global::<Theme>(move |cx| {
+        let dark = cx.theme().is_dark();
+        if last.replace(Some(dark)) != Some(dark)
+            && let Some(h) = app.lock().tray.clone()
+        {
+            irori_ui::backend(cx).spawn(async move { tray::set_dark(&h, dark).await });
+        }
+    })
+    .detach();
+}
+
 #[cfg(not(target_os = "linux"))]
 fn start_tray(
     backend: &Backend,
@@ -803,17 +839,24 @@ fn start_tray(
     app: Arc<Mutex<AppHandles>>,
     cx: &mut App,
 ) {
+    use gpui_kit::component::ActiveTheme as _;
     use irori_core::TrayIconMode;
 
-    follow_theme_in_menus(cx);
+    follow_theme_in_menus(app.clone(), cx);
     watch_recent_for_tray(app.clone(), cx);
 
     let initial = backend.settings.app().tray_icon_mode();
+    let dark = cx.theme().is_dark();
     if initial != TrayIconMode::Off
-        && let Some(handle) = tray::start(tx.clone(), initial)
+        && let Some(handle) = tray::start(tx.clone(), initial, dark)
     {
         app.lock().tray = Some(handle.clone());
-        tray::set_recent(&handle, recent_games_for_tray(backend));
+        let (recent_specs, fav_specs) = tray_game_specs(backend);
+        tray::set_games(
+            &handle,
+            resolve_tray_entries(recent_specs),
+            resolve_tray_entries(fav_specs),
+        );
     }
 
     let settings = models(cx).settings.clone();
@@ -832,10 +875,15 @@ fn start_tray(
         }
         if app.lock().tray.is_some() {
             tray::set_icon(next);
-        } else if let Some(handle) = tray::start(tx.clone(), next) {
+        } else if let Some(handle) = tray::start(tx.clone(), next, cx.theme().is_dark()) {
             let b = irori_ui::backend(cx);
             app.lock().tray = Some(handle.clone());
-            tray::set_recent(&handle, recent_games_for_tray(&b));
+            let (recent_specs, fav_specs) = tray_game_specs(&b);
+            tray::set_games(
+                &handle,
+                resolve_tray_entries(recent_specs),
+                resolve_tray_entries(fav_specs),
+            );
         }
     })
     .detach();
@@ -844,13 +892,16 @@ fn start_tray(
 /// Draw the tray's menu in Irori's light or dark, as its window is
 /// (Windows; macOS menus follow the system on their own).
 #[cfg(not(target_os = "linux"))]
-fn follow_theme_in_menus(cx: &mut App) {
+fn follow_theme_in_menus(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
     use gpui_kit::component::{ActiveTheme as _, Theme};
     let last = std::rc::Rc::new(std::cell::Cell::new(None));
     let apply = move |cx: &mut App| {
         let dark = cx.theme().is_dark();
         if last.replace(Some(dark)) != Some(dark) {
             menu_theme::follow(dark);
+            if let Some(h) = app.lock().tray.clone() {
+                tray::set_dark(&h, dark);
+            }
         }
     };
     apply(cx);

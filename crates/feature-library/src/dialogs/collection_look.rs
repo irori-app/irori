@@ -255,39 +255,6 @@ fn icon_tooltip(slug: &str) -> SharedString {
     out.into()
 }
 
-/// Frosted obsidian glass shell matching Display, Filters, and Edit tabs popovers.
-fn glass_popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let is_dark = theme.mode.is_dark();
-    let glass_bg = theme.popover.opacity(if is_dark { 0.95 } else { 0.98 });
-    let specular = if is_dark {
-        gpui_kit::white().opacity(0.08)
-    } else {
-        gpui_kit::white().opacity(0.6)
-    };
-    v_flex()
-        .relative()
-        .overflow_hidden()
-        .p_3()
-        .rounded(rems(0.9))
-        .bg(glass_bg)
-        .text_color(theme.popover_foreground)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_strong(cx))
-        .shadow(irori_ui::surface::elevation_shadow(cx))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(gpui_kit::px(1.))
-                .bg(specular),
-        )
-        .child(content)
-        .into_any_element()
-}
-
 /// Searchable popover displaying all 64 curated collection icons with category filters.
 pub(crate) struct IconPickerPopover {
     search: Entity<InputState>,
@@ -598,7 +565,9 @@ pub(crate) fn render_colour_picker<V: 'static>(
                         .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
                             on_popover_toggle(this, *open, window, cx);
                         }))
-                        .content(move |_, _, cx| glass_popover_frame(color_wheel.clone(), cx)),
+                        .content(move |_, _, cx| {
+                            irori_ui::surface::popover_frame(color_wheel.clone(), cx)
+                        }),
                 ),
         )
         .into_any_element()
@@ -695,7 +664,9 @@ pub(crate) fn render_icon_picker<V: 'static>(
                         .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
                             on_popover_toggle(this, *open, window, cx);
                         }))
-                        .content(move |_, _, cx| glass_popover_frame(icon_popover.clone(), cx)),
+                        .content(move |_, _, cx| {
+                            irori_ui::surface::popover_frame(icon_popover.clone(), cx)
+                        }),
                 ),
         )
         .into_any_element()

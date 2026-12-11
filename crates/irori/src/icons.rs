@@ -201,6 +201,7 @@ define_irori_icons!(
     PanelLeft,
     PanelLeftClose,
     PanelLeftOpen,
+    PanelRightOpen,
     PanelTop,
     Pause,
     PawPrint,

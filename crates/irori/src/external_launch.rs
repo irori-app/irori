@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use gpui_kit::App;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use irori_core::GameId;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, nav};
@@ -164,10 +163,9 @@ fn show_launch_error(id: GameId, e: anyhow::Error, app: &Arc<Mutex<AppHandles>>,
                 window,
                 cx,
             ) {
-                window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("shell.launch_failed")),
-                    cx,
-                );
+                irori_ui::toast::Toast::error(format!("{e:#}"))
+                    .title(t("shell.launch_failed"))
+                    .push(window, cx);
             }
         })
     });

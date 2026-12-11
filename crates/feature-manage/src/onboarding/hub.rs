@@ -34,12 +34,12 @@ use gpui_kit::{
 use irori_core::settings::{AppSettings, UiPrefs};
 use irori_core::{Paths, json_store};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::visible_size;
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, visible_size};
 use irori_ui::{Route, models, navigate};
 use serde::{Deserialize, Serialize};
 
-use super::launchers::{self, Imports, Launcher, import_status, on_import_ok};
-use crate::common::{PILL, backend_op};
+use super::launchers::{self, Imports, Launcher, import_status_tonal, on_import_ok};
+use crate::common::{PILL, backend_op, info_tip};
 
 /// What the user said in the checklist.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,15 +277,17 @@ impl GettingStarted {
         cx: &App,
     ) -> AnyElement {
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let success = theme.success;
+        let success_fg = legible(success, &[theme.popover], ICON_CONTRAST, cx);
         v_flex()
             .id(id)
             .debug_selector(move || id.into())
             .flex_shrink_0()
             .w_full()
-            .py_3()
-            .gap_2p5()
+            .py_2p5()
+            .gap_2()
             .child(
                 h_flex()
                     .w_full()
@@ -299,17 +301,24 @@ impl GettingStarted {
                             .items_center()
                             .gap_2()
                             .child(
-                                Icon::new(if done {
-                                    IconName::CircleCheck
-                                } else {
-                                    IconName::Circle
-                                })
-                                .small()
-                                .text_color(if done {
-                                    success
-                                } else {
-                                    muted
-                                }),
+                                div()
+                                    .size(rems(1.2))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .border_1()
+                                    .when(done, |d| {
+                                        d.bg(success.opacity(0.16))
+                                            .border_color(success.opacity(0.42))
+                                            .child(
+                                                Icon::new(IconName::Check)
+                                                    .xsmall()
+                                                    .text_color(success_fg),
+                                            )
+                                    })
+                                    .when(!done, |d| d.border_color(hairline)),
                             )
                             .child(
                                 div()
@@ -323,12 +332,19 @@ impl GettingStarted {
                     )
                     .children(header_action),
             )
-            .child(div().pl(rems(1.6)).child(body))
+            .child(div().pl(rems(1.7)).child(body))
             .into_any_element()
     }
 
     fn render_games(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
-        let any_logged_in = models(cx).accounts.read(cx).any_logged_in();
+        let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let (primary, popover, radius) = (theme.primary, theme.popover, theme.radius);
+        let inset_bg = theme
+            .muted
+            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
+        let accent_fg = legible(primary, &[popover], TEXT_CONTRAST, cx);
+        let accent_icon = legible(primary, &[popover], ICON_CONTRAST, cx);
         let imports = self
             .launchers
             .entries
@@ -340,13 +356,50 @@ impl GettingStarted {
                     let _ = view.update(cx, |this, cx| this.run_import(launcher, window, cx));
                 };
                 h_flex()
-                    .gap_3()
-                    .child(div().flex_1().min_w_0().text_sm().child(launcher.title()))
-                    .child(import_status(launcher, &state, run, cx))
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2p5()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(radius)
+                    .bg(inset_bg)
+                    .border_1()
+                    .border_color(hairline)
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .size(rems(1.65))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .flex_shrink_0()
+                                    .bg(primary.opacity(0.14))
+                                    .border_1()
+                                    .border_color(primary.opacity(0.32))
+                                    .child(launcher.icon().xsmall().text_color(accent_icon)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(launcher.name()),
+                            ),
+                    )
+                    .child(import_status_tonal(launcher, &state, run, cx))
                     .into_any_element()
             });
         let body = v_flex()
-            .gap_2p5()
+            .gap_2()
             .child(
                 h_flex()
                     .gap_2()
@@ -356,8 +409,15 @@ impl GettingStarted {
                             .debug_selector(|| "hub-accounts".into())
                             .small()
                             .rounded(PILL)
-                            .when(!any_logged_in, |b| b.primary())
-                            .when(any_logged_in, |b| b.outline())
+                            .when(!done, |b| {
+                                b.ghost()
+                                    .bg(primary.opacity(0.15))
+                                    .border_1()
+                                    .border_color(primary.opacity(0.45))
+                                    .text_color(accent_fg)
+                                    .font_semibold()
+                            })
+                            .when(done, |b| b.outline())
                             .icon(IconName::LogIn)
                             .label(t("manage.hub.games.log_in"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -451,6 +511,12 @@ impl GettingStarted {
 
     fn render_play(&self, done: bool, cx: &mut Context<Self>) -> AnyElement {
         let app = models(cx).settings.read(cx).app.clone();
+        let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let inset_bg = theme
+            .muted
+            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
+        let radius = theme.radius;
         let none_btn = (!done).then(|| {
             Button::new("hub-play-done")
                 .debug_selector(|| "hub-play-done".into())
@@ -462,46 +528,91 @@ impl GettingStarted {
                 .on_click(cx.listener(|this, _, _, cx| this.remember(|s| s.play = true, cx)))
                 .into_any_element()
         });
-        let play_switch = |id: &'static str,
-                           label: SharedString,
-                           checked: bool,
-                           set: fn(&mut AppSettings, bool)| {
-            Switch::new(id)
-                .small()
-                .label(label)
-                .checked(checked)
-                .on_change(move |on: &bool, _, cx| {
-                    let on = *on;
-                    backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
-                })
+        let switch_row = |id: &'static str,
+                          label: SharedString,
+                          tip: SharedString,
+                          checked: bool,
+                          set: fn(&mut AppSettings, bool),
+                          cx: &App| {
+            h_flex()
+                .w_full()
+                .px_3()
+                .py_1p5()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_xs()
+                                .font_medium()
+                                .truncate()
+                                .child(label),
+                        )
+                        .child(info_tip(id, tip, cx)),
+                )
+                .child(Switch::new(id).small().checked(checked).on_change(
+                    move |on: &bool, _, cx| {
+                        let on = *on;
+                        backend_op(cx, move |b| b.settings.update_app(|s| set(s, on)));
+                    },
+                ))
+                .into_any_element()
         };
-        let mut switches = v_flex().gap_2().child(play_switch(
+        let mut rows: Vec<AnyElement> = vec![switch_row(
             "hub-overlay",
             t("manage.hub.play.overlay"),
+            t("manage.hub.play.overlay_tip"),
             app.overlay.enabled,
             |s, on| s.overlay.enabled = on,
-        ));
+            cx,
+        )];
         if cfg!(target_os = "linux") {
-            switches = switches.child(play_switch(
+            rows.push(switch_row(
                 "hub-replay",
                 t("manage.hub.play.replay"),
+                t("manage.hub.play.replay_tip"),
                 app.game.replay.enabled,
                 |s, on| s.game.replay.enabled = on,
+                cx,
             ));
         }
-        switches = switches.child(play_switch(
+        rows.push(switch_row(
             "hub-tray",
             t("manage.hub.play.tray"),
+            t("manage.hub.play.tray_tip"),
             app.exit_to_tray,
             |s, on| s.exit_to_tray = on,
+            cx,
         ));
         if self.ludusavi_installed || app.game.ludusavi_auto_backup {
-            switches = switches.child(play_switch(
+            rows.push(switch_row(
                 "hub-backups",
                 t("manage.hub.play.backups"),
+                t("manage.hub.play.backups_tip"),
                 app.game.ludusavi_auto_backup,
                 |s, on| s.game.ludusavi_auto_backup = on,
+                cx,
             ));
+        }
+        let mut switches = v_flex()
+            .w_full()
+            .overflow_hidden()
+            .rounded(radius)
+            .bg(inset_bg)
+            .border_1()
+            .border_color(hairline);
+        for (idx, row) in rows.into_iter().enumerate() {
+            if idx > 0 {
+                switches = switches.child(irori_ui::surface::hairline(cx));
+            }
+            switches = switches.child(row);
         }
         let hud_label = if cfg!(target_os = "macos") {
             t("manage.hub.play.hud_macos")
@@ -599,8 +710,14 @@ impl Render for GettingStarted {
                     .child(
                         div()
                             .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(cx.theme().muted)
+                            .border_1()
+                            .border_color(hairline)
                             .text_xs()
-                            .font_medium()
+                            .font_semibold()
                             .text_color(muted)
                             .child(t_args(
                                 "manage.hub.sidebar.progress",
@@ -668,109 +785,5 @@ impl Render for GettingStarted {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steps_tick_from_the_library_and_settings() {
-        let mut app = AppSettings::default();
-        // A new Irori with an empty library.
-        assert_eq!(progress(false, &app, HubState::default()), (0, 3));
-        assert_eq!(progress(true, &app, HubState::default()), (1, 3));
-
-        app.ui.density = irori_core::settings::Density::Compact;
-        assert!(look_changed(&app.ui));
-        assert_eq!(progress(true, &app, HubState::default()), (2, 3));
-
-        app.exit_to_tray = true;
-        assert!(play_switched(&app));
-        assert_eq!(progress(true, &app, HubState::default()), (3, 3));
-    }
-
-    #[test]
-    fn saying_the_defaults_suit_counts_too() {
-        let app = AppSettings::default();
-        assert!(!look_changed(&app.ui));
-        assert!(!play_switched(&app));
-        let said = HubState {
-            games: false,
-            look: true,
-            play: true,
-            dismissed: false,
-        };
-        assert_eq!(progress(false, &app, said), (2, 3));
-        assert_eq!(
-            progress(
-                false,
-                &app,
-                HubState {
-                    games: true,
-                    ..Default::default()
-                }
-            ),
-            (1, 3)
-        );
-        let text = serde_json::to_string(&said).unwrap();
-        assert_eq!(serde_json::from_str::<HubState>(&text).unwrap(), said);
-        assert_eq!(
-            serde_json::from_str::<HubState>("{}").unwrap(),
-            HubState::default()
-        );
-    }
-
-    #[test]
-    fn sidebar_shortcut_hides_when_unloaded_dismissed_or_complete() {
-        let app = AppSettings::default();
-        assert!(!sidebar_shortcut_visible(
-            false,
-            false,
-            &app,
-            HubState::default()
-        ));
-        assert!(sidebar_shortcut_visible(
-            true,
-            false,
-            &app,
-            HubState::default()
-        ));
-        assert!(!sidebar_shortcut_visible(
-            true,
-            false,
-            &app,
-            HubState {
-                dismissed: true,
-                ..Default::default()
-            }
-        ));
-        assert!(!sidebar_shortcut_visible(
-            true,
-            true,
-            &app,
-            HubState {
-                games: false,
-                look: true,
-                play: true,
-                dismissed: false,
-            }
-        ));
-    }
-
-    #[test]
-    fn max_steps_height_grows_as_interface_size_shrinks() {
-        use gpui_kit::px;
-
-        let visible_h = px(1034.);
-        let margin = px(16.);
-        let h_100 = max_steps_height(visible_h, margin, px(18.));
-        let h_88 = max_steps_height(visible_h, margin, px(15.75));
-        let h_75 = max_steps_height(visible_h, margin, px(13.5));
-
-        assert!(
-            h_88 > h_100 && h_75 > h_88,
-            "smaller interface size must grant more vertical space: 100%={h_100:?}, 88%={h_88:?}, 75%={h_75:?}"
-        );
-
-        let tiny = max_steps_height(px(300.), margin, px(18.));
-        assert_eq!(tiny, px(180.));
-    }
-}
+#[path = "hub_tests.rs"]
+mod tests;

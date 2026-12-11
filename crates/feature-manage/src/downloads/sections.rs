@@ -332,6 +332,7 @@ impl DownloadsView {
                                                             Button::new("hero-toggle-pause")
                                                                 .outline()
                                                                 .small()
+                                                                .rounded_full()
                                                                 .icon(IconName::Pause)
                                                                 .tooltip(t(
                                                                     "manage.downloads.pause",
@@ -346,6 +347,7 @@ impl DownloadsView {
                                                             Button::new("cancel-current")
                                                                 .outline()
                                                                 .small()
+                                                                .rounded_full()
                                                                 .icon(IconName::X)
                                                                 .tooltip(t(
                                                                     "manage.downloads.cancel",
@@ -366,6 +368,7 @@ impl DownloadsView {
                                                         Button::new("open-current")
                                                             .ghost()
                                                             .small()
+                                                            .rounded_full()
                                                             .icon(IconName::ExternalLink)
                                                             .tooltip(t(
                                                                 "manage.downloads.game_page",
@@ -401,6 +404,7 @@ impl DownloadsView {
                                                 .child(
                                                     Button::new("hero-toggle-pause")
                                                         .primary()
+                                                        .rounded_full()
                                                         .icon(IconName::Play)
                                                         .label(t("manage.downloads.resume"))
                                                         .on_click(cx.listener(|this, _, _, cx| {
