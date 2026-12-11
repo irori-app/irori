@@ -98,7 +98,20 @@ impl BigPictureView {
         self.power_pending = Some(action);
         cx.notify();
         let b = irori_ui::backend(cx);
-        let task = irori_ui::run(cx, async move { b.power(action).await });
+        // In Irori's own standalone Linux session, logging out means stopping
+        // running games (uploading saves) and quitting Irori cleanly so the
+        // compositor exits back to the display manager without logind killing
+        // the process mid-shutdown.
+        let clean_session_exit = cfg!(target_os = "linux")
+            && action == PowerAction::LogOut
+            && irori_core::platform::in_standalone_session();
+        let task = irori_ui::run(cx, async move {
+            if clean_session_exit {
+                b.stop_games_for_exit().await
+            } else {
+                b.power(action).await
+            }
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -106,11 +119,15 @@ impl BigPictureView {
                 if matches!(this.overlay, Some(Overlay::Power { .. })) {
                     this.overlay = None;
                 }
-                if let Err(e) = result {
-                    window.push_notification(
-                        Notification::error(format!("{e:#}")).title(power_error(action)),
-                        cx,
-                    );
+                match result {
+                    Ok(()) if clean_session_exit => cx.quit(),
+                    Ok(()) => {}
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}")).title(power_error(action)),
+                            cx,
+                        );
+                    }
                 }
                 cx.notify();
             });

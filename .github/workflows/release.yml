@@ -94,8 +94,8 @@ jobs:
           sudo mkswap "$swap"
           sudo swapon "$swap"
           free -h
-      - name: Build sign-in helper binary
-        run: cargo build --locked --release -p irori-sign-in
+      - name: Build sign-in and session helper binaries
+        run: cargo build --locked --release -p irori-sign-in -p irori-session
       - name: Build PGO-optimized irori binary
         run: |
           gen_lto=fat
@@ -201,11 +201,13 @@ jobs:
         run: |
           cargo deb -p irori --no-build --output dist/
           cargo deb -p irori-sign-in --no-build --output dist/
+          cargo deb -p irori-session --no-build --output dist/
           for deb in dist/*.deb; do echo "$deb: $(dpkg-deb -f "$deb" Depends)"; done
       - name: RPM packages
         run: |
           cargo generate-rpm -p crates/irori --output dist/
           cargo generate-rpm -p crates/sign-in --output dist/
+          cargo generate-rpm -p crates/session --output dist/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.artifact }}

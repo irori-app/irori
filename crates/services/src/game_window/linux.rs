@@ -1,4 +1,4 @@
-//! Linux: Hyprland, sway, then X11 (see the parent module).
+//! Linux: Hyprland, sway, KWin Wayland D-Bus, then X11 (see the parent module).
 
 use std::collections::{HashMap, HashSet};
 
@@ -88,6 +88,75 @@ fn raise_x11(pids: &HashSet<u32>) -> Result<Raised> {
     Ok(Raised::Raised)
 }
 
+/// Pick the first KWin `/WindowsRunner` match id whose PID belongs to `pids`.
+fn pick_kwin_window_match<'a>(
+    candidates: &'a [(String, u32)],
+    pids: &HashSet<u32>,
+) -> Option<&'a str> {
+    candidates
+        .iter()
+        .find(|(match_id, pid)| match_id.starts_with("0_") && pids.contains(pid))
+        .map(|(match_id, _)| match_id.as_str())
+}
+
+/// Ask KWin (KDE Plasma / standalone `kwin_wayland`) via D-Bus to activate
+/// a window belonging to `pids`. Returns `None` when KWin is not running.
+async fn raise_kwin(pids: &HashSet<u32>) -> Option<Raised> {
+    use ashpd::zbus::zvariant::OwnedValue;
+    use ashpd::zbus::{Connection, Proxy};
+
+    type RunnerMatch = (
+        String,
+        String,
+        String,
+        i32,
+        f64,
+        HashMap<String, OwnedValue>,
+    );
+
+    let session = Connection::session().await.ok()?;
+    let runner = Proxy::new(
+        &session,
+        "org.kde.KWin",
+        "/WindowsRunner",
+        "org.kde.krunner1",
+    )
+    .await
+    .ok()?;
+    let kwin = Proxy::new(&session, "org.kde.KWin", "/KWin", "org.kde.KWin")
+        .await
+        .ok()?;
+    let matches: Vec<RunnerMatch> = runner.call("Match", &(" ",)).await.ok()?;
+    let mut candidates = Vec::new();
+    for (match_id, ..) in matches {
+        let Some(uuid) = match_id.strip_prefix("0_") else {
+            continue;
+        };
+        let Ok(info) = kwin
+            .call::<_, _, HashMap<String, OwnedValue>>("getWindowInfo", &(uuid,))
+            .await
+        else {
+            continue;
+        };
+        let pid = info.get("pid").and_then(|v| {
+            u32::try_from(v)
+                .ok()
+                .or_else(|| i32::try_from(v).ok().and_then(|p| u32::try_from(p).ok()))
+        });
+        if let Some(pid) = pid {
+            candidates.push((match_id, pid));
+        }
+    }
+    let Some(match_id) = pick_kwin_window_match(&candidates, pids) else {
+        return Some(Raised::NoWindow);
+    };
+    runner
+        .call::<_, _, ()>("Run", &(match_id, ""))
+        .await
+        .ok()
+        .map(|()| Raised::Raised)
+}
+
 pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
     let root = game.pid;
     let pids = irori_core::task::spawn_blocking(move || game_pids(root))
@@ -111,15 +180,45 @@ pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
         return Ok(Raised::Raised);
     }
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+    let mut kwin_supported = false;
+    if wayland && let Some(raised) = raise_kwin(&pids).await {
+        if raised == Raised::Raised {
+            return Ok(Raised::Raised);
+        }
+        kwin_supported = true;
+    }
     if std::env::var_os("DISPLAY").is_some() {
         // Under Wayland only games run through Xwayland are X11 windows.
         let raised = irori_core::task::spawn_blocking(move || raise_x11(&pids))
             .await
             .context("The game's window couldn't be looked for")?;
         return match raised {
-            Ok(Raised::NoWindow) if wayland => Ok(Raised::Unsupported),
+            Ok(Raised::NoWindow) if wayland && !kwin_supported => Ok(Raised::Unsupported),
             other => other,
         };
     }
+    if kwin_supported {
+        return Ok(Raised::NoWindow);
+    }
     Ok(Raised::Unsupported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_matching_kwin_window_by_pid() {
+        let candidates = vec![
+            ("1_non_activate".to_string(), 42),
+            ("0_other".to_string(), 99),
+            ("0_game".to_string(), 42),
+        ];
+        let pids = HashSet::from([42]);
+        assert_eq!(pick_kwin_window_match(&candidates, &pids), Some("0_game"));
+        assert_eq!(
+            pick_kwin_window_match(&candidates, &HashSet::from([777])),
+            None
+        );
+    }
 }
