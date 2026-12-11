@@ -28,7 +28,7 @@ fn tag_chips_leave_out_what_genres_and_modes_say() {
 #[test]
 fn links_name_the_pages_sources_found() {
     use crate::hooks::{CompatibilityInfo, ReviewScore};
-    assert!(super::known_links(None, None).is_empty());
+    assert!(super::known_links(None, None, None).is_empty());
     let info = CompatibilityInfo {
         pcgamingwiki_url: Some("https://www.pcgamingwiki.com/wiki/?curid=1".into()),
         protondb_url: Some("https://www.protondb.com/search?q=Hades".into()),
@@ -39,7 +39,7 @@ fn links_name_the_pages_sources_found() {
         )],
         ..Default::default()
     };
-    let names: Vec<String> = super::known_links(Some(1145360), Some(&info))
+    let names: Vec<String> = super::known_links(None, Some(1145360), Some(&info))
         .into_iter()
         .map(|(name, _)| name)
         .collect();
@@ -48,6 +48,30 @@ fn links_name_the_pages_sources_found() {
         ["SteamDB", "PCGamingWiki", "IGDB"],
         "not a search page"
     );
+}
+
+#[test]
+fn gog_games_link_to_gogdb_and_skip_non_numeric_ids() {
+    use irori_core::{GameId, Runner};
+
+    let gog = GameId::new(Runner::Gog, "2093619782");
+    assert_eq!(super::gog_product_id(&gog), Some("2093619782"));
+    assert_eq!(
+        super::known_links(super::gog_product_id(&gog), Some(1091500), None),
+        vec![(
+            "GOGDB".to_string(),
+            "https://www.gogdb.org/product/2093619782".to_string()
+        )],
+        "GOG games prefer GOGDB over SteamDB"
+    );
+
+    let redist = GameId::new(Runner::Gog, "gog-redist");
+    assert_eq!(super::gog_product_id(&redist), None);
+    assert!(super::known_links(Some("gog-redist"), None, None).is_empty());
+    assert!(super::known_links(Some(""), None, None).is_empty());
+
+    let steam = GameId::new(Runner::Steam, "1091500");
+    assert_eq!(super::gog_product_id(&steam), None);
 }
 
 #[test]

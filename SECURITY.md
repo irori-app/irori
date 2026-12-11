@@ -241,7 +241,7 @@ Outbound requests fall into four clear categories:
 | --- | --- |
 | Steam | `store.steampowered.com`, `api.steampowered.com`, `login.steampowered.com`, `steamcommunity.com`, `steamstatic.com`, `cdn.fastly.steamstatic.com`, `steamdb.info` |
 | Epic Games | `epicgames.com`, `heroic.legendary.gl` |
-| GOG | `gog.com`, `gog-statics.com` |
+| GOG | `gog.com`, `gog-statics.com`, `gogdb.org` |
 | Amazon Games | `amazon.com`, `gaming.amazon.com` |
 | itch.io | `itch.io` |
 | ZOOM Platform | `zoom-platform.com` |

@@ -126,15 +126,30 @@ pub(super) fn tag_chips<S: AsRef<str>>(
         .collect()
 }
 
+/// Numeric GOG product id suitable for GOGDB URLs (excludes synthetic entries
+/// like `gog-redist`).
+pub(super) fn gog_product_id(id: &irori_core::GameId) -> Option<&str> {
+    (id.runner == Runner::Gog
+        && !id.app_name.is_empty()
+        && id.app_name.chars().all(|c| c.is_ascii_digit()))
+    .then_some(id.app_name.as_ref())
+}
+
 /// The pages the Links row offers besides the store page and the user's
-/// own, as name and address: SteamDB for a game with a Steam app, then the
-/// pages the compatibility sources found.
+/// own, as name and address: GOGDB for a GOG game, else SteamDB for a game
+/// with a Steam app, then the pages the compatibility sources found.
 pub(super) fn known_links(
+    gog_id: Option<&str>,
     steam_app: Option<u32>,
     compat: Option<&crate::hooks::CompatibilityInfo>,
 ) -> Vec<(String, String)> {
     let mut links = Vec::new();
-    if let Some(app) = steam_app {
+    if let Some(id) = gog_id.filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
+        links.push((
+            "GOGDB".into(),
+            format!("https://www.gogdb.org/product/{id}"),
+        ));
+    } else if let Some(app) = steam_app {
         links.push(("SteamDB".into(), format!("https://steamdb.info/app/{app}/")));
     }
     let Some(info) = compat else {
@@ -495,9 +510,13 @@ impl GamePage {
             );
         }
         let own = crate::links::of(&self.id, cx);
-        let pages = known_links(self.steam_link.app_id(), self.compat.ready())
-            .into_iter()
-            .chain(own.iter().map(|l| (l.label(), l.url.clone())));
+        let pages = known_links(
+            gog_product_id(&self.id),
+            self.steam_link.app_id(),
+            self.compat.ready(),
+        )
+        .into_iter()
+        .chain(own.iter().map(|l| (l.label(), l.url.clone())));
         for (i, (name, url)) in pages.enumerate() {
             let Some(url) = irori_ui::web_url(&url) else {
                 continue;
