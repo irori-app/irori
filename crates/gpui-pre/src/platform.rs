@@ -528,6 +528,17 @@ pub trait Platform: 'static {
         _ = notification;
     }
 
+    /// Like [`Platform::show_system_notification`], presented with `style`.
+    /// Platforms that support none of it post the plain notification.
+    fn show_styled_system_notification(
+        &self,
+        notification: SystemNotification,
+        style: SystemNotificationStyle,
+    ) {
+        _ = style;
+        self.show_system_notification(notification);
+    }
+
     /// Removes the delivered or pending notification with this tag.
     ///
     /// Best-effort: some platforms cannot retract a notification once shown,
@@ -657,6 +668,29 @@ pub struct SystemNotification {
     /// Buttons offered on the notification. Platforms that cannot display
     /// action buttons show the notification without them.
     pub actions: Vec<SystemNotificationAction>,
+}
+
+/// How a [`SystemNotification`] is presented, beyond its text and buttons.
+/// Platforms ignore what they cannot show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SystemNotificationStyle {
+    /// A picture shown inside the notification, next to or below its text,
+    /// such as the cover of the game it is about. The app's own icon stays.
+    pub image: Option<std::path::PathBuf>,
+    /// What the notification is about, in the XDG notification spec's
+    /// category names (`transfer.complete`, `transfer.error`, …). Used by
+    /// Linux notification servers for theming and filtering.
+    pub category: Option<SharedString>,
+    /// Less pressing than usual: Linux servers may show it quietly.
+    pub low_priority: bool,
+    /// Play the platform's notification sound where the app would otherwise
+    /// stay silent (Windows toasts).
+    pub sound: bool,
+    /// How long the popup stays up, for one that offers buttons worth the
+    /// time to reach. `None` keeps the desktop's own setting and
+    /// `Duration::ZERO` keeps it up until closed. Windows toasts only know
+    /// short and long: zero or past 7 seconds asks for long.
+    pub timeout: Option<std::time::Duration>,
 }
 
 /// A button offered on a [`SystemNotification`].

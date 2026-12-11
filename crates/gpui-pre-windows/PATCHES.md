@@ -118,3 +118,17 @@ Now:
   `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` without overriding resize edges
   (`HTTOP`, `HTTOPRIGHT`, etc.) and cancelling on release if the cursor moved
   off the pressed button.
+
+### Toast inline image and optional sound (`src/system_notifications.rs`)
+
+Upstream toasts held text and actions only and were always silent.
+
+Now `WindowsPlatform` implements `show_styled_system_notification` (the plain
+`show_system_notification` posts with the default style), and `toast_document`
+adds an inline `<image>` (a `file:///` URI, with `%`, spaces and `#` escaped)
+from `SystemNotificationStyle::image`, under the text rather
+than as `appLogoOverride`, so the app's logo stays; and it omits the
+`<audio silent="true"/>` element when `SystemNotificationStyle::sound` is set.
+A `SystemNotificationStyle::timeout` past 7 seconds, or zero (until closed,
+which ordinary toasts can't do), sets `duration="long"` (about 25 seconds
+instead of 7).

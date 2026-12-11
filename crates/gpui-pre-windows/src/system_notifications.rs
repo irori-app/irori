@@ -8,7 +8,8 @@ use std::rc::Rc;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
-    ForegroundExecutor, SharedString, SystemNotification, SystemNotificationResponse, Task,
+    ForegroundExecutor, SharedString, SystemNotification, SystemNotificationResponse,
+    SystemNotificationStyle, Task,
 };
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -46,12 +47,13 @@ impl SystemNotificationState {
         has_package_identity: bool,
         app_identity: Option<(&str, &str)>,
         notification: SystemNotification,
+        style: SystemNotificationStyle,
     ) -> windows::core::Result<()> {
         let Some(notifier) = self.notifier(has_package_identity, app_identity)? else {
             return Ok(());
         };
 
-        let document = toast_document(&notification)?;
+        let document = toast_document(&notification, &style)?;
         let toast = ToastNotification::CreateToastNotification(&document)?;
         // Windows caps toast tags at 64 characters (post-Creators Update),
         // so hash the arbitrary GPUI tag down to a fixed-width value.
@@ -154,9 +156,20 @@ impl SystemNotificationState {
     }
 }
 
-fn toast_document(notification: &SystemNotification) -> windows::core::Result<XmlDocument> {
+fn toast_document(
+    notification: &SystemNotification,
+    style: &SystemNotificationStyle,
+) -> windows::core::Result<XmlDocument> {
     let document = XmlDocument::new()?;
     let toast = document.CreateElement(h!("toast"))?;
+    // Toasts last about 7 seconds ("short") or 25 ("long"); an ordinary
+    // toast can't stay until closed, so that asks for long too.
+    if style
+        .timeout
+        .is_some_and(|t| t.is_zero() || t > std::time::Duration::from_secs(7))
+    {
+        toast.SetAttribute(h!("duration"), h!("long"))?;
+    }
     document.AppendChild(&toast)?;
 
     let visual = document.CreateElement(h!("visual"))?;
@@ -167,6 +180,20 @@ fn toast_document(notification: &SystemNotification) -> windows::core::Result<Xm
     for text in [&notification.title, &notification.body] {
         let element = document.CreateElement(h!("text"))?;
         element.SetInnerText(&text.as_ref().into())?;
+        binding.AppendChild(&element)?;
+    }
+    // An inline image shows under the text; `appLogoOverride` would replace
+    // the app's logo, which stays.
+    if let Some(image) = &style.image {
+        let element = document.CreateElement(h!("image"))?;
+        let path = image
+            .to_string_lossy()
+            .replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('#', "%23")
+            .replace('\\', "/");
+        let src = format!("file:///{path}");
+        element.SetAttribute(h!("src"), &src.as_str().into())?;
         binding.AppendChild(&element)?;
     }
 
@@ -181,9 +208,12 @@ fn toast_document(notification: &SystemNotification) -> windows::core::Result<Xm
         }
     }
 
-    let audio = document.CreateElement(h!("audio"))?;
-    audio.SetAttribute(h!("silent"), h!("true"))?;
-    toast.AppendChild(&audio)?;
+    // Without an `audio` element the toast plays the default sound.
+    if !style.sound {
+        let audio = document.CreateElement(h!("audio"))?;
+        audio.SetAttribute(h!("silent"), h!("true"))?;
+        toast.AppendChild(&audio)?;
+    }
     Ok(document)
 }
 

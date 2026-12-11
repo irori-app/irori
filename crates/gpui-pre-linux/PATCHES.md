@@ -153,3 +153,31 @@ Now:
 - `X11Client` releases its `RefCell` borrow before dispatching XDP `WindowAppearance`
   and `ButtonLayout` callbacks (`set_appearance` / `set_button_layout`) so GPUI
   callbacks can call `schedule_frame()` re-entrantly without panicking.
+
+### Notification images, category and urgency hints, and tag replacement (`src/linux/system_notifications.rs`)
+
+Upstream sent no `image-path`, `category` or `urgency` hints, and ignored
+`SystemNotification::tag` for replacement: XDG servers replace a notification
+so every post with the same tag stacked up.
+
+Now:
+
+- `LinuxPlatform` implements `show_styled_system_notification`; the plain
+  `show_system_notification` posts with the default style.
+- `build_notification` sends `image-path` from `SystemNotificationStyle::image`
+  (beside the app icon and `desktop-entry` hint, which stay), `category`, and
+  `urgency` (`Low` for `low_priority`, otherwise `Normal`; never `Critical`),
+  and sends `SystemNotificationStyle::timeout` as `expire_timeout` (`0`,
+  never expire, for `Duration::ZERO`).
+- `LiveTags` keeps the handle of each tag's notification; posting the tag
+  again closes the older notification (`CloseNotification`) before showing the
+  new one. Passing the old id as `replaces_id` instead would, on KDE Plasma,
+  silently update a notification whose popup had already timed out into its
+  history. Each post bumps the tag's generation, so an older listener never
+  answers a click or clears the newer entry.
+- The listener waits with `wait_for_action_async` on a shared handle, so the
+  next post can close it while it waits.
+- Bodies are plain text. When the server reads markup (`body-markup` in
+  `GetCapabilities`, asked once off the UI thread and cached on success),
+  `&`, `<` and `>` are escaped so a game called "Ratchet & Clank" or an error
+  naming `<path>` shows as written.
