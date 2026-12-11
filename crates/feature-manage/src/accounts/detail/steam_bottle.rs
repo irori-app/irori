@@ -9,7 +9,7 @@ use std::path::Path;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -21,8 +21,10 @@ use irori_core::{
 };
 use irori_steam::DetectedBottle;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 
-use crate::common::{PILL, backend_op, card, info_tip, notify_error, notify_success};
+use crate::common::{backend_op, card, info_tip, notify_error, notify_success};
 
 use super::super::AccountsView;
 use super::super::model::shorten_home_path;
@@ -294,7 +296,7 @@ impl AccountsView {
         app: &AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, radius, bg, info_color, success_color, muted_bg) = {
+        let (muted, radius, bg, info_color, success_color, primary_color, muted_bg) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
@@ -302,10 +304,17 @@ impl AccountsView {
                 theme.background,
                 theme.info,
                 theme.success,
+                theme.primary,
                 theme.muted.opacity(0.45),
             )
         };
-        let border = irori_ui::surface::hairline_color(cx);
+        let success_fg = legible(
+            success_color,
+            &[bg, cx.theme().secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let border = hairline_color(cx);
         let active = app.mac_steam_bottle.as_ref().filter(|b| b.is_active());
         let has_active = active.is_some();
         let rows = build_bottle_rows(&self.steam_bottles, active);
@@ -318,7 +327,7 @@ impl AccountsView {
                 .debug_selector(|| "steam-bottle-open".into())
                 .small()
                 .outline()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::ExternalLink)
                 .label(t("manage.steam_bottle.open"))
                 .loading(opening)
@@ -331,7 +340,7 @@ impl AccountsView {
                 .debug_selector(|| "steam-bottle-kill".into())
                 .small()
                 .outline()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::X)
                 .label(t("manage.steam_bottle.kill"))
                 .loading(killing)
@@ -343,7 +352,7 @@ impl AccountsView {
             let btn = Button::new("steam-bottle-create")
                 .debug_selector(|| "steam-bottle-create".into())
                 .small()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::Plus)
                 .label(t("manage.steam_bottle.create_managed"))
                 .loading(creating)
@@ -362,7 +371,7 @@ impl AccountsView {
             .debug_selector(|| "steam-bottle-rescan".into())
             .small()
             .ghost()
-            .rounded(PILL)
+            .rounded_full()
             .icon(IconName::RefreshCw)
             .label(t("manage.steam_bottle.rescan"))
             .disabled(creating)
@@ -395,12 +404,14 @@ impl AccountsView {
                             .child(
                                 div()
                                     .px_2p5()
-                                    .py_1()
+                                    .py_0p5()
                                     .rounded_full()
-                                    .bg(success_color.opacity(0.14))
+                                    .bg(success_color.opacity(0.16))
+                                    .border_1()
+                                    .border_color(success_color.opacity(0.45))
                                     .text_xs()
-                                    .font_medium()
-                                    .text_color(success_color)
+                                    .font_semibold()
+                                    .text_color(success_fg)
                                     .child(t("manage.steam_bottle.active")),
                             )
                             .child(
@@ -409,7 +420,7 @@ impl AccountsView {
                                 ))
                                 .small()
                                 .ghost()
-                                .rounded(PILL)
+                                .rounded_full()
                                 .label(t("manage.steam_bottle.clear"))
                                 .disabled(creating)
                                 .on_click(cx.listener(
@@ -421,7 +432,7 @@ impl AccountsView {
                         Button::new(ElementId::Name(format!("steam-bottle-select-{ix}").into()))
                             .small()
                             .outline()
-                            .rounded(PILL)
+                            .rounded_full()
                             .label(t("manage.steam_bottle.select"))
                             .disabled(creating)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -522,13 +533,8 @@ impl AccountsView {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_1p5()
-                            .child(
-                                Icon::new(IconName::Package)
-                                    .small()
-                                    .text_color(muted)
-                                    .flex_shrink_0(),
-                            )
+                            .gap_2()
+                            .child(icon_halo(IconName::Package, primary_color, rems(1.5), cx))
                             .child(
                                 div()
                                     .text_xs()

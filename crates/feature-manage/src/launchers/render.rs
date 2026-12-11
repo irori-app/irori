@@ -2,6 +2,9 @@
 
 use std::path::PathBuf;
 
+use irori_ui::style::{ICON_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
+
 use super::prefix::{default_prefix_for, is_prefix_edited, prefix_override, shorten_home_path};
 use super::*;
 
@@ -11,6 +14,7 @@ impl LaunchersSection {
         kind: Launcher,
         prefix: Option<PathBuf>,
         is_running: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
@@ -19,7 +23,7 @@ impl LaunchersSection {
             let open_btn = Button::new("launcher-prefix-open")
                 .small()
                 .outline()
-                .rounded(crate::common::PILL)
+                .rounded_full()
                 .icon(IconName::FolderOpen)
                 .label(t("manage.accounts.folder.open"))
                 .on_click(move |_, _, cx| cx.reveal_path(&dir));
@@ -87,26 +91,31 @@ impl LaunchersSection {
                 .gap_2()
                 .child(
                     div()
+                        .id(ElementId::Name(input_id.clone().into()))
                         .flex_1()
                         .min_w(rems(12.))
-                        .debug_selector({
-                            let id = input_id.clone();
-                            move || id.clone()
-                        })
-                        .child(
-                            Input::new(input)
-                                .id(ElementId::Name(input_id.into()))
-                                .aria_label(t("manage.launchers.prefix.label"))
-                                .small()
-                                .disabled(is_running),
-                        ),
+                        .debug_selector(move || input_id.clone())
+                        .when(is_running, |el| el.opacity(0.6))
+                        .child(capsule_input(
+                            input,
+                            Some(
+                                Icon::new(IconName::Folder)
+                                    .xsmall()
+                                    .text_color(muted)
+                                    .into_any_element(),
+                            ),
+                            true,
+                            false,
+                            window,
+                            cx,
+                        )),
                 )
                 .child(
                     Button::new(ElementId::Name(browse_id.clone().into()))
                         .debug_selector(move || browse_id.clone())
                         .small()
                         .outline()
-                        .rounded(crate::common::PILL)
+                        .rounded_full()
                         .icon(IconName::FolderOpen)
                         .label(t("manage.launchers.prefix.browse"))
                         .disabled(is_running)
@@ -120,7 +129,7 @@ impl LaunchersSection {
                             .debug_selector(move || reset_id.clone())
                             .small()
                             .ghost()
-                            .rounded(crate::common::PILL)
+                            .rounded_full()
                             .icon(IconName::RotateCcw)
                             .label(t("manage.launchers.prefix.reset"))
                             .disabled(is_running)
@@ -141,21 +150,35 @@ impl LaunchersSection {
                     .min_w_0()
                     .gap_2()
                     .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.launchers.prefix.label")),
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.launchers.prefix.label")),
+                            )
+                            .child(info_tip(
+                                format!("launcher-{}-prefix-hint", kind.id()),
+                                hint,
+                                cx,
+                            )),
                     )
-                    .children(input_row)
-                    .child(div().min_w_0().text_xs().text_color(muted).child(hint)),
+                    .children(input_row),
             )
             .into_any_element()
     }
 
-    fn render_focused_detail(&self, kind: Launcher, cx: &mut Context<Self>) -> AnyElement {
+    fn render_focused_detail(
+        &self,
+        kind: Launcher,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(status) = self.statuses.iter().find(|s| s.launcher == kind).cloned() else {
             return div().into_any_element();
         };
@@ -167,10 +190,10 @@ impl LaunchersSection {
         let is_running = self.running.contains_key(&kind);
 
         let prefix_card =
-            (!cfg!(windows)).then(|| self.render_prefix_card(kind, prefix, is_running, cx));
+            (!cfg!(windows)).then(|| self.render_prefix_card(kind, prefix, is_running, window, cx));
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
+        let hairline = hairline_color(cx);
 
         let wine_bar = (!cfg!(windows)).then(|| {
             card(cx)
@@ -184,19 +207,22 @@ impl LaunchersSection {
                         .flex_wrap()
                         .gap_3()
                         .child(
-                            div()
+                            h_flex()
                                 .id("launchers-wine-label")
-                                .text_sm()
-                                .font_medium()
-                                .text_color(muted)
-                                .tooltip(|window, cx| {
-                                    crate::common::wrapped_tooltip(
-                                        t("manage.launchers.wine_tooltip"),
-                                        window,
-                                        cx,
-                                    )
-                                })
-                                .child(t("manage.launchers.wine")),
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_medium()
+                                        .text_color(muted)
+                                        .child(t("manage.launchers.wine")),
+                                )
+                                .child(info_tip(
+                                    "launchers-wine-tip",
+                                    t("manage.launchers.wine_tooltip"),
+                                    cx,
+                                )),
                         )
                         .child(div().w(rems(18.)).child(Select::new(&self.wine_select))),
                 )
@@ -205,6 +231,12 @@ impl LaunchersSection {
 
         let brand_logo = irori_ui::components::StoreLogo::of_launcher(kind.id());
         let accent = theme.primary;
+        let accent_icon = legible(
+            accent,
+            &[theme.group_box, theme.secondary],
+            ICON_CONTRAST,
+            cx,
+        );
         let hero = div()
             .id(ElementId::Name(
                 format!("launcher-detail-hero-{}", kind.id()).into(),
@@ -234,23 +266,23 @@ impl LaunchersSection {
                     .gap_4()
                     .child(
                         div()
-                            .w(rems(3.5))
-                            .h(rems(3.5))
-                            .rounded(rems(0.85))
-                            .bg(accent.opacity(0.12))
+                            .w(rems(3.25))
+                            .h(rems(3.25))
+                            .rounded_full()
+                            .bg(accent.opacity(0.16))
                             .border_1()
-                            .border_color(accent.opacity(0.28))
+                            .border_color(accent.opacity(0.45))
                             .flex()
                             .items_center()
                             .justify_center()
                             .flex_shrink_0()
                             .child(
                                 brand_logo
-                                    .map(|l| l.icon().size(rems(1.75)).text_color(theme.foreground))
+                                    .map(|l| l.icon().size(rems(1.65)).text_color(accent_icon))
                                     .unwrap_or_else(|| {
                                         Icon::new(IconName::Rocket)
-                                            .size(rems(1.5))
-                                            .text_color(theme.foreground)
+                                            .size(rems(1.45))
+                                            .text_color(accent_icon)
                                     }),
                             ),
                     )
@@ -289,7 +321,7 @@ impl LaunchersSection {
 impl Render for LaunchersSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(kind) = self.focused {
-            return self.render_focused_detail(kind, cx);
+            return self.render_focused_detail(kind, window, cx);
         }
         let muted = cx.theme().muted_foreground;
         let cards: Vec<AnyElement> = self
@@ -333,18 +365,21 @@ impl Render for LaunchersSection {
                                 .gap_3()
                                 .items_center()
                                 .child(
-                                    div()
+                                    h_flex()
                                         .id("launchers-wine-label")
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .tooltip(|window, cx| {
-                                            crate::common::wrapped_tooltip(
-                                                t("manage.launchers.wine_tooltip"),
-                                                window,
-                                                cx,
-                                            )
-                                        })
-                                        .child(t("manage.launchers.wine")),
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(muted)
+                                                .child(t("manage.launchers.wine")),
+                                        )
+                                        .child(info_tip(
+                                            "launchers-wine-tip",
+                                            t("manage.launchers.wine_tooltip"),
+                                            cx,
+                                        )),
                                 )
                                 .child(div().w(rems(16.)).child(Select::new(&self.wine_select))),
                         )

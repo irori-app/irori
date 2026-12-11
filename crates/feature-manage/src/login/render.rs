@@ -1,11 +1,55 @@
 //! Dialog rendering for store sign-in flows.
 
-use gpui_kit::rems;
+use gpui_kit::{Hsla, InteractiveElement as _, rems};
 use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 
 use crate::accounts::store_icon;
 
 use super::*;
+
+/// Hairline translucent semantic callout replacing legacy `Alert::*` boxes.
+fn login_callout(
+    id: &'static str,
+    icon: IconName,
+    tone: Hsla,
+    title: Option<SharedString>,
+    message: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let fg = legible(tone, &[theme.popover, theme.secondary], TEXT_CONTRAST, cx);
+    let muted = theme.muted_foreground;
+    let has_title = title.is_some();
+    h_flex()
+        .id(id)
+        .w_full()
+        .items_start()
+        .gap_2p5()
+        .px_3()
+        .py_2()
+        .rounded(theme.radius)
+        .bg(tone.opacity(0.10))
+        .border_1()
+        .border_color(tone.opacity(0.32))
+        .child(icon_halo(icon, tone, rems(1.5), cx))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .when_some(title, |col, t| {
+                    col.child(div().text_xs().font_semibold().text_color(fg).child(t))
+                })
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(if has_title { muted } else { fg })
+                        .child(message),
+                ),
+        )
+        .into_any_element()
+}
 
 /// One numbered step of the browser fallback flow.
 fn step(n: usize, title: SharedString, body: impl IntoElement, cx: &App) -> impl IntoElement {
@@ -100,16 +144,12 @@ impl Render for LoginDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
+        let info_tone = theme.info;
+        let danger_tone = theme.danger;
+        let hairline = hairline_color(cx);
         let inset_bg = theme
             .muted
             .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
-        let input_focused = self.input.focus_handle(cx).is_focused(window);
-        let input_border = if input_focused {
-            theme.primary.opacity(0.65)
-        } else {
-            irori_ui::surface::hairline_strong(cx)
-        };
 
         let body: AnyElement = match &self.flow {
             FlowState::Loading => h_flex()
@@ -140,11 +180,14 @@ impl Render for LoginDialog {
                     )
                 })
                 .into_any_element(),
-            FlowState::Unavailable { title, message } => {
-                Alert::error("login-unavailable", message.clone())
-                    .when_some(title.clone(), |a, title| a.title(title))
-                    .into_any_element()
-            }
+            FlowState::Unavailable { title, message } => login_callout(
+                "login-unavailable",
+                IconName::CircleX,
+                danger_tone,
+                title.clone(),
+                message.clone(),
+                cx,
+            ),
             FlowState::Microsoft { .. } => {
                 let open = matches!(self.window, SignInWindow::Open { .. });
                 let store = login_name(self.runner);
@@ -181,17 +224,28 @@ impl Render for LoginDialog {
             } => v_flex()
                 .gap_3p5()
                 .when_some(self.fallback.clone(), |this, reason| {
-                    this.child(Alert::info("login-fallback", reason))
+                    this.child(login_callout(
+                        "login-fallback",
+                        IconName::Info,
+                        info_tone,
+                        None,
+                        reason,
+                        cx,
+                    ))
                 })
                 .when(self.adding, |this| {
                     // Unlike the sign-in window, the browser remembers who
                     // last signed in to the store.
-                    this.child(Alert::info(
+                    this.child(login_callout(
                         "login-another",
+                        IconName::Info,
+                        info_tone,
+                        None,
                         t_args(
                             "manage.login.another_in_browser",
                             &[("store", login_name(self.runner))],
                         ),
+                        cx,
                     ))
                 })
                 .child(step(
@@ -213,7 +267,7 @@ impl Render for LoginDialog {
                                     Button::new("reopen")
                                         .xsmall()
                                         .outline()
-                                        .rounded(PILL)
+                                        .rounded_full()
                                         .icon(IconName::ExternalLink)
                                         .label(t("manage.login.reopen"))
                                         .on_click(cx.listener(|this, _, _, cx| this.reopen(cx))),
@@ -222,7 +276,7 @@ impl Render for LoginDialog {
                                     Button::new("copy-link")
                                         .xsmall()
                                         .ghost()
-                                        .rounded(PILL)
+                                        .rounded_full()
                                         .label(t("manage.login.copy_link"))
                                         .on_click(cx.listener(|this, _, _, cx| this.copy_link(cx))),
                                 ),
@@ -244,23 +298,22 @@ impl Render for LoginDialog {
                     v_flex()
                         .gap_1p5()
                         .child(
-                            h_flex()
+                            div()
                                 .w_full()
-                                .items_center()
-                                .px_3()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(inset_bg)
-                                .border_1()
-                                .border_color(input_border)
-                                .child(
-                                    div().flex_1().min_w_0().child(
-                                        Input::new(&self.input)
-                                            .appearance(false)
-                                            .small()
-                                            .disabled(self.submitting),
+                                .when(self.submitting, |el| el.opacity(0.6))
+                                .child(capsule_input(
+                                    &self.input,
+                                    Some(
+                                        Icon::new(IconName::KeyRound)
+                                            .xsmall()
+                                            .text_color(muted)
+                                            .into_any_element(),
                                     ),
-                                ),
+                                    true,
+                                    true,
+                                    window,
+                                    cx,
+                                )),
                         )
                         .when(capture.is_some(), |this| {
                             this.child(
@@ -297,7 +350,14 @@ impl Render for LoginDialog {
             .w_full()
             .child(body)
             .when_some(self.error.clone(), |this, e| {
-                this.child(Alert::error("login-error", e).title(t("manage.login.failed")))
+                this.child(login_callout(
+                    "login-error",
+                    IconName::CircleX,
+                    danger_tone,
+                    Some(t("manage.login.failed")),
+                    e,
+                    cx,
+                ))
             })
             .child(
                 h_flex()
@@ -313,7 +373,7 @@ impl Render for LoginDialog {
                             Button::new("use-browser")
                                 .small()
                                 .ghost()
-                                .rounded(PILL)
+                                .rounded_full()
                                 .icon(IconName::ExternalLink)
                                 .label(t("manage.login.use_browser"))
                                 .disabled(self.submitting)
@@ -331,7 +391,7 @@ impl Render for LoginDialog {
                                 Button::new("login-cancel")
                                     .small()
                                     .outline()
-                                    .rounded(PILL)
+                                    .rounded_full()
                                     .label(t("manage.login.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
@@ -340,7 +400,7 @@ impl Render for LoginDialog {
                                     Button::new("reopen-window")
                                         .small()
                                         .primary()
-                                        .rounded(PILL)
+                                        .rounded_full()
                                         .label(t("manage.login.window.reopen"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.open_window(window, cx)
@@ -352,7 +412,7 @@ impl Render for LoginDialog {
                                     Button::new("login-submit")
                                         .small()
                                         .primary()
-                                        .rounded(PILL)
+                                        .rounded_full()
                                         .label(t("manage.login.submit"))
                                         .loading(self.submitting)
                                         .disabled(!ready || !has_input || self.submitting)

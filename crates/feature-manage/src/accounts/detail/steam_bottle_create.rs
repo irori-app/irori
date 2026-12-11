@@ -2,12 +2,14 @@
 //! chosen Wine/Sikarugir runtime and optional folder name so users can keep
 //! multiple managed Steam prefixes side by side.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::select::{Select, SelectState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -16,8 +18,9 @@ use gpui_kit::{
 use irori_core::WineInstallation;
 use irori_ui::i18n::t;
 use irori_ui::style::visible_size;
+use irori_ui::surface::hairline_color;
 
-use crate::common::PILL;
+use crate::common::{capsule_input, info_tip};
 use crate::launchers::WineChoice;
 
 use super::super::AccountsView;
@@ -134,54 +137,79 @@ impl CreateSteamBottleDialog {
 }
 
 impl Render for CreateSteamBottleDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
+        let hairline = hairline_color(cx);
         v_flex()
             .id("steam-bottle-create-dialog")
             .debug_selector(|| "steam-bottle-create-dialog".into())
-            .gap_3()
+            .gap_3p5()
             .child(
                 v_flex()
-                    .gap_1()
+                    .gap_1p5()
                     .child(
-                        div()
-                            .text_sm()
-                            .child(t("manage.steam_bottle.create_dialog.runtime_label")),
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_medium()
+                                    .child(t("manage.steam_bottle.create_dialog.runtime_label")),
+                            )
+                            .child(info_tip(
+                                "steam-bottle-runtime-help",
+                                t("manage.steam_bottle.create_dialog.runtime_help"),
+                                cx,
+                            )),
                     )
-                    .child(Select::new(&self.runtime_select).small())
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.steam_bottle.create_dialog.runtime_help")),
-                    ),
+                    .child(Select::new(&self.runtime_select).small()),
             )
             .child(
                 v_flex()
-                    .gap_1()
+                    .gap_1p5()
                     .child(
-                        div()
-                            .text_sm()
-                            .child(t("manage.steam_bottle.create_dialog.name_label")),
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_medium()
+                                    .child(t("manage.steam_bottle.create_dialog.name_label")),
+                            )
+                            .child(info_tip(
+                                "steam-bottle-name-help",
+                                t("manage.steam_bottle.create_dialog.name_help"),
+                                cx,
+                            )),
                     )
-                    .child(Input::new(&self.name_input).small())
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.steam_bottle.create_dialog.name_help")),
-                    ),
+                    .child(capsule_input(
+                        &self.name_input,
+                        Some(
+                            Icon::new(IconName::Folder)
+                                .xsmall()
+                                .text_color(muted)
+                                .into_any_element(),
+                        ),
+                        true,
+                        true,
+                        window,
+                        cx,
+                    )),
             )
             .child(
                 h_flex()
                     .justify_end()
                     .gap_2()
-                    .pt_1()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(hairline)
                     .child(
                         Button::new("steam-bottle-create-cancel")
                             .small()
-                            .ghost()
-                            .rounded(PILL)
+                            .outline()
+                            .rounded_full()
                             .label(t("manage.steam_bottle.create_dialog.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
@@ -190,7 +218,8 @@ impl Render for CreateSteamBottleDialog {
                             .debug_selector(|| "steam-bottle-create-submit".into())
                             .small()
                             .primary()
-                            .rounded(PILL)
+                            .rounded_full()
+                            .icon(IconName::Plus)
                             .label(t("manage.steam_bottle.create_dialog.submit"))
                             .disabled(!self.online)
                             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),

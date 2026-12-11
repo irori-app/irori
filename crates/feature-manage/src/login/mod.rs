@@ -20,9 +20,8 @@ pub(crate) mod window;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -42,7 +41,7 @@ use capture::{ClipboardWatcher, compile_capture};
 use irori_core::process::CancellationToken;
 use window::WindowOutcome;
 
-use crate::common::{PILL, notify_success};
+use crate::common::{capsule_input, notify_success};
 
 /// How often the clipboard is checked while the dialog is open.
 const CLIPBOARD_POLL: Duration = Duration::from_millis(700);

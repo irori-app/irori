@@ -23,7 +23,7 @@ use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legi
 
 use super::{start, steam_store};
 use crate::accounts::store_icon;
-use crate::common::{PILL, info_tip};
+use crate::common::info_tip;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SteamDialogChoice {
@@ -123,9 +123,8 @@ impl SteamLibraryDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (primary, primary_fg, success, muted, popover, radius) = (
+        let (primary, success, muted, popover, radius) = (
             theme.primary,
-            theme.primary_foreground,
             theme.success,
             theme.muted_foreground,
             theme.popover,
@@ -141,11 +140,8 @@ impl SteamLibraryDialog {
             SteamDialogChoice::InstalledOnly => success,
         };
         let badge_fg = legible(badge_tone, &[popover], TEXT_CONTRAST, cx);
-        let icon_fg = if active {
-            legible(primary, &[popover], ICON_CONTRAST, cx)
-        } else {
-            muted
-        };
+        let primary_icon_fg = legible(primary, &[popover], ICON_CONTRAST, cx);
+        let icon_fg = if active { primary_icon_fg } else { muted };
         let radio = div()
             .w_4()
             .h_4()
@@ -154,11 +150,18 @@ impl SteamLibraryDialog {
             .justify_center()
             .rounded_full()
             .border_1()
-            .border_color(if active { primary } else { hairline })
+            .border_color(if active {
+                primary.opacity(0.65)
+            } else {
+                hairline
+            })
             .flex_shrink_0()
             .when(active, |el| {
-                el.bg(primary)
-                    .child(Icon::new(IconName::Check).xsmall().text_color(primary_fg))
+                el.bg(primary.opacity(0.16)).child(
+                    Icon::new(IconName::Check)
+                        .xsmall()
+                        .text_color(primary_icon_fg),
+                )
             });
         v_flex()
             .id(selector)
@@ -175,7 +178,7 @@ impl SteamLibraryDialog {
                 hairline
             })
             .bg(if active {
-                primary.opacity(0.08)
+                primary.opacity(0.10)
             } else {
                 inset_bg
             })
@@ -196,13 +199,13 @@ impl SteamLibraryDialog {
                             .rounded_full()
                             .flex_shrink_0()
                             .bg(if active {
-                                primary.opacity(0.14)
+                                primary.opacity(0.16)
                             } else {
                                 theme.muted
                             })
                             .border_1()
                             .border_color(if active {
-                                primary.opacity(0.32)
+                                primary.opacity(0.45)
                             } else {
                                 hairline
                             })
@@ -224,9 +227,9 @@ impl SteamLibraryDialog {
                                             .px_2()
                                             .py_0p5()
                                             .rounded_full()
-                                            .bg(badge_tone.opacity(0.14))
+                                            .bg(badge_tone.opacity(0.16))
                                             .border_1()
-                                            .border_color(badge_tone.opacity(0.32))
+                                            .border_color(badge_tone.opacity(0.45))
                                             .text_xs()
                                             .font_semibold()
                                             .text_color(badge_fg)
@@ -402,7 +405,7 @@ impl Render for SteamLibraryDialog {
                             .debug_selector(|| "steam-library-sign-in".into())
                             .ghost()
                             .small()
-                            .rounded(PILL)
+                            .rounded_full()
                             .icon(IconName::LogIn)
                             .label(t("manage.steam_library.dialog.sign_in"))
                             .disabled(!online)
@@ -420,7 +423,7 @@ impl Render for SteamLibraryDialog {
                                     .debug_selector(|| "steam-library-dialog-cancel".into())
                                     .outline()
                                     .small()
-                                    .rounded(PILL)
+                                    .rounded_full()
                                     .label(t("manage.steam_library.dialog.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
@@ -429,7 +432,7 @@ impl Render for SteamLibraryDialog {
                                     .debug_selector(|| "steam-library-dialog-confirm".into())
                                     .primary()
                                     .small()
-                                    .rounded(PILL)
+                                    .rounded_full()
                                     .label(cta_label)
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.confirm(window, cx)),

@@ -1,6 +1,42 @@
 //! Card renderers for Xbox and third-party Wine launchers.
 
+use gpui_kit::Hsla;
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, danger_menu_item, legible};
+use irori_ui::surface::hairline_color;
+#[cfg(not(target_os = "linux"))]
+use irori_ui::surface::icon_halo;
+
 use super::*;
+
+/// Translucent tonal capsule badge for launcher status and sign-in state.
+fn launcher_pill(label: SharedString, tone: Option<Hsla>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let (bg, border, fg) = match tone {
+        Some(t) => (
+            t.opacity(0.16),
+            t.opacity(0.45),
+            legible(t, &[theme.background, theme.secondary], TEXT_CONTRAST, cx),
+        ),
+        None => (
+            theme.muted.opacity(0.55),
+            hairline_color(cx),
+            theme.muted_foreground,
+        ),
+    };
+    div()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+        .flex_shrink_0()
+        .child(label)
+        .into_any_element()
+}
 
 impl LaunchersSection {
     /// The Xbox account's part of the card: sign in, who is signed in, or
@@ -11,10 +47,21 @@ impl LaunchersSection {
         if !account.available {
             return None;
         }
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let warning = theme.warning;
+        let warning_fg = legible(
+            warning,
+            &[theme.background, theme.secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
         let sign_in = |label: SharedString| {
             Button::new("launcher-xbox-sign-in")
                 .debug_selector(|| "launcher-xbox-sign-in".to_string())
+                .small()
+                .outline()
+                .rounded_full()
                 .icon(IconName::LogIn)
                 .label(label)
                 .on_click(|_, window, cx| {
@@ -40,10 +87,29 @@ impl LaunchersSection {
                 .into_any_element(),
             (Some(_), Some(_)) => v_flex()
                 .gap_2()
-                .child(Alert::warning(
-                    "launcher-xbox-expired",
-                    t("manage.launchers.xbox.account.expired"),
-                ))
+                .child(
+                    h_flex()
+                        .id("launcher-xbox-expired")
+                        .debug_selector(|| "launcher-xbox-expired".to_string())
+                        .w_full()
+                        .items_center()
+                        .gap_2p5()
+                        .px_3()
+                        .py_2()
+                        .rounded(theme.radius)
+                        .bg(warning.opacity(0.10))
+                        .border_1()
+                        .border_color(warning.opacity(0.32))
+                        .child(icon_halo(IconName::TriangleAlert, warning, rems(1.45), cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_xs()
+                                .text_color(warning_fg)
+                                .child(t("manage.launchers.xbox.account.expired")),
+                        ),
+                )
                 .child(
                     h_flex()
                         .justify_end()
@@ -83,6 +149,7 @@ impl LaunchersSection {
                             .debug_selector(|| "launcher-xbox-friends".to_string())
                             .ghost()
                             .small()
+                            .rounded_full()
                             .icon(IconName::Users)
                             .label(t("manage.friends.button"))
                             .on_click(|_, window, cx| {
@@ -97,6 +164,7 @@ impl LaunchersSection {
                         Button::new("launcher-xbox-sign-out")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .icon(IconName::LogOut)
                             .label(t("manage.launchers.xbox.account.sign_out"))
                             .loading(self.signing_out)
@@ -113,7 +181,7 @@ impl LaunchersSection {
                 .gap_2()
                 .pt_3()
                 .border_t_1()
-                .border_color(cx.theme().border)
+                .border_color(hairline_color(cx))
                 .child(body)
                 .into_any_element(),
         )
@@ -126,25 +194,23 @@ impl LaunchersSection {
         status: XboxStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let success = theme.success;
         let name = irori_launchers::XBOX_APP;
         let state = match (status.supported, status.app_installed, status.games) {
-            (false, _, _) => Tag::secondary()
-                .xsmall()
-                .child(t("manage.launchers.state.windows_only")),
-            (true, _, 1) => Tag::success()
-                .xsmall()
-                .child(t("manage.launchers.state.games_one")),
-            (true, _, n) if n > 1 => Tag::success().xsmall().child(t_args(
-                "manage.launchers.state.games_other",
-                &[("count", &n.to_string())],
-            )),
-            (true, true, _) => Tag::success()
-                .xsmall()
-                .child(t("manage.launchers.state.ready")),
-            (true, false, _) => Tag::secondary()
-                .xsmall()
-                .child(t("manage.launchers.state.no_xbox_app")),
+            (false, _, _) => launcher_pill(t("manage.launchers.state.windows_only"), None, cx),
+            (true, _, 1) => launcher_pill(t("manage.launchers.state.games_one"), Some(success), cx),
+            (true, _, n) if n > 1 => launcher_pill(
+                t_args(
+                    "manage.launchers.state.games_other",
+                    &[("count", &n.to_string())],
+                ),
+                Some(success),
+                cx,
+            ),
+            (true, true, _) => launcher_pill(t("manage.launchers.state.ready"), Some(success), cx),
+            (true, false, _) => launcher_pill(t("manage.launchers.state.no_xbox_app"), None, cx),
         };
         // The note sits straight in the card, so it wraps at the card's
         // width; inside the buttons' row it kept its own length and ran
@@ -168,6 +234,8 @@ impl LaunchersSection {
                 .child(
                     Button::new("launcher-xbox-scan")
                         .ghost()
+                        .small()
+                        .rounded_full()
                         .icon(IconName::RefreshCw)
                         .label(t("manage.launchers.scan"))
                         .on_click(
@@ -177,6 +245,9 @@ impl LaunchersSection {
                 .child(if status.app_installed {
                     Button::new("launcher-xbox-open")
                         .debug_selector(|| "launcher-xbox-open".to_string())
+                        .small()
+                        .outline()
+                        .rounded_full()
                         .icon(IconName::ExternalLink)
                         .label(t("manage.launchers.open"))
                         .on_click(
@@ -185,6 +256,8 @@ impl LaunchersSection {
                 } else {
                     Button::new("launcher-xbox-get")
                         .primary()
+                        .small()
+                        .rounded_full()
                         .icon(IconName::ExternalLink)
                         .label(t("manage.launchers.xbox.get_app"))
                         .on_click(|_, _, cx| cx.open_url(XBOX_APP_PAGE))
@@ -229,7 +302,18 @@ impl LaunchersSection {
         status: &LauncherStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let info = theme.info;
+        let success = theme.success;
+        let warning = theme.warning;
+        let primary = theme.primary;
+        let primary_icon = legible(
+            primary,
+            &[theme.background, theme.secondary],
+            ICON_CONTRAST,
+            cx,
+        );
         let launcher = status.launcher;
         let name = launcher.display_name();
         let live = self
@@ -237,49 +321,43 @@ impl LaunchersSection {
             .get(&launcher)
             .and_then(|l| l.lock().ok().map(|l| l.clone()));
         let state: AnyElement = match (&live, status.installed, status.games) {
-            (Some(_), _, _) => Tag::info()
-                .xsmall()
-                .child(t("manage.launchers.state.setting_up"))
-                .into_any_element(),
-            (None, true, 0) => Tag::success()
-                .xsmall()
-                .child(t("manage.launchers.state.ready"))
-                .into_any_element(),
-            (None, true, n) => Tag::success()
-                .xsmall()
-                .child(if n == 1 {
+            (Some(_), _, _) => {
+                launcher_pill(t("manage.launchers.state.setting_up"), Some(info), cx)
+            }
+            (None, true, 0) => launcher_pill(t("manage.launchers.state.ready"), Some(success), cx),
+            (None, true, n) => launcher_pill(
+                if n == 1 {
                     t("manage.launchers.state.games_one")
                 } else {
                     t_args(
                         "manage.launchers.state.games_other",
                         &[("count", &n.to_string())],
                     )
-                })
-                .into_any_element(),
-            (None, false, _) => Tag::secondary()
-                .xsmall()
-                .child(t("manage.launchers.state.not_set_up"))
-                .into_any_element(),
+                },
+                Some(success),
+                cx,
+            ),
+            (None, false, _) => launcher_pill(t("manage.launchers.state.not_set_up"), None, cx),
         };
         let account: Option<AnyElement> = match (status.installed, status.sign_in) {
             (true, LauncherSignIn::SignedIn) => Some(
                 div()
                     .debug_selector(move || format!("launcher-{}-signed-in", launcher.id()))
-                    .child(
-                        Tag::success()
-                            .xsmall()
-                            .child(t("manage.launchers.state.signed_in")),
-                    )
+                    .child(launcher_pill(
+                        t("manage.launchers.state.signed_in"),
+                        Some(success),
+                        cx,
+                    ))
                     .into_any_element(),
             ),
             (true, LauncherSignIn::SignedOut) => Some(
                 div()
                     .debug_selector(move || format!("launcher-{}-signed-out", launcher.id()))
-                    .child(
-                        Tag::warning()
-                            .xsmall()
-                            .child(t("manage.launchers.state.signed_out")),
-                    )
+                    .child(launcher_pill(
+                        t("manage.launchers.state.signed_out"),
+                        Some(warning),
+                        cx,
+                    ))
                     .into_any_element(),
             ),
             _ => None,
@@ -287,7 +365,9 @@ impl LaunchersSection {
         let remove = (!cfg!(windows) && status.setup.is_some()).then(|| {
             Button::new("launcher-remove")
                 .debug_selector(move || format!("launcher-{}-remove", launcher.id()))
+                .small()
                 .ghost()
+                .rounded_full()
                 .label(t("manage.launchers.remove"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.act(launcher, Action::Forget, window, cx)
@@ -326,11 +406,13 @@ impl LaunchersSection {
             h_flex()
                 .flex_wrap()
                 .justify_end()
-                .gap_2()
+                .gap_1p5()
                 .children(remove)
                 .child(
                     Button::new("launcher-scan")
+                        .small()
                         .ghost()
+                        .rounded_full()
                         .icon(IconName::RefreshCw)
                         .label(t("manage.launchers.scan"))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -340,7 +422,9 @@ impl LaunchersSection {
                 .child(
                     Button::new("launcher-close")
                         .debug_selector(move || format!("launcher-{}-close", launcher.id()))
+                        .small()
                         .ghost()
+                        .rounded_full()
                         .icon(IconName::Power)
                         .label(t("manage.launchers.close"))
                         .on_click(
@@ -352,15 +436,24 @@ impl LaunchersSection {
                 .child(
                     Button::new("launcher-more")
                         .debug_selector(move || format!("launcher-{}-more", launcher.id()))
+                        .small()
                         .ghost()
+                        .rounded_full()
                         .icon(IconName::Ellipsis)
                         .accessibility_label(t("manage.launchers.more"))
                         .tooltip(t("manage.launchers.more"))
-                        .dropdown_menu(move |menu, _, _| {
+                        .dropdown_menu(move |menu, _, cx| {
+                            let theme = cx.theme();
+                            let info_icon =
+                                legible(theme.info, &[theme.popover], ICON_CONTRAST, cx);
+                            let success_icon =
+                                legible(theme.success, &[theme.popover], ICON_CONTRAST, cx);
+                            let danger_icon =
+                                legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
                             let menu = if wine_settings {
                                 menu.item(
                                     PopupMenuItem::new(t("manage.launchers.wine_settings"))
-                                        .icon(IconName::Wine)
+                                        .icon(Icon::new(IconName::Wine).text_color(info_icon))
                                         .on_click(move |_, window, cx| {
                                             crate::launcher_wine::open_launcher_wine_dialog(
                                                 launcher, window, cx,
@@ -372,22 +465,28 @@ impl LaunchersSection {
                             };
                             menu.item(
                                 PopupMenuItem::new(t("manage.launchers.add_shortcut"))
-                                    .icon(IconName::Link)
+                                    .icon(Icon::new(IconName::Link).text_color(success_icon))
                                     .on_click(move |_, window, cx| {
                                         launcher_shortcut(launcher, true, window, cx)
                                     }),
                             )
                             .item(
-                                PopupMenuItem::new(t("manage.launchers.remove_shortcut")).on_click(
-                                    move |_, window, cx| {
-                                        launcher_shortcut(launcher, false, window, cx)
-                                    },
-                                ),
+                                danger_menu_item(
+                                    t("manage.launchers.remove_shortcut"),
+                                    Icon::new(IconName::Unlink).text_color(danger_icon),
+                                    false,
+                                )
+                                .on_click(move |_, window, cx| {
+                                    launcher_shortcut(launcher, false, window, cx)
+                                }),
                             )
                         }),
                 )
                 .child(
                     Button::new("launcher-open")
+                        .small()
+                        .outline()
+                        .rounded_full()
                         .icon(IconName::ExternalLink)
                         .label(t("manage.launchers.open"))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -400,12 +499,14 @@ impl LaunchersSection {
             h_flex()
                 .flex_wrap()
                 .justify_end()
-                .gap_2()
+                .gap_1p5()
                 .children(remove)
                 .when(!cfg!(windows), |d| {
                     d.child(
                         Button::new("launcher-adopt")
+                            .small()
                             .ghost()
+                            .rounded_full()
                             .icon(IconName::FolderOpen)
                             .label(t("manage.launchers.adopt"))
                             .disabled(no_wine)
@@ -417,7 +518,9 @@ impl LaunchersSection {
                 .child(
                     Button::new("launcher-setup")
                         .debug_selector(move || format!("launcher-{}-set-up", launcher.id()))
+                        .small()
                         .primary()
+                        .rounded_full()
                         .icon(IconName::Download)
                         .label(t("manage.launchers.set_up"))
                         .disabled(no_wine)
@@ -438,8 +541,25 @@ impl LaunchersSection {
                     .gap_2p5()
                     .items_center()
                     .children(
-                        irori_ui::components::StoreLogo::of_launcher(launcher.id())
-                            .map(|logo| logo.icon().size_5().text_color(muted)),
+                        irori_ui::components::StoreLogo::of_launcher(launcher.id()).map(|logo| {
+                            div()
+                                .size(rems(2.0))
+                                .rounded_full()
+                                .bg(if status.installed {
+                                    primary.opacity(0.16)
+                                } else {
+                                    theme.muted.opacity(0.55)
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .child(logo.icon().small().text_color(if status.installed {
+                                    primary_icon
+                                } else {
+                                    muted
+                                }))
+                        }),
                     )
                     .child(
                         div()

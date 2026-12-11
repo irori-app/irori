@@ -93,7 +93,7 @@ impl AccountsView {
                     Button::new("steam-account-login")
                         .small()
                         .outline()
-                        .rounded(PILL)
+                        .rounded_full()
                         .icon(IconName::LogIn)
                         .label(t("manage.accounts.login"))
                         .disabled(!self.online)
@@ -177,7 +177,7 @@ impl AccountsView {
                         Button::new("steam-folder-open")
                             .small()
                             .outline()
-                            .rounded(PILL)
+                            .rounded_full()
                             .icon(IconName::FolderOpen)
                             .label(t("manage.accounts.folder.open"))
                             .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open)),
@@ -283,32 +283,12 @@ impl AccountsView {
                     .min_w(rems(16.))
                     .items_start()
                     .gap_3()
-                    .child(
-                        div()
-                            .w_8()
-                            .h_8()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(radius)
-                            .bg(if found {
-                                info_color.opacity(0.12)
-                            } else {
-                                muted_bg
-                            })
-                            .border_1()
-                            .border_color(if found {
-                                info_color.opacity(0.24)
-                            } else {
-                                border
-                            })
-                            .flex_shrink_0()
-                            .child(Icon::new(IconName::HardDrive).small().text_color(if found {
-                                info_color
-                            } else {
-                                muted
-                            })),
-                    )
+                    .child(icon_halo(
+                        IconName::HardDrive,
+                        if found { info_color } else { muted },
+                        rems(2.0),
+                        cx,
+                    ))
                     .child(
                         v_flex()
                             .flex_1()
@@ -356,7 +336,7 @@ impl AccountsView {
                                 Button::new("rescan")
                                     .small()
                                     .outline()
-                                    .rounded(PILL)
+                                    .rounded_full()
                                     .icon(IconName::RefreshCw)
                                     .label(t("manage.accounts.rescan"))
                                     .loading(refreshing)

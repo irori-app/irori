@@ -22,6 +22,8 @@ use irori_steam::{
 };
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 
 use crate::common::{info_tip, notify_error, notify_success};
 
@@ -330,10 +332,10 @@ pub(crate) fn status_text(state: &ClientLibraryState, now: u64) -> SharedString 
 pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
-    let border = theme.border;
+    let info_color = theme.info;
+    let border = hairline_color(cx);
     let radius = theme.radius;
     let background = theme.background;
-    let icon_bg = theme.muted.opacity(0.45);
     let now = irori_core::util::unix_now();
     let on = state.mode != ClientLibraryMode::Off;
     let has_read = state.read_at.is_some();
@@ -356,7 +358,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
         .debug_selector(|| "steam-library-read".into())
         .small()
         .outline()
-        .rounded(crate::common::PILL)
+        .rounded_full()
         .icon(read_icon)
         .label(read_label)
         .loading(reading)
@@ -377,25 +379,30 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
             .debug_selector(|| "steam-library-more".into())
             .xsmall()
             .ghost()
-            .rounded(crate::common::PILL)
+            .rounded_full()
             .icon(IconName::Ellipsis)
             .tooltip(t("manage.steam_library.more_actions"))
             .disabled(reading)
-            .dropdown_menu(move |mut menu, _, _| {
+            .dropdown_menu(move |mut menu, _, cx| {
+                let theme = cx.theme();
+                let warn_color = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
+                let danger_color = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
                 if show_switch_off {
                     menu = menu.item(
                         PopupMenuItem::new(t("manage.steam_library.switch_off"))
-                            .icon(IconName::PowerOff)
+                            .icon(Icon::new(IconName::PowerOff).text_color(warn_color))
                             .disabled(reading)
                             .on_click(|_, window, cx| switch_off(window, cx)),
                     );
                 }
                 if show_forget {
                     menu = menu.item(
-                        PopupMenuItem::new(t("manage.steam_library.forget"))
-                            .icon(IconName::Trash)
-                            .disabled(reading)
-                            .on_click(|_, window, cx| forget(window, cx)),
+                        danger_menu_item(
+                            t("manage.steam_library.forget"),
+                            Icon::new(IconName::Trash).text_color(danger_color),
+                            reading,
+                        )
+                        .on_click(|_, window, cx| forget(window, cx)),
                     );
                 }
                 menu
@@ -429,20 +436,12 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
                 .min_w(rems(16.))
                 .items_start()
                 .gap_3()
-                .child(
-                    div()
-                        .w_8()
-                        .h_8()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(radius)
-                        .bg(icon_bg)
-                        .border_1()
-                        .border_color(border)
-                        .flex_shrink_0()
-                        .child(Icon::new(IconName::LibraryBig).small().text_color(muted)),
-                )
+                .child(icon_halo(
+                    IconName::LibraryBig,
+                    if on || has_read { info_color } else { muted },
+                    rems(2.0),
+                    cx,
+                ))
                 .child(
                     v_flex()
                         .flex_1()

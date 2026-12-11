@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -16,13 +15,15 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 
-use crate::common::{PILL, backend_op, card, info_tip, plain_tooltip};
+use crate::common::{backend_op, card, info_tip, plain_tooltip};
 use crate::login::{open_account_login_dialog, open_login_dialog};
 use crate::stores::website_url_and_blurb;
 
@@ -35,6 +36,7 @@ impl AccountsView {
     pub(super) fn render_store_detail(
         &self,
         card_data: &StoreCard,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let runner = card_data.runner;
@@ -42,8 +44,21 @@ impl AccountsView {
         let is_connected = section == AccountSection::Connected;
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
+        let hairline = hairline_color(cx);
         let accent = store_accent(runner, cx);
+        let accent_icon = legible(
+            accent,
+            &[theme.background, theme.secondary],
+            ICON_CONTRAST,
+            cx,
+        );
+        let info_color = theme.info;
+        let info_fg = legible(
+            info_color,
+            &[theme.background, theme.secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
         let app = models(cx).settings.read(cx).app.clone();
 
         #[cfg(target_os = "linux")]
@@ -98,7 +113,7 @@ impl AccountsView {
             Button::new(ElementId::Name(format!("enable-{}", runner.id()).into()))
                 .small()
                 .primary()
-                .rounded(PILL)
+                .rounded_full()
                 .label(t("manage.accounts.turn_on"))
                 .on_click(move |_, _, cx| {
                     backend_op(cx, move |b| {
@@ -113,7 +128,7 @@ impl AccountsView {
                 .debug_selector(move || disconnect_id.clone())
                 .small()
                 .ghost()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::Unlink)
                 .label(t("manage.accounts.disconnect"))
                 .loading(disconnecting)
@@ -127,7 +142,7 @@ impl AccountsView {
                 .debug_selector(|| "connect-steam".into())
                 .small()
                 .primary()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .on_click(|_, window, cx| connect_steam_one_click(window, cx))
@@ -139,7 +154,7 @@ impl AccountsView {
             Button::new("login")
                 .small()
                 .primary()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .disabled(!self.online)
@@ -165,7 +180,7 @@ impl AccountsView {
                 .debug_selector(|| "add-account".into())
                 .small()
                 .primary()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::Plus)
                 .label(t("manage.accounts.add_account"))
                 .disabled(!self.online)
@@ -217,7 +232,7 @@ impl AccountsView {
                                 div()
                                     .w_10()
                                     .h_10()
-                                    .rounded(theme.radius_lg)
+                                    .rounded_full()
                                     .bg(if is_connected {
                                         accent.opacity(0.16)
                                     } else {
@@ -225,7 +240,7 @@ impl AccountsView {
                                     })
                                     .border_1()
                                     .border_color(if is_connected {
-                                        accent.opacity(0.32)
+                                        accent.opacity(0.45)
                                     } else {
                                         hairline
                                     })
@@ -233,12 +248,8 @@ impl AccountsView {
                                     .items_center()
                                     .justify_center()
                                     .flex_shrink_0()
-                                    .child(store_icon(runner).size(rems(1.35)).text_color(
-                                        if is_connected {
-                                            theme.foreground
-                                        } else {
-                                            muted
-                                        },
+                                    .child(store_icon(runner).size(rems(1.3)).text_color(
+                                        if is_connected { accent_icon } else { muted },
                                     )),
                             )
                             .child(
@@ -284,7 +295,26 @@ impl AccountsView {
             .children(caps_row);
 
         let psn_notice = (runner == Runner::Psn).then(|| {
-            Alert::info("psn-unofficial-api-notice", t("manage.accounts.psn_notice"))
+            h_flex()
+                .id("psn-unofficial-api-notice")
+                .w_full()
+                .items_center()
+                .gap_2p5()
+                .px_3()
+                .py_2()
+                .rounded(theme.radius_lg)
+                .bg(info_color.opacity(0.10))
+                .border_1()
+                .border_color(info_color.opacity(0.32))
+                .child(icon_halo(IconName::Info, info_color, rems(1.5), cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_xs()
+                        .text_color(info_fg)
+                        .child(t("manage.accounts.psn_notice")),
+                )
                 .into_any_element()
         });
 
@@ -315,7 +345,7 @@ impl AccountsView {
         }
 
         if runner.is_read_only() {
-            let accounts_card = self.render_accounts_panel(card_data, &app, cx);
+            let accounts_card = self.render_accounts_panel(card_data, &app, window, cx);
             return v_flex()
                 .w_full()
                 .gap_4()
@@ -327,7 +357,7 @@ impl AccountsView {
 
         // Non-Steam stores: flat vertically stacked sections matching Less is More
         // (Accounts -> store-specific Integration & Tools -> Installation).
-        let accounts_card = self.render_accounts_panel(card_data, &app, cx);
+        let accounts_card = self.render_accounts_panel(card_data, &app, window, cx);
         let store_extras = self.render_store_extras(runner, &app, cx);
         let folder_card = self.render_install_folder_card(runner, &app, cx);
 
@@ -345,8 +375,11 @@ impl AccountsView {
         &self,
         card_data: &StoreCard,
         app: &irori_core::AppSettings,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(not(target_os = "linux"))]
+        let _ = window;
         let runner = card_data.runner;
         let (muted, warning, radius, radius_lg, bg, secondary) = {
             let theme = cx.theme();
@@ -418,18 +451,14 @@ impl AccountsView {
                 .gap_1p5()
                 .p_3()
                 .rounded(radius)
-                .bg(bg)
+                .bg(warning.opacity(0.08))
                 .border_1()
-                .border_color(warning)
+                .border_color(warning.opacity(0.32))
                 .child(
                     h_flex()
-                        .gap_2()
-                        .items_start()
-                        .child(
-                            Icon::new(IconName::TriangleAlert)
-                                .small()
-                                .text_color(warning),
-                        )
+                        .gap_2p5()
+                        .items_center()
+                        .child(icon_halo(IconName::TriangleAlert, warning, rems(1.5), cx))
                         .child(div().flex_1().min_w_0().text_sm().child(t_args(
                             "manage.accounts.expired_hint",
                             &[("store", runner.store_name())],
@@ -443,7 +472,7 @@ impl AccountsView {
             let connect_btn = Button::new("xbox-store-connect")
                 .small()
                 .outline()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .disabled(!self.online)
@@ -459,7 +488,7 @@ impl AccountsView {
                 .rounded(radius)
                 .bg(bg)
                 .border_1()
-                .border_color(irori_ui::surface::hairline_color(cx))
+                .border_color(hairline_color(cx))
                 .child(
                     v_flex()
                         .flex_1()
@@ -484,7 +513,7 @@ impl AccountsView {
             let connect_btn = Button::new("panel-login")
                 .small()
                 .outline()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::LogIn)
                 .label(t("manage.accounts.connect"))
                 .disabled(!self.online)
@@ -541,7 +570,7 @@ impl AccountsView {
             if classify_card(card_data) == AccountSection::Connected {
                 container = container
                     .child(irori_ui::surface::hairline(cx))
-                    .child(div().p_3().child(self.render_xbox_market_row(cx)));
+                    .child(div().p_3().child(self.render_xbox_market_row(window, cx)));
             }
         }
 
@@ -618,7 +647,7 @@ impl AccountsView {
                                 ))
                                 .small()
                                 .ghost()
-                                .rounded(PILL)
+                                .rounded_full()
                                 .icon(IconName::FolderOpen)
                                 .tooltip(t("manage.accounts.folder.open"))
                                 .accessibility_label(t("manage.accounts.folder.open"))
@@ -630,7 +659,7 @@ impl AccountsView {
                                 ))
                                 .small()
                                 .outline()
-                                .rounded(PILL)
+                                .rounded_full()
                                 .label(t("manage.accounts.folder.change"))
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
@@ -645,7 +674,7 @@ impl AccountsView {
                                     ))
                                     .small()
                                     .ghost()
-                                    .rounded(PILL)
+                                    .rounded_full()
                                     .label(t("manage.accounts.folder.reset"))
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {

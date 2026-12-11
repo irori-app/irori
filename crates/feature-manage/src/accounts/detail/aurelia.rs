@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::link::Link;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::switch::Switch;
@@ -28,9 +27,11 @@ use irori_core::process::CancellationToken;
 use irori_core::settings::AppSettings;
 use irori_steam::aurelia::{AureliaSource, LocatedAurelia};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::{backend, models};
 
-use crate::common::{PILL, backend_op, card, notify_error, notify_success};
+use crate::common::{backend_op, card, info_tip, notify_error, notify_success};
 
 use super::super::model::shorten_home_path;
 use super::AccountsView;
@@ -345,7 +346,8 @@ impl AccountsView {
                 theme.success,
             )
         };
-        let border = irori_ui::surface::hairline_color(cx);
+        let border = hairline_color(cx);
+        let success_fg = legible(success, &[bg, cx.theme().secondary], TEXT_CONTRAST, cx);
 
         let status_badge = if enabled && located.is_some() {
             Some(
@@ -355,12 +357,12 @@ impl AccountsView {
                     .px_2p5()
                     .py_0p5()
                     .rounded_full()
-                    .bg(success.opacity(0.14))
+                    .bg(success.opacity(0.16))
                     .border_1()
-                    .border_color(success.opacity(0.32))
+                    .border_color(success.opacity(0.45))
                     .text_xs()
-                    .font_medium()
-                    .text_color(success)
+                    .font_semibold()
+                    .text_color(success_fg)
                     .child(t("manage.steam.aurelia.active")),
             )
         } else {
@@ -388,13 +390,7 @@ impl AccountsView {
             .bg(warning_bg)
             .border_1()
             .border_color(warning_border)
-            .child(
-                Icon::new(IconName::TriangleAlert)
-                    .small()
-                    .text_color(warning)
-                    .mt_0p5()
-                    .flex_shrink_0(),
-            )
+            .child(icon_halo(IconName::TriangleAlert, warning, rems(1.5), cx))
             .child(
                 v_flex()
                     .flex_1()
@@ -445,7 +441,7 @@ impl AccountsView {
                         Button::new("steam-redownload-aurelia")
                             .small()
                             .outline()
-                            .rounded(PILL)
+                            .rounded_full()
                             .icon(IconName::Download)
                             .label(if downloading {
                                 t("manage.steam.aurelia.downloading")
@@ -475,20 +471,19 @@ impl AccountsView {
                 .child(
                     h_flex()
                         .w_full()
-                        .items_start()
-                        .gap_2()
+                        .items_center()
+                        .gap_2p5()
                         .child(
-                            div().mt_0p5().flex_shrink_0().child(
-                                Checkbox::new("steam-aurelia-risk-ack")
-                                    .checked(risk_acknowledged)
-                                    .disabled(downloading)
-                                    .on_change(move |checked: &bool, _, cx| {
-                                        ops_for_check.update(cx, |s, cx| {
-                                            s.risk_acknowledged = *checked;
-                                            cx.notify();
-                                        });
-                                    }),
-                            ),
+                            Switch::new("steam-aurelia-risk-ack")
+                                .small()
+                                .checked(risk_acknowledged)
+                                .disabled(downloading)
+                                .on_click(move |checked: &bool, _, cx| {
+                                    ops_for_check.update(cx, |s, cx| {
+                                        s.risk_acknowledged = *checked;
+                                        cx.notify();
+                                    });
+                                }),
                         )
                         .child(
                             div()
@@ -512,7 +507,7 @@ impl AccountsView {
                     Button::new("steam-enable-aurelia")
                         .small()
                         .primary()
-                        .rounded(PILL)
+                        .rounded_full()
                         .icon(if located.is_some() {
                             IconName::Check
                         } else {
@@ -574,7 +569,7 @@ impl AccountsView {
                                 Button::new("steam-aurelia-browse")
                                     .small()
                                     .outline()
-                                    .rounded(PILL)
+                                    .rounded_full()
                                     .icon(IconName::FolderOpen)
                                     .label(t("manage.steam.aurelia.browse"))
                                     .disabled(downloading)
@@ -585,7 +580,7 @@ impl AccountsView {
                                     Button::new("steam-aurelia-reset-path")
                                         .small()
                                         .ghost()
-                                        .rounded(PILL)
+                                        .rounded_full()
                                         .label(t("manage.steam.aurelia.reset_path"))
                                         .disabled(downloading)
                                         .on_click(|_, _, cx| clear_custom_path(cx)),
@@ -661,22 +656,22 @@ impl AccountsView {
                     .border_1()
                     .border_color(border)
                     .child(
-                        v_flex()
+                        h_flex()
                             .flex_1()
                             .min_w(rems(16.))
-                            .gap_0p5()
+                            .items_center()
+                            .gap_1p5()
                             .child(
                                 div()
                                     .text_xs()
                                     .font_medium()
                                     .child(t("manage.steam.aurelia.launch_title")),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.steam.aurelia.launch_hint")),
-                            ),
+                            .child(info_tip(
+                                "steam-aurelia-launch-tip",
+                                t("manage.steam.aurelia.launch_hint"),
+                                cx,
+                            )),
                     )
                     .child(
                         Switch::new("steam-aurelia-launch-switch")

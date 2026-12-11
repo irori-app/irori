@@ -5,23 +5,28 @@ use gpui_kit::SharedString;
 #[cfg(target_os = "linux")]
 use gpui_kit::assets::IconName;
 #[cfg(target_os = "linux")]
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::Disableable as _;
 #[cfg(target_os = "linux")]
-use gpui_kit::component::{Disableable as _, Icon};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 #[cfg(target_os = "linux")]
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
+    Window, div, rems,
 };
 #[cfg(target_os = "linux")]
 use irori_core::Runner;
 use irori_ui::i18n::t;
 #[cfg(target_os = "linux")]
 use irori_ui::i18n::t_args;
+#[cfg(target_os = "linux")]
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
+#[cfg(target_os = "linux")]
+use irori_ui::surface::icon_halo;
 
-use crate::common::info_tip;
+use crate::common::{capsule_input, info_tip};
 #[cfg(target_os = "linux")]
 use crate::login::open_login_dialog;
 
@@ -37,19 +42,21 @@ impl AccountsView {
             return None;
         }
         let theme = cx.theme();
-        let (muted, radius, background, border, warning, success) = (
+        let (muted, radius, background, warning, success) = (
             theme.muted_foreground,
             theme.radius,
             theme.background,
-            theme.border,
             theme.warning,
             theme.success,
         );
+        let hairline = hairline_color(cx);
+        let warning_fg = legible(warning, &[background, theme.secondary], TEXT_CONTRAST, cx);
+        let success_fg = legible(success, &[background, theme.secondary], TEXT_CONTRAST, cx);
         let sign_in = |id: &'static str, label: SharedString, primary: bool| {
             Button::new(id)
                 .debug_selector(|| "launcher-xbox-sign-in".to_string())
                 .small()
-                .rounded(crate::common::PILL)
+                .rounded_full()
                 .when(primary, |b| b.primary())
                 .when(!primary, |b| b.outline())
                 .icon(IconName::LogIn)
@@ -70,26 +77,34 @@ impl AccountsView {
                 .px_3()
                 .py_2p5()
                 .rounded(radius)
-                .bg(background)
+                .bg(warning.opacity(0.08))
                 .border_1()
-                .border_color(warning)
+                .border_color(warning.opacity(0.32))
                 .child(
-                    v_flex()
+                    h_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
+                        .items_center()
+                        .gap_2p5()
+                        .child(icon_halo(IconName::TriangleAlert, warning, rems(1.75), cx))
                         .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .child(t("manage.accounts.xbox_live_title")),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "launcher-xbox-expired".to_string())
-                                .text_xs()
-                                .text_color(warning)
-                                .child(t("manage.launchers.xbox.account.expired")),
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_medium()
+                                        .child(t("manage.accounts.xbox_live_title")),
+                                )
+                                .child(
+                                    div()
+                                        .debug_selector(|| "launcher-xbox-expired".to_string())
+                                        .text_xs()
+                                        .text_color(warning_fg)
+                                        .child(t("manage.launchers.xbox.account.expired")),
+                                ),
                         ),
                 )
                 .child(sign_in(
@@ -116,29 +131,14 @@ impl AccountsView {
                     .rounded(radius)
                     .bg(background)
                     .border_1()
-                    .border_color(border)
+                    .border_color(hairline)
                     .child(
                         h_flex()
                             .flex_1()
                             .min_w_0()
                             .items_center()
                             .gap_2p5()
-                            .child(
-                                div()
-                                    .w_8()
-                                    .h_8()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .bg(success.opacity(0.12))
-                                    .border_1()
-                                    .border_color(success.opacity(0.24))
-                                    .flex_shrink_0()
-                                    .child(
-                                        Icon::new(IconName::CircleUser).small().text_color(success),
-                                    ),
-                            )
+                            .child(icon_halo(IconName::CircleUser, success, rems(2.0), cx))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -162,7 +162,7 @@ impl AccountsView {
                                             .child(
                                                 div()
                                                     .text_xs()
-                                                    .text_color(success)
+                                                    .text_color(success_fg)
                                                     .child(t("manage.accounts.xbox_live_title")),
                                             ),
                                     )
@@ -181,7 +181,7 @@ impl AccountsView {
                                     .debug_selector(|| "launcher-xbox-friends".to_string())
                                     .ghost()
                                     .small()
-                                    .rounded(crate::common::PILL)
+                                    .rounded_full()
                                     .icon(IconName::Users)
                                     .label(t("manage.friends.button"))
                                     .on_click(|_, window, cx| {
@@ -196,7 +196,7 @@ impl AccountsView {
                                 Button::new("launcher-xbox-sign-out")
                                     .ghost()
                                     .small()
-                                    .rounded(crate::common::PILL)
+                                    .rounded_full()
                                     .icon(IconName::LogOut)
                                     .label(t("manage.launchers.xbox.account.sign_out"))
                                     .loading(self.xbox_live_signing_out)
@@ -218,42 +218,37 @@ impl AccountsView {
                 .rounded(radius)
                 .bg(background.opacity(0.6))
                 .border_1()
-                .border_color(border)
+                .border_color(hairline)
                 .child(
-                    v_flex()
+                    h_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_1p5()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .child(t("manage.accounts.xbox_live_title")),
-                                )
-                                .child(
-                                    div()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded(radius / 2.)
-                                        .bg(theme.muted.opacity(0.6))
-                                        .border_1()
-                                        .border_color(border)
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(t("manage.accounts.optional_badge")),
-                                ),
-                        )
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
                         .child(
                             div()
                                 .text_xs()
+                                .font_medium()
+                                .child(t("manage.accounts.xbox_live_title")),
+                        )
+                        .child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .bg(theme.muted.opacity(0.6))
+                                .border_1()
+                                .border_color(hairline)
+                                .text_xs()
                                 .text_color(muted)
-                                .child(t("manage.launchers.xbox.account.about")),
-                        ),
+                                .child(t("manage.accounts.optional_badge")),
+                        )
+                        .child(info_tip(
+                            "xbox-live-about",
+                            t("manage.launchers.xbox.account.about"),
+                            cx,
+                        )),
                 )
                 .child(sign_in(
                     "xbox-live-sign-in",
@@ -264,14 +259,16 @@ impl AccountsView {
         Some(row.into_any_element())
     }
 
-    pub(super) fn render_xbox_market_row(&self, cx: &Context<Self>) -> AnyElement {
+    pub(super) fn render_xbox_market_row(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (muted, radius, background, border) = (
-            theme.muted_foreground,
-            theme.radius,
-            theme.background,
-            theme.border,
-        );
+        let (radius, background) = (theme.radius, theme.background);
+        let hairline = hairline_color(cx);
+        let combined_tip: SharedString = format!(
+            "{}\n\n{}",
+            t("manage.accounts.xbox_market_help"),
+            t("manage.accounts.xbox_market_tip")
+        )
+        .into();
         h_flex()
             .w_full()
             .gap_3()
@@ -282,45 +279,34 @@ impl AccountsView {
             .rounded(radius)
             .bg(background)
             .border_1()
-            .border_color(border)
+            .border_color(hairline)
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .child(t("manage.accounts.xbox_market_label")),
-                            )
-                            .child(info_tip(
-                                "xbox-market",
-                                t("manage.accounts.xbox_market_tip"),
-                                cx,
-                            )),
-                    )
+                    .gap_1p5()
+                    .items_center()
                     .child(
                         div()
                             .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.accounts.xbox_market_help")),
-                    ),
+                            .font_medium()
+                            .child(t("manage.accounts.xbox_market_label")),
+                    )
+                    .child(info_tip("xbox-market", combined_tip, cx)),
             )
             .child(
                 div()
-                    .w_20()
+                    .id("accounts-xbox-market")
+                    .w(rems(6.5))
                     .debug_selector(|| "accounts-xbox-market".into())
-                    .child(
-                        Input::new(&self.xbox_market)
-                            .id("accounts-xbox-market")
-                            .aria_label(t("manage.accounts.xbox_market_label"))
-                            .small(),
-                    ),
+                    .child(capsule_input(
+                        &self.xbox_market,
+                        None,
+                        true,
+                        false,
+                        window,
+                        cx,
+                    )),
             )
             .into_any_element()
     }
