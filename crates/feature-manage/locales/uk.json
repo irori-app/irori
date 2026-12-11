@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "Сховати",
   "manage.deals.free.show": "Показати",
   "manage.deals.detail.open_store_offer": "Відкрити",
-  "manage.deals.visible_stores": "Видимі магазини"
+  "manage.deals.visible_stores": "Видимі магазини",
+  "manage.recomps.filters.title": "Фільтри",
+  "manage.recomps.filters.title_count": "Фільтри ({count})",
+  "manage.recomps.filters.platforms": "Платформи",
+  "manage.recomps.filters.options": "Параметри",
+  "manage.recomps.filters.ready_only": "Лише з готовим ROM"
 }

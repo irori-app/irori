@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "Ascunde",
   "manage.deals.free.show": "Arată",
   "manage.deals.detail.open_store_offer": "Deschide",
-  "manage.deals.visible_stores": "Magazine vizibile"
+  "manage.deals.visible_stores": "Magazine vizibile",
+  "manage.recomps.filters.title": "Filtre",
+  "manage.recomps.filters.title_count": "Filtre ({count})",
+  "manage.recomps.filters.platforms": "Platforme",
+  "manage.recomps.filters.options": "Opțiuni",
+  "manage.recomps.filters.ready_only": "Doar cu ROM gata"
 }

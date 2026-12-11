@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "Ocultar",
   "manage.deals.free.show": "Mostrar",
   "manage.deals.detail.open_store_offer": "Abrir",
-  "manage.deals.visible_stores": "Lojas visíveis"
+  "manage.deals.visible_stores": "Lojas visíveis",
+  "manage.recomps.filters.title": "Filtros",
+  "manage.recomps.filters.title_count": "Filtros ({count})",
+  "manage.recomps.filters.platforms": "Plataformas",
+  "manage.recomps.filters.options": "Opções",
+  "manage.recomps.filters.ready_only": "Apenas com ROM pronta"
 }

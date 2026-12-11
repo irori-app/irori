@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "Gizle",
   "manage.deals.free.show": "Göster",
   "manage.deals.detail.open_store_offer": "Aç",
-  "manage.deals.visible_stores": "Görünür mağazalar"
+  "manage.deals.visible_stores": "Görünür mağazalar",
+  "manage.recomps.filters.title": "Filtreler",
+  "manage.recomps.filters.title_count": "Filtreler ({count})",
+  "manage.recomps.filters.platforms": "Platformlar",
+  "manage.recomps.filters.options": "Seçenekler",
+  "manage.recomps.filters.ready_only": "Yalnızca ROM hazır"
 }

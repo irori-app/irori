@@ -17,7 +17,6 @@ use irori_ui::surface::{hairline_color, hover_wash};
 
 /// Geometric wireframe miniature style for layout selector popovers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum LayoutPreviewKind {
     Cover,
     Grid,
@@ -68,7 +67,7 @@ pub(crate) fn popover_trigger_pill(
 /// Playful geometric wireframe miniature card for layout popovers (`Cover grid`,
 /// `Grid view`, `Wide banner`, `List view`).
 pub(crate) fn wireframe_layout_card(
-    id: impl Into<ElementId>,
+    id: &'static str,
     kind: LayoutPreviewKind,
     label: SharedString,
     active: bool,
@@ -190,6 +189,7 @@ pub(crate) fn wireframe_layout_card(
 
     v_flex()
         .id(id)
+        .debug_selector(move || id.to_string())
         .flex_1()
         .min_w(rems(5.8))
         .p_2()
@@ -290,7 +290,7 @@ pub(crate) fn sort_popover_row(
 /// Hairline tonal toggle row using `Switch` inside unified Filters popovers.
 pub(crate) fn popover_switch_row(
     id: impl Into<ElementId>,
-    switch_id: impl Into<ElementId>,
+    switch_id: &'static str,
     label: SharedString,
     checked: bool,
     on_toggle: impl Fn(&bool, &mut Window, &mut App) + 'static,
@@ -311,10 +311,12 @@ pub(crate) fn popover_switch_row(
         .border_color(hairline_color(cx))
         .child(div().text_xs().font_medium().child(label))
         .child(
-            Switch::new(switch_id)
-                .small()
-                .checked(checked)
-                .on_click(on_toggle),
+            div().debug_selector(move || switch_id.to_string()).child(
+                Switch::new(switch_id)
+                    .small()
+                    .checked(checked)
+                    .on_click(on_toggle),
+            ),
         )
         .into_any_element()
 }

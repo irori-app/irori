@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "Nascondi",
   "manage.deals.free.show": "Mostra",
   "manage.deals.detail.open_store_offer": "Apri",
-  "manage.deals.visible_stores": "Negozi visibili"
+  "manage.deals.visible_stores": "Negozi visibili",
+  "manage.recomps.filters.title": "Filtri",
+  "manage.recomps.filters.title_count": "Filtri ({count})",
+  "manage.recomps.filters.platforms": "Piattaforme",
+  "manage.recomps.filters.options": "Opzioni",
+  "manage.recomps.filters.ready_only": "Solo con ROM pronta"
 }

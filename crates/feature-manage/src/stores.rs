@@ -6,7 +6,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -671,6 +670,10 @@ impl Render for StoresView {
             && let Some(news) = &self.news
         {
             actions.extend(NewsSection::render_hub_subtabs(news, cx));
+        } else if self.tab == StoresTab::Recomp
+            && let Some(recomps) = &self.recomps
+        {
+            actions.extend(RecompsSection::render_hub_actions(recomps, cx));
         }
 
         let current_tab = self.tab;
@@ -741,25 +744,7 @@ impl Render for StoresView {
                 }),
             );
 
-        let scroll_body = matches!(self.tab, StoresTab::Recomp);
-        let body_wrap = if scroll_body {
-            div()
-                .id("stores-tab-scroll")
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_y_scrollbar()
-                .child(div().w_full().pb_6().child(body))
-                .into_any_element()
-        } else {
-            div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .pb_6()
-                .child(body)
-                .into_any_element()
-        };
+        let body_wrap = div().flex_1().min_h_0().w_full().pb_6().child(body);
 
         page.px_6()
             .pt_3()

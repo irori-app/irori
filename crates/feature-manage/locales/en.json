@@ -1231,8 +1231,6 @@
   "manage.recomps.menu.open_folder": "Open install folder",
   "manage.recomps.menu.uninstall": "Uninstall…",
   "manage.recomps.origins.all_platforms": "All platforms",
-  "manage.recomps.origins.all_platforms_count": "All platforms ({count})",
-  "manage.recomps.origins.search_placeholder": "Filter platforms…",
   "manage.recomps.queued": "{title} queued for installation",
   "manage.recomps.reload_failed": "Could not refresh the Recomp catalog",
   "manage.recomps.scope.all": "All",
@@ -1657,5 +1655,10 @@
   "manage.deals.free.hide": "Hide",
   "manage.deals.free.show": "Show",
   "manage.deals.detail.open_store_offer": "Open",
-  "manage.deals.visible_stores": "Visible stores"
+  "manage.deals.visible_stores": "Visible stores",
+  "manage.recomps.filters.title": "Filters",
+  "manage.recomps.filters.title_count": "Filters ({count})",
+  "manage.recomps.filters.platforms": "Platforms",
+  "manage.recomps.filters.options": "Options",
+  "manage.recomps.filters.ready_only": "ROM ready only"
 }

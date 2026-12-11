@@ -553,7 +553,8 @@ impl Render for RecompDetailDialog {
         );
 
         let rem = window.rem_size();
-        let max_body_h = (window.viewport_size().height - rem * 14.).clamp(rem * 20., rem * 42.);
+        let max_body_h =
+            (irori_ui::style::visible_size(window).height - rem * 14.).clamp(rem * 20., rem * 42.);
 
         v_flex()
             .image_cache(self.images.clone())

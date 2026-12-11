@@ -155,13 +155,15 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
         "secondary port stays grouped under recommended pick"
     );
 
-    // Dynamic console pill filters the grid cleanly and hides Featured.
+    // Dynamic console pill inside the Filters popover filters the grid cleanly and hides Featured.
+    click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
     assert!(vcx.debug_bounds("recomp-card-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_none());
 
-    // Clicking the same active console pill toggles it off.
+    // Clicking the same active console pill inside the Filters popover toggles it off.
+    click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
 
@@ -179,13 +181,15 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     click(&mut vcx, "recomp-clear-filters-bar");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
 
-    // Linux/macOS native filter hides Windows-only ports and persists preferences.
+    // Linux/macOS native filter inside Filters popover hides Windows-only ports and persists preferences.
     if !cfg!(windows) {
+        click(&mut vcx, "recomp-filters-trigger");
         click(&mut vcx, "recomp-native-only");
         assert!(vcx.debug_bounds("recomp-card-gt4-win").is_none());
         assert!(vcx.debug_bounds("recomp-card-shipwright").is_some());
     }
 
+    click(&mut vcx, "recomp-layout-trigger");
     click(&mut vcx, "recomp-layout-wide");
     for _ in 0..20 {
         vcx.run_until_parked();

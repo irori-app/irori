@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "隠す",
   "manage.deals.free.show": "表示",
   "manage.deals.detail.open_store_offer": "開く",
-  "manage.deals.visible_stores": "表示するストア"
+  "manage.deals.visible_stores": "表示するストア",
+  "manage.recomps.filters.title": "フィルター",
+  "manage.recomps.filters.title_count": "フィルター ({count})",
+  "manage.recomps.filters.platforms": "プラットフォーム",
+  "manage.recomps.filters.options": "オプション",
+  "manage.recomps.filters.ready_only": "ROM準備済みのみ"
 }

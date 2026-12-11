@@ -1,55 +1,32 @@
-//! Primary toolbar and quick-filter strip renderers for [`RecompsSection`].
+//! Primary pinned command bar, hub actions, discovery banner, and filter
+//! helpers for [`RecompsSection`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::select::Select;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
-use irori_core::HostPlatform;
 use irori_recomp_api::CatalogEntry;
 use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::surface::{hairline_color, icon_halo};
 
-use crate::common::{
-    capsule_input, notify_success, segmented_pill, segmented_track, tonal_pill_surface,
-    wrapped_tooltip,
-};
+use crate::common::{capsule_input, notify_success, segmented_pill, segmented_track};
 
 use super::actions::DisplayGroup;
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
 use super::query::{FilterState, StoreSnapshot, filter_and_sort, is_console_entry};
-use super::{
-    ALL_ORIGINS_VALUE, FEATURED_DEFAULT_VISIBLE, FEATURED_LIMIT, PAGE, QUICK_ORIGIN_LIMIT,
-    RecompsSection, ViewMode,
-};
-
-fn native_filter_label() -> SharedString {
-    match HostPlatform::current() {
-        HostPlatform::Linux => t("manage.recomps.filter.linux_only"),
-        HostPlatform::Mac => t("manage.recomps.filter.macos_only"),
-        HostPlatform::Windows => t("manage.recomps.filter.native_only"),
-    }
-}
+use super::{FEATURED_DEFAULT_VISIBLE, FEATURED_LIMIT, PAGE, RecompsSection};
 
 impl RecompsSection {
-    /// Primary toolbar: capsule search input, sort select, segmented layout
-    /// switcher, capsule ROM folders trigger, and catalog refresh.
-    pub(super) fn render_toolbar(
-        &self,
-        ready_count: usize,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (muted, primary) = {
-            let theme = cx.theme();
-            (theme.muted_foreground, theme.primary)
-        };
+    /// Trailing Row 1 hub controls (`ROM folders` pill + icon-only `Refresh`).
+    pub(crate) fn render_hub_actions(entity: &Entity<Self>, cx: &App) -> Vec<AnyElement> {
+        let this = entity.read(cx);
+        let ready_count = this.ready_uninstalled_count(cx);
+        let reloading = this.reloading;
         let rom_label = if ready_count > 0 {
             t_args(
                 "manage.recomps.action.rom_folders_ready",
@@ -59,107 +36,74 @@ impl RecompsSection {
             t("manage.recomps.action.rom_folders")
         };
         let reload_tip = t("manage.recomps.action.reload");
+        let weak = entity.downgrade();
+
+        vec![
+            Button::new("recomp-folders-btn")
+                .outline()
+                .small()
+                .rounded_full()
+                .icon(IconName::FolderOpen)
+                .label(rom_label)
+                .on_click(|_, window, cx| {
+                    open_recomp_folders_dialog(window, cx);
+                })
+                .into_any_element(),
+            Button::new("recomp-reload")
+                .ghost()
+                .small()
+                .rounded_full()
+                .icon(IconName::RefreshCw)
+                .loading(reloading)
+                .tooltip(reload_tip.clone())
+                .accessibility_label(reload_tip)
+                .on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.fetch_catalog(true, window, cx);
+                    });
+                })
+                .into_any_element(),
+        ]
+    }
+
+    pub(super) fn ready_uninstalled_count(&self, cx: &App) -> usize {
+        if self.ready_roms.is_empty() {
+            return 0;
+        }
+        let snap = StoreSnapshot::capture(cx, &self.ready_roms);
+        self.groups
+            .iter()
+            .filter(|g| !snap.group_has_installed(g) && snap.group_has_rom_ready(g))
+            .count()
+    }
+
+    /// Compact single-row pinned command bar sitting above `recomp-body-scroll`:
+    /// search capsule, segmented scope rail, unified `Platforms & filters`
+    /// popover, title count, semantic-icon `Sort` popover, and 3-card `Layout`
+    /// wireframe popover.
+    pub(super) fn render_toolbar(
+        &self,
+        ready_count: usize,
+        total: usize,
+        active_filters: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (muted, primary, warning, mono, count_bg) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.primary,
+                theme.warning,
+                theme.mono_font_family.clone(),
+                theme.secondary.opacity(0.55),
+            )
+        };
+        let border = hairline_color(cx);
         let search_icon = Icon::new(IconName::Search)
             .small()
             .text_color(muted)
             .into_any_element();
-
-        h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2p5()
-            .child(div().flex_1().min_w(rems(14.)).child(capsule_input(
-                &self.search_input,
-                Some(search_icon),
-                true,
-                true,
-                window,
-                cx,
-            )))
-            .child(
-                div()
-                    .w(rems(11.5))
-                    .child(Select::new(&self.sort_select).small()),
-            )
-            .child(
-                segmented_track(cx).id("recomp-layout").children(
-                    [
-                        ("recomp-layout-grid", IconName::LayoutGrid, ViewMode::Grid),
-                        ("recomp-layout-wide", IconName::Rows3, ViewMode::Wide),
-                        ("recomp-layout-list", IconName::List, ViewMode::List),
-                    ]
-                    .into_iter()
-                    .map(|(id, icon, mode)| {
-                        let label = mode.label();
-                        let sel = id.to_string();
-                        let active = self.layout == mode;
-                        segmented_pill(id, active, primary, cx)
-                            .debug_selector(move || sel.clone())
-                            .px_2()
-                            .tooltip(move |w, cx| wrapped_tooltip(label.clone(), w, cx))
-                            .child(Icon::new(icon).small())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.layout = mode;
-                                this.persist_prefs(cx);
-                                cx.notify();
-                            }))
-                    }),
-                ),
-            )
-            .child(
-                Button::new("recomp-folders-btn")
-                    .outline()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::FolderOpen)
-                    .label(rom_label)
-                    .on_click(|_, window, cx| {
-                        open_recomp_folders_dialog(window, cx);
-                    }),
-            )
-            .child(
-                Button::new("recomp-reload")
-                    .ghost()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::RefreshCw)
-                    .loading(self.reloading)
-                    .tooltip(reload_tip.clone())
-                    .accessibility_label(reload_tip)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.fetch_catalog(true, window, cx);
-                    })),
-            )
-            .into_any_element()
-    }
-
-    /// Secondary strip: segmented `All | Consoles | PC` scope, top console
-    /// tonal chips (hiding zero counts), searchable `All platforms` picker,
-    /// and right-aligned `Linux only` toggle (hidden on Windows).
-    pub(super) fn render_filter_strip(
-        &self,
-        active_filters: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (primary, fg, success, warning, mono) = {
-            let theme = cx.theme();
-            (
-                theme.primary,
-                theme.foreground,
-                theme.success,
-                theme.warning,
-                theme.mono_font_family.clone(),
-            )
-        };
-        let border = hairline_color(cx);
-        let show_native_toggle = !cfg!(windows);
-        let quick_consoles: Vec<(String, String, usize)> = self
-            .origin_counts
-            .iter()
-            .filter(|(id, _, count)| *count > 0 && !id.eq_ignore_ascii_case("pc"))
-            .take(QUICK_ORIGIN_LIMIT)
-            .cloned()
-            .collect();
 
         let pc_selected = !self.coming_soon_only
             && self
@@ -176,10 +120,18 @@ impl RecompsSection {
             &[("count", &soon_count.to_string())],
         );
 
-        h_flex()
+        let left = h_flex()
             .flex_wrap()
             .items_center()
-            .gap_1p5()
+            .gap_2()
+            .child(div().w(rems(14.5)).flex_shrink_0().child(capsule_input(
+                &self.search_input,
+                Some(search_icon),
+                true,
+                true,
+                window,
+                cx,
+            )))
             .child(
                 segmented_track(cx)
                     .id("recomp-scope")
@@ -187,8 +139,8 @@ impl RecompsSection {
                         segmented_pill("recomp-scope-all", all_scope_active, primary, cx)
                             .debug_selector(|| "recomp-scope-all".to_string())
                             .child(t("manage.recomps.scope.all"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.select_scope_all(window, cx);
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.select_scope_all(cx);
                             })),
                     )
                     .child(
@@ -196,8 +148,8 @@ impl RecompsSection {
                             .debug_selector(|| "recomp-scope-consoles".to_string())
                             .child(Icon::new(IconName::Gamepad2).xsmall())
                             .child(t("manage.recomps.scope.consoles"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.select_scope_consoles(window, cx);
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.select_scope_consoles(cx);
                             })),
                     )
                     .child(
@@ -205,8 +157,8 @@ impl RecompsSection {
                             .debug_selector(|| "recomp-scope-pc".to_string())
                             .child(Icon::new(IconName::Monitor).xsmall())
                             .child(t("manage.recomps.scope.pc"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.select_origin(Some("pc".to_string()), window, cx);
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.select_origin(Some("pc".to_string()), cx);
                             })),
                     )
                     .when(soon_count > 0, |track| {
@@ -215,64 +167,13 @@ impl RecompsSection {
                                 .debug_selector(|| "recomp-scope-soon".to_string())
                                 .child(Icon::new(IconName::Clock).xsmall())
                                 .child(soon_label)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.select_scope_coming_soon(window, cx);
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.select_scope_coming_soon(cx);
                                 })),
                         )
                     }),
             )
-            .when(!quick_consoles.is_empty(), |row| {
-                row.child(div().w(px(1.)).h(rems(1.)).mx_0p5().bg(border))
-                    .children(quick_consoles.into_iter().map(|(id, label, count)| {
-                        let active = self.selected_origin.as_deref() == Some(id.as_str());
-                        let id_click = id.clone();
-                        let pill_id = format!("recomp-origin-{id}");
-                        let count_bg = if active {
-                            primary.opacity(0.20)
-                        } else {
-                            fg.opacity(0.07)
-                        };
-                        tonal_pill_surface(
-                            ElementId::Name(pill_id.clone().into()),
-                            active,
-                            primary,
-                            cx,
-                        )
-                        .debug_selector(move || pill_id.clone())
-                        .child(label)
-                        .child(
-                            div()
-                                .px_1p5()
-                                .rounded_full()
-                                .bg(count_bg)
-                                .font_family(mono.clone())
-                                .text_xs()
-                                .child(count.to_string()),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                let next =
-                                    if this.selected_origin.as_deref() == Some(id_click.as_str()) {
-                                        None
-                                    } else {
-                                        Some(id_click.clone())
-                                    };
-                                this.select_origin(next, window, cx);
-                            },
-                        ))
-                    }))
-            })
-            .when(self.origin_counts.len() > QUICK_ORIGIN_LIMIT, |row| {
-                row.child(
-                    div().w(rems(12.)).child(
-                        Select::new(&self.origin_select)
-                            .xsmall()
-                            .menu_width(rems(16.))
-                            .search_placeholder(t("manage.recomps.origins.search_placeholder")),
-                    ),
-                )
-            })
-            .child(div().flex_1().min_w(rems(0.5)))
+            .child(self.render_filters_popover(ready_count, cx))
             .when(active_filters, |row| {
                 row.child(
                     Button::new("recomp-clear-filters-bar")
@@ -286,22 +187,39 @@ impl RecompsSection {
                             this.clear_filters(window, cx);
                         })),
                 )
-            })
-            .when(show_native_toggle, |row| {
-                let active = self.native_only;
-                row.child(
-                    tonal_pill_surface("recomp-native-only", active, success, cx)
-                        .debug_selector(|| "recomp-native-only".to_string())
-                        .child(div().w(rems(0.45)).h(rems(0.45)).rounded_full().bg(success))
-                        .child(native_filter_label())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.native_only = !this.native_only;
-                            this.visible = PAGE;
-                            this.persist_prefs(cx);
-                            cx.notify();
-                        })),
-                )
-            })
+            });
+
+        let right = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
+            .child(
+                div()
+                    .px_2p5()
+                    .py_1()
+                    .rounded_full()
+                    .bg(count_bg)
+                    .border_1()
+                    .border_color(border)
+                    .font_family(mono)
+                    .text_xs()
+                    .font_medium()
+                    .text_color(muted)
+                    .child(total.to_string()),
+            )
+            .child(self.render_sort_popover(cx))
+            .child(self.render_layout_popover(cx));
+
+        h_flex()
+            .debug_selector(|| "recomp-command-bar".to_string())
+            .w_full()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(left)
+            .child(right)
             .into_any_element()
     }
 
@@ -337,6 +255,7 @@ impl RecompsSection {
             )
         };
         let folders_to_link = self.discovered_rom_folders.clone();
+        let dismiss_tip = t("manage.recomps.banner.dismiss");
 
         Some(
             h_flex()
@@ -396,7 +315,8 @@ impl RecompsSection {
                                 .rounded_full()
                                 .icon(IconName::X)
                                 .text_color(muted)
-                                .accessibility_label(t("manage.recomps.banner.dismiss"))
+                                .tooltip(dismiss_tip.clone())
+                                .accessibility_label(dismiss_tip)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.banner_dismissed = true;
                                     cx.notify();
@@ -449,6 +369,7 @@ impl RecompsSection {
         !self.query.trim().is_empty()
             || self.selected_origin.is_some()
             || self.native_only
+            || self.ready_only
             || self.consoles_only
             || self.coming_soon_only
     }
@@ -460,57 +381,41 @@ impl RecompsSection {
         self.query.clear();
         self.selected_origin = None;
         self.native_only = false;
+        self.ready_only = false;
         self.consoles_only = false;
         self.coming_soon_only = false;
         self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
         self.persist_prefs(cx);
         cx.notify();
     }
 
-    pub(super) fn select_scope_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_scope_all(&mut self, cx: &mut Context<Self>) {
         self.consoles_only = false;
         self.coming_soon_only = false;
         self.selected_origin = None;
         self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
         self.persist_prefs(cx);
         cx.notify();
     }
 
-    pub(super) fn select_scope_consoles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_scope_consoles(&mut self, cx: &mut Context<Self>) {
         self.consoles_only = true;
         self.coming_soon_only = false;
         self.selected_origin = None;
         self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
         self.persist_prefs(cx);
         cx.notify();
     }
 
-    pub(super) fn select_scope_coming_soon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_scope_coming_soon(&mut self, cx: &mut Context<Self>) {
         self.consoles_only = false;
         self.coming_soon_only = true;
         self.selected_origin = None;
         self.visible = PAGE;
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(0)), window, cx);
-        });
         cx.notify();
     }
 
-    pub(super) fn select_origin(
-        &mut self,
-        origin: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn select_origin(&mut self, origin: Option<String>, cx: &mut Context<Self>) {
         let is_pc = origin
             .as_deref()
             .is_some_and(|o| o.eq_ignore_ascii_case("pc"));
@@ -521,18 +426,8 @@ impl RecompsSection {
         if is_pc {
             self.coming_soon_only = false;
         }
-        self.selected_origin = origin.clone();
+        self.selected_origin = origin;
         self.visible = PAGE;
-        let target = origin.as_deref().unwrap_or(ALL_ORIGINS_VALUE);
-        let row = self
-            .origin_counts
-            .iter()
-            .position(|(id, _, _)| id == target)
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        self.origin_select.update(cx, |select, cx| {
-            select.set_selected_index(Some(IndexPath::default().row(row)), window, cx);
-        });
         cx.notify();
     }
 
@@ -546,7 +441,7 @@ impl RecompsSection {
         )
     }
 
-    pub(super) fn filtered_groups(&self) -> Vec<&DisplayGroup> {
+    pub(super) fn filtered_groups(&self, snap: &StoreSnapshot) -> Vec<&DisplayGroup> {
         let source = if self.coming_soon_only {
             &self.soon_groups
         } else {
@@ -559,7 +454,14 @@ impl RecompsSection {
             native_only: !self.coming_soon_only && self.native_only,
             consoles_only: !self.coming_soon_only && self.consoles_only,
         };
-        filter_and_sort(source, &self.origin_names, &filter)
+        let out = filter_and_sort(source, &self.origin_names, &filter);
+        if self.ready_only && !self.coming_soon_only {
+            out.into_iter()
+                .filter(|g| snap.group_has_rom_ready(g))
+                .collect()
+        } else {
+            out
+        }
     }
 
     /// Top featured console picks that are not already installed.
@@ -611,7 +513,7 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
         .items_center()
         .justify_between()
         .gap_3()
-        .child(irori_ui::components::SectionTitle::new(t_args(
+        .child(SectionTitle::new(t_args(
             "manage.recomps.section.catalog",
             &[("count", &total.to_string())],
         )))

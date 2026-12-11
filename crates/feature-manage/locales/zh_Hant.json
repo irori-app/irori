@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "隱藏",
   "manage.deals.free.show": "顯示",
   "manage.deals.detail.open_store_offer": "開啟",
-  "manage.deals.visible_stores": "顯示的商店"
+  "manage.deals.visible_stores": "顯示的商店",
+  "manage.recomps.filters.title": "篩選",
+  "manage.recomps.filters.title_count": "篩選 ({count})",
+  "manage.recomps.filters.platforms": "平台",
+  "manage.recomps.filters.options": "選項",
+  "manage.recomps.filters.ready_only": "僅顯示 ROM 就緒"
 }

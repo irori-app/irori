@@ -6,7 +6,6 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex,
 };
@@ -56,35 +55,11 @@ pub(crate) enum RecompSort {
 impl RecompSort {
     pub(crate) const ALL: [Self; 5] = [
         Self::Popular,
-        Self::Downloads,
         Self::Rating,
+        Self::Downloads,
         Self::Updated,
         Self::Alpha,
     ];
-
-    pub(crate) fn id(self) -> &'static str {
-        match self {
-            Self::Popular => "popular",
-            Self::Downloads => "downloads",
-            Self::Rating => "rating",
-            Self::Updated => "updated",
-            Self::Alpha => "alpha",
-        }
-    }
-
-    pub(crate) fn from_id(s: &str) -> Self {
-        match s {
-            "downloads" => Self::Downloads,
-            "rating" => Self::Rating,
-            "updated" => Self::Updated,
-            "alpha" => Self::Alpha,
-            _ => Self::Popular,
-        }
-    }
-
-    pub(crate) fn index(self) -> usize {
-        Self::ALL.iter().position(|&s| s == self).unwrap_or(0)
-    }
 
     pub(crate) fn label(self) -> SharedString {
         match self {
@@ -156,24 +131,6 @@ impl From<ViewMode> for RecompLayout {
             ViewMode::Wide => Self::Wide,
             ViewMode::List => Self::List,
         }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct SelectChoice {
-    pub(crate) value: SharedString,
-    pub(crate) title: SharedString,
-}
-
-impl SelectItem for SelectChoice {
-    type Value = SharedString;
-
-    fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    fn value(&self) -> &SharedString {
-        &self.value
     }
 }
 

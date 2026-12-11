@@ -1466,5 +1466,10 @@
   "manage.deals.free.hide": "Masquer",
   "manage.deals.free.show": "Afficher",
   "manage.deals.detail.open_store_offer": "Ouvrir",
-  "manage.deals.visible_stores": "Boutiques visibles"
+  "manage.deals.visible_stores": "Boutiques visibles",
+  "manage.recomps.filters.title": "Filtres",
+  "manage.recomps.filters.title_count": "Filtres ({count})",
+  "manage.recomps.filters.platforms": "Plateformes",
+  "manage.recomps.filters.options": "Options",
+  "manage.recomps.filters.ready_only": "ROM prête uniquement"
 }

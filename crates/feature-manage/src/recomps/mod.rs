@@ -7,6 +7,7 @@ mod actions;
 mod cards;
 mod detail;
 mod folders;
+mod popovers;
 mod query;
 #[cfg(test)]
 mod tests;
@@ -20,10 +21,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::select::{SelectEvent, SelectState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -40,13 +40,12 @@ use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface};
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, card_grid_capped, card_grid_natural_rows, notify_error};
+use crate::common::{backend_op, card_grid, card_grid_natural_rows, notify_error};
 
 pub use actions::install_recomp_store;
 pub(crate) use actions::{
-    CardStatus, DisplayGroup, RecompSort, SelectChoice, ViewMode, card_status, compat_tag,
-    format_stars, host_playable, is_native_on_host, is_recomp_installed, recomp_store,
-    trigger_one_click_install,
+    CardStatus, DisplayGroup, RecompSort, ViewMode, card_status, compat_tag, format_stars,
+    host_playable, is_native_on_host, is_recomp_installed, recomp_store, trigger_one_click_install,
 };
 use cards::{render_featured_card, render_list_row, render_poster_card, render_wide_card};
 use query::StoreSnapshot;
@@ -55,12 +54,10 @@ use toolbar::render_catalog_header;
 const PAGE: usize = 40;
 const FEATURED_LIMIT: usize = 6;
 const FEATURED_DEFAULT_VISIBLE: usize = 3;
-const QUICK_ORIGIN_LIMIT: usize = 6;
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(200);
 const MIN_POSTER_CARD_REM: f32 = 12.5;
 const MIN_WIDE_CARD_REM: f32 = 16.5;
 const MIN_FEAT_CARD_REM: f32 = 22.;
-const ALL_ORIGINS_VALUE: &str = "__all__";
 
 enum LoadState {
     Loading,
@@ -82,6 +79,7 @@ pub(crate) struct RecompsSection {
     query: String,
     sort: RecompSort,
     native_only: bool,
+    ready_only: bool,
     consoles_only: bool,
     coming_soon_only: bool,
     featured_expanded: bool,
@@ -93,8 +91,6 @@ pub(crate) struct RecompsSection {
     banner_dismissed: bool,
     last_rom_roots: (Vec<String>, Vec<String>),
     search_input: Entity<InputState>,
-    origin_select: Entity<SelectState<Vec<SelectChoice>>>,
-    sort_select: Entity<SelectState<Vec<SelectChoice>>>,
     images: Entity<LruImageCache>,
     featured_width: Rc<Cell<Pixels>>,
     grid_width: Rc<Cell<Pixels>>,
@@ -119,33 +115,6 @@ impl RecompsSection {
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("manage.recomps.search_placeholder"))
         });
-        let origin_select = cx.new(|cx| {
-            SelectState::new(
-                vec![SelectChoice {
-                    value: ALL_ORIGINS_VALUE.into(),
-                    title: t("manage.recomps.origins.all_platforms"),
-                }],
-                Some(IndexPath::default().row(0)),
-                window,
-                cx,
-            )
-            .searchable(true)
-        });
-        let sort_choices: Vec<SelectChoice> = RecompSort::ALL
-            .iter()
-            .map(|s| SelectChoice {
-                value: s.id().into(),
-                title: s.label(),
-            })
-            .collect();
-        let sort_select = cx.new(|cx| {
-            SelectState::new(
-                sort_choices,
-                Some(IndexPath::default().row(initial_sort.index())),
-                window,
-                cx,
-            )
-        });
 
         let m = models(cx).clone();
         let art = art_store(cx);
@@ -160,42 +129,6 @@ impl RecompsSection {
                     if matches!(event, InputEvent::Change) {
                         let next = input.read(cx).value().to_string();
                         this.schedule_search(next, window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &origin_select,
-                window,
-                |this, _, event: &SelectEvent<Vec<SelectChoice>>, _, cx| {
-                    if let SelectEvent::Confirm(Some(val)) = event {
-                        this.selected_origin = if val.as_ref() == ALL_ORIGINS_VALUE {
-                            None
-                        } else {
-                            Some(val.to_string())
-                        };
-                        if this
-                            .selected_origin
-                            .as_deref()
-                            .is_some_and(|o| o.eq_ignore_ascii_case("pc"))
-                            && this.consoles_only
-                        {
-                            this.consoles_only = false;
-                            this.persist_prefs(cx);
-                        }
-                        this.visible = PAGE;
-                        cx.notify();
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &sort_select,
-                window,
-                |this, _, event: &SelectEvent<Vec<SelectChoice>>, _, cx| {
-                    if let SelectEvent::Confirm(Some(val)) = event {
-                        this.sort = RecompSort::from_id(val.as_ref());
-                        this.visible = PAGE;
-                        this.persist_prefs(cx);
-                        cx.notify();
                     }
                 },
             ),
@@ -230,6 +163,7 @@ impl RecompsSection {
             query: String::new(),
             sort: initial_sort,
             native_only: saved.native_only,
+            ready_only: false,
             consoles_only: saved.consoles_only,
             coming_soon_only: false,
             featured_expanded: false,
@@ -241,8 +175,6 @@ impl RecompsSection {
             banner_dismissed: false,
             last_rom_roots,
             search_input,
-            origin_select,
-            sort_select,
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
@@ -396,32 +328,13 @@ impl RecompsSection {
             .collect();
         origin_counts.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.cmp(&b.1)));
 
-        let mut choices = Vec::with_capacity(origin_counts.len() + 1);
-        choices.push(SelectChoice {
-            value: ALL_ORIGINS_VALUE.into(),
-            title: t_args(
-                "manage.recomps.origins.all_platforms_count",
-                &[("count", &origin_counts.len().to_string())],
-            ),
-        });
-        for (id, label, count) in &origin_counts {
-            choices.push(SelectChoice {
-                value: id.clone().into(),
-                title: SharedString::from(format!("{label} ({count})")),
-            });
-        }
-        let selected_ix = self
+        if self
             .selected_origin
             .as_deref()
-            .and_then(|sel| choices.iter().position(|c| c.value.as_ref() == sel))
-            .unwrap_or(0);
-        if selected_ix == 0 {
+            .is_some_and(|sel| !origin_counts.iter().any(|(id, _, _)| id == sel))
+        {
             self.selected_origin = None;
         }
-        self.origin_select.update(cx, |select, cx| {
-            select.set_items(choices, window, cx);
-            select.set_selected_index(Some(IndexPath::default().row(selected_ix)), window, cx);
-        });
 
         let soon_groups: Vec<DisplayGroup> = cat
             .coming_soon_entries()
@@ -601,7 +514,7 @@ impl Render for RecompsSection {
                 // Exclude titles already displayed in the Featured shelf above so the
                 // top row of Catalog never duplicates them (unless the whole catalog
                 // fits inside the Featured shelf).
-                let all_filtered = self.filtered_groups();
+                let all_filtered = self.filtered_groups(&snap);
                 let dedupe_featured =
                     !featured_ids.is_empty() && all_filtered.len() > featured_ids.len();
                 let filtered: Vec<&DisplayGroup> = if dedupe_featured {
@@ -666,14 +579,8 @@ impl Render for RecompsSection {
                                     )
                                 })
                                 .collect();
-                            card_grid_capped(
-                                &self.grid_width,
-                                MIN_POSTER_CARD_REM,
-                                6,
-                                cards,
-                                window,
-                            )
-                            .into_any_element()
+                            card_grid(&self.grid_width, MIN_POSTER_CARD_REM, cards, window)
+                                .into_any_element()
                         }
                         ViewMode::Wide => {
                             let cards = shown
@@ -688,7 +595,7 @@ impl Render for RecompsSection {
                                     )
                                 })
                                 .collect();
-                            card_grid_capped(&self.grid_width, MIN_WIDE_CARD_REM, 4, cards, window)
+                            card_grid(&self.grid_width, MIN_WIDE_CARD_REM, cards, window)
                                 .into_any_element()
                         }
                         ViewMode::List => v_flex()
@@ -701,12 +608,19 @@ impl Render for RecompsSection {
                 };
 
                 let discovered_banner = self.render_discovered_banner(cx);
+                let total_matching = total
+                    + if dedupe_featured {
+                        featured_ids.len()
+                    } else {
+                        0
+                    };
 
-                v_flex()
+                let scroll_content = v_flex()
+                    .w_full()
                     .gap_4()
+                    .pb_6()
+                    .pr_1()
                     .children(discovered_banner)
-                    .child(self.render_toolbar(ready_uninstalled, window, cx))
-                    .child(self.render_filter_strip(active_filters, cx))
                     // Featured / Popular strip (compact 1-row default, excludes installed games).
                     .when(!featured_cards.is_empty(), |col| {
                         col.child(
@@ -747,11 +661,36 @@ impl Render for RecompsSection {
                                     })),
                             ),
                         )
-                    })
+                    });
+
+                v_flex()
+                    .size_full()
+                    .min_h_0()
+                    .gap_3()
+                    .child(self.render_toolbar(
+                        ready_uninstalled,
+                        total_matching,
+                        active_filters,
+                        window,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .id("recomp-body-scroll")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scrollbar()
+                            .child(scroll_content),
+                    )
                     .into_any_element()
             }
         };
 
-        div().w_full().image_cache(self.images.clone()).child(body)
+        div()
+            .size_full()
+            .min_h_0()
+            .image_cache(self.images.clone())
+            .child(body)
     }
 }
