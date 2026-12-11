@@ -160,10 +160,10 @@ impl StatsView {
                             div()
                                 .absolute()
                                 .top(rems(1.0))
-                                .mt(px(-1.))
+                                .mt(rems(-0.06))
                                 .left_0()
                                 .w(relative(first_pos))
-                                .h(px(2.))
+                                .h(rems(0.12))
                                 .bg(muted.opacity(0.28)),
                         )
                     })
@@ -172,11 +172,11 @@ impl StatsView {
                             .absolute()
                             .left_0()
                             .top(rems(1.0))
-                            .mt(px(-6.))
-                            .ml(px(-6.))
+                            .mt(rems(-0.35))
+                            .ml(rems(-0.35))
                             .child(
                                 Icon::new(IconName::ArrowLeft)
-                                    .size(px(12.))
+                                    .size(rems(0.7))
                                     .text_color(muted),
                             ),
                     )
@@ -187,10 +187,10 @@ impl StatsView {
                     div()
                         .absolute()
                         .top(rems(1.0))
-                        .mt(px(-3.))
+                        .mt(rems(-0.17))
                         .left(relative(from))
                         .w(relative((to - from).max(0.004)))
-                        .h(px(6.))
+                        .h(rems(0.34))
                         .rounded_full()
                         .bg(accent.opacity(0.22))
                         .border_1()
@@ -198,7 +198,7 @@ impl StatsView {
                 )
             })
             .children(lane.days.iter().enumerate().map(|(day_ix, (d, s))| {
-                let diameter = 5.0 + 7.0 * (*s as f32 / most as f32).clamp(0., 1.).sqrt();
+                let diameter = 0.28 + 0.4 * (*s as f32 / most as f32).clamp(0., 1.).sqrt();
                 let tip: SharedString =
                     format!("{title}\n{} · {}", text::long_date(*d), text::duration(*s)).into();
                 div()
@@ -206,9 +206,9 @@ impl StatsView {
                     .absolute()
                     .left(relative(pos_of(*d)))
                     .top(rems(1.0))
-                    .ml(px(-diameter / 2.))
-                    .mt(px(-diameter / 2.))
-                    .size(px(diameter))
+                    .ml(rems(-diameter / 2.))
+                    .mt(rems(-diameter / 2.))
+                    .size(rems(diameter))
                     .rounded_full()
                     .bg(primary)
                     .border_1()
@@ -343,9 +343,9 @@ fn end_marker(
         .absolute()
         .left(relative(pos))
         .top(rems(1.0))
-        .ml(px(-9.))
-        .mt(px(-9.))
-        .size(px(18.))
+        .ml(rems(-0.5))
+        .mt(rems(-0.5))
+        .size(rems(1.0))
         .flex()
         .items_center()
         .justify_center()
@@ -354,6 +354,6 @@ fn end_marker(
         .border_2()
         .border_color(ring_bg)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-        .child(Icon::new(icon).size(px(10.)).text_color(ink))
+        .child(Icon::new(icon).size(rems(0.56)).text_color(ink))
         .into_any_element()
 }

@@ -19,17 +19,17 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_services::LibrarySnapshot;
-use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, caption, legible, panel};
 use irori_ui::surface::{hairline_color, hover_wash};
 
 use super::discoveries::Discoveries;
+use super::heatmap_view;
 use super::hero::chip;
 use super::overview::{Chart, Overview};
 use super::overview_pulse::{finding_sentence, game_title};
-use super::period::{Span, Unit};
+use super::period::{Period, Span, Unit};
 use super::{StatsView, text};
 
 const CHART_REM: f32 = 11.5;
@@ -97,8 +97,7 @@ impl StatsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (muted, fg) = (theme.muted_foreground, theme.foreground);
-        let primary_fg = legible(theme.primary, &[theme.secondary], TEXT_CONTRAST, cx);
+        let (muted, fg, primary) = (theme.muted_foreground, theme.foreground, theme.primary);
         let colors = series_colors(&o.chart, cx);
         let names: Vec<SharedString> = o
             .chart
@@ -109,30 +108,52 @@ impl StatsView {
                 None => t("library.stats.chart.other_games"),
             })
             .collect();
-        let peak_badge = o.busiest().map(|(start, seconds)| {
-            let key = match o.chart.unit {
-                Unit::Day => "library.stats.chart.busiest_day",
-                Unit::Month => "library.stats.chart.busiest_month",
-                Unit::Year => "library.stats.chart.busiest_year",
-            };
-            let label = t_args(
-                key,
-                &[
-                    ("when", &text::bar_name(o.chart.unit, start)),
-                    ("duration", &text::duration(seconds)),
-                ],
-            );
-            chip(Some((IconName::Flame, primary_fg)), label, primary_fg)
-        });
+        let heatmap_data = if self.overview_heatmap {
+            self.history.as_ref().map(|h| {
+                heatmap_view::compute(h, self.heatmap_year(), Self::today(), |id| {
+                    library.get(id).is_some()
+                })
+            })
+        } else {
+            None
+        };
+        let peak_badge = if let Some(hm) = &heatmap_data {
+            hm.busiest_day.map(|(day, seconds)| {
+                let label = t_args(
+                    "library.stats.chart.busiest_day",
+                    &[
+                        ("when", &text::short_date(day)),
+                        ("duration", &text::duration(seconds)),
+                    ],
+                );
+                chip(Some(IconName::Flame), label, primary, cx)
+            })
+        } else {
+            o.busiest().map(|(start, seconds)| {
+                let key = match o.chart.unit {
+                    Unit::Day => "library.stats.chart.busiest_day",
+                    Unit::Month => "library.stats.chart.busiest_month",
+                    Unit::Year => "library.stats.chart.busiest_year",
+                };
+                let label = t_args(
+                    key,
+                    &[
+                        ("when", &text::bar_name(o.chart.unit, start)),
+                        ("duration", &text::duration(seconds)),
+                    ],
+                );
+                chip(Some(IconName::Flame), label, primary, cx)
+            })
+        };
         let body: AnyElement =
-            if self.overview_heatmap {
-                self.render_year_heatmap(cx)
+            if let Some(hm) = &heatmap_data {
+                self.render_year_heatmap_body(hm, library, cx)
             } else {
                 let highlight = self
                     .overview_highlight
                     .filter(|ix| *ix < o.chart.series.len());
                 let plot_el = if o.chart.bars.iter().any(|b| b.total() > 0) {
-                    plot(o, &colors, &names, highlight, cx)
+                    self.render_overview_plot(o, &colors, &names, highlight, cx)
                 } else {
                     div()
                         .h(rems(CHART_REM))
@@ -222,7 +243,7 @@ impl StatsView {
                             .flex_wrap()
                             .items_center()
                             .gap_2()
-                            .child(SectionTitle::new(t("library.stats.overview.rhythm")))
+                            .child(caption(t("library.stats.overview.rhythm"), cx))
                             .children(peak_badge),
                     )
                     .child(self.render_rhythm_toggle(cx)),
@@ -248,6 +269,7 @@ impl StatsView {
             let active = heatmap == to_hm;
             h_flex()
                 .id(id)
+                .debug_selector(move || id.into())
                 .keyboard_focusable(cx)
                 .cursor_pointer()
                 .items_center()
@@ -343,129 +365,150 @@ fn axis_top(hours: f64) -> f64 {
     (hours / magnitude).ceil() * magnitude
 }
 
-fn plot(
-    o: &Overview,
-    colors: &[Hsla],
-    names: &[SharedString],
-    highlight: Option<usize>,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let (muted, grid, radius) = (theme.muted_foreground, hairline_color(cx), px(3.));
-    let max = o.chart.bars.iter().map(|b| b.total()).max().unwrap_or(0);
-    let top = axis_top(max as f64 / 3600.);
-    let today = chrono::Local::now().date_naive();
-    let unit = o.chart.unit;
-    let ticks = [1.0f32, 0.5, 0.];
-    let axis = div()
-        .relative()
-        .w(rems(2.75))
-        .h(rems(CHART_REM))
-        .flex_shrink_0()
-        .children(ticks.iter().map(|f| {
-            div()
-                .absolute()
-                .right_2()
-                .top(relative(1. - f))
-                .mt(rems(-0.45))
-                .text_xs()
-                .text_color(muted)
-                .child(text::hours_tick(top * f64::from(*f)))
-        }));
-    let bars = o.chart.bars.iter().enumerate().map(|(ix, bar)| {
-        let total = bar.total();
-        let height = (total as f64 / 3600. / top).clamp(0., 1.) as f32;
-        let mut tip = vec![format!(
-            "{} · {}",
-            text::bar_name(unit, bar.start),
-            text::duration(total)
-        )];
-        for (part, name) in bar.parts.iter().zip(names) {
-            if *part > 0 {
-                tip.push(format!("{name}: {}", text::duration(*part)));
+impl StatsView {
+    fn render_overview_plot(
+        &self,
+        o: &Overview,
+        colors: &[Hsla],
+        names: &[SharedString],
+        highlight: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let (muted, grid, radius) = (theme.muted_foreground, hairline_color(cx), rems(0.17));
+        let max = o.chart.bars.iter().map(|b| b.total()).max().unwrap_or(0);
+        let top = axis_top(max as f64 / 3600.);
+        let today = chrono::Local::now().date_naive();
+        let unit = o.chart.unit;
+        let ticks = [1.0f32, 0.5, 0.];
+        let axis = div()
+            .relative()
+            .w(rems(2.75))
+            .h(rems(CHART_REM))
+            .flex_shrink_0()
+            .children(ticks.iter().map(|f| {
+                div()
+                    .absolute()
+                    .right_2()
+                    .top(relative(1. - f))
+                    .mt(rems(-0.45))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(text::hours_tick(top * f64::from(*f)))
+            }));
+        let bars = o.chart.bars.iter().enumerate().map(|(ix, bar)| {
+            let total = bar.total();
+            let height = (total as f64 / 3600. / top).clamp(0., 1.) as f32;
+            let mut tip = vec![format!(
+                "{} · {}",
+                text::bar_name(unit, bar.start),
+                text::duration(total)
+            )];
+            for (part, name) in bar.parts.iter().zip(names) {
+                if *part > 0 {
+                    tip.push(format!("{name}: {}", text::duration(*part)));
+                }
             }
-        }
-        let tip: SharedString = tip.join("\n").into();
-        let stack = v_flex()
-            .w_full()
-            .max_w(rems(2.25))
-            .h(relative(height))
-            .when(total > 0, |d| d.min_h(px(2.)))
-            .rounded_t(radius)
-            .overflow_hidden()
-            .children(
-                bar.parts
-                    .iter()
-                    .zip(colors)
-                    .enumerate()
-                    .rev()
-                    .filter(|(_, (p, _))| **p > 0)
-                    .map(|(series_ix, (part, color))| {
-                        let fill = match highlight {
-                            Some(sel) if sel != series_ix => color.opacity(0.18),
-                            _ => *color,
-                        };
-                        div()
-                            .w_full()
-                            .h(relative(*part as f32 / total.max(1) as f32))
-                            .bg(fill)
-                    }),
-            );
-        div()
-            .id(ElementId::Name(format!("stats-bar-{ix}").into()))
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col()
-            .justify_end()
-            .items_center()
-            .when(total > 0, |d| {
-                d.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            })
-            .child(stack)
-    });
-    let labels = o.chart.bars.iter().map(|bar| {
-        let is_today = unit == Unit::Day && bar.start == today;
-        div()
-            .flex_1()
-            .min_w_0()
-            .text_center()
-            .text_xs()
-            .overflow_hidden()
-            .text_color(if is_today { theme.foreground } else { muted })
-            .when(is_today, |d| d.font_bold())
-            .child(text::bar_label(unit, bar.start, o.period.span))
-    });
-    let gridlines = ticks.iter().map(|f| {
-        div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .top(relative(1. - f))
-            .h(px(1.))
-            .bg(grid)
-    });
-    h_flex()
-        .w_full()
-        .items_start()
-        .child(axis)
-        .child(
-            v_flex()
+            let tip: SharedString = tip.join("\n").into();
+            let drill_target = (total > 0)
+                .then(|| match unit {
+                    Unit::Month => Some((
+                        Span::Month,
+                        Period::containing(Span::Month, bar.start, None),
+                    )),
+                    Unit::Year => {
+                        Some((Span::Year, Period::containing(Span::Year, bar.start, None)))
+                    }
+                    Unit::Day => None,
+                })
+                .flatten();
+            let stack = v_flex()
+                .w_full()
+                .max_w(rems(2.25))
+                .h(relative(height))
+                .when(total > 0, |d| d.min_h(rems(0.125)))
+                .rounded_t(radius)
+                .overflow_hidden()
+                .children(
+                    bar.parts
+                        .iter()
+                        .zip(colors)
+                        .enumerate()
+                        .rev()
+                        .filter(|(_, (p, _))| **p > 0)
+                        .map(|(series_ix, (part, color))| {
+                            let fill = match highlight {
+                                Some(sel) if sel != series_ix => color.opacity(0.18),
+                                _ => *color,
+                            };
+                            div()
+                                .w_full()
+                                .h(relative(*part as f32 / total.max(1) as f32))
+                                .bg(fill)
+                        }),
+                );
+            div()
+                .id(ElementId::Name(format!("stats-bar-{ix}").into()))
                 .flex_1()
                 .min_w_0()
-                .gap_1p5()
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .h(rems(CHART_REM))
-                        .children(gridlines)
-                        .child(h_flex().size_full().gap(px(3.)).children(bars)),
-                )
-                .child(h_flex().w_full().gap(px(3.)).children(labels)),
-        )
-        .into_any_element()
+                .h_full()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .items_center()
+                .when_some(drill_target, |d, (target_span, target_period)| {
+                    d.cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.focus_period(target_span, target_period, false, cx);
+                        }))
+                })
+                .when(total > 0, |d| {
+                    d.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                })
+                .child(stack)
+        });
+        let labels = o.chart.bars.iter().map(|bar| {
+            let is_today = unit == Unit::Day && bar.start == today;
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_center()
+                .text_xs()
+                .overflow_hidden()
+                .text_color(if is_today { theme.foreground } else { muted })
+                .when(is_today, |d| d.font_bold())
+                .child(text::bar_label(unit, bar.start, o.period.span))
+        });
+        let gridlines = ticks.iter().map(|f| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(relative(1. - f))
+                .h(px(1.))
+                .bg(grid)
+        });
+        h_flex()
+            .w_full()
+            .items_start()
+            .child(axis)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .h(rems(CHART_REM))
+                            .children(gridlines)
+                            .child(h_flex().size_full().gap(rems(0.17)).children(bars)),
+                    )
+                    .child(h_flex().w_full().gap(rems(0.17)).children(labels)),
+            )
+            .into_any_element()
+    }
 }
 
 fn period_summary(

@@ -25,7 +25,7 @@ use irori_ui::components::{SectionTitle, art_img};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
 use irori_ui::surface::{hairline_color, hover_wash, surface_inset};
-use irori_ui::{Route, backend, models, navigate};
+use irori_ui::{backend, models};
 
 use super::StatsView;
 use super::period::Period;
@@ -72,10 +72,10 @@ impl StatsView {
         // Added games have achievements only in their files.
         let files = backend(cx).settings.app().file_achievements;
         let l = models(cx).library.read(cx);
+        let history = self.history.as_ref();
         let ids: Vec<GameId> = l
             .snapshot
-            .games
-            .iter()
+            .all_games()
             .filter(|g| files || g.runner() != irori_core::Runner::Sideload)
             .map(|g| g.id())
             .filter(|id| {
@@ -83,6 +83,7 @@ impl StatsView {
                     .playtime
                     .get(&id.key())
                     .is_some_and(|p| p.total_minutes > 0)
+                    || history.is_some_and(|h| h.first_session.contains_key(id))
             })
             .collect();
         self.achievements_scanning = true;
@@ -157,13 +158,7 @@ impl StatsView {
             .loading(scanning)
             .disabled(scanning)
             .on_click(cx.listener(|this, _, window, cx| this.scan_achievements(window, cx)));
-        let header = h_flex()
-            .flex_wrap()
-            .justify_between()
-            .items_center()
-            .gap_2()
-            .child(SectionTitle::new(t("library.stats.achievements.title")))
-            .child(check);
+        let header = SectionTitle::new(t("library.stats.achievements.title")).trailing(check);
 
         if totals.games == 0 {
             return panel(cx)
@@ -464,7 +459,9 @@ impl StatsView {
                     ),
             )
             .when_some(game, |d, id| {
-                d.on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx))
+                d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_game_sheet(id.clone(), window, cx)
+                }))
             })
             .into_any_element()
     }
@@ -554,7 +551,9 @@ impl StatsView {
                     .child(div().text_xs().text_color(muted).truncate().child(sub)),
             )
             .when_some(game, |d, id| {
-                d.on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx))
+                d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_game_sheet(id.clone(), window, cx)
+                }))
             })
             .into_any_element()
     }

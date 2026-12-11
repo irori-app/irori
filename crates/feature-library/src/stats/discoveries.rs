@@ -154,7 +154,7 @@ pub fn compute(
     is_game: impl Fn(&GameId) -> bool,
     today: NaiveDate,
 ) -> Discoveries {
-    let mut findings = findings(history, overview, user, today);
+    let mut findings = findings(history, overview, user, &is_game, today);
     irori_core::util::sort_by(&mut findings, |a, b| b.score.total_cmp(&a.score));
     let (reached, next) = milestones(history, user, &is_game, today);
     Discoveries {
@@ -165,10 +165,20 @@ pub fn compute(
     }
 }
 
-fn findings(history: &History, o: &Overview, user: &UserData, today: NaiveDate) -> Vec<Scored> {
+fn findings(
+    history: &History,
+    o: &Overview,
+    user: &UserData,
+    is_game: &impl Fn(&GameId) -> bool,
+    today: NaiveDate,
+) -> Vec<Scored> {
     let period = o.period;
     let end = period.end(today);
-    let sessions = history.between(period.start, end);
+    let sessions: Vec<&super::model::Played> = history
+        .between(period.start, end)
+        .iter()
+        .filter(|p| is_game(&p.game))
+        .collect();
     let mut out = Vec::new();
     let mut push = |finding, score: f32| {
         if score >= 1. {
@@ -188,16 +198,25 @@ fn findings(history: &History, o: &Overview, user: &UserData, today: NaiveDate) 
         );
     }
     // The longest session, against the usual one of the whole history.
-    if let Some(longest) = sessions.iter().max_by_key(|p| p.seconds) {
-        let mut all: Vec<u64> = history.sessions.iter().map(|p| p.seconds).collect();
+    if let Some(longest) = sessions
+        .iter()
+        .filter(|p| p.is_start)
+        .max_by_key(|p| p.session_seconds)
+    {
+        let mut all: Vec<u64> = history
+            .sessions
+            .iter()
+            .filter(|p| p.is_start)
+            .map(|p| p.session_seconds)
+            .collect();
         all.sort_unstable();
         let median = all.get(all.len() / 2).copied().unwrap_or(0).max(600);
-        let ratio = longest.seconds as f32 / median as f32;
-        if longest.seconds >= 2 * 3600 {
+        let ratio = longest.session_seconds as f32 / median as f32;
+        if longest.session_seconds >= 2 * 3600 {
             push(
                 Finding::Marathon {
                     game: longest.game.clone(),
-                    seconds: longest.seconds,
+                    seconds: longest.session_seconds,
                     day: longest.day,
                 },
                 ratio / 2.,
@@ -218,7 +237,7 @@ fn findings(history: &History, o: &Overview, user: &UserData, today: NaiveDate) 
         );
     }
     let mut by_day: BTreeMap<NaiveDate, u64> = BTreeMap::new();
-    for p in sessions {
+    for p in &sessions {
         *by_day.entry(p.day).or_default() += p.seconds;
     }
     if by_day.len() >= 3

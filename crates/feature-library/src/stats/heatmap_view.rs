@@ -13,23 +13,29 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, px, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_core::GameId;
+use irori_services::LibrarySnapshot;
 use irori_ui::i18n::t;
-use irori_ui::models;
 use irori_ui::surface::hairline_color;
 
 use super::model::{History, longest_streak};
-use super::period::Span;
+use super::period::{Period, Span};
 use super::{StatsView, text};
 
-/// Cell side in pixels.
-const CELL_PX: f32 = 10.;
-/// Gap between adjacent cells in pixels.
-const GAP_PX: f32 = 2.;
-/// Pitch of one week column (`CELL_PX + GAP_PX`).
-const STEP_PX: f32 = CELL_PX + GAP_PX;
+/// Minimum side of a day cell before horizontal scrolling activates (`~10 px` at `18 px/rem`).
+const MIN_CELL_REM: f32 = 0.5625;
+/// Gap between adjacent cells (`~2.7 px` at `18 px/rem`).
+const CELL_GAP_REM: f32 = 0.15;
+/// Width of the weekday label column (`Mon / Wed / Fri`).
+const WEEKDAY_COL_REM: f32 = 2.1;
+/// Gap between the weekday column and the week grid.
+const LABEL_GAP_REM: f32 = 0.375;
+/// Corner radius of day cells (`~3.6 px` at `18 px/rem`).
+const CELL_RADIUS_REM: f32 = 0.2;
+/// Side of the 5 intensity swatches in the `Less / More` legend.
+const LEGEND_CELL_REM: f32 = 0.6875;
 
 /// One calendar day inside the year heatmap.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,10 +59,18 @@ pub(super) struct YearHeatmap {
     pub month_starts: Vec<(usize, u32)>,
     pub active_days: u32,
     pub longest_streak: u32,
+    /// Most played day in `year` and its total seconds.
+    pub busiest_day: Option<(NaiveDate, u64)>,
 }
 
-/// Compute the 52–53 week hearth heatmap for `year`.
-pub(super) fn compute(history: &History, year: i32, today: NaiveDate) -> YearHeatmap {
+/// Compute the 52–53 week hearth heatmap for `year`, keeping only sessions of
+/// games where `is_game` holds.
+pub(super) fn compute(
+    history: &History,
+    year: i32,
+    today: NaiveDate,
+    is_game: impl Fn(&GameId) -> bool,
+) -> YearHeatmap {
     let Some(jan1) = NaiveDate::from_ymd_opt(year, 1, 1) else {
         return YearHeatmap {
             year,
@@ -64,6 +78,7 @@ pub(super) fn compute(history: &History, year: i32, today: NaiveDate) -> YearHea
             month_starts: Vec::new(),
             active_days: 0,
             longest_streak: 0,
+            busiest_day: None,
         };
     };
     let Some(next_jan1) = NaiveDate::from_ymd_opt(year + 1, 1, 1) else {
@@ -73,12 +88,16 @@ pub(super) fn compute(history: &History, year: i32, today: NaiveDate) -> YearHea
             month_starts: Vec::new(),
             active_days: 0,
             longest_streak: 0,
+            busiest_day: None,
         };
     };
 
     let mut per_day_total: HashMap<NaiveDate, u64> = HashMap::new();
     let mut per_day_games: HashMap<NaiveDate, HashMap<&GameId, u64>> = HashMap::new();
     for p in history.between(jan1, next_jan1) {
+        if !is_game(&p.game) {
+            continue;
+        }
         *per_day_total.entry(p.day).or_default() += p.seconds;
         *per_day_games
             .entry(p.day)
@@ -86,6 +105,12 @@ pub(super) fn compute(history: &History, year: i32, today: NaiveDate) -> YearHea
             .entry(&p.game)
             .or_default() += p.seconds;
     }
+
+    let busiest_day = per_day_total
+        .iter()
+        .filter(|(_, s)| **s > 0)
+        .max_by_key(|(d, s)| (**s, std::cmp::Reverse(**d)))
+        .map(|(d, s)| (*d, *s));
 
     let mut non_zero: Vec<u64> = per_day_total.values().copied().filter(|s| *s > 0).collect();
     non_zero.sort_unstable();
@@ -146,6 +171,7 @@ pub(super) fn compute(history: &History, year: i32, today: NaiveDate) -> YearHea
         month_starts,
         active_days,
         longest_streak: streak,
+        busiest_day,
     }
 }
 
@@ -197,70 +223,97 @@ impl StatsView {
         }
     }
 
-    /// Render the 52-week × 7-day GitHub-style Hearth Heatmap for the active year.
-    pub(super) fn render_year_heatmap(&self, cx: &Context<Self>) -> AnyElement {
-        let Some(history) = &self.history else {
-            return div().into_any_element();
-        };
+    /// Render the 52-week × 7-day GitHub-style Hearth Heatmap from precomputed `data`.
+    pub(super) fn render_year_heatmap_body(
+        &self,
+        data: &YearHeatmap,
+        library: &LibrarySnapshot,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let today = Self::today();
-        let year = self.heatmap_year();
-        let data = compute(history, year, today);
-        let library = models(cx).library.read(cx).snapshot.clone();
+        let year = data.year;
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let mono = theme.mono_font_family.clone();
         let today_ring = theme.foreground.opacity(0.65);
 
-        let grid_width = (data.weeks.len() as f32 * STEP_PX - GAP_PX).max(0.);
+        let week_count = data.weeks.len();
+        let min_track_rem =
+            week_count as f32 * MIN_CELL_REM + week_count.saturating_sub(1) as f32 * CELL_GAP_REM;
+        let min_grid_rem = WEEKDAY_COL_REM + LABEL_GAP_REM + min_track_rem;
 
-        // Month labels aligned to the exact week column where each month begins.
-        let month_row = div().relative().w(px(grid_width)).h(rems(1.0)).children(
-            data.month_starts.iter().filter_map(|(week_ix, month)| {
-                let d = NaiveDate::from_ymd_opt(year, *month, 1)?;
-                Some(
-                    div()
-                        .absolute()
-                        .left(px(*week_ix as f32 * STEP_PX))
-                        .top_0()
-                        .text_xs()
-                        .text_color(muted)
-                        .whitespace_nowrap()
-                        .child(text::month_short(d)),
-                )
-            }),
-        );
+        // Month labels share the exact same `flex_1` track and gap as the week columns.
+        let month_row = h_flex()
+            .flex_1()
+            .min_w_0()
+            .h(rems(1.0))
+            .gap(rems(CELL_GAP_REM))
+            .children((0..week_count).map(|w_ix| {
+                let label = data
+                    .month_starts
+                    .iter()
+                    .find(|(ix, _)| *ix == w_ix)
+                    .and_then(|(_, month)| NaiveDate::from_ymd_opt(year, *month, 1))
+                    .map(text::month_short);
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .when_some(label, |slot, label| {
+                        slot.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top_0()
+                                .text_xs()
+                                .text_color(muted)
+                                .whitespace_nowrap()
+                                .child(label),
+                        )
+                    })
+            }));
 
         // Reference Monday for localized Mon / Wed / Fri weekday labels.
         let ref_mon = NaiveDate::from_ymd_opt(2026, 1, 5).unwrap_or(today);
         let weekday_col = v_flex()
-            .w(rems(1.9))
+            .w(rems(WEEKDAY_COL_REM))
             .flex_shrink_0()
-            .gap(px(GAP_PX))
+            .gap(rems(CELL_GAP_REM))
             .children((0..7usize).map(|dow| {
                 let show = matches!(dow, 0 | 2 | 4);
-                let label: SharedString = if show {
-                    text::weekday_short(ref_mon + Days::new(dow as u64))
-                } else {
-                    SharedString::default()
-                };
-                div()
-                    .h(px(CELL_PX))
-                    .flex()
-                    .items_center()
-                    .text_size(px(9.5))
-                    .text_color(muted)
-                    .whitespace_nowrap()
-                    .child(label)
+                div().relative().flex_1().min_h_0().when(show, |slot| {
+                    let label = text::weekday_short(ref_mon + Days::new(dow as u64));
+                    slot.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top_0()
+                            .bottom_0()
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .text_color(muted)
+                            .whitespace_nowrap()
+                            .child(label),
+                    )
+                })
             }));
 
         let columns = h_flex()
-            .gap(px(GAP_PX))
+            .id("stats-heatmap-columns")
+            .debug_selector(|| "stats-heatmap-columns".into())
+            .flex_1()
+            .min_w_0()
+            .gap(rems(CELL_GAP_REM))
             .children(data.weeks.iter().enumerate().map(|(w_ix, week)| {
                 v_flex()
-                    .gap(px(GAP_PX))
+                    .flex_1()
+                    .min_w_0()
+                    .gap(rems(CELL_GAP_REM))
                     .children(week.iter().enumerate().map(|(dow, slot)| {
                         let Some(day) = slot else {
-                            return div().size(px(CELL_PX)).into_any_element();
+                            return div().w_full().aspect_square().into_any_element();
                         };
                         let (fill, border) = cell_colors(day.level, day.is_future, cx);
                         let tip: SharedString = if day.seconds > 0 {
@@ -282,15 +335,27 @@ impl StatsView {
                         } else {
                             text::long_date(day.date)
                         };
+                        let day_date = day.date;
+                        let clickable = day.seconds > 0 && !day.is_future;
                         div()
                             .id(ElementId::Name(
                                 format!("stats-hm-{year}-{w_ix}-{dow}").into(),
                             ))
-                            .size(px(CELL_PX))
-                            .rounded(px(2.5))
+                            .debug_selector(move || format!("stats-hm-{w_ix}-{dow}"))
+                            .w_full()
+                            .aspect_square()
+                            .rounded(rems(CELL_RADIUS_REM))
                             .bg(fill)
                             .border_1()
                             .border_color(if day.is_today { today_ring } else { border })
+                            .when(clickable, |cell| {
+                                cell.cursor_pointer().on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        let period = Period::containing(Span::Week, day_date, None);
+                                        this.focus_period(Span::Week, period, false, cx);
+                                    },
+                                ))
+                            })
                             .when(!day.is_future, |cell| {
                                 cell.tooltip(move |window, cx| {
                                     Tooltip::new(tip.clone()).build(window, cx)
@@ -302,22 +367,27 @@ impl StatsView {
 
         let grid = div()
             .id("stats-heatmap-scroll")
+            .debug_selector(|| "stats-heatmap-scroll".into())
             .w_full()
             .overflow_x_scrollbar()
             .pb_1()
             .child(
                 v_flex()
+                    .w_full()
+                    .min_w(rems(min_grid_rem))
                     .gap_1p5()
                     .child(
                         h_flex()
-                            .gap_1p5()
-                            .child(div().w(rems(1.9)).flex_shrink_0())
+                            .w_full()
+                            .gap(rems(LABEL_GAP_REM))
+                            .child(div().w(rems(WEEKDAY_COL_REM)).flex_shrink_0())
                             .child(month_row),
                     )
                     .child(
                         h_flex()
-                            .gap_1p5()
-                            .items_start()
+                            .w_full()
+                            .gap(rems(LABEL_GAP_REM))
+                            .items_stretch()
                             .child(weekday_col)
                             .child(columns),
                     ),
@@ -342,12 +412,12 @@ impl StatsView {
             .child(
                 h_flex()
                     .items_center()
-                    .gap(px(2.))
+                    .gap(rems(CELL_GAP_REM))
                     .children((0u8..=4).map(|lvl| {
                         let (fill, border) = cell_colors(lvl, false, cx);
                         div()
-                            .size(px(CELL_PX))
-                            .rounded(px(2.5))
+                            .size(rems(LEGEND_CELL_REM))
+                            .rounded(rems(0.16))
                             .bg(fill)
                             .border_1()
                             .border_color(border)
@@ -418,11 +488,12 @@ mod tests {
             session("gog:1", "2026-01-03", 180),
             session("gog:1", "2026-12-31", 45),
         ]);
-        let hm = compute(&h, 2026, day("2026-06-15"));
+        let hm = compute(&h, 2026, day("2026-06-15"), |_| true);
         assert_eq!(hm.year, 2026);
         assert_eq!(hm.month_starts.len(), 12);
         assert_eq!(hm.active_days, 4);
         assert_eq!(hm.longest_streak, 3);
+        assert_eq!(hm.busiest_day, Some((day("2026-01-03"), 180 * 60)));
         let filled: Vec<&HeatDay> = hm
             .weeks
             .iter()
@@ -441,7 +512,7 @@ mod tests {
     #[test]
     fn leap_year_has_366_days() {
         let h = History::default();
-        let hm = compute(&h, 2024, day("2024-03-01"));
+        let hm = compute(&h, 2024, day("2024-03-01"), |_| true);
         let filled = hm
             .weeks
             .iter()

@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px, relative, rems,
+    relative, rems,
 };
 use irori_services::{EffectiveStatus, LibrarySnapshot, PlayStatus, UserData};
 use irori_ui::components::SectionTitle;
@@ -67,7 +67,7 @@ impl StatsView {
         let muted = cx.theme().muted_foreground;
         let verdict_chip = b.verdict.map(|v| {
             let (icon, key, color) = verdict_style(v, cx);
-            chip(Some((icon, color)), t(key), color)
+            chip(Some(icon), t(key), color, cx)
         });
 
         let mut facts = vec![text::count(
@@ -312,24 +312,30 @@ impl StatsView {
         user: &UserData,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let beaten_pill = status_count_pill(PlayStatus::Beaten, b.beaten.len(), cx);
-        let abandoned_pill = status_count_pill(PlayStatus::Abandoned, b.abandoned.len(), cx);
+        let legend = |status: PlayStatus| {
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(
+                    div()
+                        .size_2()
+                        .rounded_full()
+                        .bg(play_status::color(status, cx)),
+                )
+                .child(play_status::label(status))
+        };
         panel(cx)
             .gap_4()
             .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(SectionTitle::new(t("library.stats.year.title")))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(beaten_pill)
-                            .child(abandoned_pill),
-                    ),
+                SectionTitle::new(t("library.stats.year.title")).trailing(
+                    h_flex()
+                        .items_center()
+                        .gap_3()
+                        .child(legend(PlayStatus::Beaten))
+                        .child(legend(PlayStatus::Abandoned)),
+                ),
             )
             .child(timeline(b, library, user, cx))
             .into_any_element()
@@ -424,28 +430,23 @@ impl StatsView {
         panel(cx)
             .gap_3()
             .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(SectionTitle::new(t("library.stats.library.title")))
-                    .child(
-                        div()
-                            .font_family(mono)
-                            .text_xs()
-                            .text_color(muted)
-                            .child(text::count(
-                                "library.stats.library.games_one",
-                                "library.stats.library.games_other",
-                                total_count as u64,
-                            )),
-                    ),
+                SectionTitle::new(t("library.stats.library.title")).trailing(
+                    div()
+                        .font_family(mono)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(text::count(
+                            "library.stats.library.games_one",
+                            "library.stats.library.games_other",
+                            total_count as u64,
+                        )),
+                ),
             )
             .child(
                 h_flex()
                     .w_full()
-                    .h(px(12.))
-                    .gap(px(2.))
+                    .h(rems(0.75))
+                    .gap(rems(0.125))
                     .rounded_full()
                     .overflow_hidden()
                     .bg(track)
@@ -477,38 +478,6 @@ fn goal_icon_btn(
         .accessibility_label(t(label_key))
         .tooltip(t(label_key))
         .on_click(move |_, _, cx| on_click(cx))
-        .into_any_element()
-}
-
-/// Compact tinted count pill (`Beaten N`, `Abandoned M`) in the timeline header.
-fn status_count_pill(status: PlayStatus, count: usize, cx: &App) -> AnyElement {
-    let color = play_status::color(status, cx);
-    let fg = legible(color, &[cx.theme().secondary], TEXT_CONTRAST, cx);
-    let mono = cx.theme().mono_font_family.clone();
-    h_flex()
-        .gap_1p5()
-        .items_center()
-        .px_2p5()
-        .py_0p5()
-        .rounded_full()
-        .bg(color.opacity(0.14))
-        .border_1()
-        .border_color(color.opacity(0.32))
-        .text_xs()
-        .child(div().size_2().rounded_full().bg(color))
-        .child(
-            div()
-                .font_medium()
-                .text_color(fg)
-                .child(play_status::label(status)),
-        )
-        .child(
-            div()
-                .font_family(mono)
-                .font_semibold()
-                .text_color(fg)
-                .child(count.to_string()),
-        )
         .into_any_element()
 }
 

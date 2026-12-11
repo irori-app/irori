@@ -68,9 +68,10 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, px,
 };
 use irori_core::GameId;
-use irori_services::{ScreenshotIndex, UserData};
+use irori_services::{LibrarySnapshot, ScreenshotIndex, UserData};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::EmptyState;
+use irori_ui::focus_zones::{NextTab, PrevTab, ZoneSlot, register_zone};
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
@@ -88,6 +89,15 @@ pub(crate) enum Tab {
     Journeys,
     Backlog,
     Memories,
+}
+
+impl Tab {
+    const ALL: [Self; 4] = [
+        Self::Overview,
+        Self::Journeys,
+        Self::Backlog,
+        Self::Memories,
+    ];
 }
 
 /// Active sub-view inside the Memories tab.
@@ -108,7 +118,13 @@ pub(super) enum AlbumMediaFilter {
 }
 
 pub struct StatsView {
+    #[cfg(test)]
+    pub(crate) focus: FocusHandle,
+    #[cfg(not(test))]
     focus: FocusHandle,
+    #[cfg(test)]
+    pub(crate) tab: Tab,
+    #[cfg(not(test))]
     tab: Tab,
     memories_mode: MemoriesMode,
     span: Span,
@@ -182,7 +198,7 @@ impl StatsView {
         let subscriptions = vec![
             cx.subscribe(&journal_query, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
-                    this.derive(cx);
+                    this.derive_journal(cx);
                 }
             }),
             // A finished session adds to the history.
@@ -250,7 +266,7 @@ impl StatsView {
     }
 
     /// The period the active view shows.
-    pub(super) fn period(&self) -> Period {
+    pub(crate) fn period(&self) -> Period {
         self.picked.unwrap_or_else(|| {
             let first = self.history.as_ref().and_then(|h| h.first_day());
             Period::containing(self.span, Self::today(), first)
@@ -280,7 +296,7 @@ impl StatsView {
             if let Some(Some(index)) = shots.await {
                 let _ = this.update(cx, |this, cx| {
                     this.screenshots = Some(index);
-                    this.derive(cx);
+                    this.derive_album(cx);
                 });
             }
         })
@@ -348,24 +364,26 @@ impl StatsView {
         years.dedup();
         years.reverse();
         self.years = years;
-        let keys: Vec<String> = snapshot.all_games().map(|g| g.id().key()).collect();
-        self.backlog = Some(backlog::compute(
+        let keys = deduplicated_library_keys(&snapshot, &user, &history);
+        let backlog = backlog::compute(
             &history,
             &user,
             keys.iter().map(String::as_str),
             self.year(),
             today,
-        ));
+        );
         // Main-story hours learned with games' wiki info, kept in memory.
         let hltb = backend(cx).hltb_times();
         self.backlog_extras = Some(backlog::extras(
             &history,
             &user,
             keys.iter().map(String::as_str),
+            &backlog.beaten,
             &hltb.hours,
             self.year(),
             today,
         ));
+        self.backlog = Some(backlog);
         if let Some(index) = &self.screenshots {
             self.album = Some(album::compute(
                 index,
@@ -379,10 +397,86 @@ impl StatsView {
         cx.notify();
     }
 
+    /// Recompute only the Memories -> Journal search results so typing in the
+    /// search box does not recompute Overview, Journeys, or Backlog.
+    fn derive_journal(&mut self, cx: &mut Context<Self>) {
+        let Some(history) = self.history.clone() else {
+            return;
+        };
+        let (snapshot, user) = {
+            let library = models(cx).library.read(cx);
+            (library.snapshot.clone(), library.user.clone())
+        };
+        let query = self.journal_query.read(cx).value().to_string();
+        self.journal = Some(Arc::new(journal::compute(
+            &user.journal,
+            &history,
+            self.period(),
+            |id| snapshot.get(id).is_some(),
+            Self::today(),
+            &query,
+        )));
+        self.sync_journal_list_state();
+        cx.notify();
+    }
+
+    /// Recompute only the Memories -> Captures album when the screenshot index arrives.
+    fn derive_album(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = &self.screenshots else {
+            return;
+        };
+        let snapshot = models(cx).library.read(cx).snapshot.clone();
+        self.album = Some(album::compute(
+            index,
+            self.period(),
+            |id| snapshot.get(id).is_some(),
+            album::local_day,
+            Self::today(),
+        ));
+        self.refresh_album_shown();
+        cx.notify();
+    }
+
     pub(super) fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
         self.lightbox = None;
         cx.notify();
+    }
+
+    /// Cycle top-level Activity tabs via gamepad `LB` / `RB` (`PrevTab` / `NextTab`).
+    fn step_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let ix = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0) as isize;
+        let next = (ix + delta).rem_euclid(Tab::ALL.len() as isize) as usize;
+        if let Some(&tab) = Tab::ALL.get(next) {
+            self.set_tab(tab, cx);
+        }
+    }
+
+    /// Jump directly to a specific period (used by chart bar and heatmap day drill-down).
+    pub(super) fn focus_period(
+        &mut self,
+        span: Span,
+        period: Period,
+        heatmap: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let today = Self::today();
+        self.span = span;
+        self.picked = (!period.is_current(today)).then_some(period);
+        self.overview_highlight = None;
+        self.overview_heatmap = heatmap;
+        self.album_media = AlbumMediaFilter::All;
+        self.lightbox = None;
+        self.derive(cx);
+    }
+
+    /// Period stepped by `<` / `>` in the active tab (`Journeys` promotes `Week` to `Month`).
+    fn active_period(&self) -> Period {
+        if self.tab == Tab::Journeys {
+            journeys::shown_period(self.period())
+        } else {
+            self.period()
+        }
     }
 
     pub(super) fn set_memories_mode(&mut self, mode: MemoriesMode, cx: &mut Context<Self>) {
@@ -392,7 +486,7 @@ impl StatsView {
         cx.notify();
     }
 
-    pub(super) fn set_span(&mut self, span: Span, cx: &mut Context<Self>) {
+    pub(crate) fn set_span(&mut self, span: Span, cx: &mut Context<Self>) {
         self.span = span;
         self.picked = None;
         self.overview_highlight = None;
@@ -403,13 +497,13 @@ impl StatsView {
     }
 
     /// Show the period or year before (`-1`) or after (`1`).
-    pub(super) fn step(&mut self, by: i32, cx: &mut Context<Self>) {
+    pub(crate) fn step(&mut self, by: i32, cx: &mut Context<Self>) {
         let today = Self::today();
         self.overview_highlight = None;
         self.lightbox = None;
         match self.tab {
             Tab::Overview | Tab::Journeys | Tab::Memories => {
-                let period = self.period();
+                let period = self.active_period();
                 let to = if by < 0 {
                     period.previous()
                 } else {
@@ -448,7 +542,7 @@ impl StatsView {
         }
         match self.tab {
             Tab::Overview | Tab::Journeys | Tab::Memories => {
-                let period = self.period();
+                let period = self.active_period();
                 let back = period
                     .previous()
                     .zip(first)
@@ -498,6 +592,7 @@ impl StatsView {
 
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        register_zone(ZoneSlot::Content, &self.focus, window, cx);
         let header = self.render_hub_header(cx);
         let content: AnyElement = if self.history.is_none() {
             div()
@@ -559,6 +654,8 @@ impl Render for StatsView {
             .image_cache(self.images.clone())
             .id("activity-page")
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.step_tab(-1, cx)))
+            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_tab(1, cx)))
             .on_key_down(cx.listener(Self::on_key_down))
             .relative()
             .size_full()
@@ -568,5 +665,116 @@ impl Render for StatsView {
             .when_some(self.lightbox, |d, ix| {
                 d.child(self.render_lightbox(ix, window, cx))
             })
+    }
+}
+
+/// Pick one representative `GameId::key()` per unique entry in `snapshot.games`
+/// so cross-store duplicate copies (`other_copies`) never double-count in Backlog
+/// totals, Unplayed counts, or The pile.
+fn deduplicated_library_keys(
+    snapshot: &LibrarySnapshot,
+    user: &UserData,
+    history: &History,
+) -> Vec<String> {
+    snapshot
+        .games
+        .iter()
+        .map(|entry| {
+            let default_id = entry.id();
+            let copies = snapshot.copies_of(&default_id);
+            if copies.len() <= 1 {
+                return default_id.key();
+            }
+            copies
+                .iter()
+                .max_by(|a, b| {
+                    copy_priority(a, user, history).cmp(&copy_priority(b, user, history))
+                })
+                .unwrap_or(&default_id)
+                .key()
+        })
+        .collect()
+}
+
+/// Rank duplicate copies of the same game so the copy with an explicit
+/// `PlayStatus` (most recently updated), else playtime or latest session,
+/// represents the entry in Backlog.
+fn copy_priority<'a>(
+    id: &GameId,
+    user: &'a UserData,
+    history: &History,
+) -> (u8, &'a str, u64, Option<NaiveDate>) {
+    let key = id.key();
+    let status_since = user.play_status.get(&key).map(|r| r.since.as_str());
+    let has_status = u8::from(status_since.is_some());
+    let minutes = user.playtime.get(&key).map_or(0, |r| r.total_minutes);
+    let last_day = history.last_session.get(id).copied();
+    (has_status, status_since.unwrap_or(""), minutes, last_day)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use irori_core::{GameInfo, Runner};
+    use irori_services::{EffectiveStatus, PlayStatus, PlayStatusRecord};
+
+    #[test]
+    fn deduplicated_library_keys_picks_active_copy_without_double_counting() {
+        let gog = Arc::new(
+            GameInfo {
+                runner: Some(Runner::Gog),
+                app_name: "w3-gog".into(),
+                title: "The Witcher 3".into(),
+                ..Default::default()
+            }
+            .finalize(),
+        );
+        let steam = Arc::new(
+            GameInfo {
+                runner: Some(Runner::Steam),
+                app_name: "292030".into(),
+                title: "The Witcher 3".into(),
+                ..Default::default()
+            }
+            .finalize(),
+        );
+        let celeste = Arc::new(
+            GameInfo {
+                runner: Some(Runner::Gog),
+                app_name: "celeste".into(),
+                title: "Celeste".into(),
+                ..Default::default()
+            }
+            .finalize(),
+        );
+        let grouped = irori_services::copies::Grouped {
+            entries: vec![gog.clone(), celeste.clone()],
+            others: vec![steam.clone()],
+            groups: vec![Arc::from([gog.id(), steam.id()])],
+        };
+        let snapshot = LibrarySnapshot::new(1, grouped, std::collections::HashMap::new());
+        let mut user = UserData::default();
+        user.play_status.insert(
+            steam.id().key(),
+            PlayStatusRecord {
+                status: PlayStatus::Beaten,
+                since: "2026-05-01T12:00:00Z".into(),
+            },
+        );
+        let history = History::default();
+        let keys = deduplicated_library_keys(&snapshot, &user, &history);
+        assert_eq!(keys, vec![steam.id().key(), celeste.id().key()]);
+
+        let today = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+        let b = backlog::compute(
+            &history,
+            &user,
+            keys.iter().map(String::as_str),
+            2026,
+            today,
+        );
+        assert_eq!(b.library_total(), 2);
+        assert_eq!(b.count(EffectiveStatus::Beaten), 1);
+        assert_eq!(b.count(EffectiveStatus::NotPlayed), 1);
     }
 }

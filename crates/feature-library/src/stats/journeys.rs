@@ -152,7 +152,7 @@ pub fn compute(
         }
         let (days, count) = by_game.entry(p.game.clone()).or_default();
         *days.entry(p.day).or_default() += p.seconds;
-        *count += 1;
+        *count += usize::from(p.is_start);
         games_by_day.entry(p.day).or_default().insert(&p.game);
     }
     let in_period = |time: &str| rfc3339_day(time).filter(|d| period.contains(*d, today));

@@ -20,7 +20,7 @@ use super::period::{Period, Span, Unit};
 /// Games with a colour of their own in the chart; the rest share one.
 pub const CHART_GAMES: usize = 5;
 /// A game counts as picked up again after this many days without it.
-const COMEBACK_DAYS: i64 = 30;
+const COMEBACK_DAYS: i64 = 60;
 /// Games count as played side by side within this many days.
 const PARALLEL_DAYS: usize = 7;
 
@@ -137,13 +137,17 @@ pub fn compute(
     today: NaiveDate,
 ) -> Overview {
     let end = period.end(today);
-    let sessions = history.between(period.start, end);
+    let sessions: Vec<&super::model::Played> = history
+        .between(period.start, end)
+        .iter()
+        .filter(|p| is_game(&p.game))
+        .collect();
 
     let mut per_game: HashMap<&GameId, (u64, usize)> = HashMap::new();
-    for p in sessions {
+    for p in &sessions {
         let entry = per_game.entry(&p.game).or_default();
         entry.0 += p.seconds;
-        entry.1 += 1;
+        entry.1 += usize::from(p.is_start);
     }
     let is_new = |id: &GameId| {
         history
@@ -204,6 +208,7 @@ pub fn compute(
             history
                 .between(before.start, before_end)
                 .iter()
+                .filter(|p| is_game(&p.game))
                 .map(|p| p.seconds)
                 .sum()
         })
@@ -224,21 +229,26 @@ pub fn compute(
         days_played,
         days: period.days_elapsed(today),
         streak,
-        sessions: sessions.len(),
-        chart: chart(history, period, &games, today),
-        parallel: parallel(history, period, &games, today),
-        comeback: comeback(history, period, today),
+        sessions: sessions.iter().filter(|p| p.is_start).count(),
+        chart: chart(&sessions, period, &games, today),
+        parallel: parallel(&sessions, period, &games, today),
+        comeback: comeback(history, period, &is_game, today),
         games,
     }
 }
 
-fn chart(history: &History, period: Period, games: &[PeriodGame], today: NaiveDate) -> Chart {
+fn chart(
+    sessions: &[&super::model::Played],
+    period: Period,
+    games: &[PeriodGame],
+    today: NaiveDate,
+) -> Chart {
     let unit = period.unit(today);
     // Rank by time in the history, so all time's colours follow its bars.
     let mut ranked: Vec<(&GameId, u64)> = Vec::new();
     {
         let mut seconds: HashMap<&GameId, u64> = HashMap::new();
-        for p in history.between(period.start, period.end(today)) {
+        for p in sessions {
             *seconds.entry(&p.game).or_default() += p.seconds;
         }
         ranked.extend(seconds);
@@ -269,7 +279,7 @@ fn chart(history: &History, period: Period, games: &[PeriodGame], today: NaiveDa
             parts: vec![0; series.len()],
         })
         .collect();
-    for p in history.between(period.start, period.end(today)) {
+    for p in sessions {
         let bar = starts.partition_point(|s| *s <= p.day).saturating_sub(1);
         if let (Some(bar), Some(slot)) = (bars.get_mut(bar), slot.get(&p.game)) {
             bar.parts[*slot] += p.seconds;
@@ -279,14 +289,14 @@ fn chart(history: &History, period: Period, games: &[PeriodGame], today: NaiveDa
 }
 
 fn parallel(
-    history: &History,
+    sessions: &[&super::model::Played],
     period: Period,
     games: &[PeriodGame],
     today: NaiveDate,
 ) -> Option<Parallel> {
     let end = period.end(today);
     let mut by_day: BTreeMap<NaiveDate, BTreeSet<&GameId>> = BTreeMap::new();
-    for p in history.between(period.start, end) {
+    for p in sessions {
         by_day.entry(p.day).or_default().insert(&p.game);
     }
     let mut best: Option<BTreeSet<&GameId>> = None;
@@ -311,13 +321,21 @@ fn parallel(
     })
 }
 
-fn comeback(history: &History, period: Period, today: NaiveDate) -> Option<Comeback> {
+fn comeback(
+    history: &History,
+    period: Period,
+    is_game: &impl Fn(&GameId) -> bool,
+    today: NaiveDate,
+) -> Option<Comeback> {
     let end = period.end(today);
     let mut last: HashMap<&GameId, NaiveDate> = HashMap::new();
     let mut best: Option<Comeback> = None;
     for p in &history.sessions {
         if p.day >= end {
             break;
+        }
+        if !is_game(&p.game) {
+            continue;
         }
         if let Some(before) = last.insert(&p.game, p.day)
             && p.day >= period.start
@@ -481,5 +499,29 @@ mod tests {
         assert!(o.parallel.is_none() && o.comeback.is_none() && o.busiest().is_none());
         assert_eq!(o.previous_seconds, Some(0));
         assert_eq!(o.change_percent(), None);
+    }
+
+    #[test]
+    fn non_library_games_are_excluded_in_month_and_week() {
+        let h = history(vec![
+            session("gog:1", "2026-09-10", 60),
+            session("gog:removed", "2026-09-10", 180),
+            session("gog:1", "2026-10-05", 45),
+            session("gog:removed", "2026-10-05", 120),
+        ]);
+        let today = day("2026-10-20");
+        let o = compute(
+            &h,
+            month("2026-10-01"),
+            &BTreeMap::new(),
+            |g| g.app_name.as_ref() == "1",
+            today,
+        );
+        assert_eq!(o.seconds, 45 * 60);
+        assert_eq!(o.sessions, 1);
+        assert_eq!(o.previous_seconds, Some(60 * 60));
+        assert_eq!(o.games.len(), 1);
+        assert_eq!(o.games[0].id, id("1"));
+        assert_eq!(o.chart.series, vec![Some(id("1"))]);
     }
 }

@@ -16,7 +16,7 @@ use irori_core::GameInfo;
 use irori_services::LibrarySnapshot;
 use irori_ui::components::{GameCover, SectionTitle, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
+use irori_ui::style::{KeyboardFocusable as _, panel};
 use irori_ui::surface::{hairline, hairline_color, hover_wash, surface_inset};
 
 use super::hero::chip;
@@ -48,7 +48,6 @@ impl StatsView {
         }
         let colors = series_colors(&o.chart, cx);
         let total_seconds = o.seconds.max(1);
-        let new_count = o.new_games().count();
         let extra = top_games.len().saturating_sub(TOP_COLLAPSED);
         let expanded = self.overview_show_all_top;
 
@@ -75,7 +74,7 @@ impl StatsView {
         } else {
             Vec::new()
         };
-        let (info_c, border_c) = (cx.theme().info, hairline_color(cx));
+        let border_c = hairline_color(cx);
         let toggle = (extra > 0).then(|| {
             let (icon, label) = if expanded {
                 (IconName::ChevronUp, t("library.stats.top.show_less"))
@@ -102,34 +101,13 @@ impl StatsView {
                 }))
         });
 
+        let header = match toggle {
+            Some(btn) => SectionTitle::new(t("library.stats.top.title")).trailing(btn),
+            None => SectionTitle::new(t("library.stats.top.title")),
+        };
         panel(cx)
             .gap_4()
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(SectionTitle::new(t("library.stats.top.title")))
-                            .when(new_count > 0, |row| {
-                                row.child(chip(
-                                    Some((IconName::Sparkles, info_c)),
-                                    text::count(
-                                        "library.stats.top.new_count_one",
-                                        "library.stats.top.new_count_other",
-                                        new_count as u64,
-                                    ),
-                                    info_c,
-                                ))
-                            }),
-                    )
-                    .children(toggle),
-            )
+            .child(header)
             .child(
                 h_flex()
                     .w_full()
@@ -180,7 +158,6 @@ impl StatsView {
             theme.info,
             theme.radius_lg,
         );
-        let accent_fg = legible(accent, &[bg, theme.muted], TEXT_CONTRAST, cx);
         let mono = theme.mono_font_family.clone();
         let (border_c, hover, card_bg, pill_bg) = (
             hairline_color(cx),
@@ -269,11 +246,7 @@ impl StatsView {
                                     .flex_wrap()
                                     .items_center()
                                     .gap_1p5()
-                                    .child(chip(
-                                        Some((IconName::Crown, accent_fg)),
-                                        "#1".into(),
-                                        accent_fg,
-                                    ))
+                                    .child(chip(Some(IconName::Crown), "#1".into(), accent, cx))
                                     .child(
                                         div()
                                             .px_2()
@@ -288,7 +261,7 @@ impl StatsView {
                                             .child(share_pct),
                                     )
                                     .when(g.new, |r| {
-                                        r.child(chip(None, t("library.stats.top.new"), info_c))
+                                        r.child(chip(None, t("library.stats.top.new"), info_c, cx))
                                     }),
                             )
                             .child(
@@ -306,7 +279,7 @@ impl StatsView {
                                     .truncate()
                                     .child(detail),
                             )
-                            .child(progress_bar(share, 5., bar_color, cx)),
+                            .child(progress_bar(share, 0.28, bar_color, cx)),
                     ),
             )
             .into_any_element()
@@ -325,7 +298,7 @@ impl StatsView {
         let (muted, info_c, badge_bg) = (
             theme.muted_foreground,
             theme.info,
-            theme.background.opacity(0.80),
+            theme.background.opacity(0.75),
         );
         let (mono, hover, border_c) = (
             theme.mono_font_family.clone(),
@@ -340,11 +313,12 @@ impl StatsView {
             .id(ElementId::Name(format!("stats-top:{}", g.id.key()).into()))
             .keyboard_focusable(cx)
             .flex()
-            .flex_col()
+            .flex_row()
             .flex_1()
-            .min_w(rems(7.8))
+            .min_w(rems(14.))
             .p_2p5()
-            .gap_2()
+            .gap_3()
+            .items_center()
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .on_click(
@@ -353,60 +327,67 @@ impl StatsView {
                 }),
             )
             .child(
-                div().relative().w_full().flex().justify_center().child(
-                    div()
-                        .relative()
-                        .child(GameCover::new(info.clone()).width(rems(6.2)).radius(px(6.)))
-                        .child(
-                            div()
-                                .absolute()
-                                .top_1()
-                                .left_1()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(badge_bg)
-                                .border_1()
-                                .border_color(border_c)
-                                .font_family(mono.clone())
-                                .text_xs()
-                                .font_bold()
-                                .child(format!("#{rank}")),
-                        )
-                        .when(g.new, |d| {
-                            d.child(div().absolute().top_1().right_1().child(chip(
-                                None,
-                                t("library.stats.top.new"),
-                                info_c,
-                            )))
-                        }),
-                ),
+                GameCover::new(info.clone())
+                    .width(rems(3.25))
+                    .radius(px(5.)),
             )
             .child(
                 v_flex()
-                    .w_full()
+                    .flex_1()
                     .min_w_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .truncate()
-                            .child(info.title.clone()),
-                    )
+                    .gap_1p5()
                     .child(
                         h_flex()
                             .w_full()
                             .items_center()
                             .justify_between()
-                            .gap_1()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded_full()
+                                            .bg(badge_bg)
+                                            .border_1()
+                                            .border_color(border_c)
+                                            .font_family(mono.clone())
+                                            .text_xs()
+                                            .font_bold()
+                                            .child(format!("#{rank}")),
+                                    )
+                                    .when(g.new, |r| {
+                                        r.child(chip(None, t("library.stats.top.new"), info_c, cx))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .font_family(mono.clone())
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(share_pct),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .truncate()
+                            .child(info.title.clone()),
+                    )
+                    .child(
+                        div()
                             .font_family(mono)
                             .text_xs()
                             .text_color(muted)
-                            .child(div().truncate().child(text::duration(g.seconds)))
-                            .child(div().flex_shrink_0().child(share_pct)),
+                            .truncate()
+                            .child(text::duration(g.seconds)),
                     )
-                    .child(progress_bar(share, 3., bar_color, cx)),
+                    .child(progress_bar(share, 0.22, bar_color, cx)),
             )
             .into_any_element()
     }

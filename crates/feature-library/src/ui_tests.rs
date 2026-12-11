@@ -6178,3 +6178,304 @@ fn edit_tabs_overflow_delete_removes_collection(cx: &mut TestAppContext) {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
+
+#[gpui_kit::test]
+fn overview_heatmap_scales_with_rhythm_card(cx: &mut TestAppContext) {
+    let backend = start(cx);
+    backend
+        .userdata
+        .record_session(&GameId::new(Runner::Gog, "2"), 1800);
+
+    let (window, _view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(2560.), px(1440.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| crate::StatsView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        settle(cx);
+        let ready = {
+            let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+            vcx.debug_bounds("stats-rhythm-heatmap").is_some()
+        };
+        if ready {
+            break;
+        }
+        assert!(Instant::now() < deadline, "StatsView overview never loaded");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    {
+        let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let toggle = vcx
+            .debug_bounds("stats-rhythm-heatmap")
+            .expect("heatmap toggle rendered");
+        vcx.simulate_click(toggle.center(), Default::default());
+    }
+    settle(cx);
+
+    let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+    let scroll = vcx
+        .debug_bounds("stats-heatmap-scroll")
+        .expect("heatmap scroll container rendered");
+    let columns = vcx
+        .debug_bounds("stats-heatmap-columns")
+        .expect("heatmap columns rendered");
+
+    assert!(
+        (scroll.right() - columns.right()).abs() <= px(4.),
+        "heatmap columns ({:?}) must expand across the rhythm card ({:?})",
+        columns,
+        scroll
+    );
+
+    // Week 1 always holds 7 valid days regardless of which weekday Jan 1 falls on.
+    let c0 = vcx
+        .debug_bounds("stats-hm-1-0")
+        .expect("week 1 Monday cell rendered");
+    let c1 = vcx
+        .debug_bounds("stats-hm-1-1")
+        .expect("week 1 Tuesday cell rendered");
+    let c2 = vcx
+        .debug_bounds("stats-hm-1-2")
+        .expect("week 1 Wednesday cell rendered");
+
+    assert!(
+        c0.size.width > px(18.),
+        "cell width ({:?}) must scale beyond the legacy 10px fixed size on a 2560px window",
+        c0.size.width
+    );
+    assert!(
+        (c0.size.width - c0.size.height).abs() <= px(1.),
+        "heatmap cell must remain square on 16:9 ({:?})",
+        c0.size
+    );
+    let pitch_01 = c1.origin.y - c0.origin.y;
+    let pitch_12 = c2.origin.y - c1.origin.y;
+    assert!(
+        (pitch_01 - pitch_12).abs() <= px(1.),
+        "labeled and unlabeled weekday rows must share identical vertical pitch ({pitch_01:?} vs {pitch_12:?})"
+    );
+
+    // Narrow window: horizontal scroll floor prevents cells from crushing below ~9px.
+    let (narrow_win, _narrow_view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1024.), px(700.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| {
+                    cx.new(|cx| {
+                        let mut v = crate::StatsView::new(window, cx);
+                        v.set_span(crate::stats::period::Span::Year, cx);
+                        v
+                    })
+                },
+            )
+        })
+        .expect("narrow window opens");
+    for _ in 0..8 {
+        cx.update_window(narrow_win, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    {
+        let mut nvcx = gpui_kit::VisualTestContext::from_window(narrow_win, cx);
+        let nc0 = nvcx
+            .debug_bounds("stats-hm-1-0")
+            .expect("narrow cell rendered");
+        assert!(
+            nc0.size.width >= px(8.5),
+            "narrow viewport must keep readable cell width via min_w floor ({:?})",
+            nc0.size
+        );
+        assert!(
+            (nc0.size.width - nc0.size.height).abs() <= px(1.),
+            "narrow cell must stay square ({:?})",
+            nc0.size
+        );
+    }
+
+    // Superwide 32:9 window: height cap prevents vertical bloat while columns still span full width.
+    let (wide_win, _wide_view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(5120.), px(1440.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| {
+                    cx.new(|cx| {
+                        let mut v = crate::StatsView::new(window, cx);
+                        v.set_span(crate::stats::period::Span::Year, cx);
+                        v
+                    })
+                },
+            )
+        })
+        .expect("superwide window opens");
+    for _ in 0..8 {
+        cx.update_window(wide_win, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    {
+        let mut wvcx = gpui_kit::VisualTestContext::from_window(wide_win, cx);
+        let wscroll = wvcx
+            .debug_bounds("stats-heatmap-scroll")
+            .expect("superwide scroll rendered");
+        let wcols = wvcx
+            .debug_bounds("stats-heatmap-columns")
+            .expect("superwide columns rendered");
+        let wc0 = wvcx
+            .debug_bounds("stats-hm-1-0")
+            .expect("superwide cell rendered");
+        let wc1 = wvcx
+            .debug_bounds("stats-hm-2-0")
+            .expect("superwide adjacent week cell rendered");
+        assert!(
+            (wscroll.right() - wcols.right()).abs() <= px(4.),
+            "superwide columns ({wcols:?}) must span scroll container ({wscroll:?})"
+        );
+        assert!(
+            (wc0.size.width - wc0.size.height).abs() <= px(1.),
+            "superwide cell must stay square ({:?})",
+            wc0.size
+        );
+        assert!(
+            (wc1.origin.x - wc0.right()) <= px(6.),
+            "superwide adjacent columns must stay contiguous ({wc0:?} vs {wc1:?})"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn activity_tabs_cycle_with_gamepad_and_journeys_steps_by_month(cx: &mut TestAppContext) {
+    use chrono::Datelike as _;
+    use irori_ui::focus_zones::{NextTab, PrevTab};
+
+    let backend = start(cx);
+    backend
+        .userdata
+        .record_session(&GameId::new(Runner::Gog, "2"), 1800);
+
+    let (window, view) = cx
+        .update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(1440.), px(900.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |window, cx| cx.new(|cx| crate::StatsView::new(window, cx)),
+            )
+        })
+        .expect("window opens");
+
+    let settle = |cx: &mut TestAppContext| {
+        for _ in 0..4 {
+            cx.update_window(window, |_, window, cx| {
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+    };
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        settle(cx);
+        let ready = {
+            let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+            vcx.debug_bounds("stats-rhythm-heatmap").is_some()
+        };
+        if ready {
+            break;
+        }
+        assert!(Instant::now() < deadline, "StatsView overview never loaded");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // Focus the Activity page and cycle tabs with NextTab / PrevTab (`RB` / `LB`).
+    cx.update_window(window, |_, window, cx| {
+        let focus = view.read(cx).focus.clone();
+        focus.focus(window, cx);
+    })
+    .unwrap();
+    settle(cx);
+
+    assert_eq!(cx.read(|cx| view.read(cx).tab), crate::stats::Tab::Overview);
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_action(Box::new(NextTab), cx);
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(cx.read(|cx| view.read(cx).tab), crate::stats::Tab::Journeys);
+
+    // Even when `span == Span::Week`, stepping backward on Journeys jumps directly to the prior month.
+    cx.update(|cx| {
+        view.update(cx, |this, cx| {
+            this.set_span(crate::stats::period::Span::Week, cx);
+            this.step(-1, cx);
+        });
+    });
+    settle(cx);
+    let today = chrono::Local::now().date_naive();
+    let shown = cx.read(|cx| view.read(cx).period());
+    assert_eq!(shown.span, crate::stats::period::Span::Month);
+    assert_ne!(
+        (shown.start.year(), shown.start.month()),
+        (today.year(), today.month()),
+        "stepping backward once in Journeys must advance to the previous month"
+    );
+
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_action(Box::new(PrevTab), cx);
+    })
+    .unwrap();
+    settle(cx);
+    assert_eq!(cx.read(|cx| view.read(cx).tab), crate::stats::Tab::Overview);
+}

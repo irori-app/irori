@@ -163,7 +163,13 @@ fn kpi_tile(
                         .items_center()
                         .min_w_0()
                         .when_some(accent, |d, color| {
-                            d.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(color))
+                            d.child(
+                                div()
+                                    .size(rems(0.35))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(color),
+                            )
                         })
                         .child(
                             div()
@@ -189,8 +195,8 @@ fn kpi_tile(
         .into_any_element()
 }
 
-/// Atmospheric compact top card: blurred/tinted backdrop + cover, title,
-/// current status and first played date.
+/// Atmospheric compact top card: blurred/tinted backdrop + cover, period,
+/// interactive 1-click play status picker, and first played date.
 fn top_card(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
     let art_url = game
         .hero_art()
@@ -200,7 +206,6 @@ fn top_card(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
         .as_deref()
         .and_then(|url| irori_ui::art::ambient(url, cx));
     let tint = ambient.as_ref().map(|a| art_tint(a.rgb, cx));
-    let current_status = play_status::of(&s.id, cx);
     let theme = cx.theme();
     let bg = theme.secondary;
     let muted = theme.muted_foreground;
@@ -264,12 +269,12 @@ fn top_card(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_1p5()
+                        .gap_2()
                         .child(
                             h_flex()
                                 .gap_1p5()
                                 .items_center()
-                                .child(div().w(rems(1.)).h(px(2.)).rounded_full().bg(primary))
+                                .child(div().w(rems(1.)).h(rems(0.12)).rounded_full().bg(primary))
                                 .child(
                                     div()
                                         .text_xs()
@@ -282,32 +287,17 @@ fn top_card(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
                                 ),
                         )
                         .child(
-                            div()
-                                .text_base()
-                                .font_bold()
-                                .line_clamp(2)
-                                .child(game.title.clone()),
-                        )
-                        .when(current_status.is_some() || first_label.is_some(), |d| {
-                            d.child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .gap_2()
-                                    .items_center()
-                                    .when_some(current_status, |row, status| {
-                                        row.child(status_pill(Some(status), cx))
-                                    })
-                                    .when_some(first_label, |row, label| {
-                                        row.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted)
-                                                .truncate()
-                                                .child(label),
-                                        )
-                                    }),
-                            )
-                        }),
+                            h_flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .items_center()
+                                .child(play_status::button("stats-sheet-status", &s.id, cx))
+                                .when_some(first_label, |row, label| {
+                                    row.child(
+                                        div().text_xs().text_color(muted).truncate().child(label),
+                                    )
+                                }),
+                        ),
                 ),
         )
         .into_any_element()
@@ -327,12 +317,12 @@ fn bars_card(s: &GameSheet, cx: &App) -> AnyElement {
         "library.stats.sessions_other",
         s.sessions as u64,
     );
-    let days_word = text::count_word(
-        "library.year.word.days_played_one",
-        "library.year.word.days_played_other",
+    let days_text = text::count(
+        "library.stats.heatmap.active_days_one",
+        "library.stats.heatmap.active_days_other",
         s.days as u64,
     );
-    let meta = SharedString::from(format!("{sessions_text} · {} {days_word}", s.days));
+    let meta = SharedString::from(format!("{sessions_text} · {days_text}"));
 
     let bars = h_flex()
         .w_full()
@@ -348,12 +338,12 @@ fn bars_card(s: &GameSheet, cx: &App) -> AnyElement {
             let fill = if *seconds > 0 {
                 div()
                     .w_full()
-                    .rounded_t(px(3.))
+                    .rounded_t(rems(0.17))
                     .bg(primary)
                     .h(relative((*seconds as f32 / max as f32).max(0.06)))
-                    .min_h(px(3.))
+                    .min_h(rems(0.17))
             } else {
-                div().w_full().h(px(2.)).rounded_full().bg(stub)
+                div().w_full().h(rems(0.12)).rounded_full().bg(stub)
             };
             div()
                 .id(("stats-sheet-bar", ix))
@@ -419,26 +409,17 @@ fn body(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
     let muted = theme.muted_foreground;
     let primary = theme.primary;
     let mono = theme.mono_font_family.clone();
-    let none = || SharedString::from("-");
-
-    let avg = if s.sessions > 0 {
-        text::duration(s.average_seconds)
-    } else {
-        none()
-    };
-    let longest = if s.sessions > 0 {
-        text::duration(s.longest_seconds)
-    } else {
-        none()
-    };
+    let has_sessions = s.sessions > 0;
+    let avg = text::duration(s.average_seconds);
+    let longest = text::duration(s.longest_seconds);
     let usual_hour = s
         .usual_hour
         .map(|h| SharedString::from(format!("{h:02}:00")))
-        .unwrap_or_else(none);
+        .unwrap_or_else(|| SharedString::from("-"));
     let weekends = s
         .weekend_share
         .map(|w| SharedString::from(format!("{:.0}%", w * 100.)))
-        .unwrap_or_else(none);
+        .unwrap_or_else(|| SharedString::from("-"));
     let last_played = s.last_played.map(|day| {
         SharedString::from(format!(
             "{} · {}",
@@ -469,31 +450,33 @@ fn body(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
                     cx,
                 )),
         )
-        .child(
-            h_flex()
-                .w_full()
-                .gap_2p5()
-                .child(kpi_tile(
-                    t("library.stats.sheet.average"),
-                    avg,
-                    Some(SharedString::from(format!(
-                        "{} · {longest}",
-                        t("library.stats.sheet.longest")
-                    ))),
-                    None,
-                    cx,
-                ))
-                .child(kpi_tile(
-                    t("library.stats.sheet.usual_hour"),
-                    usual_hour,
-                    Some(SharedString::from(format!(
-                        "{} · {weekends}",
-                        t("library.stats.sheet.weekends")
-                    ))),
-                    None,
-                    cx,
-                )),
-        );
+        .when(has_sessions, |grid| {
+            grid.child(
+                h_flex()
+                    .w_full()
+                    .gap_2p5()
+                    .child(kpi_tile(
+                        t("library.stats.sheet.average"),
+                        avg,
+                        Some(SharedString::from(format!(
+                            "{} · {longest}",
+                            t("library.stats.sheet.longest")
+                        ))),
+                        None,
+                        cx,
+                    ))
+                    .child(kpi_tile(
+                        t("library.stats.sheet.usual_hour"),
+                        usual_hour,
+                        Some(SharedString::from(format!(
+                            "{} · {weekends}",
+                            t("library.stats.sheet.weekends")
+                        ))),
+                        None,
+                        cx,
+                    )),
+            )
+        });
 
     let changes: Vec<AnyElement> = s
         .changes
@@ -531,7 +514,7 @@ fn body(s: &GameSheet, game: &Arc<GameInfo>, cx: &mut App) -> AnyElement {
         .gap_4()
         .child(top_card(s, game, cx))
         .child(kpi_grid)
-        .child(bars_card(s, cx))
+        .when(has_sessions, |c| c.child(bars_card(s, cx)))
         .when(!changes.is_empty(), |c| {
             c.child(
                 v_flex()

@@ -234,11 +234,13 @@ pub struct Extras {
 }
 
 /// The queue, shelf, pile and hours against How Long To Beat of `year`.
-/// `hltb` holds main-story hours by game key.
+/// `beaten` comes from [`compute`] for the same `year`; `hltb` holds
+/// main-story hours by game key.
 pub fn extras<'a>(
     history: &History,
     user: &UserData,
     library: impl IntoIterator<Item = &'a str>,
+    beaten: &[Mark],
     hltb: &std::collections::HashMap<String, u32>,
     year: i32,
     today: NaiveDate,
@@ -311,12 +313,7 @@ pub fn extras<'a>(
                 return None;
             }
             let id = game_id(key)?;
-            let session = history
-                .sessions
-                .iter()
-                .rev()
-                .find(|p| p.game == id)
-                .map(|p| p.day);
+            let session = history.last_session.get(&id).copied();
             let recorded = user
                 .playtime
                 .get(*key)
@@ -389,18 +386,17 @@ pub fn extras<'a>(
         }
     }
 
-    let beaten_keys: Vec<String> = compute(history, user, keys.iter().copied(), year, today)
-        .beaten
+    let against_hltb = beaten
         .iter()
-        .map(|m| m.id.key())
-        .collect();
-    let against_hltb = beaten_keys
-        .iter()
-        .filter_map(|key| {
-            let hltb = *hltb.get(key).filter(|h| **h > 0)?;
-            let hours = hours_of(key);
-            let id = game_id(key)?;
-            (hours > 0.).then_some(AgainstHltb { id, hours, hltb })
+        .filter_map(|mark| {
+            let key = mark.id.key();
+            let hltb = *hltb.get(&key).filter(|h| **h > 0)?;
+            let hours = hours_of(&key);
+            (hours > 0.).then_some(AgainstHltb {
+                id: mark.id.clone(),
+                hours,
+                hltb,
+            })
         })
         .collect();
 
@@ -617,7 +613,8 @@ mod tests {
             ("gog:done".to_string(), 25u32),
         ]);
         let keys = ["gog:q1", "gog:q2", "gog:idle", "gog:busy", "gog:done"];
-        let e = extras(&h, &user, keys, &hltb, 2026, today);
+        let b = compute(&h, &user, keys, 2026, today);
+        let e = extras(&h, &user, keys, &b.beaten, &hltb, 2026, today);
         assert!((e.weekly_hours - 2.).abs() < 0.01);
         // 10 h at 2 h a week: 5 weeks; then the median of beaten games (30 h),
         // 20 weeks from today in all.
@@ -649,7 +646,7 @@ mod tests {
             ..session("gog:busy", "2026-10-20", 0)
         }]);
         let hltb = std::collections::HashMap::from([("gog:q1".to_string(), 500u32)]);
-        let e = extras(&h, &user, ["gog:q1"], &hltb, 2026, today);
+        let e = extras(&h, &user, ["gog:q1"], &[], &hltb, 2026, today);
         assert_eq!(e.queue.len(), 1);
         assert_eq!(e.queue[0].done, None);
     }

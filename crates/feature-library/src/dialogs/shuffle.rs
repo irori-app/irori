@@ -40,9 +40,9 @@ mod synopsis;
 use synopsis::MAX_SYNOPSIS_CHARS;
 pub(crate) use synopsis::clean_synopsis;
 
-const SHUFFLE_STEPS: usize = 30;
-const INITIAL_DELAY_MS: f64 = 28.0;
-const DELAY_GROWTH: f64 = 1.078;
+const SHUFFLE_STEPS: usize = 15;
+const INITIAL_DELAY_MS: f64 = 32.0;
+const DELAY_GROWTH: f64 = 1.155;
 const MAX_DELAY_MS: u64 = 240;
 const MAX_TAG_PILLS: usize = 5;
 const SHUFFLE_COVER_WIDTH_REM: f32 = 11.5;
@@ -569,7 +569,7 @@ impl ShuffleDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let winner = models(cx).library.read(cx).snapshot.materialize(&winner);
-        let images = LruImageCache::new(40, cx);
+        let images = LruImageCache::new(24, cx);
         let muted = !models(cx).settings.read(cx).app.ui.shuffle_sounds;
         let seed = (irori_core::util::unix_now() as usize)
             .wrapping_add(winner.title.len())
@@ -644,7 +644,7 @@ impl ShuffleDialog {
         self.landed = false;
         let delays = shuffle_delays_ms(SHUFFLE_STEPS);
         let seed = crate::random::roll().wrapping_add(self.spin_count as u64);
-        let reel = build_reel(&self.pool, &self.winner, delays.len() + 1, seed);
+        let reel = build_reel(&self.pool, &self.winner, delays.len(), seed);
         if let Some(first) = reel.first().and_then(|&ix| self.pool.get(ix)) {
             self.shown = first.clone();
         }
@@ -660,10 +660,14 @@ impl ShuffleDialog {
         }
         let total_steps = delays.len().max(1) as f32;
         self._spin = Some(cx.spawn(async move |this, cx| {
-            for (step, (ms, ix)) in delays.into_iter().zip(reel.into_iter().skip(1)).enumerate() {
+            let mut reel_iter = reel.into_iter().skip(1);
+            for (step, ms) in delays.into_iter().enumerate() {
                 cx.background_executor()
                     .timer(Duration::from_millis(ms))
                     .await;
+                let Some(ix) = reel_iter.next() else {
+                    break;
+                };
                 let keep_going = this
                     .update(cx, |this, cx| {
                         if let Some(game) = this.pool.get(ix) {
