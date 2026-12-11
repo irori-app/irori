@@ -96,6 +96,7 @@ fn aurelia_risk_strings_match_copy_and_have_no_em_or_en_dashes() {
 
     for key in [
         "manage.steam.aurelia.title",
+        "manage.steam.aurelia.optional",
         "manage.steam.aurelia.subtitle",
         "manage.steam.aurelia.warning",
         "manage.steam.aurelia.learn_more",
