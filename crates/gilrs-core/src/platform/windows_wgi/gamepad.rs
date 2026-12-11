@@ -5,6 +5,7 @@
 // http://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 
+use super::guide::{GuideTracker, XInputGuide, MAX_XINPUT_SLOTS};
 use super::FfDevice;
 use crate::native_ev_codes as nec;
 use crate::{utils, AxisInfo, Event, EventType, PlatformError, PowerInfo};
@@ -173,6 +174,9 @@ impl Gilrs {
             .spawn(move || {
                 let mut controllers: Vec<RawGameController> = Vec::new();
                 let mut keys: Vec<HSTRING> = Vec::new();
+                let mut wgi_gamepads: Vec<(HSTRING, RawGameController)> = Vec::new();
+                let xinput_guide = XInputGuide::load();
+                let mut guide_tracker: GuideTracker<HSTRING> = GuideTracker::default();
                 // To avoid allocating every update, store old and new readings for every controller
                 // and swap their memory
                 let mut readings: Vec<(HSTRING, Reading, Reading)> = Vec::new();
@@ -216,6 +220,7 @@ impl Gilrs {
                     readings.retain(|(id, ..)| keys.contains(id));
 
                     if controllers.is_empty() {
+                        guide_tracker.clear();
                         // Irori patch: block with zero wakeups while no controller is
                         // connected; `RawGameControllerAdded` wakes us via `ThreadSignal::Wake`.
                         match stop_rx.recv() {
@@ -224,6 +229,7 @@ impl Gilrs {
                         }
                     }
 
+                    wgi_gamepads.clear();
                     for (controller, id) in controllers.iter().zip(keys.iter()) {
                         let id = id.clone();
                         // Find readings for this controller or insert new ones.
@@ -244,13 +250,16 @@ impl Gilrs {
                                     },
                                 };
 
-                                readings.push((id, reading.clone(), reading));
+                                readings.push((id.clone(), reading.clone(), reading));
                                 readings.len() - 1
                             }
                             Some(i) => i,
                         };
 
                         let (_, old_reading, new_reading) = &mut readings[index];
+                        if new_reading.is_gamepad() {
+                            wgi_gamepads.push((id, controller.clone()));
+                        }
 
                         // Make last update's reading the old reading and get a new one.
                         std::mem::swap(old_reading, new_reading);
@@ -271,6 +280,23 @@ impl Gilrs {
                             controller,
                             &tx,
                         );
+                    }
+                    // Irori patch: poll the Guide button via XInput's `XInputGetStateEx`
+                    // (ordinal 100) for WGI `Gamepad` controllers, since WGI omits Guide.
+                    if let Some(xinput) = xinput_guide.as_ref() {
+                        let slots = if wgi_gamepads.is_empty() {
+                            [false; MAX_XINPUT_SLOTS]
+                        } else {
+                            xinput.read_guide_buttons()
+                        };
+                        guide_tracker.sync(&wgi_gamepads, slots, |controller, pressed| {
+                            let event = if pressed {
+                                EventType::ButtonPressed(nec::BTN_MODE)
+                            } else {
+                                EventType::ButtonReleased(nec::BTN_MODE)
+                            };
+                            let _ = tx.send(WgiEvent::new(controller.clone(), event));
+                        });
                     }
                     match stop_rx.recv_timeout(Duration::from_millis(EVENT_THREAD_SLEEP_TIME)) {
                         Ok(ThreadSignal::Stop) | Err(RecvTimeoutError::Disconnected) => break,
@@ -1011,7 +1037,9 @@ pub mod native_ev_codes {
         index: u32::MAX,
     };
 
-    pub(super) static BUTTONS: [EvCode; 14] = [
+    // Irori patch: include `BTN_MODE` so `gilrs::Mapping::default` keeps the
+    // Guide mapping for WGI `Gamepad` controllers fed via `XInputGetStateEx`.
+    pub(super) static BUTTONS: [EvCode; 15] = [
         BTN_WEST,
         BTN_SOUTH,
         BTN_EAST,
@@ -1020,6 +1048,7 @@ pub mod native_ev_codes {
         BTN_RT,
         BTN_SELECT,
         BTN_START,
+        BTN_MODE,
         BTN_LTHUMB,
         BTN_RTHUMB,
         BTN_DPAD_UP,
@@ -1036,4 +1065,14 @@ pub mod native_ev_codes {
         AXIS_RT2,
         AXIS_RSTICKY,
     ];
+}
+
+#[cfg(test)]
+mod tests {
+    use super::native_ev_codes;
+
+    #[test]
+    fn wgi_buttons_include_mode_for_guide() {
+        assert!(native_ev_codes::BUTTONS.contains(&native_ev_codes::BTN_MODE));
+    }
 }
