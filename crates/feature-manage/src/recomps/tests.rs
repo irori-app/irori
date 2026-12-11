@@ -118,6 +118,21 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+/// Wait for a Tokio-backed async load (such as the lazy Recomp catalog read)
+/// to land on the GPUI executor and paint `selector`.
+fn wait_for_selector(cx: &mut VisualTestContext, selector: &'static str) {
+    for _ in 0..100 {
+        if cx.debug_bounds(selector).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppContext) {
     crate::ui_tests::setup(cx);
@@ -142,6 +157,7 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     // Clicking the Recomp tab mounts the section lazily, shows 3 featured console
     // picks by default, and deduplicates them from the Catalog below.
     click(&mut vcx, "stores-tab-recomp");
+    wait_for_selector(&mut vcx, "recomp-feat-twilight-gc");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
     assert!(vcx.debug_bounds("recomp-feat-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-feat-shipwright").is_some());
