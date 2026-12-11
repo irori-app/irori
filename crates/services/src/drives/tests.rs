@@ -46,12 +46,24 @@ fn drive_labels_are_short_and_cross_platform() {
         "/mnt/games"
     );
     assert_eq!(
+        drive_label(Path::new("/var/mnt/Games - M2/Irori Launcher/EA app")),
+        "/var/mnt/Games - M2"
+    );
+    assert_eq!(
+        drive_label(Path::new("/var/home/user/Games/Irori")),
+        "/home"
+    );
+    assert_eq!(
         drive_label(Path::new("/media/deck/SDCard/Games")),
         "/media/deck/SDCard"
     );
     assert_eq!(
         drive_label(Path::new("/run/media/deck/SDCard/Games")),
         "/run/media/deck/SDCard"
+    );
+    assert_eq!(
+        drive_label(Path::new("/run/media/mmcblk0p1")),
+        "/run/media/mmcblk0p1"
     );
     assert_eq!(
         drive_label(Path::new("/media/usb/Games")),
@@ -272,6 +284,15 @@ fn filters_security_recovery_virtual_and_non_writable_volumes_across_oses() {
         // Real user mounts across Linux and macOS.
         sys_disk("/dev/sdc1", None, "/mnt/games", "ext4", 1000, 600),
         sys_disk(
+            "/dev/nvme1n1p1",
+            None,
+            "/var/mnt/Games - M2",
+            "btrfs",
+            2000,
+            900,
+        ),
+        sys_disk("/dev/sda5", None, "/var/lib/containers", "btrfs", 500, 200),
+        sys_disk(
             "/dev/mmcblk0p1",
             Some("SDCard"),
             "/run/media/deck/SDCard",
@@ -327,6 +348,7 @@ fn filters_security_recovery_virtual_and_non_writable_volumes_across_oses() {
             "/data",
             "/mnt/games",
             "/Volumes/ExternalSSD",
+            "/var/mnt/Games - M2",
             "/run/media/deck/SDCard",
         ]
     );

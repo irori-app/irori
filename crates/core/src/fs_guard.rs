@@ -20,6 +20,28 @@ const SYSTEM_ROOTS: &[&str] = &[
     "/snap", "/sys", "/usr", "/var",
 ];
 
+/// Whether `resolved` is a subfolder strictly beneath a mounted user drive on
+/// immutable Linux systems (`/var/mnt/<mount>/<folder>`) or Linux automounts
+/// (`/run/media/<mount>/<folder>`). Mount roots themselves stay excluded.
+pub fn is_user_mount_subpath(resolved: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        ["/var/mnt", "/run/media"].iter().any(|base| {
+            resolved.strip_prefix(base).ok().is_some_and(|rel| {
+                rel.components()
+                    .filter(|c| matches!(c, Component::Normal(_)))
+                    .count()
+                    >= 2
+            })
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = resolved;
+        false
+    }
+}
+
 fn path_contains(parent: &Path, child: &Path) -> bool {
     if cfg!(windows) {
         let normalize = |p: &Path| {
@@ -58,7 +80,17 @@ pub fn check_deletable(dir: &Path, home: Option<&Path>, protected: &[PathBuf]) -
     let temp = std::env::temp_dir();
     let temp = std::fs::canonicalize(&temp).unwrap_or(temp);
     let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let resolved_home = home.map(|h| std::fs::canonicalize(h).unwrap_or_else(|_| h.to_path_buf()));
     let in_temp = resolved.starts_with(&temp) && resolved != temp;
+    // Immutable Linux systems (such as Fedora Silverblue and Bazzite) symlink
+    // `/home` to `/var/home` and `/mnt` to `/var/mnt`, and removable/secondary
+    // drives mount under `/run/media`. Folders strictly inside the user's home
+    // or a mounted drive subfolder remain valid while other `/var/*` and
+    // `/run/*` system paths stay blocked.
+    let in_home = resolved_home
+        .as_deref()
+        .is_some_and(|h| path_contains(h, &resolved) && !path_contains(&resolved, h));
+    let in_user_mount = is_user_mount_subpath(&resolved);
     let mac_system = cfg!(target_os = "macos")
         && ["/System", "/Library", "/private"]
             .iter()
@@ -69,21 +101,27 @@ pub fn check_deletable(dir: &Path, home: Option<&Path>, protected: &[PathBuf]) -
             .filter_map(std::env::var_os)
             .any(|r| path_contains(Path::new(&r), &resolved));
     if !in_temp
+        && !in_home
+        && !in_user_mount
         && (SYSTEM_ROOTS.iter().any(|root| resolved.starts_with(root))
             || mac_system
             || windows_system)
     {
         return refuse("it is a system folder");
     }
-    if let Some(home) = home {
-        if path_contains(dir, home) {
-            return refuse("it contains your home folder");
-        }
-        if dir
-            .parent()
-            .is_some_and(|parent| path_contains(parent, home) && path_contains(home, parent))
-        {
-            return refuse("it is a folder directly inside your home folder");
+    for (candidate, home_ref) in [
+        (Some(dir), home),
+        (Some(resolved.as_path()), resolved_home.as_deref()),
+    ] {
+        if let (Some(candidate), Some(home_ref)) = (candidate, home_ref) {
+            if path_contains(candidate, home_ref) {
+                return refuse("it contains your home folder");
+            }
+            if candidate.parent().is_some_and(|parent| {
+                path_contains(parent, home_ref) && path_contains(home_ref, parent)
+            }) {
+                return refuse("it is a folder directly inside your home folder");
+            }
         }
     }
     if protected.iter().any(|p| path_contains(dir, p)) {
@@ -341,6 +379,45 @@ mod tests {
             "/home/u/Games/Irori/Hades",
             "/mnt/disk/games/Hades",
             "/home/u/Games/Other/x",
+            "/var/mnt/Games - M2/Irori Launcher/EA app",
+            "/run/media/mmcblk0p1/Hades",
+            "/run/media/u/SDCard/Games/Hades",
+        ] {
+            assert!(check(ok).is_ok(), "{ok} should be allowed");
+        }
+        for bad_mount in [
+            "/var/mnt",
+            "/var/mnt/Games - M2",
+            "/run/media",
+            "/run/media/u",
+            "/var/lib/flatpak/app",
+            "/var/home/other/Games/Hades",
+            "/run/user/1000/irori",
+        ] {
+            assert!(check(bad_mount).is_err(), "{bad_mount} should be refused");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn allows_nested_folders_under_ostree_var_home_while_protecting_roots() {
+        let home = Path::new("/var/home/u");
+        let protected = vec![PathBuf::from("/var/home/u/.config/irori")];
+        let check = |p: &str| check_deletable(Path::new(p), Some(home), &protected);
+        for bad in [
+            "/var",
+            "/var/home",
+            "/var/home/u",
+            "/var/home/u/Games",
+            "/var/home/u/.config/irori",
+            "/var/home/other/Games/Hades",
+            "/var/log/journal/x",
+        ] {
+            assert!(check(bad).is_err(), "{bad} should be refused");
+        }
+        for ok in [
+            "/var/home/u/.local/share/Steam/compatibilitytools.d/irori-GE-Proton-latest",
+            "/var/home/u/Games/Irori/Hades",
         ] {
             assert!(check(ok).is_ok(), "{ok} should be allowed");
         }

@@ -179,10 +179,28 @@ pub fn redact_home_paths(text: &str, home: Option<&Path>) -> String {
     }
     let is_windows = trimmed.contains('\\') || trimmed.as_bytes().get(1) == Some(&b':');
     let replacement = if is_windows { "%USERPROFILE%" } else { "~" };
-    let mut redacted = text.replace(trimmed, replacement);
-    if is_windows && trimmed.contains('\\') {
-        let forward = trimmed.replace('\\', "/");
-        redacted = redacted.replace(&forward, replacement);
+    // On ostree systems where `/home` symlinks to `/var/home`, replace the
+    // canonical path before the shorter symlink path so `/var/home/<user>`
+    // becomes `~` rather than `/var~`.
+    let canonical = std::fs::canonicalize(home).ok();
+    let canonical_raw = canonical.as_deref().map(|p| p.to_string_lossy());
+    let canonical_trimmed = canonical_raw
+        .as_deref()
+        .map(|s| s.trim_end_matches(['/', '\\']))
+        .filter(|c| !c.is_empty() && *c != trimmed);
+    let mut targets: Vec<&str> = Vec::with_capacity(2);
+    if let Some(canon) = canonical_trimmed {
+        targets.push(canon);
+    }
+    targets.push(trimmed);
+    targets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut redacted = text.to_string();
+    for target in targets {
+        redacted = redacted.replace(target, replacement);
+        if is_windows && target.contains('\\') {
+            let forward = target.replace('\\', "/");
+            redacted = redacted.replace(&forward, replacement);
+        }
     }
     redacted
 }
@@ -273,6 +291,27 @@ mod tests {
             redact_home_paths("/usr/bin/irori", Some(Path::new("/"))),
             "/usr/bin/irori"
         );
+
+        #[cfg(unix)]
+        {
+            let tmp = tempfile::tempdir().unwrap();
+            let real_home = tmp.path().join("var/home/alice");
+            std::fs::create_dir_all(&real_home).unwrap();
+            let link_parent = tmp.path().join("home");
+            std::fs::create_dir_all(&link_parent).unwrap();
+            let symlink_home = link_parent.join("alice");
+            std::os::unix::fs::symlink(&real_home, &symlink_home).unwrap();
+            let real_canon = std::fs::canonicalize(&real_home).unwrap();
+            let sample = format!(
+                "link: {}/.steam/steam\ncanon: {}/.local/share/Steam",
+                symlink_home.display(),
+                real_canon.display()
+            );
+            assert_eq!(
+                redact_home_paths(&sample, Some(&symlink_home)),
+                "link: ~/.steam/steam\ncanon: ~/.local/share/Steam"
+            );
+        }
     }
 
     #[test]

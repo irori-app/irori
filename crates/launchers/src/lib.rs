@@ -120,9 +120,14 @@ impl Launcher {
         format!("C:\\{}", self.exe_path().replace('/', "\\"))
     }
 
-    /// The launcher's program inside the Wine prefix at `prefix`.
+    /// The launcher's program inside the Wine prefix at `prefix`, matching
+    /// existing path components case-insensitively like Windows.
     pub fn exe_in_prefix(self, prefix: &Path) -> PathBuf {
-        drive_c(prefix).join(self.exe_path())
+        let mut path = drive_c(prefix);
+        for part in self.exe_path().split('/') {
+            path = join_case_insensitive(&path, part);
+        }
+        path
     }
 
     /// The games this launcher installed in the Wine prefix at `prefix`.
@@ -448,6 +453,21 @@ mod tests {
         assert_eq!(
             Launcher::Rockstar.exe_in_prefix(Path::new("/p")),
             Path::new("/p/drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe")
+        );
+    }
+
+    #[test]
+    fn exe_in_prefix_matches_case_variants_on_disk() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let exe = tmp
+            .path()
+            .join("drive_c/program files/electronic arts/ea desktop/ea desktop/eadesktop.exe");
+        write(&exe, b"MZ");
+        let resolved = Launcher::EaApp.exe_in_prefix(tmp.path());
+        assert!(resolved.is_file(), "expected existing file at {resolved:?}");
+        assert_eq!(
+            resolved.canonicalize().expect("canonicalize"),
+            exe.canonicalize().expect("canonicalize")
         );
     }
 

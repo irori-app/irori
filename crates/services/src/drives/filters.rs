@@ -175,14 +175,16 @@ pub(super) fn is_system_mount(mount: &str) -> bool {
         "/Volumes/VM",
         "/Volumes/Update",
     ];
+    let ostree_user_mount = mount.starts_with("/var/mnt/") || mount == "/var/home";
     if mount == "/"
         || mount == "/run"
         || (mount.starts_with("/run/") && !mount.starts_with("/run/media/"))
-        || SYSTEM_ROOTS.iter().any(|root| {
-            mount
-                .strip_prefix(root)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        })
+        || (!ostree_user_mount
+            && SYSTEM_ROOTS.iter().any(|root| {
+                mount
+                    .strip_prefix(root)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            }))
     {
         return true;
     }

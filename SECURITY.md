@@ -176,7 +176,7 @@ Before deleting a game, Wine prefix, mod mirror, or download folder, [`crates/co
 | Guard | Refused targets |
 | --- | --- |
 | Path shape | Relative paths, `..` parent traversal segments, and paths shallower than two components. |
-| 🐧 Linux / Unix system roots | `/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/proc`, `/root`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`. |
+| 🐧 Linux / Unix system roots | `/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/proc`, `/root`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var` (excluding subfolders strictly inside the user's home under `/var/home`, ostree drive mounts under `/var/mnt/<mount>/...`, and automounts under `/run/media/<mount>/...`). |
 | 🍎 macOS system roots | `/System`, `/Library`, `/private`. |
 | 🪟 Windows system roots | `SystemRoot`, `WINDIR`, and `ProgramData`. |
 | User and launcher folders | Your home directory, its ancestors, its direct children (such as `~/Games` or `~/Downloads`), Irori's own config/data/cache roots, and folders managed by other game launchers. |

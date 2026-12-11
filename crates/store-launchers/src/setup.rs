@@ -100,7 +100,7 @@ impl LaunchersStore {
         installer: &Path,
         ctx: &OpContext,
     ) -> Result<()> {
-        let program = launcher_program(launcher, Some(setup)).context("no launcher program")?;
+        let _ = launcher_program(launcher, Some(setup)).context("no launcher program")?;
         let log = self.logs.join(format!("{}-setup.log", launcher.id()));
         let _ = tokio::fs::remove_file(&log).await;
         let spec = if cfg!(windows) {
@@ -151,7 +151,9 @@ impl LaunchersStore {
                 &irori_runtime::env::HostEnv::current(),
             )
         };
-        if program.exists() {
+        let program_installed =
+            || launcher_program(launcher, Some(setup)).is_some_and(|p| p.exists());
+        if program_installed() {
             return Ok(());
         }
         (ctx.step)("Installing");
@@ -169,14 +171,14 @@ impl LaunchersStore {
         loop {
             tokio::select! {
                 _ = tick.tick() => {
-                    if program.exists() {
+                    if program_installed() {
                         tracing::info!("{} installed in {}", launcher.display_name(), setup.prefix.display());
                         return Ok(());
                     }
                 }
                 _ = child.wait(), if !exited => exited = true,
                 _ = &mut settled, if exited => {
-                    if program.exists() {
+                    if program_installed() {
                         return Ok(());
                     }
                     bail!(
@@ -479,10 +481,14 @@ pub(crate) fn wine_context(setup: &Setup, umu: Option<PathBuf>) -> irori_runtime
 
 /// Where the setup's `drive_c` and registry are: what [`wine_root`] finds on
 /// disk, and before the prefix exists, `<prefix>/pfx` for Proton, which
-/// keeps them there.
+/// keeps them there. An existing flat prefix (`<prefix>/drive_c`) stays at
+/// `<prefix>` even when run with Proton (for example via umu).
 pub(crate) fn windows_root(setup: &Setup) -> PathBuf {
     let found = wine_root(&setup.prefix);
-    if found == setup.prefix && setup.wine.kind == WineKind::Proton {
+    if found == setup.prefix
+        && setup.wine.kind == WineKind::Proton
+        && !setup.prefix.join("drive_c").is_dir()
+    {
         setup.prefix.join("pfx")
     } else {
         found
@@ -519,13 +525,14 @@ pub(crate) fn adoptable_prefix(launcher: Launcher, prefix: &Path) -> Result<Path
     } else {
         prefix.to_path_buf()
     };
-    let drive = irori_launchers_data::drive_c(&wine_root(&prefix));
+    let root = wine_root(&prefix);
+    let drive = irori_launchers_data::drive_c(&root);
     anyhow::ensure!(
         drive.is_dir(),
         "{} isn't a Wine prefix: it has no drive_c folder",
         prefix.display()
     );
-    let program = drive.join(launcher.exe_path());
+    let program = launcher.exe_in_prefix(&root);
     anyhow::ensure!(
         program.is_file(),
         "{} isn't installed in {}",
@@ -587,7 +594,7 @@ pub(crate) fn resolve_setup_prefix(
 
 /// Reject relative, traversing, shallow, non-directory, home-root, or system
 /// prefix paths before anything is downloaded or written to disk.
-fn validate_setup_prefix(path: &Path) -> Result<()> {
+pub(crate) fn validate_setup_prefix(path: &Path) -> Result<()> {
     anyhow::ensure!(
         path.is_absolute(),
         "The Wine prefix path \"{}\" must be a full folder path.",
@@ -629,11 +636,14 @@ fn validate_setup_prefix(path: &Path) -> Result<()> {
         bail!("Choose a dedicated subfolder for the Wine prefix instead of your home folder.");
     }
     // Immutable Linux systems (such as Silverblue and Bazzite) symlink `/home`
-    // to `/var/home`; folders strictly inside the user's home remain valid
-    // while `/var/*` outside home stays blocked.
+    // to `/var/home` and `/mnt` to `/var/mnt`, and removable/secondary drives
+    // mount under `/run/media`. Folders strictly inside home or a mounted
+    // drive subfolder remain valid while other `/var/*` and `/run/*` system
+    // paths stay blocked.
     let in_home = canonical_home
         .as_ref()
         .is_some_and(|home| resolved.starts_with(home) && resolved != *home);
+    let in_user_mount = irori_core::fs_guard::is_user_mount_subpath(&resolved);
 
     let temp = std::env::temp_dir();
     let temp = std::fs::canonicalize(&temp).unwrap_or(temp);
@@ -644,6 +654,7 @@ fn validate_setup_prefix(path: &Path) -> Result<()> {
             .any(|root| resolved.starts_with(root));
     if !in_temp
         && !in_home
+        && !in_user_mount
         && (SYSTEM_PREFIX_ROOTS
             .iter()
             .any(|root| resolved.starts_with(root))
