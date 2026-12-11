@@ -59,6 +59,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/feature-bigpicture` | `irori-bigpicture` | 10-foot Big Picture interface (`view/`, `layout/`), `gilrs` controller thread (`gamepad/reader.rs`), and in-game layer-shell/popup overlay (`overlay/`) |
 | `crates/irori` | `irori` | Main desktop binary and shell: startup pipeline (`main.rs`, `--sandbox-helper`), `stores::build` (`stores.rs`), single-instance IPC, sidebar (`sidebar.rs`), command palette, tray (`tray_hide.rs`), CLI (`cli.rs`) |
 | `crates/sign-in` | `irori-sign-in` | Standalone Wry/Tao sign-in and store browser helper (`--microsoft-account`, `--store`; separate process on Linux, linked on macOS/Windows) |
+| `crates/session` | `irori-session` | Zero-dependency standalone Linux Wayland gaming session launcher (`kwin_wayland`, `sway`, `gamescope`), packaged as an optional Linux subpackage |
 
 ### Excluded `[patch.crates-io]` Crates and Fuzz Workspace
 
@@ -151,6 +152,7 @@ flowchart TD
         FeatSettings["irori-settings (crates/feature-settings)"]
         AppBin["irori (crates/irori)"]
         SignInBin["irori-sign-in (crates/sign-in)"]
+        SessionBin["irori-session (crates/session)"]
     end
 
     Core --> Depot

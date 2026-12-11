@@ -35,6 +35,10 @@ pub struct Cli {
     /// itself.
     pub windows_uri: Option<String>,
     pub big_picture: bool,
+    /// Run as Irori's standalone Linux gaming session (`--session`): open
+    /// directly into fullscreen Big Picture without a tray or fullscreen
+    /// toggle, and exit cleanly on Log out.
+    pub session: bool,
     /// Stay until the launched game's session (or Big Picture) ends, and
     /// end it when this invocation is ended (`--wait`, for Sunshine).
     pub wait: bool,
@@ -68,6 +72,10 @@ impl Cli {
             match arg.as_str() {
                 "--launch" | "-l" => cli.launch = it.next().as_deref().and_then(parse_game_ref),
                 "--big-picture" | "--console" => cli.big_picture = true,
+                "--session" => {
+                    cli.session = true;
+                    cli.big_picture = true;
+                }
                 // `--no-gui` is Heroic's spelling, which shortcuts made
                 // for Heroic carry.
                 "--minimized" | "--tray" | "--no-gui" => cli.minimized = true,
@@ -344,6 +352,7 @@ Usage: irori [options] [url | file | link]
 Options:
   -l, --launch <runner>/<app>   Launch a game (runners: legendary, gog, nile, zoom, sideload)
       --big-picture             Start in Big Picture mode
+      --session                 Run as a standalone fullscreen Big Picture session (Linux DM)
       --wait                    With --launch or --big-picture: stay until the game
                                 (or Big Picture) ends, and end it when stopped (Sunshine)
       --minimized               Start in the tray; with --launch, play without
@@ -378,6 +387,14 @@ mod tests {
 
     fn parse(args: &[&str]) -> Cli {
         Cli::parse(args.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn session_flag_implies_big_picture_and_is_a_request() {
+        let cli = parse(&["--session"]);
+        assert!(cli.session);
+        assert!(cli.big_picture);
+        assert!(cli.has_request());
     }
 
     #[test]

@@ -64,6 +64,7 @@ class LinuxPackagingTests(unittest.TestCase):
         self.binaries = self.root / "built binaries"
         write_elf(self.binaries / "irori", ["libxkbcommon.so.0", "libc.so.6"])
         write_elf(self.binaries / "irori-sign-in", ["libwebkit2gtk-4.1.so.0", "libgtk-3.so.0", "libc.so.6"])
+        write_elf(self.binaries / "irori-session", ["libc.so.6"])
         self.tool = self.root / "appimagetool"
         self.tool.write_text("")
         self.runtime = self.root / "runtime-x86_64"
@@ -130,7 +131,8 @@ class LinuxPackagingTests(unittest.TestCase):
         wanted = set(re.findall(r"\bIrori/([\w.-]+)", spec))
         pkgbuild = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "0" * 64)
         wanted |= set(re.findall(r"install -Dm\d+ ([\w.-]+) ", pkgbuild))
-        self.assertGreaterEqual(wanted, {"irori", "irori-sign-in", "irori.desktop", "irori.svg",
+        self.assertGreaterEqual(wanted, {"irori", "irori-sign-in", "irori-session",
+                                         "irori.desktop", "irori-session.desktop", "irori.svg",
                                          "app.irori.Irori.metainfo.xml", "LICENSE"})
         for name in wanted:
             self.assertIn(f"Irori/{name}", names)
@@ -155,6 +157,8 @@ class LinuxPackagingTests(unittest.TestCase):
                      "usr/share/metainfo/app.irori.Irori.metainfo.xml", "usr/share/doc/irori/LICENSE",
                      "irori.desktop", "irori.svg", ".DirIcon", "AppRun"):
             self.assertIn(name, seen["files"])
+        self.assertNotIn("usr/bin/irori-session", seen["files"])
+        self.assertNotIn("usr/share/wayland-sessions/irori-session.desktop", seen["files"])
         self.assertIn("Exec=irori %u", seen["desktop"])
         self.assertIn(b"<svg", seen["icon"])
         run, mode = seen["run"]
@@ -220,6 +224,7 @@ class LinuxPackagingTests(unittest.TestCase):
     def test_arm64_packages_are_named_for_their_architecture(self):
         write_elf(self.binaries / "irori", ["libxkbcommon.so.0", "libc.so.6"], machine=package.ELF_AARCH64)
         write_elf(self.binaries / "irori-sign-in", ["libc.so.6"], machine=package.ELF_AARCH64)
+        write_elf(self.binaries / "irori-session", ["libc.so.6"], machine=package.ELF_AARCH64)
         tarball, seen = self.build_appimage()
         output = self.root / "output"
         self.assertEqual(tarball, output / f"Irori-{self.version()}-linux-arm64.tar.gz")

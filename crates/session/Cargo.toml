@@ -1,0 +1,54 @@
+[package]
+name = "irori-session"
+description = "Standalone Linux Wayland gaming session launcher for Irori Big Picture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "irori-session"
+path = "src/main.rs"
+
+[dependencies]
+
+# Packaged as an optional subpackage (like `irori-sign-in`), so desktop users on
+# GNOME, Mint, or Xfce never get a broken Display Manager session entry without
+# a compatible Wayland compositor installed.
+[package.metadata.deb]
+maintainer = "Diaconu Radu-Mihai <52667211+countradooku@users.noreply.github.com>"
+copyright = "Irori developers"
+license-file = ["../../LICENSE", "0"]
+extended-description = """\
+Standalone Wayland gaming session for Irori Big Picture, selectable from your \
+Linux display manager (SDDM, GDM, LightDM, greetd) without launching a full \
+desktop environment."""
+section = "games"
+priority = "optional"
+depends = "$auto, irori, kwin-wayland | sway | gamescope"
+assets = [
+    ["target/release/irori-session", "usr/bin/", "755"],
+    ["../../packaging/session/irori-session.desktop", "usr/share/wayland-sessions/", "644"],
+]
+
+[package.metadata.generate-rpm]
+summary = "Standalone Wayland gaming session for Irori Big Picture"
+url = "https://irori.app"
+assets = [
+    { source = "target/release/irori-session", dest = "/usr/bin/irori-session", mode = "755" },
+    { source = "packaging/session/irori-session.desktop", dest = "/usr/share/wayland-sessions/irori-session.desktop", mode = "644" },
+    { source = "LICENSE", dest = "/usr/share/licenses/irori-session/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+irori = "*"
+
+[package.metadata.generate-rpm.recommends]
+sway = "*"
+
+[package.metadata.generate-rpm.suggests]
+gamescope = "*"
+
+[lints]
+workspace = true

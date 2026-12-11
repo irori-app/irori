@@ -113,7 +113,7 @@ section = "games"
 priority = "optional"
 depends = "$auto"
 recommends = "irori-sign-in, aria2"
-suggests = "wine, umu-launcher, gamemode, mangohud"
+suggests = "irori-session, wine, umu-launcher, gamemode, mangohud"
 assets = [
     ["target/release/irori", "usr/bin/", "755"],
     ["../../packaging/irori.desktop", "usr/share/applications/", "644"],

@@ -388,16 +388,21 @@ impl BigPictureView {
             .detach();
 
         // Fullscreen unless the user keeps Big Picture in the window; only a
-        // state Big Picture changed is put back.
+        // state Big Picture changed is put back. Standalone sessions always
+        // stay fullscreen even if the user visits Stores or Emulators.
+        let standalone = irori_core::platform::in_standalone_session();
         let restore_fullscreen = window.is_fullscreen();
-        if !restore_fullscreen && m.settings.read(cx).app.ui.big_picture_fullscreen {
+        if !restore_fullscreen && (standalone || m.settings.read(cx).app.ui.big_picture_fullscreen)
+        {
             window.toggle_fullscreen();
-            cx.on_release_in(window, move |_, window, _| {
-                if window.is_fullscreen() != restore_fullscreen {
-                    window.toggle_fullscreen();
-                }
-            })
-            .detach();
+            if !standalone {
+                cx.on_release_in(window, move |_, window, _| {
+                    if window.is_fullscreen() != restore_fullscreen {
+                        window.toggle_fullscreen();
+                    }
+                })
+                .detach();
+            }
         }
 
         let clock_task = cx.spawn(async move |this, cx| {

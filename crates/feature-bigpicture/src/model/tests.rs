@@ -678,6 +678,33 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
         .into_iter()
         .collect();
     assert_eq!(ids.len(), 4, "every entry has its own id");
+
+    let standalone = menu_items_in(
+        false,
+        false,
+        100,
+        HomeLayout::Shelves,
+        NavSounds::Off,
+        &[PowerAction::PowerOff, PowerAction::LogOut],
+        true,
+    );
+    assert!(!standalone.contains(&MenuItem::ToggleFullscreen));
+    assert!(!standalone.contains(&MenuItem::QuitIrori));
+    assert!(standalone.contains(&MenuItem::ExitBigPicture));
+    assert!(standalone.contains(&MenuItem::Power(PowerAction::LogOut)));
+
+    // Without LogOut offered, QuitIrori stays as a fallback escape hatch.
+    let standalone_no_logout = menu_items_in(
+        false,
+        false,
+        100,
+        HomeLayout::Shelves,
+        NavSounds::Off,
+        &[PowerAction::PowerOff],
+        true,
+    );
+    assert!(!standalone_no_logout.contains(&MenuItem::ToggleFullscreen));
+    assert!(standalone_no_logout.contains(&MenuItem::QuitIrori));
 }
 
 #[test]

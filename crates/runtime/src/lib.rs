@@ -255,6 +255,7 @@ fn frame_limits(
     settings: &GameSettings,
     platform: InstallPlatform,
     deck_game_mode: bool,
+    gamescope_session: bool,
     hud_plan: &hud::launch_env::HudLaunchPlan,
 ) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
     let linux = cfg!(target_os = "linux") && !deck_game_mode;
@@ -263,7 +264,7 @@ fn frame_limits(
     let has_mangohud = linux && !disabled && (shown || find_on_path("mangohud").is_some());
     let cx = frame_limit::LimitContext {
         linux: cfg!(target_os = "linux"),
-        gamescope: linux && wrappers::gamescope_enabled(&settings.gamescope),
+        gamescope: linux && !gamescope_session && wrappers::gamescope_enabled(&settings.gamescope),
         mangohud: has_mangohud,
         wine: platform.needs_wine(),
     };
@@ -331,7 +332,7 @@ async fn wrapper_parts(
     if !cfg!(target_os = "linux") {
         return Ok(WrapperParts::default());
     }
-    let deck_game_mode = locations::is_steam_deck_game_mode();
+    let gamescope_session = locations::is_gamescope_session();
     let mut parts = WrapperParts::default();
     if let Some(wrapper) = &hud_plan.opengl_wrapper {
         parts.mangohud = wrapper.clone();
@@ -360,7 +361,7 @@ async fn wrapper_parts(
         })?;
         parts.frame_generation = vec![bin.to_string_lossy().into_owned()];
     }
-    if wrappers::gamescope_enabled(&settings.gamescope) && !deck_game_mode {
+    if wrappers::gamescope_enabled(&settings.gamescope) && !gamescope_session {
         let bin = which::which("gamescope").map_err(|_| {
             let hint = if locations::is_flatpak() {
                 ". Make sure to install the gamescope Flatpak extension matching Irori's runtime and restart Irori."
@@ -402,7 +403,8 @@ pub async fn prepare_hud_plan_for_paths(
         backend,
     );
     let deck_game_mode = cfg!(target_os = "linux") && locations::is_steam_deck_game_mode();
-    let gamescope_enabled = gamescope_enabled && !deck_game_mode;
+    let gamescope_session = cfg!(target_os = "linux") && locations::is_gamescope_session();
+    let gamescope_enabled = gamescope_enabled && !gamescope_session;
 
     let mut config_file: Option<PathBuf> = None;
     let mut presets_file: Option<PathBuf> = None;
@@ -480,10 +482,10 @@ async fn prepare_hud_plan(
     target: Target<'_>,
     write: bool,
 ) -> Result<hud::launch_env::HudLaunchPlan> {
-    let deck_game_mode = cfg!(target_os = "linux") && locations::is_steam_deck_game_mode();
+    let gamescope_session = cfg!(target_os = "linux") && locations::is_gamescope_session();
     let gamescope_enabled = cfg!(target_os = "linux")
         && wrappers::gamescope_enabled(&settings.gamescope)
-        && !deck_game_mode;
+        && !gamescope_session;
     prepare_hud_plan_for_paths(
         irori_core::Paths::get(),
         app,
@@ -681,7 +683,14 @@ async fn gather_facts(
     let write = matches!(how, Gather::Launch(_));
     let hud_plan = prepare_hud_plan(app, settings, target, write).await?;
     let deck = cfg!(target_os = "linux") && locations::is_steam_deck_game_mode();
-    let (adjusted, limit, mango) = frame_limits(settings, target.platform, deck, &hud_plan);
+    let gamescope_session = cfg!(target_os = "linux") && locations::is_gamescope_session();
+    let (adjusted, limit, mango) = frame_limits(
+        settings,
+        target.platform,
+        deck,
+        gamescope_session,
+        &hud_plan,
+    );
     let settings = &adjusted;
     let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only).await?;
     let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active())

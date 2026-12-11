@@ -182,24 +182,30 @@ impl Drop for OpenSession {
     }
 }
 
-/// Wait until no session is open, then take `action`; give up after
-/// `timeout` without taking it.
-async fn after_sessions(
-    mut sessions: watch::Receiver<usize>,
-    timeout: Duration,
-    system: &dyn PowerSystem,
-    action: PowerAction,
-) -> Result<()> {
+/// Wait until no session is open; give up after `timeout`.
+async fn wait_for_sessions(mut sessions: watch::Receiver<usize>, timeout: Duration) -> Result<()> {
     let ended = async move {
         // A closed channel means the backend is going away with its sessions.
         let _ = sessions.wait_for(|open| *open == 0).await;
     };
     match tokio::time::timeout(timeout, ended).await {
-        Ok(()) => system.perform(action).await,
+        Ok(()) => Ok(()),
         Err(_) => bail!(
             "A game is still closing, so the computer was left on. Try again once it has closed."
         ),
     }
+}
+
+/// Wait until no session is open, then take `action`; give up after
+/// `timeout` without taking it.
+async fn after_sessions(
+    sessions: watch::Receiver<usize>,
+    timeout: Duration,
+    system: &dyn PowerSystem,
+    action: PowerAction,
+) -> Result<()> {
+    wait_for_sessions(sessions, timeout).await?;
+    system.perform(action).await
 }
 
 impl Backend {
@@ -216,6 +222,24 @@ impl Backend {
     /// The actions this computer allows now, in the order to offer them.
     pub async fn power_actions(&self) -> Vec<PowerAction> {
         offered(&self.power_system().permissions().await)
+    }
+
+    /// Stop every running game and wait until all sessions have ended in full
+    /// (recorded, saves uploaded, mods restored), ready for a clean session
+    /// exit.
+    pub async fn stop_games_for_exit(&self) -> Result<()> {
+        self.stop_games_with_timeout(SESSIONS_END_TIMEOUT).await
+    }
+
+    async fn stop_games_with_timeout(&self, timeout: Duration) -> Result<()> {
+        let sessions = self.open_sessions.subscribe();
+        let games = self.running_games();
+        for result in futures::future::join_all(games.iter().map(|id| self.stop(id))).await {
+            if let Err(e) = result {
+                tracing::warn!("stopping a game before exit: {e:#}");
+            }
+        }
+        wait_for_sessions(sessions, timeout).await
     }
 
     /// Stop every running game, wait until their sessions have ended in full

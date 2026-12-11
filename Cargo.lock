@@ -6039,6 +6039,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "irori-session"
+version = "1.6.0"
+
+[[package]]
 name = "irori-settings"
 version = "1.6.0"
 dependencies = [

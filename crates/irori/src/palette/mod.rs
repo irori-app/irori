@@ -397,16 +397,18 @@ impl Palette {
             PaletteTarget::ToggleSidebar,
             targets,
         );
-        push(
-            Entry::new()
-                .label(t("shell.palette.toggle_fullscreen"))
-                .english_label(english("shell.palette.toggle_fullscreen"))
-                .keywords(kw("shell.palette.toggle_fullscreen_keywords"))
-                .icon(IconName::Maximize)
-                .window_only(),
-            PaletteTarget::ToggleFullscreen,
-            targets,
-        );
+        if !irori_core::platform::in_standalone_session() {
+            push(
+                Entry::new()
+                    .label(t("shell.palette.toggle_fullscreen"))
+                    .english_label(english("shell.palette.toggle_fullscreen"))
+                    .keywords(kw("shell.palette.toggle_fullscreen_keywords"))
+                    .icon(IconName::Maximize)
+                    .window_only(),
+                PaletteTarget::ToggleFullscreen,
+                targets,
+            );
+        }
         for (step, label, icon) in [
             (
                 SizeStep::Larger,

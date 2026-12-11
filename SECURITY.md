@@ -146,6 +146,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/runtime` (`crates/runtime/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
+- `crates/session` (`crates/session/src/main.rs`)
 - `crates/steam` (`crates/steam/src/lib.rs`)
 - `crates/store-amazon` (`crates/store-amazon/src/lib.rs`)
 - `crates/store-emulation` (`crates/store-emulation/src/lib.rs`)
