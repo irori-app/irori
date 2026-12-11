@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "클립 저장용 리플레이 버퍼 유지",
   "manage.hub.play.tray_tip": "창을 닫으면 Irori를 트레이에 두기",
   "manage.hub.play.backups_tip": "플레이 후 Ludusavi로 세이브 백업",
-  "manage.onboarding.folder.browse": "찾아보기…"
+  "manage.onboarding.folder.browse": "찾아보기…",
+  "manage.deals.detail.open_deal": "할인 열기",
+  "manage.deals.detail.open_ggdeals": "GG.deals에서 열기",
+  "manage.deals.detail.close": "닫기",
+  "manage.deals.detail.price_comparison": "가격 비교",
+  "manage.deals.detail.current_offer": "현재 혜택",
+  "manage.deals.detail.keyshop_disclaimer": "키샵은 비공식 그레이마켓 리셀러입니다. 공식 스토어는 퍼블리셔로부터 직접 키를 공급받습니다."
 }

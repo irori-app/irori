@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Bufor powtórek do zapisywania klipów",
   "manage.hub.play.tray_tip": "Zostaw Irori w zasobniku po zamknięciu okna",
   "manage.hub.play.backups_tip": "Po grze twórz kopię zapisów w Ludusavi",
-  "manage.onboarding.folder.browse": "Przeglądaj…"
+  "manage.onboarding.folder.browse": "Przeglądaj…",
+  "manage.deals.detail.open_deal": "Otwórz ofertę",
+  "manage.deals.detail.open_ggdeals": "Otwórz na GG.deals",
+  "manage.deals.detail.close": "Zamknij",
+  "manage.deals.detail.price_comparison": "Porównanie cen",
+  "manage.deals.detail.current_offer": "Aktualna oferta",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshopy to nieoficjalni sprzedawcy z szarej strefy. Oficjalne sklepy pozyskują klucze bezpośrednio od wydawców."
 }

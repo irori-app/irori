@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Spara ett reprisbuffert för klipp",
   "manage.hub.play.tray_tip": "Behåll Irori i systemfältet när fönstret stängs",
   "manage.hub.play.backups_tip": "Säkerhetskopiera sparfiler med Ludusavi efter spelandet",
-  "manage.onboarding.folder.browse": "Bläddra…"
+  "manage.onboarding.folder.browse": "Bläddra…",
+  "manage.deals.detail.open_deal": "Öppna erbjudande",
+  "manage.deals.detail.open_ggdeals": "Öppna på GG.deals",
+  "manage.deals.detail.close": "Stäng",
+  "manage.deals.detail.price_comparison": "Prisjämförelse",
+  "manage.deals.detail.current_offer": "Aktuellt erbjudande",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops är inofficiella återförsäljare på gråmarknaden. Officiella butiker får nycklar direkt från utgivarna."
 }

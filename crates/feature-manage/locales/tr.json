@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Klip kaydetmek için tekrar arabelleği tut",
   "manage.hub.play.tray_tip": "Penceresi kapanınca Irori’yi tepside tut",
   "manage.hub.play.backups_tip": "Oynadıktan sonra kayıtları Ludusavi ile yedekle",
-  "manage.onboarding.folder.browse": "Göz at…"
+  "manage.onboarding.folder.browse": "Göz at…",
+  "manage.deals.detail.open_deal": "Fırsatı aç",
+  "manage.deals.detail.open_ggdeals": "GG.deals’te aç",
+  "manage.deals.detail.close": "Kapat",
+  "manage.deals.detail.price_comparison": "Fiyat karşılaştırması",
+  "manage.deals.detail.current_offer": "Güncel teklif",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshop’lar resmi olmayan gri pazar satıcılarıdır. Resmi mağazalar anahtarları doğrudan yayıncılardan temin eder."
 }

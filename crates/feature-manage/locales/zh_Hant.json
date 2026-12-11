@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "保留重播緩衝以儲存片段",
   "manage.hub.play.tray_tip": "關閉視窗時將 Irori 保留在系統匣中",
   "manage.hub.play.backups_tip": "遊玩後用 Ludusavi 備份存檔",
-  "manage.onboarding.folder.browse": "瀏覽…"
+  "manage.onboarding.folder.browse": "瀏覽…",
+  "manage.deals.detail.open_deal": "開啟優惠",
+  "manage.deals.detail.open_ggdeals": "在 GG.deals 查看",
+  "manage.deals.detail.close": "關閉",
+  "manage.deals.detail.price_comparison": "價格比較",
+  "manage.deals.detail.current_offer": "目前優惠",
+  "manage.deals.detail.keyshop_disclaimer": "金鑰商店是非官方灰市經銷商。官方商店直接向發行商取得金鑰。"
 }

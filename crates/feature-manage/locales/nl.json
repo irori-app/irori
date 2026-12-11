@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Replaybuffer bijhouden om clips op te slaan",
   "manage.hub.play.tray_tip": "Irori in het systeemvak houden als het venster sluit",
   "manage.hub.play.backups_tip": "Na het spelen savegames back-uppen met Ludusavi",
-  "manage.onboarding.folder.browse": "Bladeren…"
+  "manage.onboarding.folder.browse": "Bladeren…",
+  "manage.deals.detail.open_deal": "Aanbieding openen",
+  "manage.deals.detail.open_ggdeals": "Openen op GG.deals",
+  "manage.deals.detail.close": "Sluiten",
+  "manage.deals.detail.price_comparison": "Prijsvergelijking",
+  "manage.deals.detail.current_offer": "Huidige aanbieding",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops zijn onofficiële wederverkopers op de grijze markt. Officiële winkels krijgen sleutels rechtstreeks van uitgevers."
 }

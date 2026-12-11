@@ -1560,5 +1560,11 @@
   "manage.hub.play.replay_tip": "Manter um buffer de replay para salvar clipes",
   "manage.hub.play.tray_tip": "Manter o Irori na bandeja ao fechar a janela",
   "manage.hub.play.backups_tip": "Fazer backup dos saves com o Ludusavi depois de jogar",
-  "manage.onboarding.folder.browse": "Procurar…"
+  "manage.onboarding.folder.browse": "Procurar…",
+  "manage.deals.detail.open_deal": "Abrir oferta",
+  "manage.deals.detail.open_ggdeals": "Abrir no GG.deals",
+  "manage.deals.detail.close": "Fechar",
+  "manage.deals.detail.price_comparison": "Comparação de preços",
+  "manage.deals.detail.current_offer": "Oferta atual",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops são revendedores não oficiais do mercado cinza. As lojas oficiais obtêm chaves diretamente das editoras."
 }

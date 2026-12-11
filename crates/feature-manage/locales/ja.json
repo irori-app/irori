@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "クリップを保存するためのリプレイバッファー",
   "manage.hub.play.tray_tip": "ウィンドウを閉じても Irori をトレイに残す",
   "manage.hub.play.backups_tip": "プレイ後に Ludusavi でセーブをバックアップ",
-  "manage.onboarding.folder.browse": "参照…"
+  "manage.onboarding.folder.browse": "参照…",
+  "manage.deals.detail.open_deal": "セールを開く",
+  "manage.deals.detail.open_ggdeals": "GG.deals で開く",
+  "manage.deals.detail.close": "閉じる",
+  "manage.deals.detail.price_comparison": "価格比較",
+  "manage.deals.detail.current_offer": "現在のオファー",
+  "manage.deals.detail.keyshop_disclaimer": "キーショップは非公式のグレーマーケット再販業者です。公式ストアはパブリッシャーから直接キーを仕入れています。"
 }

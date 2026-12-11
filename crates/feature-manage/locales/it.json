@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Tieni un buffer di replay per salvare clip",
   "manage.hub.play.tray_tip": "Tieni Irori nell’area di notifica quando chiudi la finestra",
   "manage.hub.play.backups_tip": "Esegui il backup dei salvataggi con Ludusavi dopo aver giocato",
-  "manage.onboarding.folder.browse": "Sfoglia…"
+  "manage.onboarding.folder.browse": "Sfoglia…",
+  "manage.deals.detail.open_deal": "Apri offerta",
+  "manage.deals.detail.open_ggdeals": "Apri su GG.deals",
+  "manage.deals.detail.close": "Chiudi",
+  "manage.deals.detail.price_comparison": "Confronto prezzi",
+  "manage.deals.detail.current_offer": "Offerta attuale",
+  "manage.deals.detail.keyshop_disclaimer": "I keyshop sono rivenditori non ufficiali del mercato grigio. I negozi ufficiali ricevono le chiavi direttamente dagli editori."
 }

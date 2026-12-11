@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Буфер повтору для збереження кліпів",
   "manage.hub.play.tray_tip": "Залишати Irori в треї після закриття вікна",
   "manage.hub.play.backups_tip": "Резервувати збереження через Ludusavi після гри",
-  "manage.onboarding.folder.browse": "Огляд…"
+  "manage.onboarding.folder.browse": "Огляд…",
+  "manage.deals.detail.open_deal": "Відкрити знижку",
+  "manage.deals.detail.open_ggdeals": "Відкрити на GG.deals",
+  "manage.deals.detail.close": "Закрити",
+  "manage.deals.detail.price_comparison": "Порівняння цін",
+  "manage.deals.detail.current_offer": "Поточна пропозиція",
+  "manage.deals.detail.keyshop_disclaimer": "Кейшопи є неофіційними реселерами сірого ринку. Офіційні магазини отримують ключі безпосередньо від видавців."
 }

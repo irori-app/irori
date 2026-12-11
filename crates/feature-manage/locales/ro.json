@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Păstrează un buffer de reluare pentru clipuri",
   "manage.hub.play.tray_tip": "Păstrează Irori în zona de notificare când se închide fereastra",
   "manage.hub.play.backups_tip": "Fă copii de rezervă ale salvărilor cu Ludusavi după joc",
-  "manage.onboarding.folder.browse": "Răsfoiește…"
+  "manage.onboarding.folder.browse": "Răsfoiește…",
+  "manage.deals.detail.open_deal": "Deschide oferta",
+  "manage.deals.detail.open_ggdeals": "Deschide pe GG.deals",
+  "manage.deals.detail.close": "Închide",
+  "manage.deals.detail.price_comparison": "Comparație de prețuri",
+  "manage.deals.detail.current_offer": "Oferta curentă",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshop-urile sunt revânzători neoficiali de pe piața gri. Magazinele oficiale obțin cheile direct de la editori."
 }

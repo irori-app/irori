@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Буфер повтора для сохранения клипов",
   "manage.hub.play.tray_tip": "Оставлять Irori в трее при закрытии окна",
   "manage.hub.play.backups_tip": "Резервировать сохранения через Ludusavi после игры",
-  "manage.onboarding.folder.browse": "Обзор…"
+  "manage.onboarding.folder.browse": "Обзор…",
+  "manage.deals.detail.open_deal": "Открыть скидку",
+  "manage.deals.detail.open_ggdeals": "Открыть на GG.deals",
+  "manage.deals.detail.close": "Закрыть",
+  "manage.deals.detail.price_comparison": "Сравнение цен",
+  "manage.deals.detail.current_offer": "Текущее предложение",
+  "manage.deals.detail.keyshop_disclaimer": "Магазины ключей являются неофициальными реселлерами серого рынка. Официальные магазины получают ключи напрямую от издателей."
 }

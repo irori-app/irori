@@ -2,7 +2,9 @@
 //! selection, global live search, Official vs Keyshops filtering, ProtonDB
 //! compatibility badges with tooltips, and GG.deals price comparison.
 
+mod detail_dialog;
 mod sections;
+use detail_dialog::open_ggdeals_key_dialog;
 use sections::owned_titles;
 
 use std::cell::Cell;
@@ -13,26 +15,21 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::link::Link;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Global, Hsla,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
-    Task, Window, div, px, rems,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Focusable as _, Global,
+    Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Rems,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, Task, Window, black, div, px, rems, white,
 };
 use irori_core::{DealsLayout, sort_key};
 use irori_extras::anticheat;
@@ -42,12 +39,15 @@ use irori_extras::discounts::{
 };
 use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
-use irori_ui::components::{CapsuleTab, CapsuleTabs, SectionTitle, art_img, physical_width};
+use irori_ui::components::{SectionTitle, art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::{backend, models};
 
 use crate::common::{
-    backend_op, card, card_grid, card_grid_capped, notify_error, notify_success, wrapped_tooltip,
+    backend_op, capsule_input, card, card_grid, card_grid_capped, notify_info, segmented_pill,
+    segmented_track, tonal_pill_surface, wrapped_tooltip,
 };
 
 /// Top 5 storefronts shown as primary capsule tabs on the Deals bar.
@@ -597,7 +597,7 @@ pub fn set_deals_shown(shown: bool, window: &mut Window, cx: &mut App) {
     } else {
         t("manage.deals.hidden_notice")
     };
-    window.push_notification(Notification::info(message), cx);
+    notify_info(message, window, cx);
 }
 
 /// Discount percentage from `"-70%"`.
@@ -892,29 +892,96 @@ fn deal_title_link(p: &CatalogProduct, label: AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-fn protondb_tag_and_tip(tier: ProtonDbTier) -> Option<(Tag, SharedString)> {
-    let (tag, tip) = match tier {
-        ProtonDbTier::Native => (Tag::info(), t("manage.deals.protondb.native")),
-        ProtonDbTier::Platinum => (Tag::success(), t("manage.deals.protondb.platinum")),
-        ProtonDbTier::Gold => (Tag::warning(), t("manage.deals.protondb.gold")),
-        ProtonDbTier::Silver => (Tag::secondary(), t("manage.deals.protondb.silver")),
-        ProtonDbTier::Bronze => (Tag::secondary(), t("manage.deals.protondb.bronze")),
-        ProtonDbTier::Borked => (Tag::danger(), t("manage.deals.protondb.borked")),
-        ProtonDbTier::Pending | ProtonDbTier::Unknown => return None,
-    };
-    let badge = h_flex()
-        .gap_1()
-        .items_center()
-        .child(Icon::empty().data(PROTONDB_SVG).xsmall())
-        .child(tier.label());
-    Some((tag.xsmall().child(badge), tip))
+pub(super) fn tonal_button_variant(tone: Hsla, cx: &App) -> ButtonCustomVariant {
+    let theme = cx.theme();
+    let fg = legible(
+        tone,
+        &[theme.background, theme.secondary, theme.popover],
+        TEXT_CONTRAST,
+        cx,
+    );
+    ButtonCustomVariant::new(cx)
+        .color(tone.opacity(0.16))
+        .foreground(fg)
+        .hover(tone.opacity(0.24))
+        .active(tone.opacity(0.30))
+        .shadow(false)
 }
 
-fn render_protondb_badge(
+pub(super) fn tonal_badge(tone: Hsla, cx: &App) -> Div {
+    let theme = cx.theme();
+    let fg = legible(
+        tone,
+        &[theme.background, theme.secondary, theme.popover],
+        TEXT_CONTRAST,
+        cx,
+    );
+    h_flex()
+        .gap_1()
+        .items_center()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(tone.opacity(0.15))
+        .border_1()
+        .border_color(tone.opacity(0.45))
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+}
+
+pub(super) fn neutral_badge(cx: &App) -> Div {
+    let theme = cx.theme();
+    h_flex()
+        .gap_1()
+        .items_center()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(theme.muted.opacity(0.55))
+        .border_1()
+        .border_color(hairline_color(cx))
+        .text_xs()
+        .font_medium()
+        .text_color(theme.muted_foreground)
+}
+
+fn overlay_badge(border: Hsla, fg: Hsla) -> Div {
+    h_flex()
+        .gap_1()
+        .items_center()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(black().opacity(0.80))
+        .border_1()
+        .border_color(border)
+        .text_xs()
+        .font_semibold()
+        .text_color(fg)
+}
+
+fn protondb_tone_and_tip(tier: ProtonDbTier, cx: &App) -> Option<(Hsla, SharedString)> {
+    let theme = cx.theme();
+    let pair = match tier {
+        ProtonDbTier::Native => (theme.info, t("manage.deals.protondb.native")),
+        ProtonDbTier::Platinum => (theme.success, t("manage.deals.protondb.platinum")),
+        ProtonDbTier::Gold => (theme.warning, t("manage.deals.protondb.gold")),
+        ProtonDbTier::Silver => (theme.muted_foreground, t("manage.deals.protondb.silver")),
+        ProtonDbTier::Bronze => (theme.muted_foreground, t("manage.deals.protondb.bronze")),
+        ProtonDbTier::Borked => (theme.danger, t("manage.deals.protondb.borked")),
+        ProtonDbTier::Pending | ProtonDbTier::Unknown => return None,
+    };
+    Some(pair)
+}
+
+pub(super) fn render_protondb_badge(
     id_prefix: &str,
     title: &str,
     steam_app_id: Option<&str>,
     tiers: &HashMap<String, ProtonDbTier>,
+    over_art: bool,
+    cx: &App,
 ) -> Option<AnyElement> {
     if !cfg!(target_os = "linux") {
         return None;
@@ -928,340 +995,44 @@ fn render_protondb_badge(
         .map(discounts::protondb_app_url)
         .unwrap_or_else(|| discounts::protondb_search_url(title));
     let mut row = h_flex().gap_1().items_center();
-    if let Some((tag, tip)) = tier.and_then(protondb_tag_and_tip) {
+    if let Some(t_tier) = tier
+        && let Some((tone, tip)) = protondb_tone_and_tip(t_tier, cx)
+    {
         let open_url = proton_url.clone();
+        let pill = if over_art {
+            overlay_badge(tone.opacity(0.65), white())
+        } else if matches!(t_tier, ProtonDbTier::Silver | ProtonDbTier::Bronze) {
+            neutral_badge(cx)
+        } else {
+            tonal_badge(tone, cx)
+        };
         row = row.child(
-            div()
-                .id(ElementId::Name(format!("{id_prefix}-pdb").into()))
+            pill.id(ElementId::Name(format!("{id_prefix}-pdb").into()))
                 .cursor_pointer()
                 .tooltip(move |window, cx| wrapped_tooltip(tip.clone(), window, cx))
                 .on_click(move |_, _, cx| cx.open_url(&open_url))
-                .child(tag),
+                .child(Icon::empty().data(PROTONDB_SVG).xsmall())
+                .child(t_tier.label()),
         );
     }
     if broken_ac {
+        let danger = cx.theme().danger;
         let tip = t("manage.deals.anticheat_tooltip");
+        let pill = if over_art {
+            overlay_badge(danger.opacity(0.70), white())
+        } else {
+            tonal_badge(danger, cx)
+        };
         row = row.child(
-            div()
-                .id(ElementId::Name(format!("{id_prefix}-ac").into()))
+            pill.id(ElementId::Name(format!("{id_prefix}-ac").into()))
                 .cursor_pointer()
                 .tooltip(move |window, cx| wrapped_tooltip(tip.clone(), window, cx))
                 .on_click(move |_, _, cx| cx.open_url(&proton_url))
-                .child(Tag::danger().xsmall().child(t("manage.deals.anticheat"))),
+                .child(Icon::new(IconName::ShieldOff).xsmall())
+                .child(t("manage.deals.anticheat")),
         );
     }
     Some(row.into_any_element())
-}
-
-fn open_ggdeals_key_dialog(
-    cache_entity: Entity<DealsCache>,
-    key_saved: bool,
-    gg_browse_url: String,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let input = cx.new(|cx| {
-        InputState::new(window, cx)
-            .placeholder(t("manage.deals.ggdeals.key_placeholder"))
-            .masked(true)
-    });
-    let weak_cache = cache_entity.downgrade();
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let input = input.clone();
-        let weak_cache = weak_cache.clone();
-        let gg_browse_url = gg_browse_url.clone();
-        let (border, muted_bg, muted_fg, primary, primary_fg, panel_bg, radius) = {
-            let theme = cx.theme();
-            (
-                theme.border,
-                theme.muted.opacity(0.35),
-                theme.muted_foreground,
-                theme.primary,
-                theme.primary_foreground,
-                theme.group_box,
-                theme.radius,
-            )
-        };
-        dialog
-            .title(t("manage.deals.ggdeals.dialog_title"))
-            .child(if key_saved {
-                v_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .child(t("manage.deals.ggdeals.key_connected_description")),
-                    )
-                    .child(
-                        Link::new("ggdeals-browse-connected")
-                            .href(gg_browse_url)
-                            .child(
-                                h_flex()
-                                    .gap_1()
-                                    .text_sm()
-                                    .child(t("manage.deals.ggdeals.browse_tooltip"))
-                                    .child(Icon::new(IconName::ExternalLink).xsmall()),
-                            ),
-                    )
-                    .into_any_element()
-            } else {
-                v_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .child(t("manage.deals.ggdeals.dialog_description")),
-                    )
-                    .child(
-                        v_flex()
-                            .gap_2()
-                            .p_3()
-                            .rounded(radius)
-                            .border_1()
-                            .border_color(border)
-                            .bg(muted_bg)
-                            .child(
-                                v_flex()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted_fg)
-                                            .child(t("manage.deals.ggdeals.step1")),
-                                    )
-                                    .child(
-                                        Link::new("ggdeals-register")
-                                            .href("https://gg.deals/register/")
-                                            .child(
-                                                h_flex()
-                                                    .gap_1()
-                                                    .text_sm()
-                                                    .child(t("manage.deals.ggdeals.register_link"))
-                                                    .child(
-                                                        Icon::new(IconName::ExternalLink).xsmall(),
-                                                    ),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                v_flex()
-                                    .gap_1p5()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(muted_fg)
-                                            .child(t("manage.deals.ggdeals.step2")),
-                                    )
-                                    .child(
-                                        Link::new("ggdeals-get-key")
-                                            .href("https://gg.deals/api/")
-                                            .child(
-                                                h_flex()
-                                                    .gap_1()
-                                                    .text_sm()
-                                                    .child(t("manage.deals.ggdeals.get_key"))
-                                                    .child(
-                                                        Icon::new(IconName::ExternalLink).xsmall(),
-                                                    ),
-                                            ),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .gap_2()
-                                            .w_full()
-                                            .child(
-                                                v_flex()
-                                                    .flex_1()
-                                                    .gap_1()
-                                                    .p_2()
-                                                    .rounded(radius)
-                                                    .border_1()
-                                                    .border_color(border)
-                                                    .bg(panel_bg)
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_1()
-                                                            .items_center()
-                                                            .child(Tag::info().xsmall().child("1"))
-                                                            .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .text_color(muted_fg)
-                                                                    .child("gg.deals/api"),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .px_2p5()
-                                                            .py_1()
-                                                            .rounded(radius)
-                                                            .bg(primary)
-                                                            .text_color(primary_fg)
-                                                            .text_xs()
-                                                            .font_semibold()
-                                                            .child("Get Your API key"),
-                                                    ),
-                                            )
-                                            .child(
-                                                v_flex()
-                                                    .flex_1()
-                                                    .gap_1()
-                                                    .p_2()
-                                                    .rounded(radius)
-                                                    .border_1()
-                                                    .border_color(border)
-                                                    .bg(panel_bg)
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_1()
-                                                            .items_center()
-                                                            .child(Tag::info().xsmall().child("2"))
-                                                            .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .text_color(muted_fg)
-                                                                    .child("Token"),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        h_flex()
-                                                            .gap_2()
-                                                            .px_2()
-                                                            .py_1()
-                                                            .rounded(radius)
-                                                            .border_1()
-                                                            .border_color(border)
-                                                            .justify_between()
-                                                            .items_center()
-                                                            .child(
-                                                                div()
-                                                                    .text_xs()
-                                                                    .text_color(muted_fg)
-                                                                    .child("mtCx••••••"),
-                                                            )
-                                                            .child(
-                                                                h_flex()
-                                                                    .gap_1()
-                                                                    .items_center()
-                                                                    .text_xs()
-                                                                    .font_semibold()
-                                                                    .text_color(primary)
-                                                                    .child("COPY")
-                                                                    .child(
-                                                                        Icon::new(IconName::Copy)
-                                                                            .xsmall(),
-                                                                    ),
-                                                            ),
-                                                    ),
-                                            ),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted_fg)
-                                    .child(t("manage.deals.ggdeals.step3")),
-                            ),
-                    )
-                    .child(Input::new(&input))
-                    .into_any_element()
-            })
-            .footer({
-                let save_input = input.clone();
-                let save_cache = weak_cache.clone();
-                let remove_cache = weak_cache.clone();
-                let footer = DialogFooter::new();
-                if key_saved {
-                    footer.child(
-                        Button::new("ggdeals-key-remove")
-                            .outline()
-                            .label(t("manage.deals.ggdeals.remove_key"))
-                            .on_click(move |_, window, cx| {
-                                let b = backend(cx);
-                                let target = remove_cache.clone();
-                                let task =
-                                    irori_ui::run(
-                                        cx,
-                                        async move { b.set_ggdeals_api_key(None).await },
-                                    );
-                                window
-                                    .spawn(cx, async move |cx| {
-                                        let res = task.await;
-                                        let _ = cx.update(|window, cx| match res {
-                                            Ok(()) => {
-                                                let _ = target.update(cx, |c, cx| {
-                                                    c.ggdeals_key_saved = false;
-                                                    c.ggdeals.clear();
-                                                    c.ggdeals_requested.clear();
-                                                    c.ggdeals_error = None;
-                                                    cx.notify();
-                                                });
-                                                notify_success(
-                                                    t("manage.deals.ggdeals.key_removed"),
-                                                    window,
-                                                    cx,
-                                                );
-                                                window.close_dialog(cx);
-                                            }
-                                            Err(e) => notify_error(
-                                                t("manage.deals.ggdeals.key_save_failed"),
-                                                &e,
-                                                window,
-                                                cx,
-                                            ),
-                                        });
-                                    })
-                                    .detach();
-                            }),
-                    )
-                } else {
-                    footer.child(
-                        Button::new("ggdeals-key-save")
-                            .primary()
-                            .label(t("manage.deals.ggdeals.save_key"))
-                            .on_click(move |_, window, cx| {
-                                let val = save_input.read(cx).value().trim().to_string();
-                                if val.is_empty() {
-                                    return;
-                                }
-                                let b = backend(cx);
-                                let target = save_cache.clone();
-                                let task = irori_ui::run(cx, async move {
-                                    b.set_ggdeals_api_key(Some(val)).await
-                                });
-                                window
-                                    .spawn(cx, async move |cx| {
-                                        let res = task.await;
-                                        let _ = cx.update(|window, cx| match res {
-                                            Ok(()) => {
-                                                let _ = target.update(cx, |c, cx| {
-                                                    c.ggdeals_key_saved = true;
-                                                    c.ggdeals.clear();
-                                                    c.ggdeals_requested.clear();
-                                                    c.ggdeals_error = None;
-                                                    cx.notify();
-                                                });
-                                                notify_success(
-                                                    t("manage.deals.ggdeals.key_saved"),
-                                                    window,
-                                                    cx,
-                                                );
-                                                window.close_dialog(cx);
-                                            }
-                                            Err(e) => notify_error(
-                                                t("manage.deals.ggdeals.key_save_failed"),
-                                                &e,
-                                                window,
-                                                cx,
-                                            ),
-                                        });
-                                    })
-                                    .detach();
-                            }),
-                    )
-                }
-            })
-    });
 }
 
 fn region_items(system_locale: Option<&str>) -> Vec<SelectChoice> {
@@ -1665,14 +1436,20 @@ impl DealsSection {
     }
 
     fn render_free_card(&self, g: &FreeGame, window: &mut Window, cx: &mut App) -> AnyElement {
-        let (muted, muted_bg, radius, hover_border) = {
+        let (muted, muted_bg, radius, success, mono) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.muted,
                 theme.radius,
-                theme.primary.opacity(0.48),
+                theme.success,
+                theme.mono_font_family.clone(),
             )
+        };
+        let hover_border = if g.upcoming {
+            cx.theme().primary.opacity(0.45)
+        } else {
+            success.opacity(0.55)
         };
         let width = rems(6.5);
         let art = g
@@ -1691,6 +1468,8 @@ impl DealsSection {
                 &g.title,
                 steam_id,
                 &cache.protondb,
+                true,
+                cx,
             )
         };
         let when_text: Option<SharedString> = g.ends_at.as_deref().map(|raw| {
@@ -1707,7 +1486,7 @@ impl DealsSection {
             let btn = Button::new(ElementId::Name(format!("free-claim-{}", g.id).into()))
                 .debug_selector(move || claim_selector.clone())
                 .small()
-                .rounded(px(999.))
+                .rounded_full()
                 .icon(IconName::ExternalLink)
                 .label(if g.upcoming {
                     t("manage.deals.free.view")
@@ -1720,16 +1499,22 @@ impl DealsSection {
             if g.upcoming {
                 btn.outline()
             } else {
-                btn.primary()
+                btn.custom(tonal_button_variant(success, cx))
+                    .border_1()
+                    .border_color(success.opacity(0.55))
             }
         };
         card(cx)
             .id(ElementId::Name(format!("free-{}", g.id).into()))
-            .w(rems(18.5))
+            .w(rems(19.))
             .flex_shrink_0()
             .p_3()
             .gap_2p5()
-            .when(g.upcoming, |c| c.opacity(0.82))
+            .when(!g.upcoming, |c| {
+                c.bg(success.opacity(0.06))
+                    .border_color(success.opacity(0.28))
+            })
+            .when(g.upcoming, |c| c.opacity(0.84))
             .hover(move |s| s.border_color(hover_border).opacity(1.0))
             .child(
                 h_flex()
@@ -1764,13 +1549,11 @@ impl DealsSection {
                                     .gap_1p5()
                                     .overflow_hidden()
                                     .child(if g.upcoming {
-                                        Tag::secondary()
-                                            .xsmall()
-                                            .child(t("manage.deals.free.coming_soon"))
+                                        neutral_badge(cx).child(t("manage.deals.free.coming_soon"))
                                     } else {
-                                        Tag::success().xsmall().child(t("manage.deals.free.badge"))
+                                        tonal_badge(success, cx).child(t("manage.deals.free.badge"))
                                     })
-                                    .child(Tag::secondary().xsmall().child(g.store.display_name())),
+                                    .child(neutral_badge(cx).child(g.store.display_name())),
                             )
                             .child(
                                 div()
@@ -1792,9 +1575,11 @@ impl DealsSection {
                         h_flex()
                             .gap_2()
                             .min_w_0()
+                            .items_center()
                             .when_some(g.original_price.as_ref(), |row, price| {
                                 row.child(
                                     div()
+                                        .font_family(mono.clone())
                                         .text_xs()
                                         .line_through()
                                         .text_color(muted)
@@ -1831,70 +1616,162 @@ fn product_final_cents(p: &CatalogProduct, expected_currency: &str) -> Option<u6
     (amt.is_finite() && amt >= 0.0).then(|| (amt * 100.0).round() as u64)
 }
 
-fn historical_low_pill(success: Hsla) -> Div {
-    div()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(success.opacity(0.14))
-        .border_1()
-        .border_color(success.opacity(0.36))
-        .text_xs()
-        .font_semibold()
-        .text_color(success)
+pub(super) fn historical_low_pill(cx: &App) -> Div {
+    tonal_badge(cx.theme().success, cx)
+        .child(Icon::new(IconName::TrendingDown).xsmall())
         .child(t("manage.deals.historical_low_badge"))
 }
 
-fn discount_pill(percent: u32, at_low: bool, cx: &App) -> Div {
+pub(super) fn discount_pill(percent: u32, at_low: bool, over_art: bool, cx: &App) -> Div {
     let theme = cx.theme();
-    let (bg, fg) = if at_low {
-        (theme.primary, theme.primary_foreground)
+    let tone = if at_low { theme.primary } else { theme.success };
+    let label = t_args(
+        "manage.deals.discount",
+        &[("percent", &percent.to_string())],
+    );
+    if over_art {
+        overlay_badge(tone.opacity(0.68), tone)
+            .font_bold()
+            .child(label)
     } else {
-        (theme.success, theme.success_foreground)
-    };
-    div()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(bg)
-        .text_xs()
-        .font_bold()
-        .text_color(fg)
-        .child(t_args(
-            "manage.deals.discount",
-            &[("percent", &percent.to_string())],
-        ))
+        tonal_badge(tone, cx).font_bold().child(label)
+    }
 }
 
-fn capsule_btn(
+pub(super) fn dropdown_capsule_btn(
     id: &'static str,
-    icon: Option<IconName>,
+    icon: IconName,
     label: SharedString,
     active: bool,
+    cx: &App,
 ) -> Button {
+    let primary = cx.theme().primary;
     let btn = Button::new(id)
         .debug_selector(move || id.to_string())
         .small()
-        .rounded(px(999.))
-        .label(label);
-    let btn = match icon {
-        Some(ic) => btn.icon(ic),
-        None if active => btn.icon(IconName::Check),
-        None => btn,
+        .rounded_full()
+        .icon(icon)
+        .label(label)
+        .dropdown_caret(true);
+    if active {
+        btn.custom(tonal_button_variant(primary, cx))
+            .border_1()
+            .border_color(primary.opacity(0.55))
+    } else {
+        btn.outline()
+    }
+}
+
+fn capsule_select<D>(
+    state: &Entity<SelectState<D>>,
+    icon: IconName,
+    width: Rems,
+    window: &Window,
+    cx: &App,
+) -> AnyElement
+where
+    D: gpui_kit::component::select::SelectDelegate + 'static,
+    <D::Item as SelectItem>::Value: PartialEq + Clone,
+{
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
     };
-    if active { btn.primary() } else { btn.outline() }
+    let muted = theme.muted_foreground;
+    h_flex()
+        .w(width)
+        .h(rems(1.9))
+        .px_2p5()
+        .gap_1p5()
+        .items_center()
+        .rounded_full()
+        .bg(theme.secondary.opacity(0.45))
+        .border_1()
+        .border_color(border)
+        .child(Icon::new(icon).xsmall().text_color(muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Select::new(state).small().appearance(false)),
+        )
+        .into_any_element()
+}
+
+fn status_banner(
+    id: &'static str,
+    icon: IconName,
+    tone: Hsla,
+    title: Option<SharedString>,
+    message: SharedString,
+    trailing: Option<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let radius = theme.radius_lg;
+    let muted = theme.muted_foreground;
+    let title_fg = legible(
+        tone,
+        &[theme.background, theme.secondary],
+        TEXT_CONTRAST,
+        cx,
+    );
+    let has_title = title.is_some();
+    h_flex()
+        .id(id)
+        .w_full()
+        .flex_wrap()
+        .gap_2p5()
+        .px_3()
+        .py_2()
+        .rounded(radius)
+        .bg(tone.opacity(0.10))
+        .border_1()
+        .border_color(tone.opacity(0.32))
+        .items_center()
+        .child(icon_halo(icon, tone, rems(1.5), cx))
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .when_some(title, |col, title| {
+                    col.child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(title_fg)
+                            .child(title),
+                    )
+                })
+                .child(
+                    div()
+                        .text_xs()
+                        .when(!has_title, |el| el.font_medium())
+                        .text_color(if has_title { muted } else { title_fg })
+                        .child(message),
+                ),
+        )
+        .children(trailing)
+        .into_any_element()
 }
 
 fn store_key_hidden(hidden: &[String], key: &str) -> bool {
     hidden.iter().any(|h| h.trim().eq_ignore_ascii_case(key))
 }
 
-fn render_price_group(
+pub(super) fn render_price_group(
     p: &CatalogProduct,
     divergent_cur: Option<String>,
     strike_sm: bool,
-    muted: Hsla,
+    cx: &App,
 ) -> Div {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let mono = theme.mono_font_family.clone();
     let final_text = display_money(p.price.final_money.as_ref(), &p.price.r#final);
     let base_text = if p.price.base.is_empty() && p.price.base_money.is_none() {
         String::new()
@@ -1906,16 +1783,26 @@ fn render_price_group(
         .items_baseline()
         .flex_shrink_0()
         .when(!base_text.is_empty(), |row| {
-            let strike = div().line_through().text_color(muted).child(base_text);
+            let strike = div()
+                .font_family(mono.clone())
+                .line_through()
+                .text_color(muted)
+                .child(base_text);
             row.child(if strike_sm {
                 strike.text_sm()
             } else {
                 strike.text_xs()
             })
         })
-        .child(div().text_base().font_bold().child(final_text))
+        .child(
+            div()
+                .font_family(mono)
+                .text_base()
+                .font_bold()
+                .child(final_text),
+        )
         .when_some(divergent_cur, |row, cur| {
-            row.child(Tag::secondary().xsmall().child(cur))
+            row.child(neutral_badge(cx).child(cur))
         })
 }
 
@@ -1952,7 +1839,16 @@ impl Render for DealsSection {
         let search_state = cache.search_state.clone();
         let ggdeals_key_saved = cache.ggdeals_key_saved;
         let ggdeals_error = cache.ggdeals_error.clone();
-        let muted = cx.theme().muted_foreground;
+        let (muted, primary, success, warning, danger) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.primary,
+                theme.success,
+                theme.warning,
+                theme.danger,
+            )
+        };
 
         let free_strip: Option<AnyElement> = match &state {
             DealsState::Loaded { free_games, .. } if !free_games.is_empty() => {
@@ -1975,8 +1871,29 @@ impl Render for DealsSection {
                     v_flex()
                         .gap_3()
                         .child(
-                            SectionTitle::new(t("manage.deals.free.title"))
-                                .trailing(div().text_xs().text_color(muted).child(summary)),
+                            h_flex()
+                                .w_full()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    h_flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(icon_halo(
+                                            IconName::Sparkles,
+                                            success,
+                                            rems(1.5),
+                                            cx,
+                                        ))
+                                        .child(
+                                            div()
+                                                .text_base()
+                                                .font_bold()
+                                                .child(t("manage.deals.free.title")),
+                                        ),
+                                )
+                                .child(neutral_badge(cx).child(summary)),
                         )
                         .child(
                             h_flex()
@@ -1994,19 +1911,24 @@ impl Render for DealsSection {
 
         let gg_browse_url = discounts::gg_deals_browse_url(region);
         let cache_for_dialog = self.cache.clone();
+        let gg_tip = t("manage.deals.ggdeals.key_tooltip");
         let header_actions = h_flex()
             .gap_2()
             .flex_wrap()
             .items_center()
-            .child(div().w(rems(13.)).child(Select::new(&self.region_select)))
+            .child(capsule_select(
+                &self.region_select,
+                IconName::Globe,
+                rems(12.5),
+                window,
+                cx,
+            ))
             .child(
-                Button::new("deals-ggdeals-key")
-                    .outline()
-                    .small()
-                    .rounded(px(999.))
-                    .icon(IconName::KeyRound)
-                    .tooltip(t("manage.deals.ggdeals.key_tooltip"))
-                    .label(if ggdeals_key_saved {
+                tonal_pill_surface("deals-ggdeals-key", ggdeals_key_saved, success, cx)
+                    .h(rems(1.9))
+                    .tooltip(move |w, cx| wrapped_tooltip(gg_tip.clone(), w, cx))
+                    .child(Icon::new(IconName::KeyRound).xsmall())
+                    .child(if ggdeals_key_saved {
                         t("manage.deals.ggdeals.key_active")
                     } else {
                         t("manage.deals.ggdeals.key_button")
@@ -2025,7 +1947,7 @@ impl Render for DealsSection {
                 Button::new("deals-reload")
                     .outline()
                     .small()
-                    .rounded(px(999.))
+                    .rounded_full()
                     .icon(IconName::RefreshCw)
                     .label(t("manage.deals.reload"))
                     .disabled(matches!(state, DealsState::Loading))
@@ -2100,12 +2022,35 @@ impl Render for DealsSection {
                 .child(Spinner::new().small())
                 .child(t("manage.deals.loading"))
                 .into_any_element(),
-            (DealsState::Failed(message), None) => Alert::error("deals-error", message.clone())
-                .title(t("manage.deals.failed"))
-                .into_any_element(),
-            (DealsState::Unavailable, None) => {
-                Alert::error("deals-error", t("manage.deals.unavailable")).into_any_element()
-            }
+            (DealsState::Failed(message), None) => status_banner(
+                "deals-error",
+                IconName::CircleAlert,
+                danger,
+                Some(t("manage.deals.failed")),
+                message.clone(),
+                None,
+                cx,
+            ),
+            (DealsState::Unavailable, None) => status_banner(
+                "deals-error",
+                IconName::WifiOff,
+                danger,
+                Some(t("manage.deals.failed")),
+                t("manage.deals.unavailable"),
+                Some(
+                    Button::new("deals-unavailable-retry")
+                        .outline()
+                        .xsmall()
+                        .rounded_full()
+                        .icon(IconName::RefreshCw)
+                        .label(t("manage.deals.reload"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            load(this.cache.clone(), region, true, cx);
+                        }))
+                        .into_any_element(),
+                ),
+                cx,
+            ),
             (
                 _,
                 Some(ActiveDealsSnapshot {
@@ -2129,23 +2074,125 @@ impl Render for DealsSection {
                     })
                     .collect();
 
-                let store_tabs_for_click: Vec<Option<String>> =
-                    store_tabs.iter().map(|(k, _)| k.clone()).collect();
                 let hidden_count = self.hidden_stores.len();
                 let stores_btn = self.render_stores_menu_button(dynamic_extras, cx);
                 let more_filters_btn = self.render_more_filters_button(ggdeals_key_saved, cx);
 
                 let hl_only_now = self.historical_low_only;
                 let hide_owned_now = self.hide_owned;
+                let shop_now = self.shop_filter;
                 let has_active_filters = self.store_filter.is_some()
                     || self.historical_low_only
                     || self.library_related
                     || (ggdeals_key_saved && self.shop_filter != ShopFilter::Official)
                     || !self.search.read(cx).value().trim().is_empty();
 
+                let store_track = segmented_track(cx)
+                    .id("deal-stores")
+                    .debug_selector(|| "deal-stores".into())
+                    .flex_wrap()
+                    .children(store_tabs.iter().enumerate().map(|(ix, (key, label))| {
+                        let selected = ix == selected_store_ix;
+                        let key_for_click = key.clone();
+                        let sel_name = format!("deal-stores-{ix}");
+                        segmented_pill(
+                            ElementId::Name(sel_name.clone().into()),
+                            selected,
+                            primary,
+                            cx,
+                        )
+                        .debug_selector(move || sel_name.clone())
+                        .child(label.clone())
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.store_filter = key_for_click.clone();
+                                this.apply_filter_change(window, cx);
+                            },
+                        ))
+                    }));
+
+                let grid_tip = t("manage.deals.layout.grid");
+                let list_tip = t("manage.deals.layout.list");
+                let layout_track = segmented_track(cx)
+                    .id("deals-layout")
+                    .child(
+                        segmented_pill(
+                            "deals-layout-grid",
+                            layout == DealsLayout::Grid,
+                            primary,
+                            cx,
+                        )
+                        .px_2()
+                        .tooltip(move |w, cx| wrapped_tooltip(grid_tip.clone(), w, cx))
+                        .child(Icon::new(IconName::LayoutGrid).xsmall())
+                        .on_click(|_, _, cx| {
+                            backend_op(cx, |b| {
+                                b.settings
+                                    .update_app(|s| s.deals_layout = DealsLayout::Grid);
+                            });
+                        }),
+                    )
+                    .child(
+                        segmented_pill(
+                            "deals-layout-list",
+                            layout == DealsLayout::List,
+                            primary,
+                            cx,
+                        )
+                        .px_2()
+                        .tooltip(move |w, cx| wrapped_tooltip(list_tip.clone(), w, cx))
+                        .child(Icon::new(IconName::List).xsmall())
+                        .on_click(|_, _, cx| {
+                            backend_op(cx, |b| {
+                                b.settings
+                                    .update_app(|s| s.deals_layout = DealsLayout::List);
+                            });
+                        }),
+                    );
+
+                let shop_track = ggdeals_key_saved.then(|| {
+                    segmented_track(cx).id("deals-shop-tier").children(
+                        [
+                            (
+                                "deals-shop-official",
+                                ShopFilter::Official,
+                                IconName::ShieldCheck,
+                                t("manage.deals.shop_type.official"),
+                                primary,
+                            ),
+                            (
+                                "deals-shop-all",
+                                ShopFilter::All,
+                                IconName::Layers,
+                                t("manage.deals.shop_type.all"),
+                                primary,
+                            ),
+                            (
+                                "deals-shop-keyshops",
+                                ShopFilter::Keyshops,
+                                IconName::KeyRound,
+                                t("manage.deals.shop_type.keyshops"),
+                                warning,
+                            ),
+                        ]
+                        .into_iter()
+                        .map(|(id, opt, icon, lbl, tone)| {
+                            segmented_pill(id, shop_now == opt, tone, cx)
+                                .child(Icon::new(icon).xsmall())
+                                .child(lbl)
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.shop_filter = opt;
+                                    this.apply_filter_change(w, cx);
+                                }))
+                        }),
+                    )
+                });
+
+                let hide_owned_tip = t("manage.deals.hide_owned_tooltip");
+
                 v_flex()
                     .gap_3p5()
-                    // Command bar Row 1: Top 5 capsule tabs + Stores manager + count + Grid/List
+                    // Command bar Row 1: Segmented store rail + Stores menu + count + Grid/List rail
                     .child(
                         h_flex()
                             .gap_2p5()
@@ -2158,66 +2205,18 @@ impl Render for DealsSection {
                                     .flex_wrap()
                                     .items_center()
                                     .min_w_0()
-                                    .child(
-                                        CapsuleTabs::new("deal-stores")
-                                            .selected_index(selected_store_ix)
-                                            .children(
-                                                store_tabs.iter().map(|(_, label)| {
-                                                    CapsuleTab::new(label.clone())
-                                                }),
-                                            )
-                                            .on_click(cx.listener(
-                                                move |this, ix: &usize, window, cx| {
-                                                    this.store_filter = store_tabs_for_click
-                                                        .get(*ix)
-                                                        .cloned()
-                                                        .flatten();
-                                                    this.apply_filter_change(window, cx);
-                                                },
-                                            )),
-                                    )
+                                    .child(store_track)
                                     .child(stores_btn),
                             )
                             .child(
                                 h_flex()
-                                    .gap_2p5()
+                                    .gap_2()
                                     .items_center()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_medium()
-                                            .text_color(muted)
-                                            .child(deals_count_text),
-                                    )
-                                    .child(
-                                        ButtonGroup::new("deals-layout")
-                                            .outline()
-                                            .child(
-                                                Button::new("deals-layout-grid")
-                                                    .icon(IconName::LayoutGrid)
-                                                    .tooltip(t("manage.deals.layout.grid"))
-                                                    .selected(layout == DealsLayout::Grid),
-                                            )
-                                            .child(
-                                                Button::new("deals-layout-list")
-                                                    .icon(IconName::List)
-                                                    .tooltip(t("manage.deals.layout.list"))
-                                                    .selected(layout == DealsLayout::List),
-                                            )
-                                            .on_click(move |clicked: &Vec<usize>, _, cx| {
-                                                let next = match clicked.first() {
-                                                    Some(1) => DealsLayout::List,
-                                                    _ => DealsLayout::Grid,
-                                                };
-                                                backend_op(cx, move |b| {
-                                                    b.settings
-                                                        .update_app(|s| s.deals_layout = next);
-                                                });
-                                            }),
-                                    ),
+                                    .child(neutral_badge(cx).child(deals_count_text))
+                                    .child(layout_track),
                             ),
                     )
-                    // Command bar Row 2: Search + Sort + 1-click capsule chips + More filters + Clear
+                    // Command bar Row 2: Capsule search + Sort + Shop tier + Tonal filter pills
                     .child(
                         h_flex()
                             .gap_2()
@@ -2226,28 +2225,45 @@ impl Render for DealsSection {
                             .child(
                                 h_flex()
                                     .flex_1()
-                                    .min_w(rems(16.))
-                                    .max_w(rems(26.))
+                                    .min_w(rems(15.))
+                                    .max_w(rems(24.))
                                     .gap_2()
                                     .items_center()
-                                    .child(
-                                        div().flex_1().child(
-                                            Input::new(&self.search)
-                                                .prefix(Icon::new(IconName::Search).small())
-                                                .cleanable(true),
+                                    .child(capsule_input(
+                                        &self.search,
+                                        Some(
+                                            Icon::new(IconName::Search)
+                                                .xsmall()
+                                                .text_color(muted)
+                                                .into_any_element(),
                                         ),
-                                    )
+                                        true,
+                                        true,
+                                        window,
+                                        cx,
+                                    ))
                                     .when(search_loading, |r| r.child(Spinner::new().small())),
                             )
-                            .child(div().w(rems(12.)).child(Select::new(&self.sort_select)))
+                            .child(capsule_select(
+                                &self.sort_select,
+                                IconName::ArrowDownUp,
+                                rems(11.5),
+                                window,
+                                cx,
+                            ))
+                            .children(shop_track)
                             .when(ggdeals_key_saved, |row| {
                                 row.child(
-                                    capsule_btn(
+                                    tonal_pill_surface(
                                         "deals-historical-low",
-                                        None,
-                                        t("manage.deals.historical_low_filter"),
                                         hl_only_now,
+                                        success,
+                                        cx,
                                     )
+                                    .debug_selector(|| "deals-historical-low".into())
+                                    .h(rems(1.9))
+                                    .child(Icon::new(IconName::TrendingDown).xsmall())
+                                    .child(t("manage.deals.historical_low_filter"))
                                     .on_click(cx.listener(
                                         |this, _, w, cx| {
                                             this.historical_low_only = !this.historical_low_only;
@@ -2257,23 +2273,22 @@ impl Render for DealsSection {
                                 )
                             })
                             .child(
-                                capsule_btn(
-                                    "deals-hide-owned",
-                                    None,
-                                    t("manage.deals.hide_owned"),
-                                    hide_owned_now,
-                                )
-                                .tooltip(t("manage.deals.hide_owned_tooltip"))
-                                .on_click(cx.listener(
-                                    |this, _, w, cx| {
+                                tonal_pill_surface("deals-hide-owned", hide_owned_now, primary, cx)
+                                    .debug_selector(|| "deals-hide-owned".into())
+                                    .h(rems(1.9))
+                                    .tooltip(move |w, cx| {
+                                        wrapped_tooltip(hide_owned_tip.clone(), w, cx)
+                                    })
+                                    .child(Icon::new(IconName::EyeOff).xsmall())
+                                    .child(t("manage.deals.hide_owned"))
+                                    .on_click(cx.listener(|this, _, w, cx| {
                                         let next = !this.hide_owned;
                                         this.hide_owned = next;
                                         backend_op(cx, move |b| {
                                             b.settings.update_app(|s| s.deals_hide_owned = next);
                                         });
                                         this.apply_filter_change(w, cx);
-                                    },
-                                )),
+                                    })),
                             )
                             .child(more_filters_btn)
                             .when(has_active_filters, |row| {
@@ -2281,7 +2296,7 @@ impl Render for DealsSection {
                                     Button::new("deals-clear-filters")
                                         .ghost()
                                         .small()
-                                        .rounded(px(999.))
+                                        .rounded_full()
                                         .icon(IconName::X)
                                         .label(t("manage.deals.clear_filters"))
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -2291,18 +2306,32 @@ impl Render for DealsSection {
                             }),
                     )
                     .when(!failed.is_empty(), |this| {
-                        this.child(Alert::warning(
+                        this.child(status_banner(
                             "deals-partial",
+                            IconName::TriangleAlert,
+                            warning,
+                            None,
                             t_args("manage.deals.partial", &[("stores", &failed.join(", "))]),
+                            None,
+                            cx,
                         ))
                     })
                     .when_some(ggdeals_error, |this, err| {
-                        this.child(Alert::warning("deals-ggdeals-error", err))
+                        this.child(status_banner(
+                            "deals-ggdeals-error",
+                            IconName::KeyRound,
+                            warning,
+                            None,
+                            err,
+                            None,
+                            cx,
+                        ))
                     })
                     .child(if cards.is_empty() {
                         v_flex()
-                            .gap_2()
+                            .gap_2p5()
                             .items_start()
+                            .py_2()
                             .child(div().text_sm().text_color(muted).child(if global_active {
                                 t("manage.deals.search_empty")
                             } else if empty_products {
@@ -2318,15 +2347,18 @@ impl Render for DealsSection {
                                     t("manage.deals.clear_filters")
                                 };
                                 col.child(
-                                    capsule_btn("deals-empty-reset", None, lbl, false).on_click(
-                                        cx.listener(move |this, _, w, cx| {
+                                    tonal_pill_surface("deals-empty-reset", false, primary, cx)
+                                        .debug_selector(|| "deals-empty-reset".into())
+                                        .h(rems(1.9))
+                                        .child(Icon::new(IconName::RotateCcw).xsmall())
+                                        .child(lbl)
+                                        .on_click(cx.listener(move |this, _, w, cx| {
                                             if unhide {
                                                 this.show_all_stores(w, cx);
                                             } else {
                                                 this.clear_filters(w, cx);
                                             }
-                                        }),
-                                    ),
+                                        })),
                                 )
                             })
                             .into_any_element()
@@ -2341,7 +2373,8 @@ impl Render for DealsSection {
                                 Button::new("deals-more")
                                     .outline()
                                     .small()
-                                    .rounded(px(999.))
+                                    .rounded_full()
+                                    .icon(IconName::ChevronDown)
                                     .label(t_args(
                                         "manage.deals.show_more",
                                         &[("count", &(total - self.shown).to_string())],

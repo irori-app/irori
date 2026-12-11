@@ -1451,5 +1451,11 @@
   "manage.hub.play.replay_tip": "Udržovat záznam pro ukládání klipů",
   "manage.hub.play.tray_tip": "Při zavření okna ponechat Irori v oznamovací oblasti",
   "manage.hub.play.backups_tip": "Po hraní zálohovat uložené pozice pomocí Ludusavi",
-  "manage.onboarding.folder.browse": "Procházet…"
+  "manage.onboarding.folder.browse": "Procházet…",
+  "manage.deals.detail.open_deal": "Otevřít nabídku",
+  "manage.deals.detail.open_ggdeals": "Otevřít na GG.deals",
+  "manage.deals.detail.close": "Zavřít",
+  "manage.deals.detail.price_comparison": "Porovnání cen",
+  "manage.deals.detail.current_offer": "Aktuální nabídka",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshopy jsou neoficiální přeprodejci ze šedého trhu. Oficiální obchody získávají klíče přímo od vydavatelů."
 }

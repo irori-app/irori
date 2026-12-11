@@ -1645,5 +1645,11 @@
   "manage.hub.play.replay_tip": "Keep a replay buffer to save clips",
   "manage.hub.play.tray_tip": "Keep Irori in the tray when its window closes",
   "manage.hub.play.backups_tip": "Back up saves with Ludusavi after playing",
-  "manage.onboarding.folder.browse": "Browse…"
+  "manage.onboarding.folder.browse": "Browse…",
+  "manage.deals.detail.open_deal": "Open deal",
+  "manage.deals.detail.open_ggdeals": "Open on GG.deals",
+  "manage.deals.detail.close": "Close",
+  "manage.deals.detail.price_comparison": "Price comparison",
+  "manage.deals.detail.current_offer": "Current offer",
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops are unofficial gray-market resellers. Official stores source keys directly from publishers."
 }
