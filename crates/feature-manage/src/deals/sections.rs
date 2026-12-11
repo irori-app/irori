@@ -295,6 +295,7 @@ impl DealsSection {
 
         card(cx)
             .id(ElementId::Name(format!("deal-grid-{}", p.id).into()))
+            .h(rems(19.2))
             .p_0()
             .gap_0()
             .overflow_hidden()
@@ -450,6 +451,8 @@ impl DealsSection {
         h_flex()
             .id(ElementId::Name(format!("deal-list-{}", p.id).into()))
             .w_full()
+            .h(rems(6.8))
+            .overflow_hidden()
             .items_center()
             .gap_4()
             .px_4()

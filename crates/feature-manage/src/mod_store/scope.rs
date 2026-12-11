@@ -81,11 +81,9 @@ impl ModStoreSection {
             self.catalog = CatalogLoad::Idle;
             self.mods_view = None;
             self.updates.clear();
-            self.config_files.clear();
-            self.selected_config = None;
-            self.config_doc = None;
+            self.clear_config_state();
         }
-        self.sync_game_mod_counts(cx);
+        self.sync_game_mod_counts(window, cx);
         cx.notify();
     }
 

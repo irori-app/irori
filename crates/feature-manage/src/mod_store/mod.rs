@@ -97,8 +97,15 @@ pub(crate) struct ModStoreSection {
     config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
     config_entry_subs: Vec<Subscription>,
     catalog_scroll: UniformListScrollHandle,
+    rail_scroll: UniformListScrollHandle,
     images: Entity<LruImageCache>,
+    rail_images: Entity<LruImageCache>,
     workshop: Entity<workshop::WorkshopTab>,
+    mod_counts_gen: u64,
+    catalog_gen: u64,
+    installed_gen: u64,
+    pub(super) configs_gen: u64,
+    user_picked_game: bool,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
     _subs: Vec<Subscription>,
@@ -135,14 +142,12 @@ impl ModStoreSection {
             }
             None => (GameScope::InstalledOnly, backend(cx).moddable_games(true)),
         };
-        let game_mod_counts = backend(cx).installed_mod_counts(&games);
+        let user_picked_game = initial_game.is_some();
         let selected_game = initial_game.or_else(|| {
             let mut sorted: Vec<&Arc<GameInfo>> = games.iter().collect();
             irori_core::util::sort_by(&mut sorted, |a, b| {
-                let ca = game_mod_counts.get(&a.id()).copied().unwrap_or(0);
-                let cb = game_mod_counts.get(&b.id()).copied().unwrap_or(0);
-                cb.cmp(&ca)
-                    .then_with(|| b.is_installed.cmp(&a.is_installed))
+                b.is_installed
+                    .cmp(&a.is_installed)
                     .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
             });
             sorted.first().map(|g| g.id())
@@ -216,12 +221,16 @@ impl ModStoreSection {
                 match rx.recv().await {
                     Ok(Event::ModsChanged(changed)) => {
                         let _ = this.update_in(cx, |this, w, cx| {
-                            this.sync_game_mod_counts(cx);
+                            this.sync_game_mod_counts(w, cx);
                             if this.selected_game.as_ref() == Some(&changed) {
                                 this.waiting_nxm = None;
                                 this.nexus_download_progress = None;
                                 this.load_installed(w, cx);
-                                this.load_configs(w, cx);
+                                if this.sub_view == ModStoreSubView::Config {
+                                    this.load_configs(w, cx);
+                                } else {
+                                    this.clear_config_state();
+                                }
                             }
                         });
                     }
@@ -237,7 +246,7 @@ impl ModStoreSection {
         let mut this = Self {
             scope: initial_scope,
             games,
-            game_mod_counts,
+            game_mod_counts: HashMap::new(),
             game_filter: String::new(),
             game_filter_input,
             selected_game,
@@ -270,16 +279,23 @@ impl ModStoreSection {
             config_entry_inputs: HashMap::new(),
             config_entry_subs: Vec::new(),
             catalog_scroll: UniformListScrollHandle::new(),
+            rail_scroll: UniformListScrollHandle::new(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
+            rail_images: LruImageCache::with_budget(24, 3 * 1024 * 1024, cx),
             workshop,
+            mod_counts_gen: 0,
+            catalog_gen: 0,
+            installed_gen: 0,
+            configs_gen: 0,
+            user_picked_game,
             _search_debounce: None,
             _events: events,
             _subs: subs,
         };
         this.load_nexus_user(window, cx);
+        this.sync_game_mod_counts(window, cx);
         if this.selected_game.is_some() {
             this.load_installed(window, cx);
-            this.load_configs(window, cx);
             this.load_catalog(1, false, window, cx);
         }
         this
@@ -288,16 +304,30 @@ impl ModStoreSection {
     pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-    }
-
-    pub(super) fn sync_game_mod_counts(&mut self, cx: &App) {
-        self.game_mod_counts = backend(cx).installed_mod_counts(&self.games);
+        self.rail_images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.workshop.update(cx, |w, cx| w.clear_cache(cx));
+        self.clear_config_state();
     }
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_game_internal(id, true, window, cx);
+    }
+
+    fn select_game_internal(
+        &mut self,
+        id: GameId,
+        explicit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if explicit {
+            self.user_picked_game = true;
+        }
         if !self.games.iter().any(|g| g.id() == id) {
             self.scope = GameScope::AllGames;
             self.games = backend(cx).moddable_games(false);
+            self.sync_game_mod_counts(window, cx);
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
             return;
@@ -315,15 +345,22 @@ impl ModStoreSection {
                 cx,
             )
         });
-        self.sync_game_mod_counts(cx);
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
         self.updates.clear();
         self.expanded_conflict_mod = None;
         self.expanded_mod_files.clear();
-        self.selected_config = None;
-        self.config_doc = None;
+        self.clear_config_state();
         self.load_installed(window, cx);
-        self.load_configs(window, cx);
-        self.load_catalog(1, false, window, cx);
+        if self.sub_view == ModStoreSubView::Config {
+            self.load_configs(window, cx);
+        }
+        if self.sub_view == ModStoreSubView::Catalog {
+            self.load_catalog(1, false, window, cx);
+        } else {
+            self.catalog_gen = self.catalog_gen.wrapping_add(1);
+            self.catalog = CatalogLoad::Idle;
+        }
         cx.notify();
     }
 
@@ -387,6 +424,8 @@ impl ModStoreSection {
             cx.notify();
             return;
         };
+        self.catalog_gen = self.catalog_gen.wrapping_add(1);
+        let generation = self.catalog_gen;
         if append {
             self.loading_more = true;
         } else {
@@ -404,6 +443,9 @@ impl ModStoreSection {
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, _, cx| {
+                if this.catalog_gen != generation {
+                    return;
+                }
                 this.loading_more = false;
                 match res {
                     Ok(mut next) => {
@@ -483,6 +525,8 @@ impl ModStoreSection {
     }
 
     pub(super) fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.installed_gen = self.installed_gen.wrapping_add(1);
+        let generation = self.installed_gen;
         let Some(id) = self.selected_game.clone() else {
             self.mods_view = None;
             return;
@@ -492,6 +536,9 @@ impl ModStoreSection {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(view) = task.await {
                 let _ = this.update_in(cx, |this, _, cx| {
+                    if this.installed_gen != generation {
+                        return;
+                    }
                     this.mods_view = Some(view);
                     this.sync_catalog_installed_state();
                     cx.notify();

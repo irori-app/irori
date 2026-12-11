@@ -6,7 +6,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -14,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, Window, div, rems,
+    StyledImage as _, Subscription, UniformListScrollHandle, Window, div, rems, uniform_list,
 };
 use irori_core::GameId;
 use irori_core::util::format_bytes;
@@ -31,6 +30,9 @@ use crate::common::{
 
 use super::game_rail::GAME_RAIL_WIDTH_REM;
 use super::ui;
+
+/// Fixed height for every Workshop card so `uniform_list` measures a stable row.
+const WORKSHOP_CARD_HEIGHT_REM: f32 = 19.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum WorkshopFilter {
@@ -54,6 +56,8 @@ pub(super) struct WorkshopTab {
     state: WorkshopLoad,
     loading_more: bool,
     busy_item: Option<u64>,
+    load_gen: u64,
+    scroll: UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -87,8 +91,18 @@ impl WorkshopTab {
             state: WorkshopLoad::Idle,
             loading_more: false,
             busy_item: None,
+            load_gen: 0,
+            scroll: UniformListScrollHandle::new(),
             _subs: vec![sub],
         }
+    }
+
+    pub(super) fn clear_cache(&mut self, cx: &mut Context<Self>) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.state = WorkshopLoad::Idle;
+        self.loading_more = false;
+        self.busy_item = None;
+        cx.notify();
     }
 
     pub(super) fn set_game(
@@ -120,6 +134,8 @@ impl WorkshopTab {
         let Some(id) = self.game_id.clone() else {
             return;
         };
+        self.load_gen = self.load_gen.wrapping_add(1);
+        let generation = self.load_gen;
         if append {
             self.loading_more = true;
         } else {
@@ -152,6 +168,9 @@ impl WorkshopTab {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.load_gen != generation {
+                    return;
+                }
                 this.loading_more = false;
                 match result {
                     Ok(mut page) => {
@@ -544,40 +563,77 @@ impl Render for WorkshopTab {
                 })
                 .into_any_element(),
             WorkshopLoad::Ready(page) => {
-                let mut rows = v_flex().w_full().gap_3();
-                for chunk in page.items.chunks(cols) {
-                    let mut row = h_flex().w_full().items_stretch().gap_3();
-                    for item in chunk {
-                        row = row.child(div().flex_1().min_w_0().child(self.render_card(item, cx)));
-                    }
-                    for _ in chunk.len()..cols {
-                        row = row.child(div().flex_1().min_w_0());
-                    }
-                    rows = rows.child(row);
-                }
+                let row_count = page.items.len().div_ceil(cols);
                 let next_cursor = page.next_cursor.clone();
                 let can_more = self.filter == WorkshopFilter::Browse
                     && !next_cursor.is_empty()
                     && next_cursor != "*"
                     && (page.items.len() as u32) < page.total;
-                if can_more {
-                    rows = rows.child(
-                        h_flex().justify_center().pt_2().child(
-                            Button::new("workshop-load-more")
-                                .small()
-                                .outline()
-                                .rounded_full()
-                                .icon(IconName::ChevronDown)
-                                .label(t("manage.mod_store.load_more"))
-                                .loading(self.loading_more)
-                                .disabled(self.loading_more)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.load(&next_cursor, true, w, cx);
-                                })),
-                        ),
-                    );
-                }
-                rows.into_any_element()
+                let list = uniform_list(
+                    "workshop-grid-rows",
+                    row_count,
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let WorkshopLoad::Ready(page) = &this.state else {
+                            return Vec::new();
+                        };
+                        let items = &page.items;
+                        range
+                            .map(|row_ix| {
+                                let start = row_ix * cols;
+                                let end = (start + cols).min(items.len());
+                                let mut row = h_flex()
+                                    .w_full()
+                                    .h(rems(WORKSHOP_CARD_HEIGHT_REM + 0.75))
+                                    .pb_3()
+                                    .pr_1()
+                                    .items_stretch()
+                                    .gap_3();
+                                for item in &items[start..end] {
+                                    row = row.child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h(rems(WORKSHOP_CARD_HEIGHT_REM))
+                                            .overflow_hidden()
+                                            .child(this.render_card(item, cx)),
+                                    );
+                                }
+                                for _ in (end - start)..cols {
+                                    row = row.child(div().flex_1().min_w_0());
+                                }
+                                row.into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(&self.scroll);
+
+                return v_flex()
+                    .size_full()
+                    .min_h_0()
+                    .gap_3()
+                    .child(controls)
+                    .child(div().flex_1().min_h_0().w_full().child(list))
+                    .when(can_more, |col| {
+                        let cursor = next_cursor.clone();
+                        col.child(
+                            h_flex().flex_shrink_0().justify_center().pt_1().child(
+                                Button::new("workshop-load-more")
+                                    .small()
+                                    .outline()
+                                    .rounded_full()
+                                    .icon(IconName::ChevronDown)
+                                    .label(t("manage.mod_store.load_more"))
+                                    .loading(self.loading_more)
+                                    .disabled(self.loading_more)
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.load(&cursor, true, w, cx);
+                                    })),
+                            ),
+                        )
+                    })
+                    .into_any_element();
             }
         };
 
@@ -586,15 +642,7 @@ impl Render for WorkshopTab {
             .min_h_0()
             .gap_3()
             .child(controls)
-            .child(
-                div()
-                    .id("workshop-body-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .child(div().w_full().pb_6().pr_1().child(content)),
-            )
+            .child(div().flex_1().min_h_0().w_full().child(content))
             .into_any_element()
     }
 }

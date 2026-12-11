@@ -31,10 +31,10 @@ use super::{ModStoreSection, ui};
 
 impl ModStoreSection {
     pub(super) fn load_configs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.configs_gen = self.configs_gen.wrapping_add(1);
+        let generation = self.configs_gen;
         let Some(id) = self.selected_game.clone() else {
-            self.config_files.clear();
-            self.config_doc = None;
-            self.config_raw_dirty = false;
+            self.clear_config_state();
             return;
         };
         let b = backend(cx).clone();
@@ -42,6 +42,9 @@ impl ModStoreSection {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(files) = task.await {
                 let _ = this.update_in(cx, |this, w, cx| {
+                    if this.configs_gen != generation {
+                        return;
+                    }
                     this.config_files = files;
                     let target = this
                         .selected_config
@@ -70,12 +73,17 @@ impl ModStoreSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.configs_gen = self.configs_gen.wrapping_add(1);
+        let generation = self.configs_gen;
         self.selected_config = Some(path.clone());
         let b = backend(cx).clone();
         let task = run(cx, async move { b.read_mod_config(path, label).await });
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(doc) = task.await {
                 let _ = this.update_in(cx, |this, w, cx| {
+                    if this.configs_gen != generation {
+                        return;
+                    }
                     this.hydrate_config_inputs(&doc, w, cx);
                     this.config_doc = Some(doc);
                     cx.notify();

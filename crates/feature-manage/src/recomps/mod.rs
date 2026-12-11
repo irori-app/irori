@@ -23,14 +23,13 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Task, Window, div,
-    px, rems,
+    ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Task,
+    UniformListScrollHandle, Window, canvas, div, px, rems, uniform_list,
 };
 use irori_core::settings::RecompStorePrefs;
 use irori_recomp_api::{Catalog, CatalogEntry};
@@ -40,7 +39,7 @@ use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{icon_halo, surface};
 use irori_ui::{backend, models};
 
-use crate::common::{backend_op, card_grid, card_grid_natural_rows, notify_error};
+use crate::common::{backend_op, card_grid_columns, card_grid_natural_rows, notify_error};
 
 pub use actions::install_recomp_store;
 pub(crate) use actions::{
@@ -94,6 +93,7 @@ pub(crate) struct RecompsSection {
     images: Entity<LruImageCache>,
     featured_width: Rc<Cell<Pixels>>,
     grid_width: Rc<Cell<Pixels>>,
+    list_scroll: UniformListScrollHandle,
     language: irori_ui::i18n::LanguageStamp,
     _search_debounce: Option<Task<()>>,
     _rom_scan: Option<Task<()>>,
@@ -178,6 +178,7 @@ impl RecompsSection {
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             featured_width: Rc::new(Cell::new(px(0.))),
             grid_width: Rc::new(Cell::new(px(0.))),
+            list_scroll: UniformListScrollHandle::new(),
             language: irori_ui::i18n::LanguageStamp::new(),
             _search_debounce: None,
             _rom_scan: None,
@@ -527,7 +528,11 @@ impl Render for RecompsSection {
                 };
                 let total = filtered.len();
                 let remaining = total.saturating_sub(self.visible);
-                let shown: Vec<&DisplayGroup> = filtered.into_iter().take(self.visible).collect();
+                let shown: Vec<DisplayGroup> =
+                    filtered.into_iter().take(self.visible).cloned().collect();
+                let layout = self.layout;
+                let has_more = remaining > 0;
+                let snap = Rc::new(snap);
 
                 let catalog_body: AnyElement = if shown.is_empty() {
                     v_flex()
@@ -556,55 +561,130 @@ impl Render for RecompsSection {
                         })
                         .into_any_element()
                 } else {
-                    match self.layout {
-                        ViewMode::Grid => {
-                            let cards = shown
-                                .into_iter()
-                                .map(|g| {
-                                    let is_hovered =
-                                        self.hovered_card.as_deref() == Some(g.primary.id.as_str());
-                                    let hover_id = g.primary.id.clone();
-                                    let on_hover =
-                                        cx.listener(move |this, hovered: &bool, _, cx| {
-                                            this.set_hovered(&hover_id, *hovered, cx);
-                                        });
-                                    render_poster_card(
-                                        g,
-                                        self.origin_label(&g.primary),
-                                        &snap,
-                                        is_hovered,
-                                        on_hover,
-                                        window,
-                                        cx,
-                                    )
-                                })
-                                .collect();
-                            card_grid(&self.grid_width, MIN_POSTER_CARD_REM, cards, window)
-                                .into_any_element()
-                        }
+                    let cols = match layout {
+                        ViewMode::Grid => card_grid_columns(
+                            &self.grid_width,
+                            MIN_POSTER_CARD_REM,
+                            u16::MAX,
+                            window,
+                        )
+                        .max(1),
                         ViewMode::Wide => {
-                            let cards = shown
-                                .into_iter()
-                                .map(|g| {
-                                    render_wide_card(
-                                        g,
-                                        self.origin_label(&g.primary),
-                                        &snap,
-                                        window,
-                                        cx,
-                                    )
-                                })
-                                .collect();
-                            card_grid(&self.grid_width, MIN_WIDE_CARD_REM, cards, window)
-                                .into_any_element()
+                            card_grid_columns(&self.grid_width, MIN_WIDE_CARD_REM, u16::MAX, window)
+                                .max(1)
                         }
-                        ViewMode::List => v_flex()
-                            .gap_2()
-                            .children(shown.into_iter().map(|g| {
-                                render_list_row(g, self.origin_label(&g.primary), &snap, window, cx)
-                            }))
-                            .into_any_element(),
-                    }
+                        ViewMode::List => 1,
+                    };
+                    let row_count = shown.len().div_ceil(cols);
+                    let items = Rc::new(shown);
+                    let width_tracker = self.grid_width.clone();
+                    let scheduled = Rc::new(Cell::new(false));
+                    let list = uniform_list(
+                        "recomp-catalog-rows",
+                        row_count,
+                        cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                            if has_more
+                                && !scheduled.get()
+                                && range.end >= row_count.saturating_sub(1)
+                            {
+                                scheduled.set(true);
+                                let view = cx.entity().downgrade();
+                                window.defer(cx, move |_, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.visible += PAGE;
+                                        cx.notify();
+                                    });
+                                });
+                            }
+                            range
+                                .map(|row_ix| {
+                                    let start = row_ix * cols;
+                                    let end = (start + cols).min(items.len());
+                                    if layout == ViewMode::List {
+                                        let g = &items[start];
+                                        return div()
+                                            .w_full()
+                                            .pb_2()
+                                            .pr_1()
+                                            .child(render_list_row(
+                                                g,
+                                                this.origin_label(&g.primary),
+                                                &snap,
+                                                window,
+                                                cx,
+                                            ))
+                                            .into_any_element();
+                                    }
+                                    let row_cards: Vec<AnyElement> = items[start..end]
+                                        .iter()
+                                        .map(|g| match layout {
+                                            ViewMode::Grid => {
+                                                let is_hovered = this.hovered_card.as_deref()
+                                                    == Some(g.primary.id.as_str());
+                                                let hover_id = g.primary.id.clone();
+                                                let on_hover = cx.listener(
+                                                    move |this, hovered: &bool, _, cx| {
+                                                        this.set_hovered(&hover_id, *hovered, cx);
+                                                    },
+                                                );
+                                                render_poster_card(
+                                                    g,
+                                                    this.origin_label(&g.primary),
+                                                    &snap,
+                                                    is_hovered,
+                                                    on_hover,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }
+                                            ViewMode::Wide => render_wide_card(
+                                                g,
+                                                this.origin_label(&g.primary),
+                                                &snap,
+                                                window,
+                                                cx,
+                                            ),
+                                            ViewMode::List => unreachable!(),
+                                        })
+                                        .collect();
+                                    div()
+                                        .w_full()
+                                        .pb_3p5()
+                                        .pr_1()
+                                        .grid()
+                                        .grid_cols(cols as u16)
+                                        .gap_3p5()
+                                        .children(row_cards)
+                                        .into_any_element()
+                                })
+                                .collect()
+                        }),
+                    )
+                    .size_full()
+                    .track_scroll(&self.list_scroll);
+
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(
+                            canvas(
+                                move |bounds, window, _| {
+                                    if width_tracker.replace(bounds.size.width) != bounds.size.width
+                                    {
+                                        window.refresh();
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        )
+                        .child(list)
+                        .into_any_element()
                 };
 
                 let discovered_banner = self.render_discovered_banner(cx);
@@ -615,17 +695,25 @@ impl Render for RecompsSection {
                         0
                     };
 
-                let scroll_content = v_flex()
-                    .w_full()
-                    .gap_4()
-                    .pb_6()
-                    .pr_1()
-                    .children(discovered_banner)
+                v_flex()
+                    .size_full()
+                    .min_h_0()
+                    .gap_3()
+                    .child(self.render_toolbar(
+                        ready_uninstalled,
+                        total_matching,
+                        active_filters,
+                        window,
+                        cx,
+                    ))
+                    .children(discovered_banner.map(|el| div().flex_shrink_0().w_full().child(el)))
                     // Featured / Popular strip (compact 1-row default, excludes installed games).
                     .when(!featured_cards.is_empty(), |col| {
                         col.child(
                             v_flex()
-                                .gap_3()
+                                .flex_shrink_0()
+                                .w_full()
+                                .gap_2p5()
                                 .child(self.render_featured_header(featured_total, cx))
                                 .child(card_grid_natural_rows(
                                     &self.featured_width,
@@ -636,16 +724,16 @@ impl Render for RecompsSection {
                                 )),
                         )
                     })
-                    // Main catalog section.
                     .child(
-                        v_flex()
-                            .gap_3()
-                            .child(render_catalog_header(total, cx))
-                            .child(catalog_body),
+                        div()
+                            .flex_shrink_0()
+                            .w_full()
+                            .child(render_catalog_header(total, cx)),
                     )
+                    .child(catalog_body)
                     .when(remaining > 0, |col| {
                         col.child(
-                            h_flex().justify_center().pt_2().child(
+                            h_flex().flex_shrink_0().justify_center().pt_1().child(
                                 Button::new("recomp-show-more")
                                     .outline()
                                     .small()
@@ -661,28 +749,7 @@ impl Render for RecompsSection {
                                     })),
                             ),
                         )
-                    });
-
-                v_flex()
-                    .size_full()
-                    .min_h_0()
-                    .gap_3()
-                    .child(self.render_toolbar(
-                        ready_uninstalled,
-                        total_matching,
-                        active_filters,
-                        window,
-                        cx,
-                    ))
-                    .child(
-                        div()
-                            .id("recomp-body-scroll")
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_y_scrollbar()
-                            .child(scroll_content),
-                    )
+                    })
                     .into_any_element()
             }
         };

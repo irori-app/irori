@@ -11,24 +11,23 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    StyledImage as _, Window, div, rems, uniform_list,
 };
 use irori_core::GameInfo;
-use irori_ui::backend;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_color, hover_wash};
+use irori_ui::{backend, run};
 
 use crate::common::{capsule_input, segmented_pill, segmented_track};
 
-use super::{ModStoreSection, ModStoreSubView};
+use super::{CatalogLoad, ModStoreSection, ModStoreSubView};
 
 /// Width (in rem) reserved for the Left Game Rail in `Stores > Mods`.
 pub(super) const GAME_RAIL_WIDTH_REM: f32 = 16.5;
@@ -74,10 +73,9 @@ impl ModStoreSection {
                 )
                 .child(Icon::new(IconName::Store).xsmall())
                 .child(t("manage.mod_store.tab.catalog"))
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, w, cx| {
                     let _ = weak_cat.update(cx, |this, cx| {
-                        this.sub_view = ModStoreSubView::Catalog;
-                        cx.notify();
+                        this.select_sub_view(ModStoreSubView::Catalog, w, cx);
                     });
                 }),
             )
@@ -95,9 +93,7 @@ impl ModStoreSection {
                 ))
                 .on_click(move |_, w, cx| {
                     let _ = weak_inst.update(cx, |this, cx| {
-                        this.sub_view = ModStoreSubView::Installed;
-                        this.load_installed(w, cx);
-                        cx.notify();
+                        this.select_sub_view(ModStoreSubView::Installed, w, cx);
                     });
                 }),
             )
@@ -112,9 +108,7 @@ impl ModStoreSection {
                 .child(t("manage.mod_store.tab.config"))
                 .on_click(move |_, w, cx| {
                     let _ = weak_cfg.update(cx, |this, cx| {
-                        this.sub_view = ModStoreSubView::Config;
-                        this.load_configs(w, cx);
-                        cx.notify();
+                        this.select_sub_view(ModStoreSubView::Config, w, cx);
                     });
                 }),
             );
@@ -131,9 +125,7 @@ impl ModStoreSection {
                 .child(t("manage.mod_store.tab.workshop"))
                 .on_click(move |_, w, cx| {
                     let _ = weak_ws.update(cx, |this, cx| {
-                        this.sub_view = ModStoreSubView::Workshop;
-                        this.workshop.update(cx, |ws, cx| ws.ensure_loaded(w, cx));
-                        cx.notify();
+                        this.select_sub_view(ModStoreSubView::Workshop, w, cx);
                     });
                 }),
             );
@@ -158,6 +150,97 @@ impl ModStoreSection {
             });
 
         vec![track.into_any_element(), nexus_btn.into_any_element()]
+    }
+
+    pub(super) fn clear_config_state(&mut self) {
+        self.configs_gen = self.configs_gen.wrapping_add(1);
+        self.config_files.clear();
+        self.selected_config = None;
+        self.config_doc = None;
+        self.config_raw_dirty = false;
+        self.config_entry_inputs.clear();
+        self.config_entry_subs.clear();
+    }
+
+    /// Count installed mods per game off the UI thread so scanning large
+    /// libraries never blocks rendering.
+    pub(super) fn sync_game_mod_counts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mod_counts_gen = self.mod_counts_gen.wrapping_add(1);
+        let generation = self.mod_counts_gen;
+        let games = self.games.clone();
+        let b = backend(cx).clone();
+        let worker = b.clone();
+        let task = run(cx, async move {
+            b.spawn_blocking(move || worker.installed_mod_counts(&games))
+                .await
+                .map_err(anyhow::Error::from)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(counts) = task.await {
+                let _ = this.update_in(cx, |this, w, cx| {
+                    if this.mod_counts_gen != generation {
+                        return;
+                    }
+                    this.game_mod_counts = counts;
+                    if !this.user_picked_game
+                        && let Some((top_game, top_count)) =
+                            this.sorted_filtered_games().first().copied()
+                        && top_count > 0
+                        && this.selected_game.as_ref() != Some(&top_game.id())
+                    {
+                        let top_id = top_game.id();
+                        this.select_game_internal(top_id, false, w, cx);
+                        return;
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Switch Mods sub-views while flushing GPU images and heavy outgoing
+    /// payloads (`Config editor` input entities and `Workshop` pages).
+    pub(super) fn select_sub_view(
+        &mut self,
+        target: ModStoreSubView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.sub_view == target {
+            return;
+        }
+        let prev = self.sub_view;
+        self.sub_view = target;
+        match prev {
+            ModStoreSubView::Config => self.clear_config_state(),
+            ModStoreSubView::Workshop => {
+                self.workshop.update(cx, |w, cx| w.clear_cache(cx));
+                self.images
+                    .update(cx, |images, cx| images.clear(Some(window), cx));
+            }
+            ModStoreSubView::Catalog => {
+                self.images
+                    .update(cx, |images, cx| images.clear(Some(window), cx));
+            }
+            ModStoreSubView::Installed => {}
+        }
+        irori_ui::rich_text::clear_caches();
+        irori_core::util::release_freed_memory();
+        match target {
+            ModStoreSubView::Catalog => {
+                if matches!(self.catalog, CatalogLoad::Idle) && self.selected_game.is_some() {
+                    self.load_catalog(1, false, window, cx);
+                }
+            }
+            ModStoreSubView::Installed => self.load_installed(window, cx),
+            ModStoreSubView::Config => self.load_configs(window, cx),
+            ModStoreSubView::Workshop => {
+                self.workshop
+                    .update(cx, |ws, cx| ws.ensure_loaded(window, cx));
+            }
+        }
+        cx.notify();
     }
 
     /// Games sorted with modded titles first, then installed, then A-Z, filtered
@@ -217,104 +300,126 @@ impl ModStoreSection {
         );
 
         let thumb_w = physical_width(rems(2.0), window);
-        let rows = self.sorted_filtered_games();
-
-        let list_items: Vec<AnyElement> = rows
+        let rows: Vec<(Arc<GameInfo>, usize)> = self
+            .sorted_filtered_games()
             .into_iter()
-            .enumerate()
-            .map(|(ix, (game, mod_count))| {
-                let gid = game.id();
-                let selected = self.selected_game.as_ref() == Some(&gid);
-                let cover = game
-                    .art_cover
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| game.art_square.as_deref().filter(|s| !s.is_empty()))
-                    .and_then(|url| art_img(url, thumb_w, false, cx));
-                let title = SharedString::from(game.title.clone());
-                let badge_bg = if selected {
-                    primary.opacity(0.22)
-                } else {
-                    primary.opacity(0.14)
-                };
-
-                h_flex()
-                    .id(ElementId::Name(format!("mod-rail-game-{ix}").into()))
-                    .w_full()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1p5()
-                    .rounded(radius)
-                    .border_1()
-                    .cursor_pointer()
-                    .when(selected, |el| {
-                        el.bg(primary.opacity(0.14))
-                            .border_color(primary.opacity(0.55))
-                    })
-                    .when(!selected, |el| {
-                        el.border_color(gpui_kit::transparent_black())
-                            .hover(move |s| s.bg(hover))
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.select_game(gid.clone(), w, cx);
-                    }))
-                    .child(
-                        div()
-                            .w(rems(1.85))
-                            .h(rems(2.45))
-                            .flex_shrink_0()
-                            .rounded(rems(0.28))
-                            .overflow_hidden()
-                            .bg(muted_bg)
-                            .border_1()
-                            .border_color(hairline)
-                            .child(match cover {
-                                Some(img) => img
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .into_any_element(),
-                                None => div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(muted)
-                                    .child(Icon::new(IconName::Gamepad2).xsmall())
-                                    .into_any_element(),
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .when(selected, |el| el.font_semibold().text_color(active_fg))
-                            .when(!selected, |el| el.font_medium().text_color(fg))
-                            .truncate()
-                            .child(title),
-                    )
-                    .when(mod_count > 0, |row| {
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(badge_bg)
-                                .font_family(mono.clone())
-                                .text_xs()
-                                .font_semibold()
-                                .text_color(active_fg)
-                                .child(mod_count.to_string()),
-                        )
-                    })
-                    .into_any_element()
-            })
+            .map(|(g, c)| (Arc::clone(g), c))
             .collect();
+        let row_count = rows.len();
+
+        let list = uniform_list(
+            "mod-store-rail-list",
+            row_count,
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .map(|ix| {
+                        let (game, mod_count) = &rows[ix];
+                        let gid = game.id();
+                        let selected = this.selected_game.as_ref() == Some(&gid);
+                        let cover = game
+                            .art_cover
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| game.art_square.as_deref().filter(|s| !s.is_empty()))
+                            .and_then(|url| art_img(url, thumb_w, false, cx));
+                        let title = SharedString::from(game.title.clone());
+                        let badge_bg = if selected {
+                            primary.opacity(0.22)
+                        } else {
+                            primary.opacity(0.14)
+                        };
+                        let mod_count = *mod_count;
+
+                        div()
+                            .w_full()
+                            .h(rems(3.15))
+                            .px_2()
+                            .py_0p5()
+                            .child(
+                                h_flex()
+                                    .id(ElementId::Name(format!("mod-rail-game-{ix}").into()))
+                                    .size_full()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_2()
+                                    .rounded(radius)
+                                    .border_1()
+                                    .cursor_pointer()
+                                    .when(selected, |el| {
+                                        el.bg(primary.opacity(0.14))
+                                            .border_color(primary.opacity(0.55))
+                                    })
+                                    .when(!selected, |el| {
+                                        el.border_color(gpui_kit::transparent_black())
+                                            .hover(move |s| s.bg(hover))
+                                    })
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.select_game(gid.clone(), w, cx);
+                                    }))
+                                    .child(
+                                        div()
+                                            .w(rems(1.8))
+                                            .h(rems(2.35))
+                                            .flex_shrink_0()
+                                            .rounded(rems(0.28))
+                                            .overflow_hidden()
+                                            .bg(muted_bg)
+                                            .border_1()
+                                            .border_color(hairline)
+                                            .child(match cover {
+                                                Some(img) => img
+                                                    .size_full()
+                                                    .object_fit(ObjectFit::Cover)
+                                                    .into_any_element(),
+                                                None => div()
+                                                    .size_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .text_color(muted)
+                                                    .child(Icon::new(IconName::Gamepad2).xsmall())
+                                                    .into_any_element(),
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_xs()
+                                            .when(selected, |el| {
+                                                el.font_semibold().text_color(active_fg)
+                                            })
+                                            .when(!selected, |el| el.font_medium().text_color(fg))
+                                            .truncate()
+                                            .child(title),
+                                    )
+                                    .when(mod_count > 0, |row| {
+                                        row.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(badge_bg)
+                                                .font_family(mono.clone())
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(active_fg)
+                                                .child(mod_count.to_string()),
+                                        )
+                                    }),
+                            )
+                            .into_any_element()
+                    })
+                    .collect()
+            }),
+        )
+        .size_full()
+        .track_scroll(&self.rail_scroll);
 
         v_flex()
             .debug_selector(|| "mod-store-game-rail".into())
+            .image_cache(self.rail_images.clone())
             .w(rems(GAME_RAIL_WIDTH_REM))
             .flex_shrink_0()
             .h_full()
@@ -335,15 +440,7 @@ impl ModStoreSection {
                     .child(scope_toggle)
                     .child(filter_box),
             )
-            .child(
-                div()
-                    .id("mod-store-rail-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .child(v_flex().w_full().gap_1().p_2().children(list_items)),
-            )
+            .child(div().flex_1().min_h_0().w_full().py_1().child(list))
             .into_any_element()
     }
 }

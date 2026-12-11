@@ -80,6 +80,21 @@ impl GamingNewsState {
         self.visible_count = GAMING_INITIAL_PAGE;
         scroll.scroll_to_item(0, ScrollStrategy::Top);
     }
+
+    /// Drop cached articles and reader content when leaving `Gaming news`.
+    pub(crate) fn clear_cached_state(&mut self) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.reader_gen = self.reader_gen.wrapping_add(1);
+        self.articles = Vec::new();
+        self.failed_sources = Vec::new();
+        self.selected_article = None;
+        self.reader_content = None;
+        self.reader_loading = false;
+        self.loaded = false;
+        self.initial_loading = false;
+        self.refreshing = false;
+        self.visible_count = GAMING_INITIAL_PAGE;
+    }
 }
 
 /// Compute the next visible article count after loading one more page of 12.

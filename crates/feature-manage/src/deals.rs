@@ -30,8 +30,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Global, Hsla,
     InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
-    Task, Window, black, div, px, rems, white,
+    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, Task, UniformListScrollHandle, Window, black, canvas, div, px, rems,
+    uniform_list, white,
 };
 use irori_core::{DealsLayout, sort_key};
 use irori_extras::anticheat;
@@ -48,7 +49,7 @@ use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::{backend, models};
 
 use crate::common::{
-    backend_op, capsule_input, capsule_select, card, card_grid, card_grid_capped, notify_info,
+    backend_op, capsule_input, capsule_select, card, card_grid_columns, notify_info,
     segmented_pill, segmented_track, tonal_pill_surface, wrapped_tooltip,
 };
 
@@ -1068,6 +1069,7 @@ pub(crate) struct DealsSection {
     visible: Vec<usize>,
     alt_offers: HashMap<String, Vec<CatalogProduct>>,
     grid_width: Rc<Cell<Pixels>>,
+    list_scroll: UniformListScrollHandle,
     placeholder_language: String,
     images: Entity<LruImageCache>,
     search_debounce: Option<Task<()>>,
@@ -1224,6 +1226,7 @@ impl DealsSection {
             visible: Vec::new(),
             alt_offers: HashMap::new(),
             grid_width: Rc::new(Cell::new(px(0.))),
+            list_scroll: UniformListScrollHandle::new(),
             placeholder_language: irori_ui::i18n::language(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             search_debounce: None,
@@ -1241,6 +1244,7 @@ impl DealsSection {
 
     fn apply_filter_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shown = PAGE;
+        self.list_scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.refilter(cx);
         self.schedule_enrichment(window, cx);
         cx.notify();
@@ -2041,13 +2045,13 @@ impl Render for DealsSection {
                     } else {
                         t_args("manage.deals.count", &[("count", &total.to_string())])
                     };
-                    let cards: Vec<AnyElement> = visible_products
-                        .iter()
-                        .map(|product| match layout {
-                            DealsLayout::Grid => self.render_deal_grid(product, region, window, cx),
-                            DealsLayout::List => self.render_deal_list(product, region, window, cx),
-                        })
-                        .collect();
+                    let is_empty = visible_products.is_empty();
+                    let has_more = total > self.shown;
+                    let cols = if layout == DealsLayout::Grid {
+                        card_grid_columns(&self.grid_width, 19.5, u16::MAX, window).max(1)
+                    } else {
+                        card_grid_columns(&self.grid_width, 40., 2, window).max(1)
+                    };
 
                     let hidden_count = self.hidden_stores.len();
                     let has_active_filters = self.store_filter.is_some()
@@ -2137,13 +2141,126 @@ impl Render for DealsSection {
                         )
                         .into_any_element();
 
+                    let catalog_body: AnyElement = if is_empty {
+                        v_flex()
+                            .gap_2p5()
+                            .items_start()
+                            .py_2()
+                            .child(div().text_sm().text_color(muted).child(if global_active {
+                                t("manage.deals.search_empty")
+                            } else if empty_products {
+                                t("manage.deals.none")
+                            } else {
+                                t("manage.deals.no_match")
+                            }))
+                            .when(has_active_filters || hidden_count > 0, |col| {
+                                let unhide = hidden_count > 0 && !has_active_filters;
+                                let lbl = if unhide {
+                                    t("manage.deals.show_all_stores")
+                                } else {
+                                    t("manage.deals.clear_filters")
+                                };
+                                col.child(
+                                    tonal_pill_surface("deals-empty-reset", false, primary, cx)
+                                        .debug_selector(|| "deals-empty-reset".into())
+                                        .h(rems(1.9))
+                                        .child(Icon::new(IconName::RotateCcw).xsmall())
+                                        .child(lbl)
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            if unhide {
+                                                this.show_all_stores(w, cx);
+                                            } else {
+                                                this.clear_filters(w, cx);
+                                            }
+                                        })),
+                                )
+                            })
+                            .into_any_element()
+                    } else {
+                        let row_count = visible_products.len().div_ceil(cols);
+                        let products = Rc::new(visible_products);
+                        let width_tracker = self.grid_width.clone();
+                        let scheduled = Rc::new(Cell::new(false));
+                        let list = uniform_list(
+                            "deals-catalog-rows",
+                            row_count,
+                            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                                if has_more
+                                    && !scheduled.get()
+                                    && range.end >= row_count.saturating_sub(1)
+                                {
+                                    scheduled.set(true);
+                                    let view = cx.entity().downgrade();
+                                    window.defer(cx, move |window, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.shown += PAGE;
+                                            this.schedule_enrichment(window, cx);
+                                            cx.notify();
+                                        });
+                                    });
+                                }
+                                range
+                                    .map(|row_ix| {
+                                        let start = row_ix * cols;
+                                        let end = (start + cols).min(products.len());
+                                        let row_cards: Vec<AnyElement> = products[start..end]
+                                            .iter()
+                                            .map(|product| match layout {
+                                                DealsLayout::Grid => this
+                                                    .render_deal_grid(product, region, window, cx),
+                                                DealsLayout::List => this
+                                                    .render_deal_list(product, region, window, cx),
+                                            })
+                                            .collect();
+                                        div()
+                                            .w_full()
+                                            .pb_3p5()
+                                            .pr_1()
+                                            .grid()
+                                            .grid_cols(cols as u16)
+                                            .gap_3p5()
+                                            .children(row_cards)
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                        )
+                        .size_full()
+                        .track_scroll(&self.list_scroll);
+
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(
+                                canvas(
+                                    move |bounds, window, _| {
+                                        if width_tracker.replace(bounds.size.width)
+                                            != bounds.size.width
+                                        {
+                                            window.refresh();
+                                        }
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            )
+                            .child(list)
+                            .into_any_element()
+                    };
+
                     let content = v_flex()
-                        .w_full()
-                        .gap_3p5()
-                        .children(free_strip)
-                        .children(active_chips)
+                        .size_full()
+                        .min_h_0()
+                        .gap_3()
+                        .children(free_strip.map(|el| div().flex_shrink_0().w_full().child(el)))
+                        .children(active_chips.map(|el| div().flex_shrink_0().w_full().child(el)))
                         .when(!failed.is_empty(), |this| {
-                            this.child(status_banner(
+                            this.child(div().flex_shrink_0().w_full().child(status_banner(
                                 "deals-partial",
                                 IconName::TriangleAlert,
                                 warning,
@@ -2151,10 +2268,10 @@ impl Render for DealsSection {
                                 t_args("manage.deals.partial", &[("stores", &failed.join(", "))]),
                                 None,
                                 cx,
-                            ))
+                            )))
                         })
                         .when_some(ggdeals_error, |this, err| {
-                            this.child(status_banner(
+                            this.child(div().flex_shrink_0().w_full().child(status_banner(
                                 "deals-ggdeals-error",
                                 IconName::KeyRound,
                                 warning,
@@ -2162,52 +2279,12 @@ impl Render for DealsSection {
                                 err,
                                 None,
                                 cx,
-                            ))
+                            )))
                         })
-                        .child(if cards.is_empty() {
-                            v_flex()
-                                .gap_2p5()
-                                .items_start()
-                                .py_2()
-                                .child(div().text_sm().text_color(muted).child(if global_active {
-                                    t("manage.deals.search_empty")
-                                } else if empty_products {
-                                    t("manage.deals.none")
-                                } else {
-                                    t("manage.deals.no_match")
-                                }))
-                                .when(has_active_filters || hidden_count > 0, |col| {
-                                    let unhide = hidden_count > 0 && !has_active_filters;
-                                    let lbl = if unhide {
-                                        t("manage.deals.show_all_stores")
-                                    } else {
-                                        t("manage.deals.clear_filters")
-                                    };
-                                    col.child(
-                                        tonal_pill_surface("deals-empty-reset", false, primary, cx)
-                                            .debug_selector(|| "deals-empty-reset".into())
-                                            .h(rems(1.9))
-                                            .child(Icon::new(IconName::RotateCcw).xsmall())
-                                            .child(lbl)
-                                            .on_click(cx.listener(move |this, _, w, cx| {
-                                                if unhide {
-                                                    this.show_all_stores(w, cx);
-                                                } else {
-                                                    this.clear_filters(w, cx);
-                                                }
-                                            })),
-                                    )
-                                })
-                                .into_any_element()
-                        } else if layout == DealsLayout::Grid {
-                            card_grid(&self.grid_width, 19.5, cards, window).into_any_element()
-                        } else {
-                            card_grid_capped(&self.grid_width, 40., 2, cards, window)
-                                .into_any_element()
-                        })
-                        .when(total > self.shown, |this| {
+                        .child(catalog_body)
+                        .when(has_more, |this| {
                             this.child(
-                                div().child(
+                                h_flex().flex_shrink_0().justify_center().pt_1().child(
                                     Button::new("deals-more")
                                         .outline()
                                         .small()
@@ -2239,15 +2316,7 @@ impl Render for DealsSection {
             .image_cache(self.images.clone())
             .children(standalone_header)
             .children(pinned_toolbar)
-            .child(
-                div()
-                    .id("deals-body-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .child(div().w_full().pb_6().child(scroll_content)),
-            )
+            .child(div().flex_1().min_h_0().w_full().child(scroll_content))
     }
 }
 

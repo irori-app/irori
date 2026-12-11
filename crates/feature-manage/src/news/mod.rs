@@ -318,14 +318,28 @@ impl NewsSection {
         if self.subtab != target {
             self.news_video
                 .update(cx, |host, cx| host.stop(Some(window), cx));
+            match self.subtab {
+                NewsSubTab::MyGames => {
+                    self.load_gen = self.load_gen.wrapping_add(1);
+                    self.my_games.snapshot = NewsFeedSnapshot::default();
+                    self.my_games.loaded = false;
+                    self.my_games.initial_loading = false;
+                    self.my_games.refreshing = false;
+                }
+                NewsSubTab::GamingNews => self.gaming.clear_cached_state(),
+                NewsSubTab::Releases => self.releases.clear_cached_state(),
+            }
+            self.images
+                .update(cx, |images, cx| images.clear(Some(window), cx));
+            irori_ui::rich_text::clear_caches();
+            irori_ui::rich_text::clear_image_caches_in(window, cx);
+            irori_core::util::release_freed_memory();
+
             self.subtab = target;
-            if target == NewsSubTab::GamingNews && !self.gaming.loaded && !self.gaming.refreshing {
-                self.load_gaming_news(false, window, cx);
-            } else if target == NewsSubTab::Releases
-                && !self.releases.loaded
-                && !self.releases.refreshing
-            {
-                self.load_releases(false, window, cx);
+            match target {
+                NewsSubTab::MyGames => self.load_my_games(false, window, cx),
+                NewsSubTab::GamingNews => self.load_gaming_news(false, window, cx),
+                NewsSubTab::Releases => self.load_releases(false, window, cx),
             }
             cx.notify();
         } else if target == NewsSubTab::GamingNews && self.gaming.selected_article.is_some() {
@@ -404,6 +418,10 @@ impl NewsSection {
     pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.my_games.snapshot = NewsFeedSnapshot::default();
+        self.my_games.loaded = false;
+        self.gaming.clear_cached_state();
+        self.releases.clear_cached_state();
     }
 
     /// Switch the library scope dropdown and reload cached + fresh posts.
