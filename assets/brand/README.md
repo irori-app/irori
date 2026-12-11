@@ -4,6 +4,7 @@
 | --- | --- |
 | `irori-mark.svg` | The app icon: Linux, Windows, the tray, favicons. Also `packaging/irori.svg`. |
 | `irori-macos.svg` | The app icon on Apple's icon grid (824 pt tile on a 1024 canvas, with shadow). Source of `packaging/irori.icns`. |
+| `irori-discord.svg` | Full-bleed `1024x1024` icon for Discord Rich Presence (safe for circular and rounded-square crops). Source of `website/public/brand/irori-discord.png`. |
 | `irori-glyph.svg` | Tight-cropped bonfire and sword mark without canvas padding. |
 | `irori-wordmark.svg` | The name in `currentColor` lettering with `+` and `○` accents. |
 | `irori-lockup-dark.svg`, `irori-lockup-light.svg` | Mark and name side by side (`1620x512`), for dark and light backgrounds. |
@@ -24,6 +25,7 @@ for s in 16 32 128 256 512; do
   resvg -w $((s*2)) -h $((s*2)) assets/brand/irori-macos.svg /tmp/irori.iconset/icon_${s}x${s}@2x.png
 done
 iconutil -c icns /tmp/irori.iconset -o packaging/irori.icns
+rsvg-convert -w 512 -h 512 assets/brand/irori-discord.svg -o website/public/brand/irori-discord.png
 ```
 
 `packaging/irori.ico` holds 32-bit BMP (DIB) frames of `irori-mark.svg` at 16, 24, 32, 48, 64 and 128 px, plus a PNG frame at 256 px (the standard Windows icon layout).
