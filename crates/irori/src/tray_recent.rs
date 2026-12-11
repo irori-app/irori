@@ -236,7 +236,9 @@ pub(crate) fn watch_recent_for_tray(app: Arc<Mutex<AppHandles>>, cx: &mut App) {
                 .unwrap_or_default()
             });
             cx.spawn(async move |cx| {
-                let (recent, favorites) = task.await;
+                let Some((recent, favorites)) = task.await else {
+                    return;
+                };
                 cx.update(|_| tray::set_games(&h, recent, favorites));
             })
             .detach();
