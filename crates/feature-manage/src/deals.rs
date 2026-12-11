@@ -68,7 +68,6 @@ fn extra_deal_stores() -> impl Iterator<Item = (&'static str, &'static str)> {
         .iter()
         .filter(|(_, k, _)| !matches!(*k, "epic" | "fanatical"))
         .map(|(_, k, l)| (*k, *l))
-        .chain(std::iter::once(("humble", "Humble")))
 }
 
 /// Deals rendered per "Show more" step.
@@ -322,7 +321,7 @@ fn load(
             if on { f.await } else { Ok(Vec::new()) }
         }
 
-        let (free_res, steam, gog, gmg, humble, extra_official, key_saved, _) = futures::join!(
+        let (free_res, steam, gog, gmg, extra_official, key_saved, _) = futures::join!(
             discounts::free_games(region),
             opt_feed(show("steam"), discounts::steam_discounts(region)),
             opt_feed(show("gog"), discounts::gog_discounts(&locale, None)),
@@ -330,12 +329,11 @@ fn load(
                 show("gmg"),
                 discounts::gmg_discounts(Some(region.currency_code))
             ),
-            opt_feed(show("humble"), discounts::humble_discounts()),
             discounts::cheapshark_official_deals(&cs_ids),
             b.ggdeals_key_saved(),
             ac_warm,
         );
-        Ok((free_res, steam, gog, gmg, humble, extra_official, key_saved))
+        Ok((free_res, steam, gog, gmg, extra_official, key_saved))
     });
     cx.spawn(async move |cx| {
         let result = task.await;
@@ -346,24 +344,11 @@ fn load(
             }
             match result {
                 Err(e) => c.state = DealsState::Failed(format!("{e:#}").into()),
-                Ok((
-                    (free_list, free_failed),
-                    steam,
-                    gog,
-                    gmg,
-                    humble,
-                    extra_official,
-                    key_saved,
-                )) => {
+                Ok(((free_list, free_failed), steam, gog, gmg, extra_official, key_saved)) => {
                     c.ggdeals_key_saved = key_saved;
                     let mut groups = Vec::new();
                     let mut failed = free_failed;
-                    for (name, feed) in [
-                        ("Steam", steam),
-                        ("GOG", gog),
-                        ("GreenManGaming", gmg),
-                        ("Humble", humble),
-                    ] {
+                    for (name, feed) in [("Steam", steam), ("GOG", gog), ("GreenManGaming", gmg)] {
                         match feed {
                             Ok(list) if !list.is_empty() => groups.push(list),
                             Ok(_) => {}
