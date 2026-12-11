@@ -14,16 +14,27 @@ use irori_services::Session;
 /// A day counts as played (and towards a streak) once games ran this long
 /// on it.
 pub const PLAYED_DAY_SECONDS: u64 = 60;
+/// Maximum duration a single session is spread across calendar days when it
+/// crosses midnight (matching `year.rs` so runaway timers stay bounded).
+const MAX_SPREAD_SECONDS: u64 = 3 * 24 * 3600;
 
-/// One finished session.
+/// One finished session (or one calendar-day slice when a session crosses
+/// midnight).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Played {
-    /// Local calendar day it started on.
+    /// Local calendar day this slice fell on.
     pub day: NaiveDate,
-    /// Local hour (0–23) it started in.
+    /// Local hour (0..=23) this slice started in.
     pub hour: u8,
     pub game: GameId,
+    /// Seconds played within `day`.
     pub seconds: u64,
+    /// Total length of the originating session when `is_start` is true (`0` on
+    /// midnight-continuation slices).
+    pub session_seconds: u64,
+    /// True only on the slice where the session started, so session counts and
+    /// longest-session records never double-count midnight-crossing sessions.
+    pub is_start: bool,
 }
 
 /// The recorded sessions, oldest first, without crashes.
@@ -32,6 +43,8 @@ pub struct History {
     pub sessions: Vec<Played>,
     /// Day of each game's first recorded session.
     pub first_session: HashMap<GameId, NaiveDate>,
+    /// Day of each game's latest recorded session.
+    pub last_session: HashMap<GameId, NaiveDate>,
     /// Days with at least [`PLAYED_DAY_SECONDS`] of play.
     pub played_days: BTreeSet<NaiveDate>,
 }
@@ -43,24 +56,26 @@ impl History {
         sessions: Vec<Session>,
         start_of: impl Fn(&Session) -> Option<NaiveDateTime>,
     ) -> Self {
-        let mut list: Vec<Played> = sessions
-            .into_iter()
-            .filter(|s| !s.crashed)
-            .filter_map(|s| {
-                let start = start_of(&s)?;
-                Some(Played {
-                    day: start.date(),
-                    hour: start.hour() as u8,
-                    game: game_id(&s.game)?,
-                    seconds: s.seconds,
-                })
-            })
-            .collect();
-        irori_core::util::sort_by_key(&mut list, |p| (p.day, p.hour));
+        let mut list: Vec<Played> = Vec::with_capacity(sessions.len());
+        for s in sessions {
+            if s.crashed {
+                continue;
+            }
+            let Some(start) = start_of(&s) else {
+                continue;
+            };
+            let Some(game) = game_id(&s.game) else {
+                continue;
+            };
+            split_session(start, game, s.seconds, &mut list);
+        }
+        irori_core::util::sort_by_key(&mut list, |p| (p.day, p.hour, !p.is_start));
         let mut first_session = HashMap::new();
+        let mut last_session = HashMap::new();
         let mut day_seconds: BTreeMap<NaiveDate, u64> = BTreeMap::new();
         for p in &list {
             first_session.entry(p.game.clone()).or_insert(p.day);
+            last_session.insert(p.game.clone(), p.day);
             *day_seconds.entry(p.day).or_default() += p.seconds;
         }
         let played_days = day_seconds
@@ -71,6 +86,7 @@ impl History {
         Self {
             sessions: list,
             first_session,
+            last_session,
             played_days,
         }
     }
@@ -102,6 +118,61 @@ impl History {
         match (self.first_session.get(id).copied(), recorded) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
+        }
+    }
+}
+
+/// Split a session across local midnight boundaries up to [`MAX_SPREAD_SECONDS`]
+/// so overnight play credits both calendar days without inflating session counts.
+fn split_session(start: NaiveDateTime, game: GameId, total_seconds: u64, out: &mut Vec<Played>) {
+    if total_seconds == 0 {
+        out.push(Played {
+            day: start.date(),
+            hour: start.hour() as u8,
+            game,
+            seconds: 0,
+            session_seconds: 0,
+            is_start: true,
+        });
+        return;
+    }
+    let mut day = start.date();
+    let mut hour = start.hour() as u8;
+    let mut secs_into_day =
+        u64::from(start.hour()) * 3600 + u64::from(start.minute()) * 60 + u64::from(start.second());
+    let mut remaining = total_seconds.min(MAX_SPREAD_SECONDS);
+    let overflow = total_seconds.saturating_sub(MAX_SPREAD_SECONDS);
+    let mut first = true;
+    while remaining > 0 {
+        let left_in_day = (24 * 3600u64).saturating_sub(secs_into_day).max(1);
+        let take = remaining.min(left_in_day);
+        remaining -= take;
+        let slice_seconds = if remaining == 0 {
+            take + overflow
+        } else {
+            take
+        };
+        out.push(Played {
+            day,
+            hour,
+            game: game.clone(),
+            seconds: slice_seconds,
+            session_seconds: if first { total_seconds } else { 0 },
+            is_start: first,
+        });
+        first = false;
+        secs_into_day = 0;
+        hour = 0;
+        match day.succ_opt() {
+            Some(next) => day = next,
+            None => {
+                if remaining > 0
+                    && let Some(last) = out.last_mut()
+                {
+                    last.seconds += remaining + overflow;
+                }
+                break;
+            }
         }
     }
 }
@@ -267,6 +338,34 @@ pub(crate) mod tests {
         );
         assert_eq!(
             longest_streak(&played, day("2026-10-03"), day("2026-10-22")),
+            2
+        );
+    }
+
+    #[test]
+    fn midnight_crossing_session_splits_across_days_and_keeps_streak() {
+        let s = Session {
+            started: "2026-10-03T23:30:00Z".into(),
+            seconds: 4 * 3600,
+            ..session("gog:1", "2026-10-03", 0)
+        };
+        let h = history(vec![s]);
+        let id = GameId::new(Runner::Gog, "1");
+        assert_eq!(h.sessions.len(), 2);
+        assert_eq!(h.sessions[0].day, day("2026-10-03"));
+        assert_eq!(h.sessions[0].seconds, 30 * 60);
+        assert!(h.sessions[0].is_start);
+        assert_eq!(h.sessions[0].session_seconds, 4 * 3600);
+        assert_eq!(h.sessions[1].day, day("2026-10-04"));
+        assert_eq!(h.sessions[1].hour, 0);
+        assert_eq!(h.sessions[1].seconds, 210 * 60);
+        assert!(!h.sessions[1].is_start);
+        assert_eq!(h.sessions[1].session_seconds, 0);
+        assert!(h.played_days.contains(&day("2026-10-03")));
+        assert!(h.played_days.contains(&day("2026-10-04")));
+        assert_eq!(h.last_session.get(&id), Some(&day("2026-10-04")));
+        assert_eq!(
+            longest_streak(&h.played_days, day("2026-10-01"), day("2026-11-01")),
             2
         );
     }

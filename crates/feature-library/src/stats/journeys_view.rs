@@ -20,12 +20,12 @@ use gpui_kit::{
 };
 use irori_ui::components::{CapsuleTab, CapsuleTabs, EmptyState};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, legible_towards};
+use irori_ui::style::{ICON_CONTRAST, legible_towards};
 use irori_ui::surface::{hairline, hairline_color};
 
-use super::hero::{HERO_REM, big_number, chip, dotted, eyebrow, kpi_chip};
+use super::hero::{HERO_REM, big_number, chip, eyebrow, kpi_chip};
 use super::journeys::{Journeys, LaneFilter, LaneSort, position, ticks};
-use super::period::{Period, Span};
+use super::period::Period;
 use super::{StatsView, text};
 
 const PAD_REM: f32 = 1.5;
@@ -298,51 +298,17 @@ impl StatsView {
             .and_then(|g| g.hero_art().map(str::to_owned));
 
         let theme = cx.theme();
-        let (primary, muted, secondary) = (theme.primary, theme.muted_foreground, theme.secondary);
-        let success = legible(theme.success, &[secondary], TEXT_CONTRAST, cx);
+        let (primary, muted, success) = (theme.primary, theme.muted_foreground, theme.success);
 
         let beaten = j.lanes.iter().filter(|l| l.beaten.is_some()).count();
-        let ongoing = j.lanes.iter().filter(|l| l.ongoing).count();
-        let abandoned = j.lanes.iter().filter(|l| l.abandoned.is_some()).count();
-        let started = j.lanes.iter().filter(|l| l.started_here).count();
 
-        let eyebrow_row = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(eyebrow(
-                t_args(
-                    "library.stats.journeys.eyebrow",
-                    &[("period", &text::period(&j.period))],
-                ),
-                cx,
-            ))
-            .when(self.period().span == Span::Week, |row| {
-                row.child(chip(
-                    Some((IconName::CalendarDays, muted)),
-                    t("library.stats.journeys.week_as_month"),
-                    muted,
-                ))
-            });
-
-        let mut facts = Vec::new();
-        if !j.lanes.is_empty() {
-            facts.push(t_args(
-                "library.stats.journeys.ongoing",
-                &[("count", &ongoing.to_string())],
-            ));
-            if abandoned > 0 {
-                facts.push(text::count(
-                    "library.stats.backlog.abandoned_one",
-                    "library.stats.backlog.abandoned_other",
-                    abandoned as u64,
-                ));
-            }
-            facts.push(t_args(
-                "library.stats.journeys.started",
-                &[("count", &started.to_string())],
-            ));
-        }
+        let eyebrow_row = eyebrow(
+            t_args(
+                "library.stats.journeys.eyebrow",
+                &[("period", &text::period(&j.period))],
+            ),
+            cx,
+        );
 
         let word = text::count_word(
             "library.stats.journeys.word_one",
@@ -362,27 +328,16 @@ impl StatsView {
                     .child(div().text_sm().font_medium().text_color(muted).child(word))
                     .when(beaten > 0, |row| {
                         row.child(chip(
-                            Some((IconName::Check, success)),
+                            Some(IconName::Check),
                             t_args(
                                 "library.stats.journeys.beaten",
                                 &[("count", &beaten.to_string())],
                             ),
                             success,
+                            cx,
                         ))
                     }),
             )
-            .when(!facts.is_empty(), |col| {
-                col.child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_x_2()
-                        .gap_y_1()
-                        .items_center()
-                        .text_xs()
-                        .text_color(muted)
-                        .children(dotted(facts, muted)),
-                )
-            })
             .into_any_element();
 
         let avg_pace = if j.lanes.is_empty() {
@@ -517,13 +472,13 @@ fn render_board_header(
                     .absolute()
                     .bottom_0()
                     .left(relative(position(&j.period, *day, today)))
-                    .ml(px(-4.))
-                    .w(px(8.))
+                    .ml(rems(-0.22))
+                    .w(rems(0.44))
                     .h_full()
-                    .pb(px(3.))
+                    .pb(rems(0.17))
                     .justify_end()
                     .items_center()
-                    .gap(px(2.))
+                    .gap(rems(0.11))
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .children((0..shown_pips).rev().map(move |level| {
                         let alpha = if shown_pips <= 1 {
@@ -532,7 +487,7 @@ fn render_board_header(
                             0.55 + 0.45 * (level as f32 / (shown_pips - 1) as f32)
                         };
                         div()
-                            .size(px(4.))
+                            .size(rems(0.22))
                             .rounded_full()
                             .bg(primary.opacity(alpha))
                             .when(level + 1 == shown_pips, |p| p.shadow(glow.clone()))
@@ -547,21 +502,13 @@ fn render_board_header(
         .items_center()
         .h(rems(2.6))
         .child(
-            v_flex()
+            div()
                 .w(rems(LEFT_REM))
                 .flex_shrink_0()
-                .gap_0p5()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_semibold()
-                        .truncate()
-                        .child(t("library.stats.journeys.games_at_once")),
-                )
-                .child(div().text_xs().text_color(muted).truncate().child(t_args(
-                    "library.stats.journeys.most_at_once",
-                    &[("count", &j.most_at_once.to_string())],
-                ))),
+                .text_xs()
+                .font_semibold()
+                .truncate()
+                .child(t("library.stats.journeys.games_at_once")),
         )
         .child(concurrency_grid)
         .child(
@@ -653,13 +600,13 @@ fn render_board_footer(cx: &App) -> AnyElement {
     let mini_badge = |fill: Hsla, icon: IconName| {
         let ink = legible_towards(gpui_kit::white(), &[fill], ICON_CONTRAST, gpui_kit::black());
         div()
-            .size(px(14.))
+            .size(rems(0.8))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
             .bg(fill)
-            .child(Icon::new(icon).size(px(8.)).text_color(ink))
+            .child(Icon::new(icon).size(rems(0.45)).text_color(ink))
             .into_any_element()
     };
     let legend_item = |glyph: AnyElement, label: SharedString| {
@@ -688,8 +635,13 @@ fn render_board_footer(cx: &App) -> AnyElement {
                     h_flex()
                         .items_center()
                         .gap_1()
-                        .child(div().size(px(5.)).rounded_full().bg(primary.opacity(0.65)))
-                        .child(div().size(px(9.)).rounded_full().bg(primary))
+                        .child(
+                            div()
+                                .size(rems(0.28))
+                                .rounded_full()
+                                .bg(primary.opacity(0.65)),
+                        )
+                        .child(div().size(rems(0.5)).rounded_full().bg(primary))
                         .into_any_element(),
                     t("library.stats.journeys.legend.dot_size"),
                 ))

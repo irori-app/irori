@@ -9,7 +9,7 @@
 //! 4. **Your time vs HLTB** (`against_hltb`): dual horizontal comparison bars
 //!    per beaten game with signed percentage delta.
 
-use chrono::{Datelike as _, NaiveDate};
+use chrono::NaiveDate;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
@@ -142,7 +142,7 @@ impl StatsView {
                         .font_family(mono.clone())
                         .text_xs()
                         .text_color(muted)
-                        .child(format!("~{} {}", text::month_short(day), day.year()))
+                        .child(format!("~{}", text::month_year(day)))
                 });
                 let play_btn = game
                     .is_installed
@@ -206,19 +206,16 @@ impl StatsView {
             })
             .collect();
 
+        let header = match pace_meta {
+            Some(meta) => SectionTitle::new(t("library.stats.backlog.queue.title")).trailing(meta),
+            None => SectionTitle::new(t("library.stats.backlog.queue.title")),
+        };
         panel(cx)
             .flex_1()
             .min_w(rems(22.))
             .h_full()
             .gap_3()
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(SectionTitle::new(t("library.stats.backlog.queue.title")))
-                    .children(pace_meta),
-            )
+            .child(header)
             .child(v_flex().gap_1p5().children(rows))
             .into_any_element()
     }
@@ -359,21 +356,16 @@ impl StatsView {
             .h_full()
             .gap_3()
             .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(SectionTitle::new(t("library.stats.backlog.shelf.title")))
-                    .child(
-                        div()
-                            .font_family(mono)
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t_args(
-                                "library.stats.backlog.shelf.threshold",
-                                &[("days", &SHELF_DAYS.to_string())],
-                            )),
-                    ),
+                SectionTitle::new(t("library.stats.backlog.shelf.title")).trailing(
+                    div()
+                        .font_family(mono)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(t_args(
+                            "library.stats.backlog.shelf.threshold",
+                            &[("days", &SHELF_DAYS.to_string())],
+                        )),
+                ),
             )
             .child(v_flex().gap_1p5().children(rows))
             .into_any_element()
@@ -420,7 +412,7 @@ impl StatsView {
         let bar_track = |fill: Hsla, frac: f32| {
             div()
                 .w_full()
-                .h(px(6.))
+                .h(rems(0.375))
                 .rounded_full()
                 .bg(track_bg)
                 .overflow_hidden()
@@ -521,20 +513,14 @@ impl StatsView {
             .h_full()
             .gap_3()
             .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(SectionTitle::new(t("library.stats.backlog.hltb.title")))
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(legend_item(primary, t("library.stats.backlog.hltb.you")))
-                            .child(legend_item(hltb_color, "HLTB".into())),
-                    ),
+                SectionTitle::new(t("library.stats.backlog.hltb.title")).trailing(
+                    h_flex()
+                        .gap_3()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(legend_item(primary, t("library.stats.backlog.hltb.you")))
+                        .child(legend_item(hltb_color, "HLTB".into())),
+                ),
             )
             .child(v_flex().gap_1p5().children(rows))
             .into_any_element()
@@ -661,22 +647,16 @@ fn render_pile(e: &Extras, year: i32, cx: &mut Context<StatsView>) -> AnyElement
         .h_full()
         .gap_3()
         .child(
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(SectionTitle::new(t("library.stats.backlog.pile.title")))
-                .child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_3()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(legend(added_color, added_word, total_added))
-                        .child(legend(started_color, started_word, total_started))
-                        .child(legend(beaten_color, beaten_word, total_beaten)),
-                ),
+            SectionTitle::new(t("library.stats.backlog.pile.title")).trailing(
+                h_flex()
+                    .flex_wrap()
+                    .gap_3()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(legend(added_color, added_word, total_added))
+                    .child(legend(started_color, started_word, total_started))
+                    .child(legend(beaten_color, beaten_word, total_beaten)),
+            ),
         )
         .child(
             h_flex()

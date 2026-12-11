@@ -107,8 +107,10 @@ pub fn compute(
             continue;
         }
         seconds += p.seconds;
-        sessions += 1;
-        longest = longest.max(p.seconds);
+        if p.is_start {
+            sessions += 1;
+            longest = longest.max(p.session_seconds);
+        }
         by_hour[usize::from(p.hour.min(23))] += p.seconds;
         if matches!(p.day.weekday(), Weekday::Sat | Weekday::Sun) {
             weekend += p.seconds;
@@ -119,9 +121,13 @@ pub fn compute(
             bar.1 += p.seconds;
         }
     }
-    let all: Vec<_> = history.sessions.iter().filter(|p| p.game == *id).collect();
+    let session_total: u64 = history
+        .sessions
+        .iter()
+        .filter(|p| p.game == *id)
+        .map(|p| p.seconds)
+        .sum();
     let recorded = playtime.get(&id.key());
-    let session_total: u64 = all.iter().map(|p| p.seconds).sum();
     let record_total = recorded.map_or(0, |r| r.total_minutes * 60 + r.extra_seconds);
     let last_recorded = recorded
         .and_then(|r| r.last_played.as_deref())
@@ -151,7 +157,7 @@ pub fn compute(
         usual_hour,
         weekend_share: (seconds > 0).then(|| weekend as f32 / seconds as f32),
         first_played: history.first_played(id, playtime),
-        last_played: all.last().map(|p| p.day).max(last_recorded),
+        last_played: history.last_session.get(id).copied().max(last_recorded),
         changes: changes
             .iter()
             .filter_map(|c| Some((rfc3339_day(&c.at)?, c.status)))
@@ -172,7 +178,7 @@ mod tests {
             session_at("gog:1", "2026-10-03", 21, 120),
             session_at("gog:1", "2026-10-04", 21, 60),
             session_at("gog:1", "2026-10-07", 12, 60),
-            session_at("gog:1", "2026-09-30", 21, 600),
+            session_at("gog:1", "2026-09-30", 10, 600),
             session("gog:2", "2026-10-07", 30),
         ]);
         let id = GameId::new(Runner::Gog, "1");

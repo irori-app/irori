@@ -2,8 +2,7 @@
 //! (~9.5 rem), and shared tactile primitives (KPI chips, delta pills, capsule
 //! segmented controls) used across Overview, Journeys, Backlog and Memories.
 
-use std::sync::Arc;
-
+use chrono::Datelike as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
@@ -15,10 +14,9 @@ use gpui_kit::{
     Styled as _, StyledImage as _, Window, div, linear_color_stop, linear_gradient, px, relative,
     rems,
 };
-use irori_core::GameInfo;
-use irori_ui::components::{GameCover, art_img, physical_width};
+use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::art_tint;
+use irori_ui::style::{TEXT_CONTRAST, art_tint, legible};
 
 use super::overview::Streak;
 use super::period::Span;
@@ -59,10 +57,27 @@ impl StatsView {
             cx,
             |this, tab, cx| this.set_tab(tab, cx),
         );
-        // Kept visible on Overview, Journeys AND Memories because album and
-        // journal filter by the chosen period; Backlog is strictly yearly.
-        let spans = (self.tab != Tab::Backlog).then(|| {
-            pills(
+        // Backlog is strictly yearly; Journeys always spans at least a month, so
+        // omit Week there without mutating `self.span` for Overview/Memories.
+        let spans = match self.tab {
+            Tab::Backlog => None,
+            Tab::Journeys => {
+                let active = if self.span == Span::Week {
+                    Span::Month
+                } else {
+                    self.span
+                };
+                Some(pills(
+                    "stats-span",
+                    [Span::Month, Span::Year, Span::All]
+                        .into_iter()
+                        .map(|span| (None, text::span(span), span == active, span))
+                        .collect(),
+                    cx,
+                    |this, span, cx| this.set_span(span, cx),
+                ))
+            }
+            Tab::Overview | Tab::Memories => Some(pills(
                 "stats-span",
                 Span::ALL
                     .into_iter()
@@ -70,8 +85,8 @@ impl StatsView {
                     .collect(),
                 cx,
                 |this, span, cx| this.set_span(span, cx),
-            )
-        });
+            )),
+        };
         let label = match self.tab {
             Tab::Overview | Tab::Memories => text::period(&self.period()),
             Tab::Journeys => text::period(&super::journeys::shown_period(self.period())),
@@ -121,7 +136,14 @@ impl StatsView {
                         .on_click(cx.listener(|this, _, _, cx| this.step(1, cx))),
                 )
         });
-        let offered = super::year::offered_year(chrono::Local::now().date_naive(), &self.years);
+        let inspected_year = match self.tab {
+            Tab::Backlog => Some(self.year()),
+            _ if self.span != Span::All => Some(self.period().start.year()),
+            _ => None,
+        }
+        .filter(|y| self.years.contains(y));
+        let review_year = inspected_year
+            .or_else(|| super::year::offered_year(chrono::Local::now().date_naive(), &self.years));
         let review = (!self.years.is_empty()).then(|| {
             let primary = cx.theme().primary;
             let bg = cx.theme().background;
@@ -133,16 +155,11 @@ impl StatsView {
                 .label(t("library.stats.year_in_review"))
                 .tooltip(t("library.stats.year_in_review_tooltip"))
                 .bg(primary.opacity(0.14))
-                .text_color(irori_ui::style::legible(
-                    primary,
-                    &[bg],
-                    irori_ui::style::TEXT_CONTRAST,
-                    cx,
-                ))
+                .text_color(legible(primary, &[bg], TEXT_CONTRAST, cx))
                 .border_1()
                 .border_color(primary.opacity(0.36))
                 .on_click(move |_, _, cx| {
-                    irori_ui::navigate(irori_ui::Route::YearInReview(offered), cx)
+                    irori_ui::navigate(irori_ui::Route::YearInReview(review_year), cx)
                 })
         });
 
@@ -293,7 +310,7 @@ impl StatsView {
                 };
                 let value = format!("{sign}{}%", pct.unsigned_abs());
                 chip(
-                    Some((icon, color)),
+                    Some(icon),
                     t_args(
                         if o.previous_so_far {
                             "library.stats.versus_so_far"
@@ -303,6 +320,7 @@ impl StatsView {
                         &[("change", &value), ("period", &text::period(&before))],
                     ),
                     color,
+                    cx,
                 )
             });
 
@@ -397,38 +415,6 @@ impl StatsView {
                 cx,
             ))
             .children(copy_button)
-            .into_any_element()
-    }
-
-    /// Credit pill for an artwork (used where helpful).
-    #[allow(dead_code)]
-    pub(super) fn render_art_credit(
-        &self,
-        game: &Arc<GameInfo>,
-        why: SharedString,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        h_flex()
-            .flex_shrink_0()
-            .max_w(rems(20.))
-            .gap_2()
-            .items_center()
-            .rounded_full()
-            .pl_1()
-            .pr_3()
-            .py_1()
-            .bg(theme.background.opacity(0.68))
-            .border_1()
-            .border_color(irori_ui::surface::hairline_color(cx))
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .child(
-                GameCover::new(game.clone())
-                    .width(rems(1.25))
-                    .radius(px(3.)),
-            )
-            .child(div().min_w_0().truncate().child(why))
             .into_any_element()
     }
 }
@@ -540,8 +526,21 @@ pub(super) fn dotted(facts: Vec<SharedString>, muted: Hsla) -> Vec<AnyElement> {
     out
 }
 
-/// A tinted pill around a short text, with an optional icon.
-pub(super) fn chip(icon: Option<(IconName, Hsla)>, text: SharedString, color: Hsla) -> AnyElement {
+/// A tinted pill around a short text, with an optional icon held to WCAG AA
+/// contrast against the active theme's card and page surfaces.
+pub(super) fn chip(
+    icon: Option<IconName>,
+    text: SharedString,
+    color: Hsla,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let fg = legible(
+        color,
+        &[theme.secondary, theme.background],
+        TEXT_CONTRAST,
+        cx,
+    );
     h_flex()
         .gap_1()
         .items_center()
@@ -551,10 +550,10 @@ pub(super) fn chip(icon: Option<(IconName, Hsla)>, text: SharedString, color: Hs
         .bg(color.opacity(0.15))
         .border_1()
         .border_color(color.opacity(0.32))
-        .text_color(color)
+        .text_color(fg)
         .text_xs()
         .font_semibold()
-        .children(icon.map(|(i, c)| Icon::new(i).xsmall().text_color(c)))
+        .children(icon.map(|i| Icon::new(i).xsmall().text_color(fg)))
         .child(text)
         .into_any_element()
 }

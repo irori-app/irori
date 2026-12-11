@@ -12,6 +12,7 @@ use std::path::Path;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -150,23 +151,125 @@ impl StatsView {
         )
     }
 
-    /// Tonal capsule search field for Memories -> Journal.
-    pub(super) fn render_journal_search_capsule(&self, cx: &Context<Self>) -> AnyElement {
-        div()
-            .w(rems(18.))
-            .max_w_full()
-            .px_2p5()
-            .py_0p5()
+    /// Recently played games offered in the quick `New note` picker (newest first).
+    fn recent_note_games(&self, cx: &Context<Self>) -> Vec<(irori_core::GameId, String)> {
+        let library = models(cx).library.read(cx).snapshot.clone();
+        let mut out: Vec<(irori_core::GameId, String)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if let Some(history) = &self.history {
+            let mut recent: Vec<_> = history
+                .last_session
+                .iter()
+                .filter_map(|(id, day)| {
+                    let game = library.get(id)?;
+                    Some((*day, id.clone(), game.title.clone()))
+                })
+                .collect();
+            irori_core::util::sort_by(&mut recent, |a, b| {
+                b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2))
+            });
+            for (_, id, title) in recent.into_iter().take(8) {
+                if seen.insert(id.clone()) {
+                    out.push((id, title));
+                }
+            }
+        }
+        if out.is_empty() {
+            for game in library.games.iter().take(8) {
+                let id = game.id();
+                if seen.insert(id.clone()) {
+                    out.push((id, game.title.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Compact `New note` button opening the journal editor for a recently played game.
+    fn render_new_note_button(&self, id: &'static str, cx: &Context<Self>) -> Option<AnyElement> {
+        let games = self.recent_note_games(cx);
+        if games.is_empty() {
+            return None;
+        }
+        let today = Self::today();
+        let date = text::long_date(today);
+        let base = Button::new(id)
+            .ghost()
+            .small()
             .rounded_full()
             .bg(cx.theme().secondary)
             .border_1()
             .border_color(hairline_color(cx))
+            .icon(Icon::new(IconName::Plus))
+            .label(t("library.stats.journal.new_note"));
+        if games.len() == 1 {
+            let (game_id, title) = games.into_iter().next()?;
+            return Some(
+                base.on_click(move |_, window, cx| {
+                    irori_ui::journal::open_editor(
+                        game_id.clone(),
+                        today,
+                        None,
+                        &title,
+                        &date,
+                        window,
+                        cx,
+                    );
+                })
+                .into_any_element(),
+            );
+        }
+        Some(
+            base.dropdown_caret(true)
+                .dropdown_menu(move |mut menu, _, _| {
+                    for (game_id, title) in &games {
+                        let (gid, gtitle, gdate) = (game_id.clone(), title.clone(), date.clone());
+                        menu = menu.item(
+                            PopupMenuItem::new(title.clone())
+                                .icon(Icon::new(IconName::Gamepad2))
+                                .on_click(move |_, window, cx| {
+                                    irori_ui::journal::open_editor(
+                                        gid.clone(),
+                                        today,
+                                        None,
+                                        &gtitle,
+                                        &gdate,
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                        );
+                    }
+                    menu
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// Tonal capsule search field + quick `New note` trigger for Memories -> Journal.
+    pub(super) fn render_journal_search_capsule(&self, cx: &Context<Self>) -> AnyElement {
+        h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .children(self.render_new_note_button("memories-journal-new-note", cx))
             .child(
-                Input::new(&self.journal_query)
-                    .small()
-                    .appearance(false)
-                    .prefix(Icon::new(IconName::Search).small())
-                    .cleanable(true),
+                div()
+                    .w(rems(18.))
+                    .max_w_full()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(cx.theme().secondary)
+                    .border_1()
+                    .border_color(hairline_color(cx))
+                    .child(
+                        Input::new(&self.journal_query)
+                            .small()
+                            .appearance(false)
+                            .prefix(Icon::new(IconName::Search).small())
+                            .cleanable(true),
+                    ),
             )
             .into_any_element()
     }
@@ -289,14 +392,14 @@ impl StatsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (radius, fill, hairline, muted, hover, warning) = (
+        let (radius, fill, hairline, muted, hover) = (
             theme.radius,
             theme.muted,
             hairline_color(cx),
             theme.muted_foreground,
             theme.list_hover,
-            theme.warning,
         );
+        let warning = legible(theme.warning, &[theme.secondary], TEXT_CONTRAST, cx);
         let game = library.get(&note.id).cloned();
         let title = game
             .as_ref()
