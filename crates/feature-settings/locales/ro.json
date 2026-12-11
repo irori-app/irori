@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Inițializează prefixul Wine sau Proton al acestui joc înainte de instalare sau lansare.",
   "settings.tools.create_prefix.action": "Creează prefix",
   "settings.tools.create_prefix.created": "Prefixul Wine a fost creat",
-  "settings.tools.create_prefix.ready": "Prefixul Wine este deja pregătit"
+  "settings.tools.create_prefix.ready": "Prefixul Wine este deja pregătit",
+  "settings.exe_menu.store_default": "{path} (implicit)",
+  "settings.exe_menu.tooltip": "Alege executabilul detectat",
+  "settings.exe_menu.use_default": "Folosește valoarea implicită a magazinului"
 }

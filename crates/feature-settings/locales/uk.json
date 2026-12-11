@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Ініціалізувати префікс Wine або Proton для цієї гри перед встановленням або запуском.",
   "settings.tools.create_prefix.action": "Створити префікс",
   "settings.tools.create_prefix.created": "Префікс Wine створено",
-  "settings.tools.create_prefix.ready": "Префікс Wine уже готовий"
+  "settings.tools.create_prefix.ready": "Префікс Wine уже готовий",
+  "settings.exe_menu.store_default": "{path} (типово)",
+  "settings.exe_menu.tooltip": "Вибрати знайдений виконуваний файл",
+  "settings.exe_menu.use_default": "Використати типовий з крамниці"
 }

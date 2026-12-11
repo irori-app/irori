@@ -1906,6 +1906,17 @@ impl App {
         self.platform.prompt_for_paths(options)
     }
 
+    /// Displays a platform modal for selecting paths, opening in
+    /// `starting_directory` when supported and valid.
+    pub fn prompt_for_paths_in_dir(
+        &self,
+        options: PathPromptOptions,
+        starting_directory: Option<PathBuf>,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.platform
+            .prompt_for_paths_in_dir(options, starting_directory)
+    }
+
     /// Displays a platform modal for selecting a new path where a file can be saved.
     ///
     /// The provided directory will be used to set the initial location.

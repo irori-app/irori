@@ -9,7 +9,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, SharedString, Styled as _, Window, div,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{InstallPlatform, OpContext};
@@ -39,16 +39,13 @@ pub(super) enum Tool {
 impl GameSettingsView {
     pub(super) fn run_tool(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
         if tool == Tool::RunExe {
-            let rx = cx.prompt_for_paths(PathPromptOptions {
-                files: true,
-                directories: false,
-                multiple: false,
-                prompt: Some(t("settings.tools.run_exe.prompt")),
-            });
+            let pick = irori_ui::file_picker::pick_game_exe(
+                &self.id,
+                t("settings.tools.run_exe.prompt"),
+                cx,
+            );
             cx.spawn_in(window, async move |this, cx| {
-                if let Ok(Ok(Some(paths))) = rx.await
-                    && let Some(exe) = paths.into_iter().next()
-                {
+                if let Ok(Some(exe)) = pick.await {
                     this.update_in(cx, |this, window, cx| {
                         this.start_tool(
                             Tool::RunExe,

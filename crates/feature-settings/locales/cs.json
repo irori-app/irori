@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Inicializovat prefix Wine nebo Proton pro tuto hru před instalací nebo spuštěním.",
   "settings.tools.create_prefix.action": "Vytvořit prefix",
   "settings.tools.create_prefix.created": "Prefix Wine byl vytvořen",
-  "settings.tools.create_prefix.ready": "Prefix Wine je již připraven"
+  "settings.tools.create_prefix.ready": "Prefix Wine je již připraven",
+  "settings.exe_menu.store_default": "{path} (výchozí)",
+  "settings.exe_menu.tooltip": "Vybrat nalezený spustitelný soubor",
+  "settings.exe_menu.use_default": "Použít výchozí z obchodu"
 }

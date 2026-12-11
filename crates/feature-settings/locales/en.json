@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Initialize this game's Wine or Proton prefix before installing or playing.",
   "settings.tools.create_prefix.action": "Create prefix",
   "settings.tools.create_prefix.created": "Wine prefix created",
-  "settings.tools.create_prefix.ready": "Wine prefix is already ready"
+  "settings.tools.create_prefix.ready": "Wine prefix is already ready",
+  "settings.exe_menu.store_default": "{path} (default)",
+  "settings.exe_menu.tooltip": "Choose detected executable",
+  "settings.exe_menu.use_default": "Use store default"
 }

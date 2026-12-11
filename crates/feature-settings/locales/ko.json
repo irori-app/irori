@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "설치하거나 플레이하기 전에 이 게임의 Wine 또는 Proton 프리픽스를 초기화합니다.",
   "settings.tools.create_prefix.action": "프리픽스 만들기",
   "settings.tools.create_prefix.created": "Wine 프리픽스가 생성되었습니다",
-  "settings.tools.create_prefix.ready": "Wine 프리픽스가 이미 준비되었습니다"
+  "settings.tools.create_prefix.ready": "Wine 프리픽스가 이미 준비되었습니다",
+  "settings.exe_menu.store_default": "{path} (기본값)",
+  "settings.exe_menu.tooltip": "감지된 실행 파일 선택",
+  "settings.exe_menu.use_default": "스토어 기본값 사용"
 }

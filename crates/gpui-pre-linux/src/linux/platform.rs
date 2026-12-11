@@ -776,13 +776,24 @@ impl Platform for LinuxPlatform {
         &self,
         options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.prompt_for_paths_in_dir(options, None)
+    }
+
+    fn prompt_for_paths_in_dir(
+        &self,
+        options: PathPromptOptions,
+        starting_directory: Option<PathBuf>,
+    ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         let (done_tx, done_rx) = oneshot::channel();
 
         #[cfg(not(any(feature = "wayland", feature = "x11")))]
-        let _ = (done_tx.send(Ok(None)), options);
+        let _ = (done_tx.send(Ok(None)), options, starting_directory);
 
         #[cfg(any(feature = "wayland", feature = "x11"))]
         let identifier = self.connection.borrow().window_identifier();
+
+        #[cfg(any(feature = "wayland", feature = "x11"))]
+        let bg = self.background_executor();
 
         #[cfg(any(feature = "wayland", feature = "x11"))]
         self.foreground_executor()
@@ -793,16 +804,44 @@ impl Platform for LinuxPlatform {
                     "Open File"
                 };
 
-                let request = match ashpd::desktop::file_chooser::OpenFileRequest::default()
-                    .identifier(identifier.await)
-                    .modal(true)
-                    .title(title)
-                    .accept_label(options.prompt.as_ref().map(gpui::SharedString::as_str))
-                    .multiple(options.multiple)
-                    .directory(options.directories)
-                    .send()
-                    .await
-                {
+                let folder = match starting_directory {
+                    Some(dir) => {
+                        let exists = bg
+                            .spawn({
+                                let dir = dir.clone();
+                                async move { dir.is_dir() }
+                            })
+                            .await;
+                        exists.then_some(dir)
+                    }
+                    None => None,
+                };
+
+                let build = || {
+                    ashpd::desktop::file_chooser::OpenFileRequest::default()
+                        .modal(true)
+                        .title(title)
+                        .accept_label(options.prompt.as_ref().map(gpui::SharedString::as_str))
+                        .multiple(options.multiple)
+                        .directory(options.directories)
+                };
+
+                let request_builder = match folder {
+                    Some(dir) => match build().current_folder(&dir) {
+                        Ok(req) => req,
+                        Err(err) => {
+                            log::debug!(
+                                "desktop file chooser rejected current_folder {}: {err}",
+                                dir.display()
+                            );
+                            build()
+                        }
+                    },
+                    None => build(),
+                }
+                .identifier(identifier.await);
+
+                let request = match request_builder.send().await {
                     Ok(request) => request,
                     Err(err) => {
                         let result = match err {

@@ -4,7 +4,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{Disableable as _, Sizable as _};
-use gpui_kit::{AnyElement, Context, IntoElement as _, SharedString, Window};
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement as _, SharedString, Window,
+};
 use irori_core::settings::WineInstallation;
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
@@ -108,6 +110,125 @@ impl SettingsForm {
             .ok();
         })
         .detach();
+    }
+
+    /// Scan the game's install folder for candidate executables (its 1-click
+    /// Executable menu).
+    pub(super) fn load_game_executables(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let FormTarget::Game(id) = &self.target else {
+            return;
+        };
+        let b = backend(cx);
+        let install_path = b.game(id).and_then(|g| g.install_path());
+        self.exe_scan_install_path = install_path.clone();
+        let id = id.clone();
+        let task =
+            irori_ui::state::run_infallible(cx, async move { b.game_executables(&id).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let candidates = task.await.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                if this.exe_scan_install_path == install_path {
+                    this.exe_candidates = Some(Arc::new(candidates));
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 1-click menu beside a game's `Executable` (`targetExe`) field listing
+    /// launchable executables found in the game's install folder. Shown only
+    /// when there is at least one alternative candidate or an active override.
+    pub(super) fn executable_menu(
+        &self,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let FormTarget::Game(id) = &self.target else {
+            return None;
+        };
+        let list = self.exe_candidates.as_ref()?;
+        let current_raw = self
+            .value("targetExe")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let has_override = !current_raw.is_empty();
+        let has_alternatives = list.len() > 1 || list.iter().any(|c| !c.is_store_default);
+        if !has_override && !has_alternatives {
+            return None;
+        }
+        let install_path = backend(cx).game(id).and_then(|g| g.install_path());
+        let current_resolved =
+            irori_services::resolve_game_exe_path(&current_raw, install_path.as_deref());
+        let choices = Arc::clone(list);
+        let view = cx.entity().downgrade();
+        Some(
+            Button::new("executables-targetExe")
+                .debug_selector(|| "executables-targetExe".into())
+                .ghost()
+                .xsmall()
+                .icon(IconName::ChevronDown)
+                .tooltip(t("settings.exe_menu.tooltip"))
+                .disabled(disabled)
+                .dropdown_menu(move |menu, window, _| {
+                    let mut menu = menu.scrollable(true).max_h(window.rem_size() * 24.);
+                    if has_override {
+                        let view = view.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(t("settings.exe_menu.use_default")).on_click(
+                                move |_, window, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        this.write(
+                                            "targetExe",
+                                            Value::String(String::new()),
+                                            window,
+                                            cx,
+                                        )
+                                    });
+                                },
+                            ),
+                        );
+                        if !choices.is_empty() {
+                            menu = menu.separator();
+                        }
+                    }
+                    choices.iter().fold(menu, |menu, candidate| {
+                        let label: SharedString = if candidate.is_store_default {
+                            t_args(
+                                "settings.exe_menu.store_default",
+                                &[("path", &candidate.relative)],
+                            )
+                        } else {
+                            candidate.relative.clone().into()
+                        };
+                        let checked = if has_override {
+                            current_resolved
+                                .as_ref()
+                                .is_some_and(|cur| cur == &candidate.absolute)
+                        } else {
+                            candidate.is_store_default
+                        };
+                        let value = if candidate.is_store_default {
+                            String::new()
+                        } else {
+                            candidate.absolute.to_string_lossy().into_owned()
+                        };
+                        let view = view.clone();
+                        menu.item(PopupMenuItem::new(label).checked(checked).on_click(
+                            move |_, window, cx| {
+                                let value = value.clone();
+                                let _ = view.update(cx, |this, cx| {
+                                    this.write("targetExe", Value::String(value), window, cx)
+                                });
+                            },
+                        ))
+                    })
+                })
+                .into_any_element(),
+        )
     }
 
     /// Scan the game's install folder for local proxy DLLs (once).

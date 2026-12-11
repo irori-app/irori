@@ -51,3 +51,308 @@ fn resolve_directory_path_handles_blank_literal_and_tilde() {
         "expected expanded path ending with Games, got {backslash_expanded:?}"
     );
 }
+
+#[gpui_kit::test]
+fn target_exe_picker_starts_in_game_dir_and_quick_menu_tracks_alternatives(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::path::Path;
+    use std::sync::{Arc, OnceLock};
+
+    use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, InstalledInfo, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome,
+        Paths, RemoveArgs, Runner, Store, UpdateRequest, UserInfo, async_trait,
+    };
+    use irori_services::Backend;
+
+    use super::{FormTarget, SettingsForm};
+    use crate::registry::FieldSection;
+
+    struct ExeTestStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for ExeTestStore {
+        fn runner(&self) -> Runner {
+            Runner::Legendary
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    fn init_paths() {
+        static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
+        ROOT.get_or_init(|| {
+            let root = tempfile::tempdir().expect("temp dir").keep();
+            Paths::init(Paths::under(&root));
+            root
+        });
+    }
+
+    cx.executor().allow_parking();
+    init_paths();
+
+    let tmp = tempfile::tempdir().expect("temp dir");
+    let multi_dir = tmp.path().join("MultiExeGame");
+    let multi_bin = multi_dir.join("Binaries/Win64");
+    std::fs::create_dir_all(&multi_bin).expect("multi bin");
+    let multi_store_exe = multi_bin.join("Game-Win64-Shipping.exe");
+    let multi_alt_exe = multi_dir.join("skse64_loader.exe");
+    std::fs::write(&multi_store_exe, b"MZ").expect("store exe");
+    std::fs::write(&multi_alt_exe, b"MZ").expect("alt exe");
+
+    let single_dir = tmp.path().join("SingleExeGame");
+    std::fs::create_dir_all(&single_dir).expect("single dir");
+    std::fs::write(single_dir.join("OnlyGame.exe"), b"MZ").expect("single exe");
+
+    let multi_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "multi-exe-game".into(),
+            title: "Multi Exe Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: multi_dir.to_string_lossy().into_owned(),
+                executable: "Binaries/Win64/Game-Win64-Shipping.exe".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let single_game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "single-exe-game".into(),
+            title: "Single Exe Game".into(),
+            is_installed: true,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            install: Some(InstalledInfo {
+                install_path: single_dir.to_string_lossy().into_owned(),
+                executable: "OnlyGame.exe".into(),
+                platform: InstallPlatform::Windows,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let multi_id = multi_game.id();
+    let single_id = single_game.id();
+    let games = vec![multi_game, single_game];
+
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(ExeTestStore {
+            games: games.clone(),
+        }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while (backend.game(&multi_id).is_none() || backend.game(&single_id).is_none())
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&multi_id).is_some());
+    assert!(backend.game(&single_id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+
+    let open_launch = |cx: &mut TestAppContext, id: irori_core::GameId| {
+        let opened = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+                cx.new(|cx| {
+                    let mut form = SettingsForm::new(FormTarget::Game(id), window, cx);
+                    form.set_sections(vec![FieldSection::Launch], cx);
+                    form
+                })
+            })
+            .expect("open window")
+        });
+        cx.run_until_parked();
+        opened
+    };
+
+    // Multi-exe game: 1-click ChevronDown button renders once scan completes.
+    let (handle, form) = open_launch(cx, multi_id.clone());
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    let scan_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while vcx.read(|cx| form.read(cx).exe_candidates.is_none())
+        && std::time::Instant::now() < scan_deadline
+    {
+        vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        vcx.debug_bounds("executables-targetExe").is_some(),
+        "expected 1-click executable menu when alternative executables exist"
+    );
+
+    // Picker for targetExe opens in the store executable's folder and persists selection.
+    vcx.update(|window, cx| {
+        form.update(cx, |f, cx| f.pick_path("targetExe", false, window, cx));
+    });
+    let prompt_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !vcx.did_prompt_for_paths() && std::time::Instant::now() < prompt_deadline {
+        vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(vcx.did_prompt_for_paths());
+    let mut seen_start_dir = None;
+    vcx.simulate_path_prompt_response_with_dir(|_opts, start_dir| {
+        seen_start_dir = start_dir.map(Path::to_path_buf);
+        Some(vec![multi_alt_exe.clone()])
+    });
+    vcx.run_until_parked();
+    assert_eq!(seen_start_dir.as_deref(), Some(multi_bin.as_path()));
+    assert_eq!(
+        backend.settings.game(&multi_id).target_exe,
+        multi_alt_exe.to_string_lossy()
+    );
+
+    // Now that targetExe points to skse64_loader.exe in the root, picker starts in root.
+    vcx.update(|window, cx| {
+        form.update(cx, |f, cx| f.pick_path("targetExe", false, window, cx));
+    });
+    let prompt_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !vcx.did_prompt_for_paths() && std::time::Instant::now() < prompt_deadline {
+        vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(vcx.did_prompt_for_paths());
+    let mut override_start_dir = None;
+    vcx.simulate_path_prompt_response_with_dir(|_opts, start_dir| {
+        override_start_dir = start_dir.map(Path::to_path_buf);
+        None
+    });
+    vcx.run_until_parked();
+    assert_eq!(override_start_dir.as_deref(), Some(multi_dir.as_path()));
+
+    // Unrelated file fields keep default starting directory (None).
+    vcx.update(|window, cx| {
+        form.update(cx, |f, cx| {
+            f.pick_path("beforeLaunchScriptPath", false, window, cx)
+        });
+    });
+    vcx.run_until_parked();
+    assert!(vcx.did_prompt_for_paths());
+    let mut other_start_dir = Some(std::path::PathBuf::from("/unexpected"));
+    vcx.simulate_path_prompt_response_with_dir(|_opts, start_dir| {
+        other_start_dir = start_dir.map(Path::to_path_buf);
+        None
+    });
+    vcx.run_until_parked();
+    assert_eq!(other_start_dir, None);
+
+    // Single-exe game with no override: ChevronDown stays hidden.
+    let (single_handle, single_form) = open_launch(cx, single_id);
+    let mut single_vcx = gpui_kit::VisualTestContext::from_window(single_handle, cx);
+    let single_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while single_vcx.read(|cx| single_form.read(cx).exe_candidates.is_none())
+        && std::time::Instant::now() < single_deadline
+    {
+        single_vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    single_vcx.run_until_parked();
+    single_vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    assert!(
+        single_vcx.debug_bounds("executables-targetExe").is_none(),
+        "1-click executable menu must stay hidden when only store default exists"
+    );
+}

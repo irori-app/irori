@@ -11,6 +11,7 @@ use irori_core::{GameId, GameInfo, InstallPlatform, LaunchOption, Paths};
 
 use crate::Backend;
 
+mod executables;
 mod launch;
 mod lifecycle;
 mod log;
@@ -23,6 +24,10 @@ mod saves;
 mod tests;
 mod windows_elevate;
 
+pub use executables::{
+    ExeStartDirInput, GameExecutableCandidate, resolve_exe_start_dir, resolve_game_exe_path,
+    scan_game_executables,
+};
 use lifecycle::titles_in_prefix;
 pub(crate) use log::{append_log, write_log_header};
 pub(crate) use move_install::free_space;

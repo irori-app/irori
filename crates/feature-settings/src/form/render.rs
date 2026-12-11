@@ -363,8 +363,14 @@ impl SettingsForm {
                 let prefixes = (path == "winePrefix")
                     .then(|| self.prefix_menu(disabled, cx))
                     .flatten();
+                let executables = (path == "targetExe")
+                    .then(|| self.executable_menu(disabled, cx))
+                    .flatten();
                 let mut suffix_controls: Vec<AnyElement> = Vec::new();
                 if let Some(menu) = prefixes {
+                    suffix_controls.push(menu.into_any_element());
+                }
+                if let Some(menu) = executables {
                     suffix_controls.push(menu.into_any_element());
                 }
                 if let Some(open) = open_dir {

@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "在安裝或遊玩前初始化此遊戲的 Wine 或 Proton 前綴。",
   "settings.tools.create_prefix.action": "建立前綴",
   "settings.tools.create_prefix.created": "已建立 Wine 前綴",
-  "settings.tools.create_prefix.ready": "Wine 前綴已準備就緒"
+  "settings.tools.create_prefix.ready": "Wine 前綴已準備就緒",
+  "settings.exe_menu.store_default": "{path}（預設）",
+  "settings.exe_menu.tooltip": "選擇偵測到的執行檔",
+  "settings.exe_menu.use_default": "使用商店預設"
 }
