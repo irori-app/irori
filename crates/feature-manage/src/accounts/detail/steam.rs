@@ -133,13 +133,14 @@ impl AccountsView {
                 })
         });
 
-        let steam_accounts_card = v_flex()
-            .w_full()
-            .gap_2()
+        let steam_accounts_card = card(cx)
+            .id("steam-accounts-card")
+            .p_4()
+            .gap_3()
             .child(
                 h_flex()
                     .w_full()
-                    .px_0p5()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -166,10 +167,10 @@ impl AccountsView {
                 v_flex()
                     .w_full()
                     .overflow_hidden()
-                    .rounded(cx.theme().radius_lg)
+                    .rounded(radius)
                     .border_1()
                     .border_color(border)
-                    .bg(cx.theme().secondary)
+                    .bg(bg)
                     .child(steam_accounts_body)
                     .when_some(steam_optional_summary, |col, summary| {
                         col.child(irori_ui::surface::hairline(cx)).child(summary)

@@ -283,15 +283,13 @@ impl AccountsView {
         #[cfg(not(target_os = "linux"))]
         let _ = window;
         let runner = card_data.runner;
-        let (muted, warning, radius, radius_lg, bg, secondary) = {
+        let (muted, warning, radius, bg) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.warning,
                 theme.radius,
-                theme.radius_lg,
                 theme.background,
-                theme.secondary,
             )
         };
         let several = card_data.accounts.len() > 1;
@@ -456,10 +454,10 @@ impl AccountsView {
         let mut container = v_flex()
             .w_full()
             .overflow_hidden()
-            .rounded(radius_lg)
+            .rounded(radius)
             .border_1()
             .border_color(irori_ui::surface::hairline_color(cx))
-            .bg(secondary)
+            .bg(bg)
             .child(body);
 
         #[cfg(target_os = "linux")]
@@ -494,16 +492,26 @@ impl AccountsView {
                     })
             });
 
-        v_flex()
-            .w_full()
-            .gap_2()
+        card(cx)
+            .id(ElementId::Name(
+                format!("accounts-card-{}", runner.id()).into(),
+            ))
+            .p_4()
+            .gap_3()
             .child(
                 h_flex()
                     .w_full()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .child(section_heading(t("manage.accounts.section.accounts"), cx))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(t("manage.accounts.section.accounts")),
+                    )
                     .children(add_account_btn),
             )
             .child(container)
