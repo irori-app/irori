@@ -1236,5 +1236,8 @@
   "game.details.reset_rows": "Reset",
   "game.details.done": "Done",
   "game.news.show_more": "Show all ({count})",
-  "game.news.show_less": "Show fewer"
+  "game.news.show_less": "Show fewer",
+  "game.hero.exe_ambiguous": "Multiple executables found for this game.",
+  "game.hero.choose_exe": "Choose executable",
+  "game.menu.change_executable": "Change executable…"
 }

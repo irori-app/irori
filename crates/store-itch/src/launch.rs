@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::{CommandSpec, split_program_args};
-use irori_core::{LaunchOption, LaunchPlan, LaunchRequest, WineKind};
+use irori_core::{ExecutableChoiceRequired, LaunchOption, LaunchPlan, LaunchRequest, WineKind};
 
 use crate::records::InstalledRecord;
 
@@ -35,15 +35,21 @@ pub(crate) fn build_plan(record: &InstalledRecord, request: &LaunchRequest) -> R
         exe_override = Some(target.to_string());
     }
 
+    if exe_override.is_none() && record.executable_ambiguous && !record.executable_user_chosen {
+        return Err(ExecutableChoiceRequired::ambiguous(title).into());
+    }
+
     let exe = match &exe_override {
         Some(e) => record.resolve(e),
-        None => record.executable_path().with_context(|| {
-            format!(
-                "No program to start was found in {title}. Choose one in the game settings (target executable)."
-            )
-        })?,
+        None => match record.executable_path() {
+            Some(path) => path,
+            None => return Err(ExecutableChoiceRequired::missing(title).into()),
+        },
     };
     if !exe.exists() {
+        if exe_override.is_none() {
+            return Err(ExecutableChoiceRequired::missing(title).into());
+        }
         bail!("The program of {title} was not found at {}", exe.display());
     }
     let cwd = if exe.is_dir() {
@@ -236,5 +242,28 @@ mod tests {
         };
         let e = build_plan(&record, &request(None)).unwrap_err();
         assert!(e.to_string().contains("appear to be deleted"), "{e:#}");
+    }
+
+    #[test]
+    fn asks_for_executable_when_detection_is_ambiguous_until_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Alpha"), b"#!/bin/sh\n").unwrap();
+        let mut record = InstalledRecord {
+            title: "Anthology".into(),
+            install_path: dir.path().to_string_lossy().into_owned(),
+            platform: InstallPlatform::Linux,
+            executable: "Alpha".into(),
+            executable_ambiguous: true,
+            executable_user_chosen: false,
+            ..Default::default()
+        };
+        let err = build_plan(&record, &request(None)).unwrap_err();
+        let choice = ExecutableChoiceRequired::of(&err).expect("typed choice error");
+        assert!(choice.ambiguous);
+
+        // Once the user confirms a choice, launch proceeds directly.
+        record.executable_user_chosen = true;
+        record.executable_ambiguous = false;
+        assert!(build_plan(&record, &request(None)).is_ok());
     }
 }

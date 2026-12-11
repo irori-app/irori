@@ -404,5 +404,11 @@
   "bigpicture.page.mods": "Mods",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 active",
-  "bigpicture.page.mods_active_other": "{count} active"
+  "bigpicture.page.mods_active_other": "{count} active",
+  "bigpicture.exe_picker.title": "Choose executable",
+  "bigpicture.exe_picker.subtitle": "Pick which program starts {title}.",
+  "bigpicture.exe_picker.scanning": "Scanning install folder…",
+  "bigpicture.exe_picker.empty": "No runnable executables found.",
+  "bigpicture.exe_picker.saved": "Executable saved",
+  "bigpicture.exe_picker.save_failed": "Couldn’t save executable"
 }

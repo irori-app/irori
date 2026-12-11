@@ -13,6 +13,7 @@
 
 pub mod byod;
 pub mod catalog;
+mod exe_choice;
 pub mod extract;
 mod install;
 pub mod launch;
@@ -404,6 +405,9 @@ impl RecompStore {
         self.update_installed(|m| {
             if let Some(entry) = m.get_mut(app) {
                 entry.executable = executable;
+                entry.executable_source = irori_core::ExecutableSource::UserChosen;
+                entry.executable_ambiguous = false;
+                entry.executable_user_chosen = true;
             }
         })
         .await
@@ -691,72 +695,11 @@ impl Store for RecompStore {
     }
 
     async fn import(&self, app_name: &str, path: &Path, platform: InstallPlatform) -> Result<()> {
-        let entry = self.resolve_entry(app_name).await.ok();
-        let install_dir = path.to_path_buf();
-        let scan_dir = install_dir.clone();
-        let preferred: Vec<String> = entry
-            .as_ref()
-            .and_then(|e| e.boot.as_ref())
-            .and_then(|b| b.start.clone())
-            .into_iter()
-            .collect();
-        let (executable, size) = Self::blocking(move || {
-            let exe = extract::detect_executable(&scan_dir, platform, &preferred)
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let size = extract::folder_size(&scan_dir);
-            (exe, size)
-        })
-        .await?;
-        let byod = match entry.as_ref().map(CatalogEntry::file_mode) {
-            Some(
-                irori_recomp_api::FileMode::Folder
-                | irori_recomp_api::FileMode::Flag
-                | irori_recomp_api::FileMode::Env
-                | irori_recomp_api::FileMode::Setup,
-            ) => ByodState::Pending,
-            _ => ByodState::NotNeeded,
-        };
-        let rec = InstalledRecord {
-            title: entry
-                .as_ref()
-                .map(|e| e.name.clone())
-                .unwrap_or_else(|| app_name.to_owned()),
-            origin: entry.as_ref().and_then(|e| e.origin.clone()),
-            repo: entry.as_ref().and_then(|e| e.repo.clone()),
-            store_url: entry.as_ref().and_then(CatalogEntry::repo_url),
-            version: "imported".into(),
-            platform,
-            install_path: install_dir.to_string_lossy().into_owned(),
-            executable,
-            size,
-            art_cover: entry.as_ref().and_then(|e| e.cover.clone()),
-            art_background: entry.as_ref().and_then(|e| e.hero.clone()),
-            art_logo: entry.as_ref().and_then(|e| e.logo.clone()),
-            needs: entry.as_ref().and_then(|e| e.needs.clone()),
-            player_note: entry
-                .as_ref()
-                .and_then(|e| e.boot.as_ref())
-                .and_then(|b| b.player_note.clone()),
-            boot: entry.and_then(|e| e.boot),
-            byod,
-            ..Default::default()
-        };
-        let app_key = app_name.to_owned();
-        self.update_installed(|m| {
-            m.insert(app_key, rec);
-        })
-        .await
+        self.import_folder(app_name, path, platform).await
     }
 
     async fn set_install_path(&self, app_name: &str, new_path: &Path) -> Result<()> {
-        let path_str = new_path.to_string_lossy().into_owned();
-        self.update_installed(|m| {
-            if let Some(rec) = m.get_mut(app_name) {
-                rec.install_path = path_str;
-            }
-        })
-        .await
+        self.relocate_install(app_name, new_path).await
     }
 
     async fn set_version_pinned(&self, app_name: &str, pinned: bool) -> Result<()> {
@@ -766,6 +709,21 @@ impl Store for RecompStore {
             }
         })
         .await
+    }
+
+    fn supports_executable_picker(&self) -> bool {
+        true
+    }
+
+    async fn executable_candidates(
+        &self,
+        app_name: &str,
+    ) -> Result<Vec<irori_core::ExecutableCandidate>> {
+        self.ranked_candidates(app_name).await
+    }
+
+    async fn set_executable(&self, app_name: &str, executable: Option<String>) -> Result<()> {
+        self.update_executable_choice(app_name, executable).await
     }
 
     async fn launch(

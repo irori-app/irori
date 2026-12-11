@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Återställ",
   "game.details.done": "Klar",
   "game.news.show_more": "Visa alla ({count})",
-  "game.news.show_less": "Visa färre"
+  "game.news.show_less": "Visa färre",
+  "game.hero.exe_ambiguous": "Flera körbara filer hittades för det här spelet.",
+  "game.hero.choose_exe": "Välj körbar fil",
+  "game.menu.change_executable": "Byt körbar fil…"
 }

@@ -123,6 +123,15 @@ pub struct InstalledRecord {
     pub platform: InstallPlatform,
     pub install_path: String,
     pub executable: String,
+    #[serde(
+        default,
+        skip_serializing_if = "irori_core::ExecutableSource::is_unknown"
+    )]
+    pub executable_source: irori_core::ExecutableSource,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_ambiguous: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_user_chosen: bool,
     pub size: u64,
     pub art_cover: Option<String>,
     pub art_background: Option<String>,
@@ -140,6 +149,9 @@ impl InstalledRecord {
         InstalledInfo {
             install_path: self.install_path.clone(),
             executable: self.executable.clone(),
+            executable_source: self.executable_source,
+            executable_ambiguous: self.executable_ambiguous,
+            executable_user_chosen: self.executable_user_chosen,
             version: self.version.clone(),
             platform: self.platform,
             install_size: if self.size > 0 {

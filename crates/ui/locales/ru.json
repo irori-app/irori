@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "Перезапустить wineserver и играть",
   "ui.diagnostics.fix.redist_url": "Скачать {name}",
   "ui.diagnostics.fix.try_wine": "Попробовать с {name}",
-  "ui.diagnostics.fix.bundled_redists": "Установить компонентов: {count}"
+  "ui.diagnostics.fix.bundled_redists": "Установить компонентов: {count}",
+  "ui.exe_picker.title": "Исполняемый файл для {title}",
+  "ui.exe_picker.intro": "Выберите программу для запуска этой игры.",
+  "ui.exe_picker.scanning": "Сканирование папки установки…",
+  "ui.exe_picker.none_found": "В этой папке не найдено исполняемых файлов.",
+  "ui.exe_picker.browse": "Обзор…",
+  "ui.exe_picker.browse_prompt": "Выберите исполняемый файл игры",
+  "ui.exe_picker.use_automatic": "Автоопределение",
+  "ui.exe_picker.cancel": "Отмена",
+  "ui.exe_picker.select_play": "Играть",
+  "ui.exe_picker.select": "Выбрать",
+  "ui.exe_picker.saved": "Исполняемый файл сохранён",
+  "ui.exe_picker.reset": "Сброшено на автоопределение",
+  "ui.exe_picker.save_failed": "Не удалось сохранить исполняемый файл",
+  "ui.exe_picker.badge_current": "Текущий",
+  "ui.exe_picker.badge_recommended": "Рекомендуется",
+  "ui.exe_picker.badge_script": "Скрипт",
+  "ui.exe_picker.badge_launcher": "Лаунчер"
 }

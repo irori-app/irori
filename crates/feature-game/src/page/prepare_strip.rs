@@ -152,6 +152,46 @@ impl GamePage {
                     .into_any_element(),
             );
         }
+        if game.is_installed
+            && game
+                .install
+                .as_ref()
+                .is_some_and(|i| i.executable_ambiguous && !i.executable_user_chosen)
+            && backend(cx)
+                .settings
+                .game(&self.id)
+                .target_exe
+                .trim()
+                .is_empty()
+        {
+            let id = self.id.clone();
+            return Some(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(cx.theme().warning)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(t("game.hero.exe_ambiguous")),
+                    )
+                    .child(
+                        Button::new("choose-ambiguous-executable")
+                            .small()
+                            .outline()
+                            .icon(IconName::AppWindow)
+                            .label(t("game.hero.choose_exe"))
+                            .on_click(move |_, window, cx| {
+                                irori_ui::exe_picker::open(id.clone(), None, window, cx);
+                            }),
+                    )
+                    .into_any_element(),
+            );
+        }
         let bottle_active = bottle_is_active(cx);
         if needs_mac_steam_bottle_cta(
             cfg!(target_os = "macos"),

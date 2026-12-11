@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Resetuj",
   "game.details.done": "Gotowe",
   "game.news.show_more": "Pokaż wszystkie ({count})",
-  "game.news.show_less": "Pokaż mniej"
+  "game.news.show_less": "Pokaż mniej",
+  "game.hero.exe_ambiguous": "Znaleziono wiele plików wykonywalnych dla tej gry.",
+  "game.hero.choose_exe": "Wybierz plik wykonywalny",
+  "game.menu.change_executable": "Zmień plik wykonywalny…"
 }

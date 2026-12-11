@@ -268,6 +268,9 @@ impl BigPictureView {
                 this.pending.remove(&id);
                 match result {
                     Ok(()) => {}
+                    Err(e) if irori_core::ExecutableChoiceRequired::of(&e).is_some() => {
+                        this.open_executable_chooser(id, Some(retry.verbose), window, cx);
+                    }
                     // Only Play can hit saves that changed in both places.
                     Err(e)
                         if irori_ui::save_conflict::resolve_launch_error(
@@ -279,6 +282,110 @@ impl BigPictureView {
                     ),
                 }
                 cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Open the controller-friendly executable chooser overlay for `id`,
+    /// scanning ranked candidates off the UI thread.
+    pub(super) fn open_executable_chooser(
+        &mut self,
+        id: GameId,
+        retry_verbose: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self
+            .find_game(&id)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| id.app_name.to_string());
+        self.overlay = Some(Overlay::ChooseExecutable {
+            id: id.clone(),
+            title,
+            candidates: Vec::new(),
+            loading: true,
+            ix: 0,
+            retry_verbose,
+        });
+        cx.notify();
+        let b = irori_ui::backend(cx);
+        let lookup = id.clone();
+        let task = irori_ui::run(cx, async move { b.executable_candidates(&lookup).await });
+        cx.spawn_in(window, async move |this, cx| {
+            let found = task.await.unwrap_or_default();
+            let _ = this.update(cx, |this, cx| {
+                if let Some(Overlay::ChooseExecutable {
+                    id: open_id,
+                    candidates,
+                    loading,
+                    ix,
+                    ..
+                }) = &mut this.overlay
+                    && *open_id == id
+                {
+                    *candidates = found;
+                    *loading = false;
+                    *ix = 0;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Persist a chosen executable in Big Picture and immediately launch when
+    /// `retry_verbose` is set.
+    pub(super) fn pick_executable(
+        &mut self,
+        id: GameId,
+        choice: Option<String>,
+        retry_verbose: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let b = irori_ui::backend(cx);
+        let save_id = id.clone();
+        let task = irori_ui::run(
+            cx,
+            async move { b.set_game_executable(&save_id, choice).await },
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| match res {
+                Ok(()) => {
+                    if let Some(verbose) = retry_verbose {
+                        let params = LaunchParams {
+                            verbose,
+                            ..Default::default()
+                        };
+                        let b = irori_ui::backend(cx);
+                        let title = this
+                            .find_game(&id)
+                            .map(|g| g.title.clone())
+                            .unwrap_or_else(|| id.app_name.to_string());
+                        let error_title =
+                            t_args("bigpicture.error.launch", &[("title", title.as_str())]);
+                        let launch_id = id.clone();
+                        let launch_params = params.clone();
+                        let launch_task = irori_ui::run(cx, async move {
+                            b.launch_with(&launch_id, launch_params).await
+                        });
+                        this.track(id, launch_task, error_title, params, window, cx);
+                    } else {
+                        window.push_notification(
+                            Notification::success(t("bigpicture.exe_picker.saved")),
+                            cx,
+                        );
+                    }
+                }
+                Err(e) => {
+                    window.push_notification(
+                        Notification::error(format!("{e:#}"))
+                            .title(t("bigpicture.exe_picker.save_failed")),
+                        cx,
+                    );
+                }
             });
         })
         .detach();

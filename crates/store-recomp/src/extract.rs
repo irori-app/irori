@@ -5,27 +5,10 @@ use std::io::{self, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::InstallPlatform;
 use irori_core::archive_guard;
 use irori_core::process::CancellationToken;
+use irori_core::{DetectOptions, DetectResult, InstallPlatform};
 use irori_recomp_api::AssetKind;
-
-const NOT_GAME_EXE: &[&str] = &[
-    "unins",
-    "uninstall",
-    "crashhandler",
-    "crashreport",
-    "crashpad",
-    "vc_redist",
-    "vcredist",
-    "dxsetup",
-    "dotnet",
-    "redist",
-    "server",
-    "dedicated",
-    "shader-translator",
-    "updater",
-];
 
 /// Windows installer type detected from file headers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,125 +311,73 @@ pub fn unwrap_single_top_dir(dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Run the shared weighted executable detector for a recompilation folder,
+/// treating `preferred_names` (from `recomplauncher.json` / catalog) as
+/// manifest-tier matches.
+pub fn detect_result(
+    root: &Path,
+    platform: InstallPlatform,
+    title: &str,
+    preferred_names: &[String],
+) -> DetectResult {
+    let safe_preferred: Vec<String> = preferred_names
+        .iter()
+        .filter_map(|raw| {
+            irori_recomp_api::safe_rel_path(raw)
+                .ok()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(|p| p.to_string_lossy().into_owned())
+        })
+        .collect();
+    let opts = DetectOptions::for_platform(platform)
+        .with_title(title)
+        .with_preferred_names(safe_preferred);
+    irori_core::exe_detect::detect(root, &opts)
+}
+
 /// Detect the main executable relative to `root`, preferring `preferred_names`.
 pub fn detect_executable(
     root: &Path,
     platform: InstallPlatform,
     preferred_names: &[String],
 ) -> Option<PathBuf> {
-    for raw in preferred_names {
-        if let Ok(rel) = irori_recomp_api::safe_rel_path(raw)
-            && !rel.as_os_str().is_empty()
-            && root.join(&rel).exists()
-        {
-            return Some(rel);
-        }
-        // Also match by file stem when Windows `.exe` name is given on Linux.
-        let stem = Path::new(raw)
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_ascii_lowercase());
-        if let Some(stem) = stem {
-            let candidates = list_executables(root, platform);
-            if let Some(hit) = candidates.into_iter().find(|p| {
-                p.file_stem()
-                    .is_some_and(|s| s.to_string_lossy().to_ascii_lowercase() == stem)
-            }) {
-                return Some(hit);
-            }
-        }
-    }
-    list_executables(root, platform).into_iter().next()
+    detect_result(root, platform, "", preferred_names)
+        .best
+        .map(|c| c.rel_path)
 }
 
-/// List candidate executables relative to `root`, sorted shallowest then largest.
+/// List candidate executables relative to `root`, sorted by weighted score.
 pub fn list_executables(root: &Path, platform: InstallPlatform) -> Vec<PathBuf> {
-    let mut found: Vec<(usize, u64, PathBuf)> = Vec::new();
-    walk_executables(root, root, 0, platform, &mut found);
-    irori_core::util::sort_by(&mut found, |a, b| {
-        a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2))
-    });
-    found.into_iter().map(|(_, _, p)| p).collect()
+    detect_result(root, platform, "", &[])
+        .candidates
+        .into_iter()
+        .map(|c| c.rel_path)
+        .collect()
 }
 
-fn walk_executables(
-    root: &Path,
-    dir: &Path,
-    depth: usize,
-    platform: InstallPlatform,
-    out: &mut Vec<(usize, u64, PathBuf)>,
-) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if NOT_GAME_EXE.iter().any(|n| name.contains(n)) || name == "__macosx" {
-            continue;
-        }
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        if meta.is_dir() {
-            if name.ends_with(".app") {
-                if platform == InstallPlatform::Mac {
-                    out.push((depth, 0, rel));
-                }
-                continue;
-            }
-            if depth < 4 {
-                walk_executables(root, &path, depth + 1, platform, out);
-            }
-            continue;
-        }
-        let is_cand = match platform {
-            InstallPlatform::Windows => name.ends_with(".exe"),
-            InstallPlatform::Linux => is_linux_binary(&path, &name),
-            InstallPlatform::Mac => is_macho(&path),
-            InstallPlatform::Browser => false,
-        };
-        if is_cand {
-            out.push((depth, meta.len(), rel));
-        }
-    }
+/// Detect executables for an existing installed recompilation record at `dir`.
+pub(crate) fn detect_for_record(rec: &crate::records::InstalledRecord, dir: &Path) -> DetectResult {
+    let preferred: Vec<String> = rec
+        .boot
+        .as_ref()
+        .and_then(|b| b.start.clone())
+        .into_iter()
+        .collect();
+    detect_result(dir, rec.platform, &rec.title, &preferred)
 }
 
-fn is_linux_binary(path: &Path, low: &str) -> bool {
-    if low.ends_with(".appimage") {
-        return true;
+/// Apply an automatic detection result to an installed recompilation record.
+pub(crate) fn apply_detection(rec: &mut crate::records::InstalledRecord, det: &DetectResult) {
+    if let Some(best) = &det.best {
+        rec.executable = best.rel_string();
+        rec.executable_source = best.source;
+        rec.executable_ambiguous = det.is_ambiguous();
+    } else {
+        rec.executable.clear();
+        rec.executable_source = irori_core::ExecutableSource::Unknown;
+        rec.executable_ambiguous = false;
     }
-    if low.contains(".so.") || low.ends_with(".so") || low.ends_with(".dll") {
-        return false;
-    }
-    let Ok(mut f) = File::open(path) else {
-        return false;
-    };
-    let mut magic = [0u8; 4];
-    if f.read_exact(&mut magic).is_err() {
-        return false;
-    }
-    magic == *b"\x7fELF" || (low.ends_with(".sh") && magic.starts_with(b"#!"))
-}
-
-fn is_macho(path: &Path) -> bool {
-    let Ok(mut f) = File::open(path) else {
-        return false;
-    };
-    let mut magic = [0u8; 4];
-    if f.read_exact(&mut magic).is_err() {
-        return false;
-    }
-    matches!(
-        magic,
-        [0xCF, 0xFA, 0xED, 0xFE]
-            | [0xFE, 0xED, 0xFA, 0xCF]
-            | [0xCA, 0xFE, 0xBA, 0xBE]
-            | [0xBE, 0xBA, 0xFE, 0xCA]
-    )
+    rec.executable_user_chosen = false;
 }
 
 /// Collect all non-symlink file paths relative to `root` (stored in the release manifest).

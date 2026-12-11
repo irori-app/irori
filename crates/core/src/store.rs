@@ -366,6 +366,31 @@ pub trait Store: Send + Sync + 'static {
         Ok(())
     }
 
+    /// Whether this store supports choosing or re-detecting the game's
+    /// executable through the shared executable picker (stores without a
+    /// mandatory manifest: itch.io, ZOOM, Recomp, Sideload).
+    fn supports_executable_picker(&self) -> bool {
+        false
+    }
+
+    /// Ranked runnable executable candidates inside an installed game's folder.
+    /// Blocking filesystem scans run off the async runtime.
+    async fn executable_candidates(
+        &self,
+        _app_name: &str,
+    ) -> Result<Vec<crate::ExecutableCandidate>> {
+        Ok(Vec::new())
+    }
+
+    /// Set the executable to launch for an installed game (`Some(path)`), or
+    /// reset to automatic detection (`None`).
+    async fn set_executable(&self, _app_name: &str, _executable: Option<String>) -> Result<()> {
+        bail!(
+            "{} manages its own game executable",
+            self.runner().store_name()
+        )
+    }
+
     /// For stores whose own client installs their games
     /// ([`Runner::manages_installs`] is false): ask that client to do
     /// `action` for `app_name`. The client shows its own window; the library

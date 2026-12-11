@@ -100,6 +100,7 @@ impl InstalledRecord {
             is_dosbox: false,
             sdl: Vec::new(),
             store_prefix: None,
+            ..Default::default()
         }
     }
 }

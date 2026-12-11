@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "重启 wineserver 并开始游戏",
   "ui.diagnostics.fix.redist_url": "下载 {name}",
   "ui.diagnostics.fix.try_wine": "使用 {name} 尝试",
-  "ui.diagnostics.fix.bundled_redists": "安装 {count} 个前置组件"
+  "ui.diagnostics.fix.bundled_redists": "安装 {count} 个前置组件",
+  "ui.exe_picker.title": "{title} 的可执行文件",
+  "ui.exe_picker.intro": "选择用于启动此游戏的程序。",
+  "ui.exe_picker.scanning": "正在扫描安装文件夹…",
+  "ui.exe_picker.none_found": "在此文件夹中未找到可执行文件。",
+  "ui.exe_picker.browse": "浏览…",
+  "ui.exe_picker.browse_prompt": "选择游戏可执行文件",
+  "ui.exe_picker.use_automatic": "使用自动检测",
+  "ui.exe_picker.cancel": "取消",
+  "ui.exe_picker.select_play": "开始游戏",
+  "ui.exe_picker.select": "选择",
+  "ui.exe_picker.saved": "已保存可执行文件",
+  "ui.exe_picker.reset": "已重置为自动检测",
+  "ui.exe_picker.save_failed": "无法保存可执行文件",
+  "ui.exe_picker.badge_current": "当前",
+  "ui.exe_picker.badge_recommended": "推荐",
+  "ui.exe_picker.badge_script": "脚本",
+  "ui.exe_picker.badge_launcher": "启动器"
 }

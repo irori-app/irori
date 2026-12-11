@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "重新啟動 wineserver 並開始遊戲",
   "ui.diagnostics.fix.redist_url": "下載 {name}",
   "ui.diagnostics.fix.try_wine": "使用 {name} 嘗試",
-  "ui.diagnostics.fix.bundled_redists": "安裝 {count} 個前置元件"
+  "ui.diagnostics.fix.bundled_redists": "安裝 {count} 個前置元件",
+  "ui.exe_picker.title": "{title} 的執行檔",
+  "ui.exe_picker.intro": "選擇用來啟動此遊戲的程式。",
+  "ui.exe_picker.scanning": "正在掃描安裝資料夾…",
+  "ui.exe_picker.none_found": "在此資料夾中找不到執行檔。",
+  "ui.exe_picker.browse": "瀏覽…",
+  "ui.exe_picker.browse_prompt": "選擇遊戲執行檔",
+  "ui.exe_picker.use_automatic": "使用自動偵測",
+  "ui.exe_picker.cancel": "取消",
+  "ui.exe_picker.select_play": "開始遊戲",
+  "ui.exe_picker.select": "選擇",
+  "ui.exe_picker.saved": "已儲存執行檔",
+  "ui.exe_picker.reset": "已重設為自動偵測",
+  "ui.exe_picker.save_failed": "無法儲存執行檔",
+  "ui.exe_picker.badge_current": "目前",
+  "ui.exe_picker.badge_recommended": "推薦",
+  "ui.exe_picker.badge_script": "指令碼",
+  "ui.exe_picker.badge_launcher": "啟動器"
 }

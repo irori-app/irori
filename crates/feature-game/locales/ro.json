@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Resetează",
   "game.details.done": "Gata",
   "game.news.show_more": "Arată toate ({count})",
-  "game.news.show_less": "Arată mai puține"
+  "game.news.show_less": "Arată mai puține",
+  "game.hero.exe_ambiguous": "S-au găsit mai multe executabile pentru acest joc.",
+  "game.hero.choose_exe": "Alege executabilul",
+  "game.menu.change_executable": "Schimbă executabilul…"
 }

@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Modlar",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 etkin",
-  "bigpicture.page.mods_active_other": "{count} etkin"
+  "bigpicture.page.mods_active_other": "{count} etkin",
+  "bigpicture.exe_picker.title": "Çalıştırılabilir dosya seç",
+  "bigpicture.exe_picker.subtitle": "{title} oyununu başlatacak programı seçin.",
+  "bigpicture.exe_picker.scanning": "Kurulum klasörü taranıyor…",
+  "bigpicture.exe_picker.empty": "Çalıştırılabilir dosya bulunamadı.",
+  "bigpicture.exe_picker.saved": "Çalıştırılabilir dosya kaydedildi",
+  "bigpicture.exe_picker.save_failed": "Çalıştırılabilir dosya kaydedilemedi"
 }

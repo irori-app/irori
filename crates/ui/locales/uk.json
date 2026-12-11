@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "Перезапустити wineserver і грати",
   "ui.diagnostics.fix.redist_url": "Завантажити {name}",
   "ui.diagnostics.fix.try_wine": "Спробувати з {name}",
-  "ui.diagnostics.fix.bundled_redists": "Встановити компонентів: {count}"
+  "ui.diagnostics.fix.bundled_redists": "Встановити компонентів: {count}",
+  "ui.exe_picker.title": "Виконуваний файл для {title}",
+  "ui.exe_picker.intro": "Виберіть програму для запуску цієї гри.",
+  "ui.exe_picker.scanning": "Сканування теки встановлення…",
+  "ui.exe_picker.none_found": "У цій теці не знайдено виконуваних файлів.",
+  "ui.exe_picker.browse": "Огляд…",
+  "ui.exe_picker.browse_prompt": "Виберіть виконуваний файл гри",
+  "ui.exe_picker.use_automatic": "Автовизначення",
+  "ui.exe_picker.cancel": "Скасувати",
+  "ui.exe_picker.select_play": "Грати",
+  "ui.exe_picker.select": "Вибрати",
+  "ui.exe_picker.saved": "Виконуваний файл збережено",
+  "ui.exe_picker.reset": "Скинуто до автовизначення",
+  "ui.exe_picker.save_failed": "Не вдалося зберегти виконуваний файл",
+  "ui.exe_picker.badge_current": "Поточний",
+  "ui.exe_picker.badge_recommended": "Рекомендовано",
+  "ui.exe_picker.badge_script": "Скрипт",
+  "ui.exe_picker.badge_launcher": "Лаунчер"
 }

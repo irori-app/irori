@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Сбросить",
   "game.details.done": "Готово",
   "game.news.show_more": "Показать все ({count})",
-  "game.news.show_less": "Показать меньше"
+  "game.news.show_less": "Показать меньше",
+  "game.hero.exe_ambiguous": "Для этой игры найдено несколько исполняемых файлов.",
+  "game.hero.choose_exe": "Выбрать файл",
+  "game.menu.change_executable": "Сменить исполняемый файл…"
 }

@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "Redémarrer wineserver et jouer",
   "ui.diagnostics.fix.redist_url": "Télécharger {name}",
   "ui.diagnostics.fix.try_wine": "Essayer avec {name}",
-  "ui.diagnostics.fix.bundled_redists": "Installer {count} prérequis"
+  "ui.diagnostics.fix.bundled_redists": "Installer {count} prérequis",
+  "ui.exe_picker.title": "Exécutable pour {title}",
+  "ui.exe_picker.intro": "Choisissez quel programme lance ce jeu.",
+  "ui.exe_picker.scanning": "Analyse du dossier d’installation…",
+  "ui.exe_picker.none_found": "Aucun exécutable trouvé dans ce dossier.",
+  "ui.exe_picker.browse": "Parcourir…",
+  "ui.exe_picker.browse_prompt": "Choisir l’exécutable du jeu",
+  "ui.exe_picker.use_automatic": "Détection auto",
+  "ui.exe_picker.cancel": "Annuler",
+  "ui.exe_picker.select_play": "Jouer",
+  "ui.exe_picker.select": "Sélectionner",
+  "ui.exe_picker.saved": "Exécutable enregistré",
+  "ui.exe_picker.reset": "Réinitialisé sur la détection automatique",
+  "ui.exe_picker.save_failed": "Impossible d’enregistrer l’exécutable",
+  "ui.exe_picker.badge_current": "Actuel",
+  "ui.exe_picker.badge_recommended": "Recommandé",
+  "ui.exe_picker.badge_script": "Script",
+  "ui.exe_picker.badge_launcher": "Lanceur"
 }

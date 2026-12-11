@@ -28,6 +28,25 @@ pub(crate) fn write_log_header(
     if let Some(p) = game.install_path() {
         header.push_str(&format!("Install path: {}\n", p.display()));
     }
+    if let Some(install) = game.install.as_ref()
+        && !install.executable.trim().is_empty()
+    {
+        if install.executable_source.is_unknown() {
+            header.push_str(&format!("Executable: {}\n", install.executable));
+        } else {
+            header.push_str(&format!(
+                "Executable: {} (source: {})\n",
+                install.executable,
+                install.executable_source.log_label()
+            ));
+        }
+    }
+    if !settings.target_exe.trim().is_empty() {
+        header.push_str(&format!(
+            "Target executable override: {}\n",
+            settings.target_exe.trim()
+        ));
+    }
     if settings.wine_version.is_set() {
         header.push_str(&format!(
             "Wine: {} ({})\nPrefix: {}\n",

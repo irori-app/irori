@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Zurücksetzen",
   "game.details.done": "Fertig",
   "game.news.show_more": "Alle anzeigen ({count})",
-  "game.news.show_less": "Weniger anzeigen"
+  "game.news.show_less": "Weniger anzeigen",
+  "game.hero.exe_ambiguous": "Für dieses Spiel wurden mehrere Programmdateien gefunden.",
+  "game.hero.choose_exe": "Programmdatei wählen",
+  "game.menu.change_executable": "Programmdatei ändern…"
 }

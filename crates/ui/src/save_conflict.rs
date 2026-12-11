@@ -30,6 +30,7 @@ pub fn resolve_launch_error(
         return true;
     }
     if crate::hooks::resolve_launch_error(id, params.clone(), error, window, cx)
+        || crate::exe_picker::resolve(id, &params, error, window, cx)
         || crate::missing_files::resolve(id, &params, error, window, cx)
         || crate::engine_problem::resolve(id, &params, error, window, cx)
         || crate::launcher_problem::resolve(id, &params, error, window, cx)

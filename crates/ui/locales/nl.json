@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "wineserver herstarten en spelen",
   "ui.diagnostics.fix.redist_url": "{name} downloaden",
   "ui.diagnostics.fix.try_wine": "Proberen met {name}",
-  "ui.diagnostics.fix.bundled_redists": "{count} vereiste(n) installeren"
+  "ui.diagnostics.fix.bundled_redists": "{count} vereiste(n) installeren",
+  "ui.exe_picker.title": "Uitvoerbaar bestand voor {title}",
+  "ui.exe_picker.intro": "Kies welk programma dit spel start.",
+  "ui.exe_picker.scanning": "Installatiemap scannen…",
+  "ui.exe_picker.none_found": "Geen uitvoerbaar bestand gevonden in deze map.",
+  "ui.exe_picker.browse": "Bladeren…",
+  "ui.exe_picker.browse_prompt": "Kies spelprogramma",
+  "ui.exe_picker.use_automatic": "Automatisch gebruiken",
+  "ui.exe_picker.cancel": "Annuleren",
+  "ui.exe_picker.select_play": "Spelen",
+  "ui.exe_picker.select": "Selecteren",
+  "ui.exe_picker.saved": "Uitvoerbaar bestand opgeslagen",
+  "ui.exe_picker.reset": "Teruggezet naar automatische detectie",
+  "ui.exe_picker.save_failed": "Kon uitvoerbaar bestand niet opslaan",
+  "ui.exe_picker.badge_current": "Huidig",
+  "ui.exe_picker.badge_recommended": "Aanbevolen",
+  "ui.exe_picker.badge_script": "Script",
+  "ui.exe_picker.badge_launcher": "Launcher"
 }

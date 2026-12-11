@@ -419,6 +419,51 @@ impl fmt::Debug for dyn GameWatch {
     }
 }
 
+/// Returned when a game has no confirmed executable to start (missing or
+/// ambiguous auto-detection), so the UI opens the ranked executable chooser
+/// and retries the launch once the user picks one.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{}", self.message())]
+pub struct ExecutableChoiceRequired {
+    pub title: String,
+    /// True when multiple plausible executables were found rather than none.
+    pub ambiguous: bool,
+}
+
+impl ExecutableChoiceRequired {
+    pub fn missing(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            ambiguous: false,
+        }
+    }
+
+    pub fn ambiguous(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            ambiguous: true,
+        }
+    }
+
+    pub fn of(error: &anyhow::Error) -> Option<&Self> {
+        error.chain().find_map(|e| e.downcast_ref())
+    }
+
+    pub fn message(&self) -> String {
+        if self.ambiguous {
+            format!(
+                "Multiple programs could start {}. Choose which executable to launch.",
+                self.title
+            )
+        } else {
+            format!(
+                "No program to start was found in {}. Choose an executable to launch.",
+                self.title
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Mods",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 actif",
-  "bigpicture.page.mods_active_other": "{count} actifs"
+  "bigpicture.page.mods_active_other": "{count} actifs",
+  "bigpicture.exe_picker.title": "Choisir l’exécutable",
+  "bigpicture.exe_picker.subtitle": "Choisissez quel programme lance {title}.",
+  "bigpicture.exe_picker.scanning": "Analyse du dossier d’installation…",
+  "bigpicture.exe_picker.empty": "Aucun exécutable trouvé.",
+  "bigpicture.exe_picker.saved": "Exécutable enregistré",
+  "bigpicture.exe_picker.save_failed": "Impossible d’enregistrer l’exécutable"
 }

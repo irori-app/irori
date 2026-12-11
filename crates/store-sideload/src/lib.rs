@@ -864,6 +864,110 @@ impl Store for SideloadStore {
         self.commit(apps).await
     }
 
+    fn supports_executable_picker(&self) -> bool {
+        true
+    }
+
+    async fn executable_candidates(
+        &self,
+        app_name: &str,
+    ) -> Result<Vec<irori_core::ExecutableCandidate>> {
+        let stored = self
+            .stored(app_name)
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        if stored.app.platform == SideloadPlatform::Browser || stored.app.launch_link.is_some() {
+            return Ok(Vec::new());
+        }
+        let Some(dir) = stored.app.install_dir() else {
+            return Ok(Vec::new());
+        };
+        let title = stored.app.title.clone();
+        let det = irori_core::task::spawn_blocking(move || {
+            let opts = irori_core::DetectOptions {
+                title,
+                platform: None,
+                check_itch_manifest: true,
+                check_desktop_manifests: true,
+                skip_dosbox_scummvm: false,
+                ..Default::default()
+            };
+            irori_core::exe_detect::detect(&dir, &opts)
+        })
+        .await
+        .context("scanning sideloaded game folder")?;
+        Ok(det.candidates)
+    }
+
+    async fn set_executable(&self, app_name: &str, executable: Option<String>) -> Result<()> {
+        let stored = self
+            .stored(app_name)
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        let dir = stored
+            .app
+            .install_dir()
+            .context("This app has no install folder")?;
+        let resolved: (PathBuf, SideloadPlatform) = match executable
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            Some(chosen) => {
+                let p = PathBuf::from(&chosen);
+                let abs = if p.is_absolute() { p } else { dir.join(&p) };
+                let lower = abs
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let plat = if lower.ends_with(".exe")
+                    || lower.ends_with(".bat")
+                    || cfg!(target_os = "windows")
+                {
+                    SideloadPlatform::Windows
+                } else if lower.ends_with(".app") || cfg!(target_os = "macos") {
+                    SideloadPlatform::Mac
+                } else {
+                    SideloadPlatform::Linux
+                };
+                (abs, plat)
+            }
+            None => {
+                let title = stored.app.title.clone();
+                let scan_dir = dir.clone();
+                let det = irori_core::task::spawn_blocking(move || {
+                    let opts = irori_core::DetectOptions {
+                        title,
+                        platform: None,
+                        check_itch_manifest: true,
+                        check_desktop_manifests: true,
+                        skip_dosbox_scummvm: false,
+                        ..Default::default()
+                    };
+                    irori_core::exe_detect::detect(&scan_dir, &opts)
+                })
+                .await
+                .context("scanning sideloaded game folder")?;
+                let best = det
+                    .best
+                    .context("No runnable executable found in the install folder")?;
+                let plat = match best.platform {
+                    irori_core::InstallPlatform::Windows => SideloadPlatform::Windows,
+                    irori_core::InstallPlatform::Mac => SideloadPlatform::Mac,
+                    irori_core::InstallPlatform::Linux => SideloadPlatform::Linux,
+                    irori_core::InstallPlatform::Browser => SideloadPlatform::Browser,
+                };
+                (dir.join(best.rel_path), plat)
+            }
+        };
+        let _write = self.write_lock.lock().await;
+        let mut apps = self.state.read().all_stored();
+        let entry = apps
+            .iter_mut()
+            .find(|a| a.app_name == app_name)
+            .with_context(|| format!("{app_name} is not in the library"))?;
+        entry.app.executable = Some(resolved.0);
+        entry.app.platform = resolved.1;
+        self.commit(apps).await
+    }
+
     /// Browser apps are available when they have an address; others when the
     /// executable exists. Never waits longer than a few seconds, even on a
     /// hung network mount.

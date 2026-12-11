@@ -320,6 +320,18 @@ fn roman(word: &str, word_index: usize) -> Option<u32> {
 pub struct InstalledInfo {
     pub install_path: String,
     pub executable: String,
+    /// Where `executable` came from (manifest, engine layout, name match, best
+    /// guess, or explicit user choice).
+    #[serde(default, skip_serializing_if = "crate::ExecutableSource::is_unknown")]
+    pub executable_source: crate::ExecutableSource,
+    /// True when automatic detection found multiple close or weak candidates
+    /// and the user has not yet confirmed one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_ambiguous: bool,
+    /// True when the user explicitly picked `executable` through Irori's
+    /// chooser, so updates and folder moves preserve it while it still exists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_user_chosen: bool,
     /// Human readable size ("12.4 GiB") as reported by the store.
     pub install_size: String,
     pub install_size_bytes: u64,

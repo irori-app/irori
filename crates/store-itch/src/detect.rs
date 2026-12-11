@@ -1,173 +1,56 @@
 //! Finding the program to start in an unpacked itch.io upload (blocking).
 //!
-//! A `.itch.toml` manifest names it when the developer wrote one (its first
-//! action's `path`, `{{EXT}}` replaced by the system's extension).
-//! Otherwise the folder is searched, a few levels deep: `.exe` files for
-//! Windows builds, `.app` bundles for macOS builds and ELF programs, shell
-//! scripts and AppImages for Linux builds. Uninstallers, crash reporters and
-//! redistributable installers are skipped. The shallowest match wins, then
-//! the largest.
+//! Delegates to [`irori_core::exe_detect`] with `.itch.toml` manifest support
+//! enabled so itch.io shares engine layout detection, name weighting, and
+//! non-runnable filters with every other store.
 
 use std::path::{Path, PathBuf};
 
-use irori_core::InstallPlatform;
-use once_cell::sync::Lazy;
-use regex::Regex;
+use irori_core::{DetectOptions, DetectResult, InstallPlatform};
 
-const MAX_DEPTH: usize = 4;
-
-/// Parts of file names that are never the game.
-const NOT_THE_GAME: [&str; 12] = [
-    "unins",
-    "uninstall",
-    "crashhandler",
-    "crashreport",
-    "crashpad",
-    "vc_redist",
-    "vcredist",
-    "dxsetup",
-    "dxwebsetup",
-    "dotnet",
-    "ue4prereq",
-    "redist",
-];
-
-static MANIFEST_PATH: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r#"(?m)^\s*path\s*=\s*["']([^"']+)["']"#).expect("valid regex"));
+/// Run the shared weighted executable detector for an itch.io folder.
+pub(crate) fn detect_executable(
+    root: &Path,
+    platform: InstallPlatform,
+    title: &str,
+) -> DetectResult {
+    let opts = DetectOptions::for_platform(platform)
+        .with_title(title)
+        .with_itch_manifest(true);
+    irori_core::exe_detect::detect(root, &opts)
+}
 
 /// The program to start, relative to `root`.
 pub(crate) fn find_executable(root: &Path, platform: InstallPlatform) -> Option<PathBuf> {
-    if let Some(p) = from_manifest(root, platform) {
-        return Some(p);
-    }
-    let mut found: Vec<(usize, u64, PathBuf)> = Vec::new();
-    walk(root, root, 0, platform, &mut found);
-    irori_core::util::sort_by(&mut found, |a, b| {
-        a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2))
-    });
-    found.into_iter().next().map(|(_, _, p)| p)
+    detect_executable(root, platform, "")
+        .best
+        .map(|c| c.rel_path)
 }
 
-fn from_manifest(root: &Path, platform: InstallPlatform) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(root.join(".itch.toml")).ok()?;
-    let ext = match platform {
-        InstallPlatform::Windows => ".exe",
-        InstallPlatform::Mac => ".app",
-        _ => "",
-    };
-    let raw = MANIFEST_PATH.captures(&text)?[1].replace("{{EXT}}", ext);
-    let rel = PathBuf::from(raw.trim_start_matches("./"));
-    (rel.is_relative() && root.join(&rel).exists()).then_some(rel)
+/// Apply an automatic detection result to an installed itch.io record.
+pub(crate) fn apply_detection(rec: &mut crate::records::InstalledRecord, detected: &DetectResult) {
+    if let Some(best) = &detected.best {
+        rec.executable = best.rel_string();
+        rec.executable_source = best.source;
+        rec.executable_ambiguous = detected.is_ambiguous();
+    } else {
+        rec.executable.clear();
+        rec.executable_source = irori_core::ExecutableSource::Unknown;
+        rec.executable_ambiguous = false;
+    }
+    rec.executable_user_chosen = false;
 }
 
-fn walk(
-    root: &Path,
-    dir: &Path,
-    depth: usize,
-    platform: InstallPlatform,
-    out: &mut Vec<(usize, u64, PathBuf)>,
-) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if NOT_THE_GAME.iter().any(|n| name.contains(n)) || name == "__macosx" {
-            continue;
-        }
-        let rel = || path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-        if meta.is_dir() {
-            if name.ends_with(".app") {
-                if platform == InstallPlatform::Mac {
-                    out.push((depth, 0, rel()));
-                }
-                continue;
-            }
-            if depth < MAX_DEPTH {
-                walk(root, &path, depth + 1, platform, out);
-            }
-            continue;
-        }
-        if !meta.is_file() {
-            continue;
-        }
-        let candidate = match platform {
-            InstallPlatform::Windows => name.ends_with(".exe"),
-            InstallPlatform::Linux => is_linux_program(&path, &name),
-            _ => false,
-        };
-        if candidate {
-            out.push((depth, meta.len(), rel()));
-        }
-    }
-}
-
-/// Matches Linux's `BINPRM_BUF_SIZE` so we inspect the first line in one read.
-const HEADER_PROBE_LEN: usize = 256;
-
-fn is_linux_program(path: &Path, name: &str) -> bool {
-    if name.ends_with(".so") || name.contains(".so.") {
-        return false;
-    }
-    if [".x86_64", ".x86", ".sh", ".appimage"]
-        .iter()
-        .any(|e| name.ends_with(e))
-    {
-        return true;
-    }
-    let mut header = [0u8; HEADER_PROBE_LEN];
-    let Some(n) = read_header(path, &mut header) else {
-        return false;
-    };
-    let Some(head) = header.get(..n) else {
-        return false;
-    };
-    if head.starts_with(b"\x7fELF") {
-        return true;
-    }
-    path.extension().is_none() && !name.starts_with('.') && is_shebang_script(head)
-}
-
-fn read_header(path: &Path, buf: &mut [u8]) -> Option<usize> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut filled = 0;
-    while filled < buf.len() {
-        let Some(dst) = buf.get_mut(filled..) else {
-            break;
-        };
-        match std::io::Read::read(&mut file, dst) {
-            Ok(0) => break,
-            Ok(n) => filled += n,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return None,
-        }
-    }
-    Some(filled)
-}
-
-fn is_shebang_script(head: &[u8]) -> bool {
-    let Some(rest) = head.strip_prefix(b"#!") else {
-        return false;
-    };
-    let line = match rest.iter().position(|&b| b == b'\n') {
-        Some(end) => rest.get(..end).unwrap_or_default(),
-        None => rest,
-    };
-    let line = line.strip_suffix(b"\r").unwrap_or(line);
-    let Ok(line) = std::str::from_utf8(line) else {
-        return false;
-    };
-    if line.chars().any(|c| c.is_control() && c != '\t') {
-        return false;
-    }
-    let Some(program) = line.trim_matches([' ', '\t']).split([' ', '\t']).next() else {
-        return false;
-    };
-    program.starts_with('/') && program.len() > 1 && !program.ends_with('/')
+/// Apply an explicit user choice to an installed itch.io record.
+pub(crate) fn apply_user_choice(rec: &mut crate::records::InstalledRecord, chosen: String) {
+    let rel = Path::new(&chosen)
+        .strip_prefix(&rec.install_path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or(chosen);
+    rec.executable = rel;
+    rec.executable_source = irori_core::ExecutableSource::UserChosen;
+    rec.executable_ambiguous = false;
+    rec.executable_user_chosen = true;
 }
 
 #[cfg(test)]

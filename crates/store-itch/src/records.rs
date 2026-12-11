@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use irori_core::util::format_bytes;
-use irori_core::{InstallPlatform, InstalledInfo, json_store};
+use irori_core::{ExecutableSource, InstallPlatform, InstalledInfo, json_store};
 use irori_itch_api::{OwnedKey, User};
 use serde::{Deserialize, Serialize};
 
@@ -77,6 +77,15 @@ pub struct InstalledRecord {
     pub version: String,
     /// The program to start, relative to the install folder.
     pub executable: String,
+    /// How `executable` was selected.
+    #[serde(default, skip_serializing_if = "ExecutableSource::is_unknown")]
+    pub executable_source: ExecutableSource,
+    /// True when automatic detection was ambiguous and awaits user confirmation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_ambiguous: bool,
+    /// True when the user explicitly chose `executable`, so updates preserve it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_user_chosen: bool,
     pub size: u64,
     /// The user keeps this version: no update checks.
     pub pinned_version: bool,
@@ -105,6 +114,9 @@ impl InstalledRecord {
         InstalledInfo {
             install_path: self.install_path.clone(),
             executable: self.executable.clone(),
+            executable_source: self.executable_source,
+            executable_ambiguous: self.executable_ambiguous,
+            executable_user_chosen: self.executable_user_chosen,
             install_size: format_bytes(self.size),
             install_size_bytes: self.size,
             version: self.version.clone(),

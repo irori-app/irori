@@ -100,6 +100,15 @@ pub struct InstalledRecord {
     pub app_name: String,
     pub install_path: String,
     pub executable: String,
+    #[serde(
+        default,
+        skip_serializing_if = "irori_core::ExecutableSource::is_unknown"
+    )]
+    pub executable_source: irori_core::ExecutableSource,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_ambiguous: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable_user_chosen: bool,
     /// Platform the game runs as on this host (`Linux` for native builds and
     /// DOSBox games played with the system DOSBox).
     pub platform: InstallPlatform,
@@ -142,6 +151,9 @@ impl InstalledRecord {
                 .executable_path()
                 .map(|p| p.to_string_lossy().into_owned())
                 .unwrap_or_default(),
+            executable_source: self.executable_source,
+            executable_ambiguous: self.executable_ambiguous,
+            executable_user_chosen: self.executable_user_chosen,
             install_size: util::format_bytes(self.install_size_bytes),
             install_size_bytes: self.install_size_bytes,
             version: self.version.clone(),

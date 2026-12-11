@@ -394,8 +394,9 @@ impl RecompStore {
     ) -> Result<()> {
         // Read optional bundled `recomplauncher.json` for startup/notes hints.
         let dir_for_scan = install_dir.to_path_buf();
+        let title_for_scan = title.to_string();
         let boot_start = entry.boot.as_ref().and_then(|b| b.start.clone());
-        let (exe_opt, size, manifest_note) = Self::blocking(move || {
+        let (det, size, manifest_note) = Self::blocking(move || {
             let mut preferred = Vec::new();
             let mut m_note = None;
             if let Ok(bytes) = std::fs::read(dir_for_scan.join("recomplauncher.json"))
@@ -409,16 +410,51 @@ impl RecompStore {
             if let Some(s) = boot_start {
                 preferred.push(s);
             }
-            let exe = extract::detect_executable(&dir_for_scan, platform, &preferred);
+            let det = extract::detect_result(&dir_for_scan, platform, &title_for_scan, &preferred);
             let size = extract::folder_size(&dir_for_scan);
-            (exe, size, m_note)
+            (det, size, m_note)
         })
         .await?;
 
-        let executable = exe_opt
-            .map(|p| p.to_string_lossy().into_owned())
-            .or_else(|| previous.as_ref().map(|p| p.executable.clone()))
-            .unwrap_or_default();
+        let (executable, executable_source, executable_ambiguous, executable_user_chosen) =
+            if let Some(prev) = previous.as_ref()
+                && prev.executable_user_chosen
+                && !prev.executable.trim().is_empty()
+                && install_dir.join(&prev.executable).exists()
+            {
+                log_line(
+                    ctx,
+                    &format!(
+                        "executable detection: keeping user-chosen {}",
+                        prev.executable
+                    ),
+                );
+                (
+                    prev.executable.clone(),
+                    irori_core::ExecutableSource::UserChosen,
+                    false,
+                    true,
+                )
+            } else {
+                log_line(ctx, &det.log_summary());
+                if let Some(best) = &det.best {
+                    (best.rel_string(), best.source, det.is_ambiguous(), false)
+                } else if let Some(prev) = previous.as_ref().filter(|p| !p.executable.is_empty()) {
+                    (
+                        prev.executable.clone(),
+                        prev.executable_source,
+                        prev.executable_ambiguous,
+                        prev.executable_user_chosen,
+                    )
+                } else {
+                    (
+                        String::new(),
+                        irori_core::ExecutableSource::Unknown,
+                        false,
+                        false,
+                    )
+                }
+            };
 
         // Determine BYOD state, preserving existing link on update or auto-linking
         // when exactly one high-confidence match exists in ROM/backup folders.
@@ -498,6 +534,9 @@ impl RecompStore {
             byod: byod_state,
             first_run_shown: previous.as_ref().is_some_and(|p| p.first_run_shown),
             pinned_version: previous.as_ref().is_some_and(|p| p.pinned_version),
+            executable_source,
+            executable_ambiguous,
+            executable_user_chosen,
         };
 
         let _ = json_store::write(

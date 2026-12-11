@@ -44,6 +44,9 @@ pub(crate) enum Phase<T> {
 pub(crate) struct Detected {
     /// Relative to the install root; empty when nothing was found.
     pub executable: String,
+    pub executable_source: irori_core::ExecutableSource,
+    pub executable_ambiguous: bool,
+    pub log_summary: String,
     pub platform: InstallPlatform,
     pub dosbox: Option<DosboxGame>,
 }
@@ -64,6 +67,8 @@ impl Detected {
             app_name: app.to_string(),
             install_path: install_path.to_string_lossy().into_owned(),
             executable: self.executable,
+            executable_source: self.executable_source,
+            executable_ambiguous: self.executable_ambiguous,
             platform: self.platform,
             build_platform,
             is_dosbox,
@@ -87,19 +92,38 @@ pub(crate) fn detect_installed(
     confs_before: &[PathBuf],
 ) -> Detected {
     if platform == InstallPlatform::Mac {
+        let executable = crate::mac::app_bundle(root, title).unwrap_or_default();
         return Detected {
-            executable: crate::mac::app_bundle(root, title).unwrap_or_default(),
+            executable_source: if executable.is_empty() {
+                irori_core::ExecutableSource::Unknown
+            } else {
+                irori_core::ExecutableSource::NameMatch
+            },
+            executable,
+            executable_ambiguous: false,
+            log_summary: String::new(),
             platform: InstallPlatform::Mac,
             dosbox: None,
         };
     }
     if platform == InstallPlatform::Linux {
-        let executable = detect::linux_executable(root, title).unwrap_or_default();
+        let det = detect::detect_for_platform(root, title, InstallPlatform::Linux);
+        let executable = det
+            .best
+            .as_ref()
+            .map(|c| c.rel_string())
+            .unwrap_or_default();
         if !executable.is_empty() {
             make_executable(&root.join(&executable));
         }
         return Detected {
             executable,
+            executable_source: det
+                .best
+                .as_ref()
+                .map_or(irori_core::ExecutableSource::Unknown, |c| c.source),
+            executable_ambiguous: det.is_ambiguous(),
+            log_summary: det.log_summary(),
             platform: InstallPlatform::Linux,
             dosbox: None,
         };
@@ -117,12 +141,29 @@ pub(crate) fn detect_installed(
         };
         return Detected {
             executable: game.exe.clone(),
+            executable_source: irori_core::ExecutableSource::EngineLayout,
+            executable_ambiguous: false,
+            log_summary: format!(
+                "executable detection (certain): DOSBox config -> {}",
+                game.exe
+            ),
             platform,
             dosbox: Some(game),
         };
     }
+    let det = detect::detect_for_platform(root, title, InstallPlatform::Windows);
     Detected {
-        executable: detect::windows_executable(root, title).unwrap_or_default(),
+        executable: det
+            .best
+            .as_ref()
+            .map(|c| c.rel_string())
+            .unwrap_or_default(),
+        executable_source: det
+            .best
+            .as_ref()
+            .map_or(irori_core::ExecutableSource::Unknown, |c| c.source),
+        executable_ambiguous: det.is_ambiguous(),
+        log_summary: det.log_summary(),
         platform: InstallPlatform::Windows,
         dosbox: None,
     }
@@ -435,11 +476,24 @@ impl ZoomStore {
                     dir: prev.dosbox_dir.clone(),
                     confs: prev.dosbox_conf.clone(),
                 });
+            } else if prev.executable_user_chosen && !prev.executable.trim().is_empty() {
+                let candidate = install_path.join(&prev.executable);
+                if candidate.exists() {
+                    detected.executable = prev.executable.clone();
+                    detected.executable_source = irori_core::ExecutableSource::UserChosen;
+                    detected.executable_ambiguous = false;
+                }
             } else if detected.executable.is_empty() {
                 detected.executable = prev.executable.clone();
+                detected.executable_source = prev.executable_source;
+                detected.executable_ambiguous = prev.executable_ambiguous;
             }
         }
 
+        let det_log = detected.log_summary.clone();
+        let kept_user_choice = previous
+            .as_ref()
+            .is_some_and(|p| p.executable_user_chosen && p.executable == detected.executable);
         let size = {
             let root = install_path.to_path_buf();
             irori_core::task::spawn_blocking(move || detect::dir_size(&root))
@@ -447,6 +501,10 @@ impl ZoomStore {
                 .unwrap_or(0)
         };
         let mut record = detected.into_record(app, install_path, platform, size);
+        record.executable_user_chosen = kept_user_choice;
+        if !det_log.is_empty() {
+            log_line(ctx, &det_log);
+        }
         record.language = language;
         record.version = mapping::guess_version(&list).unwrap_or_else(|| "N/A".into());
         record.files = mapping::fingerprint(&list);

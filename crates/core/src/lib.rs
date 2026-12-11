@@ -11,6 +11,7 @@ pub mod controller_support;
 pub mod crash;
 pub mod dll_override;
 pub mod events;
+pub mod exe_detect;
 pub mod fs_guard;
 pub mod fs_part;
 pub mod fs_watch;
@@ -48,6 +49,10 @@ pub use age_rating::{AgeRating, RatingSystem};
 pub use controller_support::ControllerSupport;
 pub use dll_override::{DllMode, DllOverride};
 pub use events::{Event, EventBus, Notice, NoticeLevel};
+pub use exe_detect::{
+    DetectDecision, DetectOptions, DetectResult, ExecutableCandidate, ExecutableSignal,
+    ExecutableSource,
+};
 pub use game::*;
 pub use game_mode::GameMode;
 pub use hud::{

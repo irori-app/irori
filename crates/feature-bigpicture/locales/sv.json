@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Mods",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 aktiv",
-  "bigpicture.page.mods_active_other": "{count} aktiva"
+  "bigpicture.page.mods_active_other": "{count} aktiva",
+  "bigpicture.exe_picker.title": "Välj körbar fil",
+  "bigpicture.exe_picker.subtitle": "Välj vilket program som startar {title}.",
+  "bigpicture.exe_picker.scanning": "Skannar installationsmappen…",
+  "bigpicture.exe_picker.empty": "Inga körbara filer hittades.",
+  "bigpicture.exe_picker.saved": "Körbar fil sparad",
+  "bigpicture.exe_picker.save_failed": "Kunde inte spara körbar fil"
 }

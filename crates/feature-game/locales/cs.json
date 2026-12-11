@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Obnovit",
   "game.details.done": "Hotovo",
   "game.news.show_more": "Zobrazit vše ({count})",
-  "game.news.show_less": "Zobrazit méně"
+  "game.news.show_less": "Zobrazit méně",
+  "game.hero.exe_ambiguous": "Pro tuto hru bylo nalezeno více spustitelných souborů.",
+  "game.hero.choose_exe": "Vybrat spustitelný soubor",
+  "game.menu.change_executable": "Změnit spustitelný soubor…"
 }

@@ -656,5 +656,22 @@
   "ui.diagnostics.fix.wineserver": "Uruchom ponownie wineserver i graj",
   "ui.diagnostics.fix.redist_url": "Pobierz {name}",
   "ui.diagnostics.fix.try_wine": "Spróbuj z {name}",
-  "ui.diagnostics.fix.bundled_redists": "Zainstaluj {count} składnik(i)"
+  "ui.diagnostics.fix.bundled_redists": "Zainstaluj {count} składnik(i)",
+  "ui.exe_picker.title": "Plik wykonywalny dla {title}",
+  "ui.exe_picker.intro": "Wybierz program uruchamiający tę grę.",
+  "ui.exe_picker.scanning": "Skanowanie folderu instalacji…",
+  "ui.exe_picker.none_found": "W tym folderze nie znaleziono pliku wykonywalnego.",
+  "ui.exe_picker.browse": "Przeglądaj…",
+  "ui.exe_picker.browse_prompt": "Wybierz plik wykonywalny gry",
+  "ui.exe_picker.use_automatic": "Użyj automatycznie",
+  "ui.exe_picker.cancel": "Anuluj",
+  "ui.exe_picker.select_play": "Graj",
+  "ui.exe_picker.select": "Wybierz",
+  "ui.exe_picker.saved": "Zapisano plik wykonywalny",
+  "ui.exe_picker.reset": "Przywrócono automatyczne wykrywanie",
+  "ui.exe_picker.save_failed": "Nie udało się zapisać pliku wykonywalnego",
+  "ui.exe_picker.badge_current": "Obecny",
+  "ui.exe_picker.badge_recommended": "Zalecany",
+  "ui.exe_picker.badge_script": "Skrypt",
+  "ui.exe_picker.badge_launcher": "Launcher"
 }
