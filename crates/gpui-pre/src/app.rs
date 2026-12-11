@@ -52,7 +52,7 @@ use crate::{
     OwnedMenu, PathPromptOptions, Pixels, Platform, PlatformDisplay, PlatformKeyboardLayout,
     PlatformKeyboardMapper, Point, Priority, PromptBuilder, PromptButton, PromptHandle,
     PromptLevel, Render, RenderImage, RenderablePromptHandle, Reservation, ScreenCaptureSource,
-    SharedString, SubscriberSet, Subscription, SvgRenderer, SystemNotification,
+    SharedString, SubscriberSet, Subscription, SvgRenderer, SystemNotification, SystemNotificationStyle,
     SystemNotificationResponse, Task, TextRenderingMode, TextSystem, ThermalState, Window,
     WindowAppearance, WindowButtonLayout, WindowHandle, WindowId, WindowInvalidator,
     WindowingRequest,
@@ -1838,6 +1838,17 @@ impl App {
     /// unavailable (e.g. authorization was denied).
     pub fn show_system_notification(&self, notification: SystemNotification) {
         self.platform.show_system_notification(notification);
+    }
+
+    /// Like [`Self::show_system_notification`], with a picture, category,
+    /// priority or sound where the platform supports them.
+    pub fn show_styled_system_notification(
+        &self,
+        notification: SystemNotification,
+        style: SystemNotificationStyle,
+    ) {
+        self.platform
+            .show_styled_system_notification(notification, style);
     }
 
     /// Removes the delivered or pending notification with this tag.

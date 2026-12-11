@@ -60,6 +60,8 @@
   "shell.launch_failed": "Impossibile avviare il gioco",
   "shell.tray.quit": "Esci",
   "shell.notice.installed": "{title} installato",
+  "shell.notice.ready_to_play": "Pronto da giocare",
+  "shell.notice.ready_to_play_size": "{size} · Pronto da giocare",
   "shell.notice.downloads_finished": "Download completati",
   "shell.notice.sleep_soon": "Il computer andrà in sospensione tra un minuto.",
   "shell.notice.power_off_soon": "Il computer si spegnerà tra un minuto.",

@@ -60,6 +60,8 @@
   "shell.launch_failed": "Det gick inte att starta spelet",
   "shell.tray.quit": "Avsluta",
   "shell.notice.installed": "{title} har installerats",
+  "shell.notice.ready_to_play": "Redo att spela",
+  "shell.notice.ready_to_play_size": "{size} · Redo att spela",
   "shell.notice.downloads_finished": "Nedladdningarna är klara",
   "shell.notice.sleep_soon": "Datorn går i strömsparläge om en minut.",
   "shell.notice.power_off_soon": "Datorn stängs av om en minut.",

@@ -60,6 +60,8 @@
   "shell.launch_failed": "Kan de game niet starten",
   "shell.tray.quit": "Afsluiten",
   "shell.notice.installed": "{title} geïnstalleerd",
+  "shell.notice.ready_to_play": "Klaar om te spelen",
+  "shell.notice.ready_to_play_size": "{size} · Klaar om te spelen",
   "shell.notice.downloads_finished": "Downloads voltooid",
   "shell.notice.sleep_soon": "De computer gaat over een minuut in de slaapstand.",
   "shell.notice.power_off_soon": "De computer wordt over een minuut uitgeschakeld.",

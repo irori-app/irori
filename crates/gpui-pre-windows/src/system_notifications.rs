@@ -8,7 +8,8 @@ use std::rc::Rc;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
-    ForegroundExecutor, SharedString, SystemNotification, SystemNotificationResponse, Task,
+    ForegroundExecutor, SharedString, SystemNotification, SystemNotificationResponse,
+    SystemNotificationStyle, Task,
 };
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -46,12 +47,13 @@ impl SystemNotificationState {
         has_package_identity: bool,
         app_identity: Option<(&str, &str)>,
         notification: SystemNotification,
+        style: SystemNotificationStyle,
     ) -> windows::core::Result<()> {
         let Some(notifier) = self.notifier(has_package_identity, app_identity)? else {
             return Ok(());
         };
 
-        let document = toast_document(&notification)?;
+        let document = toast_document(&notification, &style)?;
         let toast = ToastNotification::CreateToastNotification(&document)?;
         // Windows caps toast tags at 64 characters (post-Creators Update),
         // so hash the arbitrary GPUI tag down to a fixed-width value.
@@ -154,9 +156,20 @@ impl SystemNotificationState {
     }
 }
 
-fn toast_document(notification: &SystemNotification) -> windows::core::Result<XmlDocument> {
+fn toast_document(
+    notification: &SystemNotification,
+    style: &SystemNotificationStyle,
+) -> windows::core::Result<XmlDocument> {
     let document = XmlDocument::new()?;
     let toast = document.CreateElement(h!("toast"))?;
+    // Toasts last about 7 seconds ("short") or 25 ("long"); an ordinary
+    // toast can't stay until closed, so that asks for long too.
+    if style
+        .timeout
+        .is_some_and(|t| t.is_zero() || t > std::time::Duration::from_secs(7))
+    {
+        toast.SetAttribute(h!("duration"), h!("long"))?;
+    }
     document.AppendChild(&toast)?;
 
     let visual = document.CreateElement(h!("visual"))?;
@@ -167,6 +180,14 @@ fn toast_document(notification: &SystemNotification) -> windows::core::Result<Xm
     for text in [&notification.title, &notification.body] {
         let element = document.CreateElement(h!("text"))?;
         element.SetInnerText(&text.as_ref().into())?;
+        binding.AppendChild(&element)?;
+    }
+    // An inline image shows under the text; `appLogoOverride` would replace
+    // the app's logo, which stays.
+    if let Some(image) = &style.image {
+        let element = document.CreateElement(h!("image"))?;
+        let src = file_uri(image);
+        element.SetAttribute(h!("src"), &src.as_str().into())?;
         binding.AppendChild(&element)?;
     }
 
@@ -181,10 +202,33 @@ fn toast_document(notification: &SystemNotification) -> windows::core::Result<Xm
         }
     }
 
-    let audio = document.CreateElement(h!("audio"))?;
-    audio.SetAttribute(h!("silent"), h!("true"))?;
-    toast.AppendChild(&audio)?;
+    // Without an `audio` element the toast plays the default sound.
+    if !style.sound {
+        let audio = document.CreateElement(h!("audio"))?;
+        audio.SetAttribute(h!("silent"), h!("true"))?;
+        toast.AppendChild(&audio)?;
+    }
     Ok(document)
+}
+
+/// Format a local Windows path as a `file:///` URI in a single pass,
+/// stripping any verbatim `\\?\` prefix and percent-encoding URI delimiters.
+fn file_uri(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let mut out = String::with_capacity("file:///".len() + trimmed.len() + 8);
+    out.push_str("file:///");
+    for c in trimmed.chars() {
+        match c {
+            '\\' => out.push('/'),
+            '%' => out.push_str("%25"),
+            ' ' => out.push_str("%20"),
+            '#' => out.push_str("%23"),
+            '?' => out.push_str("%3F"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Registers the app's AUMID so toasts display correctly for an unpackaged app without a Start Menu shortcut.
@@ -194,5 +238,19 @@ fn register_app_user_model_id(app_identifier: &str, app_name: &str) {
         .and_then(|key| key.set_string("DisplayName", app_name));
     if let Err(error) = result {
         log::warn!("failed to register AppUserModelID; notifications may not display: {error}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_uri;
+    use std::path::Path;
+
+    #[test]
+    fn file_uri_encodes_delimiters_and_strips_verbatim_prefix() {
+        assert_eq!(
+            file_uri(Path::new(r"\\?\C:\Users\Me\App Data\100% #1?cover.jpg")),
+            "file:///C:/Users/Me/App%20Data/100%25%20%231%3Fcover.jpg"
+        );
     }
 }

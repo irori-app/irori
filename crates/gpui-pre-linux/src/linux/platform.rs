@@ -957,17 +957,31 @@ impl Platform for LinuxPlatform {
     }
 
     fn show_system_notification(&self, notification: gpui::SystemNotification) {
+        self.show_styled_system_notification(notification, Default::default());
+    }
+
+    fn show_styled_system_notification(
+        &self,
+        notification: gpui::SystemNotification,
+        style: gpui::SystemNotificationStyle,
+    ) {
         self.with_common(|common| {
             common.system_notifications.show(
+                &common.background_executor,
                 common.app_identifier.as_deref(),
                 common.app_name.as_deref(),
                 notification,
+                &style,
             )
         });
     }
 
     fn dismiss_system_notification(&self, tag: &str) {
-        self.with_common(|common| common.system_notifications.dismiss(tag));
+        self.with_common(|common| {
+            common
+                .system_notifications
+                .dismiss(&common.background_executor, tag)
+        });
     }
 
     fn on_system_notification_response(

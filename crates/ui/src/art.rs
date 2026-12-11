@@ -35,11 +35,13 @@ use irori_core::Paths;
 use tokio::sync::Semaphore;
 
 mod cache;
+mod notify;
 use cache::BurstGuard;
 pub use cache::{
     DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
     LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
+pub(crate) use notify::{NOTIFICATION_FIT_SIZE, notification_thumb};
 
 use crate::state::backend;
 
@@ -305,7 +307,11 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
         legacy_dir.join(format!("{legacy9_soft}.rgb")),
     ];
     for width in BUCKETS {
-        files.push(thumb_path(url, width, false));
+        let thumb = thumb_path(url, width, false);
+        if let Some(fitted) = notify::fitted_path(&thumb, NOTIFICATION_FIT_SIZE) {
+            files.push(fitted);
+        }
+        files.push(thumb);
         files.push(thumb_path(url, width, true));
     }
     files

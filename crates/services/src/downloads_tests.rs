@@ -174,3 +174,52 @@ fn install_failed_distinguishes_download_and_install_phases() {
         Some("Running installer")
     ));
 }
+
+#[test]
+fn finished_notice_says_ready_and_how_big() {
+    let mut item = queued("a", DownloadState::Done);
+    let notice = finished_notice(&item);
+    assert_eq!(notice.title_key, Some("shell.notice.updated"));
+    assert_eq!(notice.message_key, Some("shell.notice.ready_to_play"));
+    assert_eq!(notice.game, Some(item.id.clone()));
+
+    item.kind = DownloadKind::Install(InstallRequest::default());
+    item.download_size = 3 * 1024 * 1024 * 1024;
+    let notice = finished_notice(&item);
+    assert_eq!(notice.title_key, Some("shell.notice.installed"));
+    assert_eq!(notice.message_key, Some("shell.notice.ready_to_play_size"));
+    assert!(notice.args.contains(&("size", "3.0 GiB".to_string())));
+}
+
+#[tokio::test]
+async fn retry_requeues_only_a_last_failure() {
+    static ROOT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = tempfile::tempdir().expect("temp dir").keep();
+        Paths::init(Paths::under(&root));
+        root
+    });
+    let backend = Backend::start_for_tests(|_, _| Vec::new()).expect("backend");
+    backend.pause_downloads();
+    let failed = queued("retry-failed", DownloadState::Failed);
+    let done_after_failure = queued("retry-done", DownloadState::Done);
+    {
+        let mut q = backend.downloads.lock();
+        q.finished = vec![
+            done_after_failure.clone(),
+            failed.clone(),
+            queued("retry-done", DownloadState::Failed),
+        ];
+    }
+
+    assert!(!backend.retry_download(&done_after_failure.id));
+    assert!(!backend.retry_download(&GameId::new(irori_core::Runner::Gog, "unknown")));
+    assert!(backend.retry_download(&failed.id));
+
+    {
+        let q = backend.downloads.lock();
+        assert!(q.active.iter().any(|i| i.id == failed.id));
+        assert!(!q.finished.iter().any(|i| i.id == failed.id));
+    }
+    assert!(!backend.retry_download(&failed.id), "already queued");
+}

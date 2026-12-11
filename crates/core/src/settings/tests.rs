@@ -1149,3 +1149,39 @@ fn shortcut_icon_from_exe_defaults_to_true_and_respects_explicit_false() {
         serde_json::from_str(r#"{"iroriShortcutIconFromExe": false}"#).unwrap();
     assert!(!disabled.shortcut_icon_from_exe);
 }
+
+#[test]
+fn notification_time_defaults_to_ten_seconds_and_reads_leniently() {
+    use std::time::Duration;
+
+    let read = |json: &str| serde_json::from_str::<AppSettings>(json).map(|a| a.notification_time);
+    assert_eq!(read("{}").ok(), Some(NotificationTime::Seconds10));
+    assert_eq!(
+        read(r#"{"iroriNotificationTime": "dismiss"}"#).ok(),
+        Some(NotificationTime::UntilDismissed)
+    );
+    assert_eq!(
+        read(r#"{"iroriNotificationTime": "45"}"#).ok(),
+        Some(NotificationTime::Seconds10),
+        "a value from a newer Irori"
+    );
+    assert_eq!(
+        read(r#"{"iroriNotificationTime": 20}"#).ok(),
+        Some(NotificationTime::Seconds10),
+        "a hand-written number"
+    );
+    assert_eq!(
+        serde_json::to_value(NotificationTime::Seconds30).ok(),
+        Some(Value::from("30"))
+    );
+
+    assert_eq!(NotificationTime::Desktop.duration(), None);
+    assert_eq!(
+        NotificationTime::Seconds10.duration(),
+        Some(Duration::from_secs(10))
+    );
+    assert_eq!(
+        NotificationTime::UntilDismissed.duration(),
+        Some(Duration::ZERO)
+    );
+}

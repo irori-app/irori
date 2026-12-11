@@ -951,6 +951,14 @@ impl Platform for WindowsPlatform {
     }
 
     fn show_system_notification(&self, notification: gpui::SystemNotification) {
+        self.show_styled_system_notification(notification, Default::default());
+    }
+
+    fn show_styled_system_notification(
+        &self,
+        notification: gpui::SystemNotification,
+        style: gpui::SystemNotificationStyle,
+    ) {
         let app_identity = self.app_identity.borrow().clone();
         self.system_notifications
             .borrow_mut()
@@ -960,6 +968,7 @@ impl Platform for WindowsPlatform {
                     .as_ref()
                     .map(|(identifier, name)| (identifier.as_str(), name.as_str())),
                 notification,
+                style,
             )
             .log_err();
     }

@@ -388,6 +388,56 @@ impl Backend {
         self.bus.emit(Event::DownloadQueueChanged);
     }
 
+    /// Queue a failed download of `id` again, as it was asked for. `false`
+    /// when its last download didn't fail (or is no longer in the history).
+    pub fn retry_download(&self, id: &GameId) -> bool {
+        // Check library state before locking the queue to keep lock order
+        // consistent with `enqueue_install`.
+        let already_installed = self.game(id).is_some_and(|g| g.is_installed);
+        {
+            let mut q = self.downloads.lock();
+            if q.active.iter().any(|i| &i.id == id) {
+                return false;
+            }
+            // Most recent first: a later success makes the failure moot.
+            let Some(failed) = q
+                .finished
+                .iter()
+                .find(|i| &i.id == id)
+                .filter(|i| i.state == DownloadState::Failed)
+            else {
+                return false;
+            };
+            if matches!(failed.kind, DownloadKind::Install(_)) && already_installed {
+                return false;
+            }
+            let item = failed.clone();
+            let download_size = match item.kind {
+                DownloadKind::Install(_) => item.download_size,
+                DownloadKind::Update(_) => 0,
+            };
+            q.finished.retain(|i| &i.id != id);
+            q.when_done.stop_countdown();
+            q.active.push(DownloadItem {
+                id: item.id,
+                title: item.title,
+                kind: item.kind,
+                state: DownloadState::Queued,
+                added_at: util::unix_now(),
+                started_at: None,
+                finished_at: None,
+                download_size,
+                error: None,
+                progress: None,
+            });
+            q.save();
+        }
+        self.statuses.set(id, StatusKind::Queued);
+        self.bus.emit(Event::DownloadQueueChanged);
+        self.downloads_wake.notify_one();
+        true
+    }
+
     pub fn remove_finished_download(&self, id: &GameId) {
         let mut q = self.downloads.lock();
         q.finished.retain(|i| &i.id != id);
@@ -548,15 +598,7 @@ impl Backend {
                 self.statuses.clear(&id);
                 self.forget_update(&id);
                 self.bus.emit(Event::LibraryChanged(id.runner));
-                let (verb, key) = match item.kind {
-                    DownloadKind::Install(_) => ("installed", "shell.notice.installed"),
-                    DownloadKind::Update(_) => ("updated", "shell.notice.updated"),
-                };
-                self.bus.notice(
-                    Notice::new(NoticeLevel::Success, format!("{} {verb}", item.title))
-                        .keys(key, None, &[("title", &item.title)])
-                        .game(id.clone()),
-                );
+                self.bus.notice(finished_notice(&item));
                 if matches!(item.kind, DownloadKind::Install(_)) {
                     self.after_install(&id).await;
                 }
@@ -653,6 +695,31 @@ fn is_install_phase_failure(kind: &DownloadKind, last_step: Option<&str>) -> boo
         && !lower.starts_with("checking")
         && !lower.starts_with("verif")
         && !lower.starts_with("prepar")
+}
+
+/// The notice of a finished install or update: what it was, and how big
+/// when the store said.
+fn finished_notice(item: &DownloadItem) -> Notice {
+    let (verb, key) = match item.kind {
+        DownloadKind::Install(_) => ("installed", "shell.notice.installed"),
+        DownloadKind::Update(_) => ("updated", "shell.notice.updated"),
+    };
+    let notice = Notice::new(NoticeLevel::Success, format!("{} {verb}", item.title));
+    let notice = if item.download_size > 0 {
+        let size = util::format_bytes(item.download_size);
+        notice.keys(
+            key,
+            Some("shell.notice.ready_to_play_size"),
+            &[("title", &item.title), ("size", &size)],
+        )
+    } else {
+        notice.keys(
+            key,
+            Some("shell.notice.ready_to_play"),
+            &[("title", &item.title)],
+        )
+    };
+    notice.game(item.id.clone())
 }
 
 #[cfg(test)]

@@ -60,6 +60,8 @@
   "shell.launch_failed": "Не удалось запустить игру",
   "shell.tray.quit": "Выйти",
   "shell.notice.installed": "{title}: установлено",
+  "shell.notice.ready_to_play": "Готово к игре",
+  "shell.notice.ready_to_play_size": "{size} · Готово к игре",
   "shell.notice.downloads_finished": "Загрузки завершены",
   "shell.notice.sleep_soon": "Через минуту компьютер перейдёт в спящий режим.",
   "shell.notice.power_off_soon": "Через минуту компьютер выключится.",

@@ -57,3 +57,24 @@ Now:
 
 - `WindowTextSystem::shape_text` allocates `Vec::with_capacity(1)` for
   non-empty lines and `Vec::new()` for empty lines.
+
+### Styled system notifications: image, category, priority and sound (`src/platform.rs`, `src/app.rs`)
+
+Upstream `SystemNotification` carried only a tag, a title, a body and actions,
+so an app could not show the picture a notification is about (such as a game's
+cover), tell Linux notification servers what kind of event it was, or ask for a
+sound on Windows, where toasts were always silent.
+
+Now:
+
+- `SystemNotificationStyle` (`Default`) holds `image: Option<PathBuf>` (shown
+  inside the notification; the app icon stays), `category` (XDG category name
+  such as `transfer.complete`), `low_priority`, `sound`, and `timeout` (how
+  long the popup stays up; `None` keeps the desktop's setting and
+  `Duration::ZERO` keeps it until closed).
+- `Platform::show_styled_system_notification` takes a notification and a style;
+  its default posts the plain notification, so platforms without support (and
+  the crates.io macOS backend) are unchanged. `App::show_styled_system_notification`
+  calls it.
+- `SystemNotification` itself is unchanged: `gpui-component` builds it with a
+  struct literal, so new fields there would break that crate.

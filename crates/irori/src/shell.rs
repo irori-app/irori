@@ -283,6 +283,7 @@ impl AppShell {
             // to Irori after an Install, Uninstall, or Verify handoff.
             cx.observe_window_activation(window, |_, window, cx| {
                 if window.is_window_active() {
+                    irori_ui::system_notify::came_to_front(cx);
                     let backend = irori_ui::backend(cx);
                     if backend.has_recent_client_action() {
                         irori_ui::state::run_infallible(cx, async move {

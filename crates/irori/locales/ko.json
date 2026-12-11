@@ -60,6 +60,8 @@
   "shell.launch_failed": "게임을 실행할 수 없습니다",
   "shell.tray.quit": "종료",
   "shell.notice.installed": "{title} 설치 완료",
+  "shell.notice.ready_to_play": "플레이 준비 완료",
+  "shell.notice.ready_to_play_size": "{size} · 플레이 준비 완료",
   "shell.notice.downloads_finished": "다운로드 완료",
   "shell.notice.sleep_soon": "1분 후 컴퓨터가 절전 모드로 전환됩니다.",
   "shell.notice.power_off_soon": "1분 후 컴퓨터 전원이 꺼집니다.",

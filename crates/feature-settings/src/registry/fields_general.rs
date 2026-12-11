@@ -1,7 +1,7 @@
 use super::options::{
     AGE_RATING_BOARDS, LANGUAGES, NEEDS_ACHIEVEMENT_NOTICES, NEEDS_AGE_RATINGS, NEEDS_DISCORD,
-    NEEDS_EXIT_TO_TRAY, NEEDS_START_WITH_SYSTEM, NEEDS_SUNSHINE, NEEDS_TRAY, SUNSHINE_GAMES,
-    UPDATE_HOURS,
+    NEEDS_EXIT_TO_TRAY, NEEDS_START_WITH_SYSTEM, NEEDS_SUNSHINE, NEEDS_TRAY, NOTIFICATION_TIME,
+    SUNSHINE_GAMES, UPDATE_HOURS,
 };
 use super::types::{
     CustomKind,
@@ -212,6 +212,31 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "wheel",
         "drag",
         "scrollanywhere",
+    ]),
+    app(
+        "iroriNotificationEmoji",
+        "settings.field.notification_emoji.label",
+        General,
+        "settings.group.notifications",
+        Toggle,
+    )
+    .help("settings.field.notification_emoji.help")
+    .keywords(&["notification", "emoji", "desktop", "symbol", "icon"]),
+    app(
+        "iroriNotificationTime",
+        "settings.field.notification_time.label",
+        General,
+        "settings.group.notifications",
+        Choice(NOTIFICATION_TIME),
+    )
+    .help("settings.field.notification_time.help")
+    .keywords(&[
+        "notification",
+        "duration",
+        "timeout",
+        "seconds",
+        "popup",
+        "play",
     ]),
     app(
         "iroriUi.quickLaunchShortcut",

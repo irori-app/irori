@@ -62,6 +62,8 @@
   "shell.launch_failed": "Couldn't launch the game",
   "shell.tray.quit": "Quit",
   "shell.notice.installed": "{title} installed",
+  "shell.notice.ready_to_play": "Ready to play",
+  "shell.notice.ready_to_play_size": "{size} · Ready to play",
   "shell.notice.downloads_finished": "Downloads finished",
   "shell.notice.sleep_soon": "The computer goes to sleep in a minute.",
   "shell.notice.power_off_soon": "The computer powers off in a minute.",
