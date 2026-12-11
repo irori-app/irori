@@ -124,9 +124,8 @@ impl DownloadsView {
         Some(
             v_flex()
                 .gap_2()
-                .child(SectionTitle::new(t("manage.downloads.files.title")).when(
-                    any_finished,
-                    |s| {
+                .child(super::section_header(
+                    SectionTitle::new(t("manage.downloads.files.title")).when(any_finished, |s| {
                         s.trailing(
                             Button::new("clear-files")
                                 .ghost()
@@ -135,7 +134,7 @@ impl DownloadsView {
                                 .label(t("manage.downloads.files.clear"))
                                 .on_click(|_, _, cx| backend(cx).clear_finished_extras()),
                         )
-                    },
+                    }),
                 ))
                 .child(list_card(cx).children(rows))
                 .into_any_element(),
@@ -241,7 +240,7 @@ impl DownloadsView {
             }));
         v_flex()
             .gap_2()
-            .child(
+            .child(super::section_header(
                 SectionTitle::new(t("manage.downloads.history.title")).trailing(
                     h_flex().items_center().gap_2().child(filters).child(
                         Button::new("clear-history")
@@ -261,7 +260,7 @@ impl DownloadsView {
                             }),
                     ),
                 ),
-            )
+            ))
             .child(if total == 0 {
                 list_card(cx).child(
                     div()

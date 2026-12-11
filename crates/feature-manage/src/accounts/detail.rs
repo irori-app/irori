@@ -15,7 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::Runner;
 use irori_ui::i18n::{t, t_args};
@@ -247,23 +247,53 @@ impl AccountsView {
                 .into_any_element();
         }
 
-        // Non-Steam stores: adaptive full-width Bento grid (3 cols ultrawide,
-        // 2 cols desktop, 1 col compact) with Accounts, Integration & Tools,
-        // and Install folder side by side.
+        // Non-Steam stores: symmetrical 2x2 Bento grid when 4 cards exist (Epic),
+        // or equal-height adaptive row for 2-3 cards (GOG, Amazon, Itch, etc.).
         let accounts_card = self.render_accounts_panel(card_data, &app, window, cx);
         let store_extras = self.render_store_extras(runner, &app, cx);
         let folder_card = self.render_install_folder_card(runner, &app, cx);
 
-        let bento = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .gap_4()
-            .child(div().flex_1().min_w(rems(21.)).child(accounts_card))
-            .when_some(store_extras, |row, extras| {
-                row.child(div().flex_1().min_w(rems(19.)).child(extras))
-            })
-            .child(div().flex_1().min_w(rems(18.)).child(folder_card));
+        let bento: AnyElement = if store_extras.len() == 2 {
+            let mut extras = store_extras.into_iter();
+            let first_extra = extras.next();
+            let second_extra = extras.next();
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_stretch()
+                        .gap_4()
+                        .child(div().flex_1().min_w(rems(22.)).child(accounts_card))
+                        .child(div().flex_1().min_w(rems(22.)).child(folder_card)),
+                )
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_stretch()
+                        .gap_4()
+                        .children(first_extra.map(|el| div().flex_1().min_w(rems(22.)).child(el)))
+                        .children(second_extra.map(|el| div().flex_1().min_w(rems(22.)).child(el))),
+                )
+                .into_any_element()
+        } else {
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_stretch()
+                .gap_4()
+                .child(div().flex_1().min_w(rems(21.)).child(accounts_card))
+                .children(
+                    store_extras
+                        .into_iter()
+                        .map(|el| div().flex_1().min_w(rems(20.)).child(el)),
+                )
+                .child(div().flex_1().min_w(rems(20.)).child(folder_card))
+                .into_any_element()
+        };
 
         v_flex()
             .w_full()
@@ -496,6 +526,7 @@ impl AccountsView {
             .id(ElementId::Name(
                 format!("accounts-card-{}", runner.id()).into(),
             ))
+            .h_full()
             .p_4()
             .gap_3()
             .child(
@@ -539,17 +570,21 @@ impl AccountsView {
         };
 
         let folder_for_open = folder.clone();
-        v_flex()
+        card(cx)
             .id(ElementId::Name(
                 format!("store-install-folder-{}", runner.id()).into(),
             ))
             .debug_selector(move || format!("store-install-folder-{}", runner.id()))
-            .w_full()
-            .gap_2()
-            .child(section_heading(
-                t("manage.accounts.folder.install_title"),
-                cx,
-            ))
+            .h_full()
+            .p_4()
+            .gap_3()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(muted)
+                    .child(t("manage.accounts.folder.install_title")),
+            )
             .child(
                 h_flex()
                     .w_full()
@@ -559,10 +594,10 @@ impl AccountsView {
                     .gap_3()
                     .px_3p5()
                     .py_3()
-                    .rounded(theme.radius_lg)
+                    .rounded(theme.radius)
                     .border_1()
                     .border_color(irori_ui::surface::hairline_color(cx))
-                    .bg(theme.secondary)
+                    .bg(theme.background)
                     .child(
                         v_flex()
                             .flex_1()
@@ -632,12 +667,3 @@ mod importer;
 mod steam;
 mod steam_bottle;
 mod steam_bottle_create;
-
-pub(super) fn section_heading(label: SharedString, cx: &gpui_kit::App) -> gpui_kit::Div {
-    div()
-        .px_0p5()
-        .text_xs()
-        .font_semibold()
-        .text_color(cx.theme().muted_foreground)
-        .child(label)
-}

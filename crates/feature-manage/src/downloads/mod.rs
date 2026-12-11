@@ -61,6 +61,16 @@ pub(super) fn list_card(cx: &App) -> gpui_kit::Div {
         .overflow_hidden()
 }
 
+/// Uniform-height wrapper for Downloads section headers so side-by-side Bento
+/// columns (`HTTP`/`TORRENTS` beside `HISTORY`) start their cards on the same baseline.
+pub(super) fn section_header(title: irori_ui::components::SectionTitle) -> gpui_kit::Div {
+    h_flex()
+        .w_full()
+        .min_h(rems(1.75))
+        .items_center()
+        .child(title)
+}
+
 /// The unified downloads and updates view: active transfer hero card,
 /// drag-and-drop queue, game updates, component updates, Irori self-update
 /// banner, offline files and filterable history.
@@ -399,6 +409,7 @@ impl DownloadsView {
         checked_at: Option<u64>,
         checking: bool,
         app_update: &AppUpdateStatus,
+        is_completely_idle: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (queue, web) = {
@@ -409,17 +420,20 @@ impl DownloadsView {
         let all_paused = self.all_active_paused(&web);
         let power_btn = when_done::power_menu_button(&queue, &web, cx);
 
-        let mut primary_actions: Vec<AnyElement> = vec![
-            Button::new("downloads-add")
-                .debug_selector(|| "downloads-add".into())
-                .small()
-                .outline()
-                .rounded_full()
-                .icon(IconName::Plus)
-                .label(t("manage.downloads.add.button"))
-                .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
-                .into_any_element(),
-        ];
+        let mut primary_actions: Vec<AnyElement> = Vec::new();
+        if !is_completely_idle {
+            primary_actions.push(
+                Button::new("downloads-add")
+                    .debug_selector(|| "downloads-add".into())
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::Plus)
+                    .label(t("manage.downloads.add.button"))
+                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
+                    .into_any_element(),
+            );
+        }
         if self.pending_updates > 0 {
             primary_actions.push(
                 Button::new("update-all")
@@ -721,7 +735,13 @@ impl Render for DownloadsView {
                     .pt_3()
                     .pb_3()
                     .gap_3()
-                    .child(self.render_header(checked_at, checking, &app_status, cx))
+                    .child(self.render_header(
+                        checked_at,
+                        checking,
+                        &app_status,
+                        is_completely_idle,
+                        cx,
+                    ))
                     .children(countdown.map(|c| when_done::countdown_banner(&c, cx))),
             )
             .child(body)

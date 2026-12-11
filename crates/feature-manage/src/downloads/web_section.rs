@@ -174,10 +174,10 @@ impl DownloadsView {
         Some(
             v_flex()
                 .gap_2()
-                .child(
+                .child(super::section_header(
                     SectionTitle::new(section_title)
                         .trailing(div().text_xs().text_color(muted).child(count_text)),
-                )
+                ))
                 .child(list_card(cx).children(rows))
                 .into_any_element(),
         )

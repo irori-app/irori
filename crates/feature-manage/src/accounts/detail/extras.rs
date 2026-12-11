@@ -10,23 +10,14 @@ impl AccountsView {
         runner: Runner,
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Vec<AnyElement> {
         match runner {
-            Runner::Legendary => {
-                let (eos, egl) = (self.eos_overlay.clone()?, self.egl_sync.clone()?);
-                Some(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_stretch()
-                        .gap_4()
-                        .child(div().flex_1().min_w(rems(20.)).child(eos))
-                        .child(div().flex_1().min_w(rems(20.)).child(egl))
-                        .into_any_element(),
-                )
-            }
-            Runner::Gog => Some(self.render_gog_settings_card(app, cx)),
-            _ => None,
+            Runner::Legendary => match (self.eos_overlay.clone(), self.egl_sync.clone()) {
+                (Some(eos), Some(egl)) => vec![eos.into_any_element(), egl.into_any_element()],
+                _ => Vec::new(),
+            },
+            Runner::Gog => vec![self.render_gog_settings_card(app, cx)],
+            _ => Vec::new(),
         }
     }
 
@@ -36,22 +27,30 @@ impl AccountsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
+        let muted = theme.muted_foreground;
         let comet_on = app.comet_support;
         let presence_on = !app.disable_gog_presence;
-        v_flex()
+        card(cx)
             .id("store-gog-settings")
             .debug_selector(|| "store-gog-settings".into())
-            .w_full()
-            .gap_2()
-            .child(section_heading(t("manage.gog.section_title"), cx))
+            .h_full()
+            .p_4()
+            .gap_3()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(muted)
+                    .child(t("manage.gog.section_title")),
+            )
             .child(
                 v_flex()
                     .w_full()
                     .overflow_hidden()
-                    .rounded(theme.radius_lg)
+                    .rounded(theme.radius)
                     .border_1()
                     .border_color(irori_ui::surface::hairline_color(cx))
-                    .bg(theme.secondary)
+                    .bg(theme.background)
                     .child(
                         h_flex()
                             .w_full()

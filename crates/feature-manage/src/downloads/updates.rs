@@ -579,7 +579,7 @@ impl DownloadsView {
         Some(
             v_flex()
                 .gap_2()
-                .child(SectionTitle::new(heading))
+                .child(super::section_header(SectionTitle::new(heading)))
                 .child(list_card(cx).children(rows))
                 .when(more, |this| {
                     this.child(
@@ -813,7 +813,7 @@ impl DownloadsView {
         Some(
             v_flex()
                 .gap_2()
-                .child(SectionTitle::new(heading))
+                .child(super::section_header(SectionTitle::new(heading)))
                 .when(show_side_by_side_note, |this| {
                     this.child(
                         div()

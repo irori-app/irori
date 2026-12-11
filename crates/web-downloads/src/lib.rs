@@ -11,4 +11,6 @@ pub mod model;
 pub mod torrent_meta;
 
 #[cfg(test)]
+mod aria2_resilience_tests;
+#[cfg(test)]
 mod tests;

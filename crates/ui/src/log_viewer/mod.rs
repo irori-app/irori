@@ -11,16 +11,16 @@ mod diagnostic;
 mod rows;
 mod toolbar;
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::VirtualListScrollHandle;
 use gpui_kit::{
-    AppContext as _, Context, Entity, Pixels, Render, SharedString, Size, Subscription, Task,
-    Window, px,
+    AppContext as _, Context, Entity, ListAlignment, ListState, Pixels, Render, SharedString,
+    Subscription, Task, Window, px,
 };
 use irori_core::crash::{current_home_dir, redact_home_paths};
 use irori_core::{GameId, HostPlatform, WineInstallation};
@@ -42,8 +42,6 @@ pub const MAX_LINES: usize = 5000;
 const WATCH_DEBOUNCE: Duration = Duration::from_millis(90);
 /// Retry interval only while the log's parent directory does not yet exist.
 const MISSING_DIR_RETRY: Duration = Duration::from_secs(2);
-/// Distance from the bottom (px) still considered pinned for auto-follow.
-const PIN_THRESHOLD_PX: f32 = 24.0;
 
 /// Configuration for [`LogViewer`].
 #[derive(Debug, Clone)]
@@ -108,9 +106,8 @@ pub struct LogViewer {
     applying_fix: bool,
     fix_task: Option<Task<()>>,
     last_undo: Option<Undo>,
-    scroll: VirtualListScrollHandle,
-    wrapped_sizes: Rc<Vec<Size<Pixels>>>,
-    wrapped_sized_for: (usize, Pixels, Option<usize>, bool),
+    list_state: ListState,
+    list_width: Rc<Cell<Pixels>>,
     watch_task: Option<Task<()>>,
     language: String,
     _subscriptions: Vec<Subscription>,
@@ -177,9 +174,8 @@ impl LogViewer {
             applying_fix: false,
             fix_task: None,
             last_undo: None,
-            scroll: VirtualListScrollHandle::new(),
-            wrapped_sizes: Rc::new(Vec::new()),
-            wrapped_sized_for: (usize::MAX, px(0.), None, false),
+            list_state: ListState::new(0, ListAlignment::Top, px(240.)),
+            list_width: Rc::new(Cell::new(px(0.))),
             watch_task: None,
             language: language(),
             _subscriptions: vec![q_sub, s_sub, st_sub],
@@ -255,7 +251,7 @@ impl LogViewer {
         self.applying_fix = false;
         self.fix_task = None;
         self.last_undo = None;
-        self.wrapped_sized_for = (usize::MAX, px(0.), None, false);
+        self.list_state.reset(0);
         self.state = LoadState::Idle;
         if was_active {
             self.start(window, cx);
@@ -390,9 +386,9 @@ impl LogViewer {
     }
 
     fn is_at_bottom(&self) -> bool {
-        let max_y = f32::from(self.scroll.max_offset().y);
-        let off_y = f32::from(self.scroll.offset().y);
-        max_y <= 0.0 || (max_y + off_y) <= PIN_THRESHOLD_PX
+        self.list_state
+            .is_scrolled_to_end()
+            .unwrap_or(self.pinned_to_bottom)
     }
 
     fn apply_read(
@@ -488,15 +484,35 @@ impl LogViewer {
             &query,
         );
         self.rows = Arc::new(rows);
-        self.wrapped_sized_for = (usize::MAX, px(0.), None, false);
         if self.expanded_row.is_some_and(|ix| ix >= self.rows.len()) {
             self.expanded_row = None;
         }
+        self.list_state.reset(self.rows.len());
         let ev_line = self
             .diagnosis
             .as_ref()
             .and_then(|d| d.first_evidence_line());
         self.update_highlighted_row(ev_line);
+        cx.notify();
+    }
+
+    pub(super) fn toggle_expanded_row(&mut self, row_idx: usize, cx: &mut Context<Self>) {
+        let prev = self.expanded_row;
+        self.expanded_row = if prev == Some(row_idx) {
+            None
+        } else {
+            Some(row_idx)
+        };
+        let len = self.rows.len();
+        if let Some(prev_idx) = prev
+            && prev_idx != row_idx
+            && prev_idx < len
+        {
+            self.list_state.remeasure_items(prev_idx..prev_idx + 1);
+        }
+        if row_idx < len {
+            self.list_state.remeasure_items(row_idx..row_idx + 1);
+        }
         cx.notify();
     }
 
@@ -506,7 +522,7 @@ impl LogViewer {
         }
         self.pinned_to_bottom = true;
         self.new_lines = 0;
-        self.scroll.scroll_to_bottom();
+        self.list_state.scroll_to_end();
     }
 
     pub(crate) fn redact(&self, text: &str) -> String {

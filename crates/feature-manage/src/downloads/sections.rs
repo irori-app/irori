@@ -658,10 +658,10 @@ impl DownloadsView {
         });
         v_flex()
             .gap_2()
-            .child(SectionTitle::new(t_args(
+            .child(super::section_header(SectionTitle::new(t_args(
                 "manage.downloads.queue.title",
                 &[("count", &self.queue.waiting.len().to_string())],
-            )))
+            ))))
             .child(list_card(cx).children(rows))
     }
 

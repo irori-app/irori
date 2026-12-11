@@ -16,6 +16,7 @@ use tokio::process::Child;
 use tokio::sync::{Mutex, broadcast};
 
 pub use super::aria2_download::discover_aria2;
+use super::aria2_rpc::is_rpc_timeout;
 pub use super::aria2_rpc::{Aria2Client, Aria2Event, Aria2TaskStatus};
 use super::model::{Aria2Status, TorrentPreview};
 use super::torrent_meta;
@@ -31,6 +32,9 @@ const IDLE_SHUTDOWN: Duration = Duration::from_secs(30);
 pub const MAGNET_PREVIEW_TIMEOUT: Duration = Duration::from_secs(45);
 /// Polling interval for BT progress updates.
 const PROGRESS_POLL: Duration = Duration::from_millis(500);
+/// Consecutive transient `tellStatus` timeouts tolerated while the local
+/// `aria2c` WebSocket stays alive (e.g., during multi-GB disk flushes or AV scans).
+const MAX_CONSECUTIVE_POLL_TIMEOUTS: usize = 3;
 
 /// Outcome of a BitTorrent download run through `aria2c`.
 #[derive(Debug, Clone)]
@@ -254,6 +258,7 @@ pub async fn run_bt_download_with_client(
     };
 
     let mut fetching_metadata = torrent_bytes.is_none();
+    let mut consecutive_timeouts: usize = 0;
     let mut poll = tokio::time::interval(PROGRESS_POLL);
 
     loop {
@@ -270,6 +275,7 @@ pub async fn run_bt_download_with_client(
                     return Ok(finish_bt(&status, dest));
                 }
                 Ok(Aria2Event::DownloadComplete { gid }) if gid == active_gid => {
+                    consecutive_timeouts = 0;
                     let status = client.tell_status(&active_gid).await?;
                     if let Some(next_gid) = follow_if_needed(client, &active_gid, &status, &select_str).await {
                         active_gid = next_gid;
@@ -296,7 +302,27 @@ pub async fn run_bt_download_with_client(
                 _ => {}
             },
             _ = poll.tick() => {
-                let status = client.tell_status(&active_gid).await?;
+                let status = match client.tell_status(&active_gid).await {
+                    Ok(status) => {
+                        consecutive_timeouts = 0;
+                        status
+                    }
+                    Err(err)
+                        if is_rpc_timeout(&err)
+                            && client.is_alive()
+                            && consecutive_timeouts + 1 < MAX_CONSECUTIVE_POLL_TIMEOUTS =>
+                    {
+                        consecutive_timeouts += 1;
+                        tracing::debug!(
+                            gid = %active_gid,
+                            attempt = consecutive_timeouts,
+                            max = MAX_CONSECUTIVE_POLL_TIMEOUTS,
+                            "transient aria2.tellStatus timeout while daemon is still alive; retrying next poll"
+                        );
+                        continue;
+                    }
+                    Err(err) => return Err(err),
+                };
                 if let Some(next_gid) = follow_if_needed(client, &active_gid, &status, &select_str).await {
                     active_gid = next_gid;
                     fetching_metadata = false;
@@ -524,6 +550,9 @@ pub fn build_aria2_conf(
          rpc-listen-all=false\n\
          rpc-listen-port={port}\n\
          rpc-secret={secret}\n\
+         quiet=true\n\
+         summary-interval=0\n\
+         disk-cache=32M\n\
          seed-time=0\n\
          bt-seed-unverified=false\n\
          bt-save-metadata=true\n\

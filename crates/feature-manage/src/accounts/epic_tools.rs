@@ -429,6 +429,8 @@ impl Render for EosOverlayPanel {
         card(cx)
             .id("store-epic-eos-overlay")
             .debug_selector(|| "store-epic-eos-overlay".into())
+            .h_full()
+            .justify_between()
             .overflow_hidden()
             .p_4()
             .gap_3()
@@ -620,19 +622,12 @@ impl Render for EglSyncPanel {
         let danger = cx.theme().danger;
         let muted = cx.theme().muted_foreground;
         let busy = self.busy;
-        let pill = if is_linked {
-            status_pill(
-                t("manage.epic.egl.status_linked"),
-                StatusTone::Connected,
-                cx,
-            )
+        let (pill_label, pill_tone) = if is_linked {
+            (t("manage.epic.egl.status_linked"), StatusTone::Connected)
         } else {
-            status_pill(
-                t("manage.epic.egl.status_not_linked"),
-                StatusTone::Muted,
-                cx,
-            )
+            (t("manage.epic.egl.status_not_linked"), StatusTone::Muted)
         };
+        let pill = status_pill(pill_label, pill_tone, cx);
 
         let egl_tip: SharedString = format!(
             "{}\n\n{}",
@@ -641,10 +636,11 @@ impl Render for EglSyncPanel {
         )
         .into();
         let egl_prefix_label = t("manage.epic.egl.prefix_label");
-        let _ = &egl_prefix_label;
         card(cx)
             .id("store-epic-egl-sync")
             .debug_selector(|| "store-epic-egl-sync".into())
+            .h_full()
+            .justify_between()
             .overflow_hidden()
             .p_4()
             .gap_3()

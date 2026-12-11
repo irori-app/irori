@@ -2,6 +2,7 @@
 //! selection, global live search, Official vs Keyshops filtering, ProtonDB
 //! compatibility badges with tooltips, and GG.deals price comparison.
 
+mod catalog_list;
 mod controls;
 mod detail_dialog;
 mod ggdeals_dialog;
@@ -29,10 +30,9 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Global, Hsla,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Subscription, Task, UniformListScrollHandle, Window, black, canvas, div, px, rems,
-    uniform_list, white,
+    InteractiveElement as _, IntoElement, ListAlignment, ListState, ObjectFit, ParentElement as _,
+    Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Subscription, Task, Window, black, div, px, rems, white,
 };
 use irori_core::{DealsLayout, sort_key};
 use irori_extras::anticheat;
@@ -1047,14 +1047,15 @@ pub(crate) struct DealsSection {
     library_related: bool,
     hide_owned: bool,
     historical_low_only: bool,
-    free_collapsed: bool,
     hidden_stores: Vec<String>,
     owned: HashSet<String>,
     shown: usize,
     visible: Vec<usize>,
     alt_offers: HashMap<String, Vec<CatalogProduct>>,
     grid_width: Rc<Cell<Pixels>>,
-    list_scroll: UniformListScrollHandle,
+    list_state: ListState,
+    list_key: (DealsLayout, usize, usize, bool, bool, bool, usize),
+    list_count: usize,
     placeholder_language: String,
     images: Entity<LruImageCache>,
     search_debounce: Option<Task<()>>,
@@ -1204,14 +1205,15 @@ impl DealsSection {
             library_related: false,
             hide_owned: initial_hide_owned,
             historical_low_only: false,
-            free_collapsed: false,
             hidden_stores: initial_hidden_stores,
             owned: owned_titles(cx),
             shown: PAGE,
             visible: Vec::new(),
             alt_offers: HashMap::new(),
             grid_width: Rc::new(Cell::new(px(0.))),
-            list_scroll: UniformListScrollHandle::new(),
+            list_state: ListState::new(0, ListAlignment::Top, px(240.)),
+            list_key: (DealsLayout::Grid, 0, 0, false, false, false, 0),
+            list_count: 0,
             placeholder_language: irori_ui::i18n::language(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
             search_debounce: None,
@@ -1229,7 +1231,7 @@ impl DealsSection {
 
     fn apply_filter_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.shown = PAGE;
-        self.list_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.list_state.scroll_to_reveal_item(0);
         self.refilter(cx);
         self.schedule_enrichment(window, cx);
         cx.notify();
@@ -1536,7 +1538,7 @@ impl DealsSection {
         };
         card(cx)
             .id(ElementId::Name(format!("free-{}", g.id).into()))
-            .w(rems(19.))
+            .w(rems(21.5))
             .flex_shrink_0()
             .p_3()
             .gap_2p5()
@@ -1577,13 +1579,21 @@ impl DealsSection {
                             .child(
                                 h_flex()
                                     .gap_1p5()
-                                    .overflow_hidden()
-                                    .child(if g.upcoming {
-                                        neutral_badge(cx).child(t("manage.deals.free.coming_soon"))
-                                    } else {
-                                        tonal_badge(success, cx).child(t("manage.deals.free.badge"))
-                                    })
-                                    .child(neutral_badge(cx).child(g.store.display_name())),
+                                    .min_w_0()
+                                    .items_center()
+                                    .child(
+                                        if g.upcoming {
+                                            neutral_badge(cx)
+                                                .child(t("manage.deals.free.coming_soon"))
+                                        } else {
+                                            tonal_badge(success, cx)
+                                                .child(t("manage.deals.free.badge"))
+                                        }
+                                        .flex_shrink_0(),
+                                    )
+                                    .child(neutral_badge(cx).min_w_0().child(
+                                        div().min_w_0().truncate().child(g.store.display_name()),
+                                    )),
                             )
                             .child(
                                 div()
@@ -1624,6 +1634,64 @@ impl DealsSection {
                     .child(claim_btn),
             )
             .into_any_element()
+    }
+    pub(super) fn render_free_strip(
+        &self,
+        free_games: &[FreeGame],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if free_games.is_empty() {
+            return None;
+        }
+        let success = cx.theme().success;
+        let now_n = free_games.iter().filter(|g| !g.upcoming).count();
+        let soon_n = free_games.len().saturating_sub(now_n);
+        let (now_s, soon_s) = (now_n.to_string(), soon_n.to_string());
+        let summary = if soon_n > 0 {
+            t_args(
+                "manage.deals.free.summary_both",
+                &[("now", &now_s), ("soon", &soon_s)],
+            )
+        } else {
+            t_args("manage.deals.free.summary_now", &[("count", &now_s)])
+        };
+        let cards: Vec<AnyElement> = free_games
+            .iter()
+            .map(|g| self.render_free_card(g, window, cx))
+            .collect();
+        Some(
+            v_flex()
+                .p_3()
+                .gap_2p5()
+                .rounded(cx.theme().radius_lg)
+                .bg(success.opacity(0.06))
+                .border_1()
+                .border_color(success.opacity(0.24))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap_2()
+                        .child(icon_halo(IconName::Sparkles, success, rems(1.45), cx))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_bold()
+                                .child(t("manage.deals.free.title")),
+                        )
+                        .child(neutral_badge(cx).child(summary)),
+                )
+                .child(
+                    h_flex()
+                        .id("free-claim-shelf")
+                        .gap_3()
+                        .pb_1()
+                        .overflow_x_scrollbar()
+                        .children(cards),
+                )
+                .into_any_element(),
+        )
     }
 }
 
@@ -1668,7 +1736,7 @@ pub(super) fn discount_pill(percent: u32, at_low: bool, over_art: bool, cx: &App
     }
 }
 
-fn status_banner(
+pub(super) fn status_banner(
     id: &'static str,
     icon: IconName,
     tone: Hsla,
@@ -1797,98 +1865,19 @@ impl Render for DealsSection {
         let search_state = cache.search_state.clone();
         let ggdeals_key_saved = cache.ggdeals_key_saved;
         let ggdeals_error = cache.ggdeals_error.clone();
-        let (muted, primary, success, warning, danger) = {
+        let (muted, primary, warning, danger) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.primary,
-                theme.success,
                 theme.warning,
                 theme.danger,
             )
         };
 
-        let free_strip: Option<AnyElement> = match &state {
-            DealsState::Loaded { free_games, .. } if !free_games.is_empty() => {
-                let now_n = free_games.iter().filter(|g| !g.upcoming).count();
-                let soon_n = free_games.len().saturating_sub(now_n);
-                let (now_s, soon_s) = (now_n.to_string(), soon_n.to_string());
-                let summary = if soon_n > 0 {
-                    t_args(
-                        "manage.deals.free.summary_both",
-                        &[("now", &now_s), ("soon", &soon_s)],
-                    )
-                } else {
-                    t_args("manage.deals.free.summary_now", &[("count", &now_s)])
-                };
-                let cards: Vec<AnyElement> = free_games
-                    .iter()
-                    .map(|g| self.render_free_card(g, window, cx))
-                    .collect();
-                let collapsed = self.free_collapsed;
-                let toggle_lbl = if collapsed {
-                    t("manage.deals.free.show")
-                } else {
-                    t("manage.deals.free.hide")
-                };
-                Some(
-                    v_flex()
-                        .p_3()
-                        .gap_2p5()
-                        .rounded(cx.theme().radius_lg)
-                        .bg(success.opacity(0.06))
-                        .border_1()
-                        .border_color(success.opacity(0.24))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(icon_halo(
-                                            IconName::Sparkles,
-                                            success,
-                                            rems(1.45),
-                                            cx,
-                                        ))
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_bold()
-                                                .child(t("manage.deals.free.title")),
-                                        )
-                                        .child(neutral_badge(cx).child(summary)),
-                                )
-                                .child(
-                                    Button::new("deals-free-toggle")
-                                        .ghost()
-                                        .xsmall()
-                                        .rounded_full()
-                                        .label(toggle_lbl)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.free_collapsed = !this.free_collapsed;
-                                            cx.notify();
-                                        })),
-                                ),
-                        )
-                        .when(!collapsed, |col| {
-                            col.child(
-                                h_flex()
-                                    .id("free-claim-shelf")
-                                    .gap_3()
-                                    .pb_1()
-                                    .overflow_x_scrollbar()
-                                    .children(cards),
-                            )
-                        })
-                        .into_any_element(),
-                )
-            }
-            _ => None,
+        let free_games: Arc<Vec<FreeGame>> = match &state {
+            DealsState::Loaded { free_games, .. } => Arc::clone(free_games),
+            _ => Arc::new(Vec::new()),
         };
 
         let standalone_header = (!self.embedded).then(|| {
@@ -2031,7 +2020,6 @@ impl Render for DealsSection {
                         t_args("manage.deals.count", &[("count", &total.to_string())])
                     };
                     let is_empty = visible_products.is_empty();
-                    let has_more = total > self.shown;
                     let cols = if layout == DealsLayout::Grid {
                         card_grid_columns(&self.grid_width, 19.5, u16::MAX, window).max(1)
                     } else {
@@ -2073,7 +2061,6 @@ impl Render for DealsSection {
                     let filters_pop =
                         self.render_filters_popover(ggdeals_key_saved, dynamic_extras, cx);
                     let layout_pop = self.render_layout_popover(layout, cx);
-                    let active_chips = self.render_active_chips(ggdeals_key_saved, cx);
 
                     let command_bar = h_flex()
                         .w_full()
@@ -2126,168 +2113,107 @@ impl Render for DealsSection {
                         )
                         .into_any_element();
 
-                    let catalog_body: AnyElement = if is_empty {
-                        v_flex()
-                            .gap_2p5()
-                            .items_start()
-                            .py_2()
-                            .child(div().text_sm().text_color(muted).child(if global_active {
-                                t("manage.deals.search_empty")
-                            } else if empty_products {
-                                t("manage.deals.none")
-                            } else {
-                                t("manage.deals.no_match")
-                            }))
-                            .when(has_active_filters || hidden_count > 0, |col| {
-                                let unhide = hidden_count > 0 && !has_active_filters;
-                                let lbl = if unhide {
-                                    t("manage.deals.show_all_stores")
-                                } else {
-                                    t("manage.deals.clear_filters")
-                                };
-                                col.child(
-                                    tonal_pill_surface("deals-empty-reset", false, primary, cx)
-                                        .debug_selector(|| "deals-empty-reset".into())
-                                        .h(rems(1.9))
-                                        .child(Icon::new(IconName::RotateCcw).xsmall())
-                                        .child(lbl)
-                                        .on_click(cx.listener(move |this, _, w, cx| {
-                                            if unhide {
-                                                this.show_all_stores(w, cx);
+                    let has_active_chips = self.hide_owned
+                        || self.library_related
+                        || (ggdeals_key_saved && self.historical_low_only)
+                        || (ggdeals_key_saved && self.shop_filter != ShopFilter::Official)
+                        || !self.hidden_stores.is_empty();
+
+                    let content: AnyElement =
+                        if is_empty {
+                            let free_strip = self.render_free_strip(&free_games, window, cx);
+                            let active_chips = self.render_active_chips(ggdeals_key_saved, cx);
+                            v_flex()
+                                .id("deals-empty-scroll")
+                                .size_full()
+                                .min_h_0()
+                                .overflow_y_scrollbar()
+                                .gap_3()
+                                .children(free_strip)
+                                .children(active_chips)
+                                .when(!failed.is_empty(), |this| {
+                                    this.child(status_banner(
+                                        "deals-partial",
+                                        IconName::TriangleAlert,
+                                        warning,
+                                        None,
+                                        t_args(
+                                            "manage.deals.partial",
+                                            &[("stores", &failed.join(", "))],
+                                        ),
+                                        None,
+                                        cx,
+                                    ))
+                                })
+                                .when_some(ggdeals_error, |this, err| {
+                                    this.child(status_banner(
+                                        "deals-ggdeals-error",
+                                        IconName::KeyRound,
+                                        warning,
+                                        None,
+                                        err,
+                                        None,
+                                        cx,
+                                    ))
+                                })
+                                .child(
+                                    v_flex()
+                                        .gap_2p5()
+                                        .items_start()
+                                        .py_2()
+                                        .child(div().text_sm().text_color(muted).child(
+                                            if global_active {
+                                                t("manage.deals.search_empty")
+                                            } else if empty_products {
+                                                t("manage.deals.none")
                                             } else {
-                                                this.clear_filters(w, cx);
-                                            }
-                                        })),
-                                )
-                            })
-                            .into_any_element()
-                    } else {
-                        let row_count = visible_products.len().div_ceil(cols);
-                        let products = Rc::new(visible_products);
-                        let width_tracker = self.grid_width.clone();
-                        let scheduled = Rc::new(Cell::new(false));
-                        let list = uniform_list(
-                            "deals-catalog-rows",
-                            row_count,
-                            cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
-                                if has_more
-                                    && !scheduled.get()
-                                    && range.end >= row_count.saturating_sub(1)
-                                {
-                                    scheduled.set(true);
-                                    let view = cx.entity().downgrade();
-                                    window.defer(cx, move |window, cx| {
-                                        let _ = view.update(cx, |this, cx| {
-                                            this.shown += PAGE;
-                                            this.schedule_enrichment(window, cx);
-                                            cx.notify();
-                                        });
-                                    });
-                                }
-                                range
-                                    .map(|row_ix| {
-                                        let start = row_ix * cols;
-                                        let end = (start + cols).min(products.len());
-                                        let row_cards: Vec<AnyElement> = products[start..end]
-                                            .iter()
-                                            .map(|product| match layout {
-                                                DealsLayout::Grid => this
-                                                    .render_deal_grid(product, region, window, cx),
-                                                DealsLayout::List => this
-                                                    .render_deal_list(product, region, window, cx),
-                                            })
-                                            .collect();
-                                        div()
-                                            .w_full()
-                                            .pb_3p5()
-                                            .pr_1()
-                                            .grid()
-                                            .grid_cols(cols as u16)
-                                            .gap_3p5()
-                                            .children(row_cards)
-                                            .into_any_element()
-                                    })
-                                    .collect()
-                            }),
-                        )
-                        .size_full()
-                        .track_scroll(&self.list_scroll);
-
-                        div()
-                            .relative()
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .child(
-                                canvas(
-                                    move |bounds, window, _| {
-                                        if width_tracker.replace(bounds.size.width)
-                                            != bounds.size.width
-                                        {
-                                            window.refresh();
-                                        }
-                                    },
-                                    |_, _, _, _| {},
-                                )
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full(),
-                            )
-                            .child(list)
-                            .into_any_element()
-                    };
-
-                    let content = v_flex()
-                        .size_full()
-                        .min_h_0()
-                        .gap_3()
-                        .children(free_strip.map(|el| div().flex_shrink_0().w_full().child(el)))
-                        .children(active_chips.map(|el| div().flex_shrink_0().w_full().child(el)))
-                        .when(!failed.is_empty(), |this| {
-                            this.child(div().flex_shrink_0().w_full().child(status_banner(
-                                "deals-partial",
-                                IconName::TriangleAlert,
-                                warning,
-                                None,
-                                t_args("manage.deals.partial", &[("stores", &failed.join(", "))]),
-                                None,
-                                cx,
-                            )))
-                        })
-                        .when_some(ggdeals_error, |this, err| {
-                            this.child(div().flex_shrink_0().w_full().child(status_banner(
-                                "deals-ggdeals-error",
-                                IconName::KeyRound,
-                                warning,
-                                None,
-                                err,
-                                None,
-                                cx,
-                            )))
-                        })
-                        .child(catalog_body)
-                        .when(has_more, |this| {
-                            this.child(
-                                h_flex().flex_shrink_0().justify_center().pt_1().child(
-                                    Button::new("deals-more")
-                                        .outline()
-                                        .small()
-                                        .rounded_full()
-                                        .icon(IconName::ChevronDown)
-                                        .label(t_args(
-                                            "manage.deals.show_more",
-                                            &[("count", &(total - self.shown).to_string())],
+                                                t("manage.deals.no_match")
+                                            },
                                         ))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.shown += PAGE;
-                                            this.schedule_enrichment(window, cx);
-                                            cx.notify();
-                                        })),
-                                ),
+                                        .when(has_active_filters || hidden_count > 0, |col| {
+                                            let unhide = hidden_count > 0 && !has_active_filters;
+                                            let lbl = if unhide {
+                                                t("manage.deals.show_all_stores")
+                                            } else {
+                                                t("manage.deals.clear_filters")
+                                            };
+                                            col.child(
+                                                tonal_pill_surface(
+                                                    "deals-empty-reset",
+                                                    false,
+                                                    primary,
+                                                    cx,
+                                                )
+                                                .debug_selector(|| "deals-empty-reset".into())
+                                                .h(rems(1.9))
+                                                .child(Icon::new(IconName::RotateCcw).xsmall())
+                                                .child(lbl)
+                                                .on_click(cx.listener(move |this, _, w, cx| {
+                                                    if unhide {
+                                                        this.show_all_stores(w, cx);
+                                                    } else {
+                                                        this.clear_filters(w, cx);
+                                                    }
+                                                })),
+                                            )
+                                        }),
+                                )
+                                .into_any_element()
+                        } else {
+                            self.render_deals_list(
+                                layout,
+                                cols,
+                                region,
+                                total,
+                                visible_products,
+                                free_games,
+                                failed,
+                                ggdeals_key_saved,
+                                ggdeals_error,
+                                has_active_chips,
+                                cx,
                             )
-                        })
-                        .into_any_element();
+                        };
 
                     (Some(command_bar), content)
                 }

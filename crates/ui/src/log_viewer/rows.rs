@@ -1,16 +1,11 @@
-use std::ops::Range;
-use std::rc::Rc;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex, v_virtual_list,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, FontWeight, HighlightStyle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledText,
-    Window, div, px, rems, size,
+    Window, canvas, div, list, px, rems,
 };
 
 use super::{LoadState, LogViewer};
@@ -129,59 +124,49 @@ impl LogViewer {
             .into_any_element()
     }
 
-    fn render_rows_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let line_h = window.rem_size() * 1.35;
-        let key = (
-            self.rows.len(),
-            line_h,
-            self.expanded_row,
-            self.options.compact,
-        );
-        if self.wrapped_sized_for != key {
-            let chars_per_line: usize = if self.options.compact { 58 } else { 96 };
-            let sizes: Vec<gpui_kit::Size<gpui_kit::Pixels>> = self
-                .rows
-                .iter()
-                .enumerate()
-                .map(|(ix, r)| {
-                    let len = self
-                        .lines
-                        .get(r.entry_idx)
-                        .map(|l| l.message.len())
-                        .unwrap_or(0);
-                    let wrapped_lines = (len / chars_per_line + 1).clamp(1, 8) as f32;
-                    let mut h = line_h * wrapped_lines + px(8.);
-                    if self.expanded_row == Some(ix) {
-                        // Space for ±2 context lines + header/copy action inside the expanded row.
-                        let extra_lines = self
-                            .lines
-                            .get(r.entry_idx)
-                            .and_then(known_harmless)
-                            .map_or(6.5_f32, |_| 8.0_f32);
-                        h += line_h * extra_lines + px(24.);
-                    }
-                    size(px(0.), h)
-                })
-                .collect();
-            self.wrapped_sizes = Rc::new(sizes);
-            self.wrapped_sized_for = key;
-        }
-        let view = cx.entity();
-        v_virtual_list(
-            view,
-            "log-lines-wrapped",
-            self.wrapped_sizes.clone(),
-            |this, range, _, cx| this.render_row_range(range, cx),
-        )
-        .track_scroll(&self.scroll)
-        .flex_1()
-        .min_h_0()
-        .w_full()
-        .py_1()
-        .into_any_element()
+    fn render_rows_list(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let weak = cx.entity().downgrade();
+        let width_tracker = self.list_width.clone();
+        let list_for_resize = self.list_state.clone();
+        let list_el = list(self.list_state.clone(), move |ix, _, cx| {
+            let Some(entity) = weak.upgrade() else {
+                return div().into_any_element();
+            };
+            entity.update(cx, |this, cx| this.render_row_at(ix, cx))
+        })
+        .size_full();
+
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .py_1()
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        if width_tracker.replace(bounds.size.width) != bounds.size.width {
+                            list_for_resize.remeasure();
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
+            )
+            .child(list_el)
+            .into_any_element()
     }
 
-    fn render_row_range(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_row_at(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(&row) = self.rows.get(ix) else {
+            return div().into_any_element();
+        };
+        let Some(line) = self.lines.get(row.entry_idx) else {
+            return div().into_any_element();
+        };
         let theme = cx.theme();
         let query = self.query.read(cx).value();
         let palette = RowPalette {
@@ -205,13 +190,7 @@ impl LogViewer {
                 theme.muted_foreground,
             ],
         };
-        range
-            .filter_map(|ix| {
-                let row = *self.rows.get(ix)?;
-                let line = self.lines.get(row.entry_idx)?;
-                Some(self.render_single_row(ix, row, line, &query, &palette, cx))
-            })
-            .collect()
+        self.render_single_row(ix, row, line, &query, &palette, cx)
     }
 
     fn render_single_row(
@@ -366,6 +345,8 @@ impl LogViewer {
                 let end = (row.entry_idx + 2).min(self.lines.len().saturating_sub(1));
                 v_flex()
                     .w_full()
+                    .min_w_0()
+                    .overflow_x_hidden()
                     .mt_1p5()
                     .p_2()
                     .gap_1p5()
@@ -407,6 +388,7 @@ impl LogViewer {
                             let focus = ctx_line.index == line.index;
                             div()
                                 .w_full()
+                                .min_w_0()
                                 .px_1()
                                 .rounded(px(3.))
                                 .when(focus, |d| d.bg(p.selected_bg).font_semibold())
@@ -433,13 +415,7 @@ impl LogViewer {
             .font_family(p.mono.clone())
             .text_xs()
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.expanded_row = if this.expanded_row == Some(row_idx) {
-                    None
-                } else {
-                    Some(row_idx)
-                };
-                this.wrapped_sized_for = (usize::MAX, px(0.), None, false);
-                cx.notify();
+                this.toggle_expanded_row(row_idx, cx);
             }))
             .child(header)
             .children(expanded_body)
