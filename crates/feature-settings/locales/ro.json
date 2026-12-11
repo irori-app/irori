@@ -3490,5 +3490,10 @@
   "settings.art.use_exe_icon": "Folosește pictograma executabilului",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Auto · {limiter}",
-  "settings.setup.saves": "Salvări"
+  "settings.setup.saves": "Salvări",
+  "settings.tools.create_prefix.label": "Creează prefix",
+  "settings.tools.create_prefix.help": "Inițializează prefixul Wine sau Proton al acestui joc înainte de instalare sau lansare.",
+  "settings.tools.create_prefix.action": "Creează prefix",
+  "settings.tools.create_prefix.created": "Prefixul Wine a fost creat",
+  "settings.tools.create_prefix.ready": "Prefixul Wine este deja pregătit"
 }

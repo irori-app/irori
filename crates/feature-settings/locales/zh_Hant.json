@@ -3490,5 +3490,10 @@
   "settings.art.use_exe_icon": "使用執行檔圖示",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Auto · {limiter}",
-  "settings.setup.saves": "存檔"
+  "settings.setup.saves": "存檔",
+  "settings.tools.create_prefix.label": "建立前綴",
+  "settings.tools.create_prefix.help": "在安裝或遊玩前初始化此遊戲的 Wine 或 Proton 前綴。",
+  "settings.tools.create_prefix.action": "建立前綴",
+  "settings.tools.create_prefix.created": "已建立 Wine 前綴",
+  "settings.tools.create_prefix.ready": "Wine 前綴已準備就緒"
 }

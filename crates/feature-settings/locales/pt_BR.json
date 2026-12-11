@@ -3490,5 +3490,10 @@
   "settings.art.use_exe_icon": "Usar ícone do executável",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Automático · {limiter}",
-  "settings.setup.saves": "Saves"
+  "settings.setup.saves": "Saves",
+  "settings.tools.create_prefix.label": "Criar prefixo",
+  "settings.tools.create_prefix.help": "Inicializa o prefixo Wine ou Proton deste jogo antes de instalar ou jogar.",
+  "settings.tools.create_prefix.action": "Criar prefixo",
+  "settings.tools.create_prefix.created": "Prefixo Wine criado",
+  "settings.tools.create_prefix.ready": "O prefixo Wine já está pronto"
 }

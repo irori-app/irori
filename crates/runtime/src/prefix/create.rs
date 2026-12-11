@@ -1,14 +1,155 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use irori_core::process::{self, RunOptions};
 use irori_core::{AppSettings, GameInfo, GameSettings, OpContext, WineInstallation};
 
-use super::{
-    CreatedPrefix, PrefixWaitOutcome, ensure_prefix_games_dir, sanitized_game_folder_name,
-    server_command, server_for, validate_prefix_path, validate_resolved_prefix_path, verify_prefix,
-};
+use crate::{Target, env, umu};
+
+use super::{PrefixWaitOutcome, WineContext, server_command, server_for, verify_prefix};
+
+/// Expand `~` and validate that `raw` is an absolute Wine prefix path with
+/// no parent-directory (`..`) traversal segments.
+pub fn validate_prefix_path(raw: &str) -> Result<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("Choose a Wine prefix folder.");
+    }
+    let expanded = irori_core::paths::expand_home(trimmed);
+    validate_resolved_prefix_path(&expanded)?;
+    Ok(expanded)
+}
+
+/// Validate an already-resolved prefix path (absolute, no `..` segments).
+pub fn validate_resolved_prefix_path(path: &Path) -> Result<()> {
+    if !path.is_absolute() {
+        bail!(
+            "Wine prefix path must be an absolute path: {}",
+            path.display()
+        );
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        bail!(
+            "Wine prefix path cannot contain parent traversal (..): {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Validate and sanitize `title` into a single safe folder segment for
+/// `<drive_c>/Games/<sanitized_title>`. Rejects empty titles and path
+/// traversal segments such as `..`.
+pub fn sanitized_game_folder_name(title: &str) -> Result<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        bail!("Enter a title first so Irori can name the Wine prefix.");
+    }
+    if trimmed == "."
+        || trimmed
+            .split(['/', '\\'])
+            .any(|segment| segment.trim() == "..")
+    {
+        bail!("Title cannot contain path traversal segments.");
+    }
+    let clean = irori_core::paths::sanitize(trimmed);
+    let mut comps = Path::new(&clean).components();
+    let single_normal =
+        matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none();
+    if !single_normal {
+        bail!("Title must form a valid folder name.");
+    }
+    Ok(clean)
+}
+
+/// Ensure `<wine_prefix_dir>/drive_c/Games/<sanitized_title>` exists and
+/// return `(drive_c, games_dir)`.
+pub async fn ensure_prefix_games_dir(
+    wine_prefix_dir: &Path,
+    title: &str,
+) -> Result<(PathBuf, PathBuf)> {
+    validate_resolved_prefix_path(wine_prefix_dir)?;
+    let folder = sanitized_game_folder_name(title)?;
+    let drive_c = wine_prefix_dir.join("drive_c");
+    let games_dir = drive_c.join("Games").join(folder);
+    tokio::fs::create_dir_all(&games_dir)
+        .await
+        .with_context(|| format!("creating {}", games_dir.display()))?;
+    Ok((drive_c, games_dir))
+}
+
+/// Replace `wrapper_env`'s placeholder `GAMEID=umu-0` with `wc`'s resolved umu
+/// id before user `environment_options` are layered on top.
+pub fn apply_umu_game_id(env: &mut env::EnvMap, wc: &WineContext) {
+    if wc.uses_umu
+        && let Some(id) = wc.umu_game_id.as_deref()
+    {
+        env.insert("GAMEID".into(), id.into());
+    }
+}
+
+/// Result of creating and initializing a Wine prefix ahead of launch for a
+/// portable sideloaded game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedPrefix {
+    /// Top-level prefix directory (the path stored in `winePrefix`).
+    pub prefix: PathBuf,
+    /// Real `drive_c` directory inside the prefix (`<prefix>/drive_c` or
+    /// `<prefix>/pfx/drive_c`).
+    pub drive_c: PathBuf,
+    /// Ready-to-use game directory at `<drive_c>/Games/<sanitized_title>`.
+    pub games_dir: PathBuf,
+    /// Whether Wine/Proton initialized a fresh prefix (`false` if an existing
+    /// complete prefix was reused).
+    pub newly_initialized: bool,
+}
+
+/// Result of creating and initializing a managed game's Wine prefix ahead of
+/// installation or first launch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedPrefix {
+    /// Top-level prefix directory (the path stored in `winePrefix`).
+    pub prefix: PathBuf,
+    /// Whether Wine/Proton initialized a fresh prefix (`false` if an existing
+    /// complete prefix was reused).
+    pub newly_initialized: bool,
+}
+
+/// Attach `target`'s resolved umu `GAMEID` and `STORE` onto `wc` when umu is
+/// enabled, so `verify_prefix` and prefix commands apply game-specific
+/// protonfixes instead of falling back to `GAMEID=umu-0`.
+pub async fn attach_umu_identity(
+    wc: WineContext,
+    target: Target<'_>,
+    effective: &GameSettings,
+) -> WineContext {
+    if !wc.uses_umu {
+        return wc;
+    }
+    let game_id = umu::resolve(target.id, &target.game.title, effective)
+        .await
+        .map(|found| found.id);
+    let store = env::umu_store(target.id.runner).map(str::to_string);
+    wc.with_umu_identity(game_id, store)
+}
+
+/// Resolve `target`'s Wine/Proton build, prefix, and umu identity (`GAMEID` +
+/// `STORE`).
+pub async fn wine_context_for_target(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    ctx: &OpContext,
+    allow_download: bool,
+) -> Result<WineContext> {
+    let wc = crate::wine_context(app, settings, target.game, ctx, allow_download).await?;
+    let effective = crate::with_wine(settings, &wc.wine);
+    Ok(attach_umu_identity(wc, target, &effective).await)
+}
 
 /// Wait up to `timeout` for every process of `prefix` to exit (`wineserver -w`),
 /// terminating the waiting `wineserver -w` child cleanly if `timeout` elapses.
@@ -73,6 +214,36 @@ pub async fn create_wine_prefix(
         prefix: wc.prefix,
         drive_c,
         games_dir,
+        newly_initialized,
+    })
+}
+
+/// Create and initialize a managed game's Wine prefix ahead of installation or
+/// first launch (with resolved umu `GAMEID` and `STORE` when umu is enabled),
+/// without registering the game for post-install `prefix_initialized` hooks yet.
+pub async fn create_game_prefix(
+    app: &AppSettings,
+    settings: &GameSettings,
+    target: Target<'_>,
+    ctx: &OpContext,
+) -> Result<PreparedPrefix> {
+    anyhow::ensure!(
+        !cfg!(windows),
+        "Wine prefixes are only used on Linux and macOS"
+    );
+    let mut validated_settings = settings.clone();
+    if !validated_settings.wine_prefix.trim().is_empty() {
+        let validated = validate_prefix_path(&validated_settings.wine_prefix)?;
+        validated_settings.wine_prefix = validated.to_string_lossy().into_owned();
+    } else {
+        validate_resolved_prefix_path(&crate::default_prefix(app, target.game))?;
+    }
+    let wc = wine_context_for_target(app, &validated_settings, target, ctx, false).await?;
+    validate_resolved_prefix_path(&wc.prefix)?;
+    let effective = crate::with_wine(&validated_settings, &wc.wine);
+    let newly_initialized = Box::pin(verify_prefix(app, &effective, &wc, ctx)).await?;
+    Ok(PreparedPrefix {
+        prefix: wc.prefix,
         newly_initialized,
     })
 }

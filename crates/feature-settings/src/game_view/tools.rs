@@ -8,9 +8,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, PathPromptOptions,
-    SharedString, Styled as _, Window, div,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathPromptOptions, SharedString, Styled as _, Window, div,
 };
+use irori_core::process::CancellationToken;
 use irori_core::{InstallPlatform, OpContext};
 use irori_runtime::{DxTool, Target};
 use irori_ui::backend;
@@ -25,6 +26,7 @@ use crate::widgets::{
 /// Prefix tools offered for Windows games managed by Irori.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Tool {
+    CreatePrefix,
     Winecfg,
     Regedit,
     Winetricks,
@@ -124,13 +126,25 @@ impl GameSettingsView {
             }
             _ => None,
         };
+        let created_msg = t("settings.tools.create_prefix.created");
+        let ready_msg = t("settings.tools.create_prefix.ready");
         let b = backend(cx);
         let id = self.id.clone();
         let missing = t("settings.error.game_missing");
         let task = irori_ui::run(cx, async move {
             match tool {
-                Tool::Winetricks => b.winetricks(&id, Vec::new()).await.map(|_| ()),
-                Tool::KillPrefix => irori_runtime::kill_prefix(&b.settings.game(&id)).await,
+                Tool::CreatePrefix => {
+                    let prepared = b.create_game_prefix(&id, CancellationToken::new()).await?;
+                    Ok(Some(if prepared.newly_initialized {
+                        created_msg
+                    } else {
+                        ready_msg
+                    }))
+                }
+                Tool::Winetricks => b.winetricks(&id, Vec::new()).await.map(|_| None),
+                Tool::KillPrefix => irori_runtime::kill_prefix(&b.settings.game(&id))
+                    .await
+                    .map(|()| None),
                 Tool::Dx(dx, enable) => {
                     let game = b.game(&id).ok_or_else(|| anyhow::anyhow!("{missing}"))?;
                     let target = Target {
@@ -149,8 +163,9 @@ impl GameSettingsView {
                         OpContext::detached(),
                     ))
                     .await
+                    .map(|()| done)
                 }
-                _ => b.run_in_prefix(&id, argv).await.map(|_| ()),
+                _ => b.run_in_prefix(&id, argv).await.map(|_| None),
             }
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -162,11 +177,10 @@ impl GameSettingsView {
                         Notification::error(format!("{e:#}")).title(t("settings.tools.failed")),
                         cx,
                     ),
-                    Ok(()) => {
-                        if let Some(done) = done {
-                            window.push_notification(Notification::success(done), cx);
-                        }
+                    Ok(Some(done)) => {
+                        window.push_notification(Notification::success(done), cx);
                     }
+                    Ok(None) => {}
                 }
                 cx.notify();
             })
@@ -289,6 +303,12 @@ impl GameSettingsView {
         let reason = (!enabled).then(|| t("settings.tools.windows_only"));
         let tools = [
             (
+                Tool::CreatePrefix,
+                "settings.tools.create_prefix.label",
+                "settings.tools.create_prefix.help",
+                "settings.tools.create_prefix.action",
+            ),
+            (
                 Tool::Winecfg,
                 "settings.tools.winecfg.label",
                 "settings.tools.winecfg.help",
@@ -349,6 +369,7 @@ impl GameSettingsView {
                         ..Default::default()
                     };
                     let button = Button::new(ElementId::Name(format!("tool-{tool:?}").into()))
+                        .debug_selector(move || format!("tool-{tool:?}"))
                         .outline()
                         .small()
                         .rounded(CAPSULE_RADIUS)

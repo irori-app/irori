@@ -934,6 +934,8 @@ pub async fn run_winetricks(
         prefix: wine_prefix.clone(),
         uses_umu: wc.uses_umu,
         umu: wc.umu.clone(),
+        umu_game_id: wc.umu_game_id.clone(),
+        umu_store: wc.umu_store.clone(),
     };
     let host = HostEnv::current();
     let mut vars = env::generic_env(settings, None, None, &host);

@@ -3490,5 +3490,10 @@
   "settings.art.use_exe_icon": "Pictogram van uitvoerbaar bestand gebruiken",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Auto · {limiter}",
-  "settings.setup.saves": "Saves"
+  "settings.setup.saves": "Saves",
+  "settings.tools.create_prefix.label": "Prefix aanmaken",
+  "settings.tools.create_prefix.help": "Initialiseer de Wine- of Proton-prefix van dit spel vóór het installeren of spelen.",
+  "settings.tools.create_prefix.action": "Prefix aanmaken",
+  "settings.tools.create_prefix.created": "Wine-prefix aangemaakt",
+  "settings.tools.create_prefix.ready": "Wine-prefix is al klaar"
 }

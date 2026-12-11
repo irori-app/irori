@@ -625,7 +625,7 @@ impl Backend {
         }
     }
 
-    fn prefix_lock(&self, prefix: &Path) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn prefix_lock(&self, prefix: &Path) -> Arc<tokio::sync::Mutex<()>> {
         let key = std::fs::canonicalize(prefix).unwrap_or_else(|_| prefix.to_path_buf());
         self.prefix_locks
             .lock()
@@ -634,7 +634,7 @@ impl Backend {
             .clone()
     }
 
-    fn running_game_in_prefix(&self, id: &GameId, prefix: &Path) -> Option<String> {
+    pub(super) fn running_game_in_prefix(&self, id: &GameId, prefix: &Path) -> Option<String> {
         let running_ids: Vec<GameId> = self
             .running
             .lock()
