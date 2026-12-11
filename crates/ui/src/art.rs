@@ -308,7 +308,7 @@ fn cached_files(url: &str) -> Vec<PathBuf> {
     ];
     for width in BUCKETS {
         let thumb = thumb_path(url, width, false);
-        if let Some(fitted) = notify::fitted_path(&thumb, notify::NOTIFICATION_FIT_SIZE) {
+        if let Some(fitted) = notify::fitted_path(&thumb, NOTIFICATION_FIT_SIZE) {
             files.push(fitted);
         }
         files.push(thumb);
