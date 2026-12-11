@@ -27,16 +27,17 @@ use super::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
 use super::{dialog_width, pick_path, text};
 
 /// The art a store game's details can replace, in the order the form lists it.
-const ART_KINDS: [ArtKind; 5] = [
+const ART_KINDS: [ArtKind; 6] = [
     ArtKind::Cover,
     ArtKind::Square,
     ArtKind::Wide,
     ArtKind::Background,
     ArtKind::Logo,
+    ArtKind::Icon,
 ];
 
 /// What the user entered for each kind of art, in [`ART_KINDS`] order.
-pub type ArtValues<'a> = [&'a str; 5];
+pub type ArtValues<'a> = [&'a str; 6];
 
 /// Overrides that turn `original` into what the user entered: unchanged or
 /// empty fields are left out, so the store's value keeps applying. Game
@@ -54,7 +55,7 @@ pub fn overrides_for(
         let s = s.trim();
         (!s.is_empty() && Some(s) != orig.as_deref()).then(|| s.to_string())
     };
-    let [cover, square, wide, background, logo] = art;
+    let [cover, square, wide, background, logo, icon] = art;
     GameOverrides {
         title: (!title.is_empty() && title != original.title).then(|| title.to_string()),
         art_cover: keep(cover, &original.art_cover),
@@ -62,6 +63,7 @@ pub fn overrides_for(
         art_wide: keep(wide, &original.art_wide),
         art_background: keep(background, &original.art_background),
         art_logo: keep(logo, &original.art_logo),
+        art_icon: keep(icon, &original.art_icon),
         game_modes: super::chosen_modes(known, modes),
         ..Default::default()
     }
@@ -75,6 +77,7 @@ fn override_of(o: &GameOverrides, kind: ArtKind) -> Option<String> {
         ArtKind::Wide => o.art_wide.clone(),
         ArtKind::Background => o.art_background.clone(),
         ArtKind::Logo => o.art_logo.clone(),
+        ArtKind::Icon => o.art_icon.clone(),
     }
 }
 
@@ -86,6 +89,7 @@ fn store_placeholder(kind: ArtKind) -> SharedString {
         ArtKind::Wide => "library.edit.store_wide",
         ArtKind::Background => "library.edit.store_background",
         ArtKind::Logo => "library.edit.store_logo",
+        ArtKind::Icon => "library.edit.store_icon",
     })
 }
 
@@ -100,6 +104,7 @@ fn field_text(kind: ArtKind) -> (SharedString, SharedString) {
             "library.edit.background_hint",
         ),
         ArtKind::Logo => ("library.edit.logo_art", "library.edit.logo_hint"),
+        ArtKind::Icon => ("library.edit.icon_art", "library.edit.icon_hint"),
     };
     (t(label), t(hint))
 }
@@ -112,6 +117,7 @@ fn kind_name(kind: ArtKind) -> &'static str {
         ArtKind::Wide => "wide",
         ArtKind::Background => "background",
         ArtKind::Logo => "logo",
+        ArtKind::Icon => "icon",
     }
 }
 
@@ -121,7 +127,7 @@ pub struct EditGameDialog {
     has_overrides: bool,
     title: Entity<InputState>,
     /// One field per kind of art, in [`ART_KINDS`] order.
-    art: [Entity<InputState>; 5],
+    art: [Entity<InputState>; 6],
     /// The game's modes as stores and PCGamingWiki say.
     known_modes: Vec<GameMode>,
     /// The game's modes as ticked.
@@ -255,7 +261,7 @@ impl EditGameDialog {
         let id = self.id.clone();
         irori_ui::state::run_infallible(
             cx,
-            async move { b.userdata.set_overrides(&id, overrides) },
+            async move { b.set_game_overrides(&id, overrides).await },
         )
         .detach();
         window.close_dialog(cx);
@@ -276,8 +282,32 @@ impl EditGameDialog {
         let picked = pick_path(false, t("library.edit.select_image"), cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
+            let value = if kind == ArtKind::Icon
+                && path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            {
+                let Ok(task) = cx.update(|_, cx| {
+                    irori_ui::run(cx, async move {
+                        irori_extras::shortcuts::icon::extract_custom_exe_icon(&path).await
+                    })
+                }) else {
+                    return;
+                };
+                match task.await {
+                    Ok(png) => png.to_string_lossy().into_owned(),
+                    Err(e) => {
+                        this.update_in(cx, |_, window, cx| {
+                            crate::notify_error(t("library.edit.select_image"), &e, window, cx);
+                        })
+                        .ok();
+                        return;
+                    }
+                }
+            } else {
+                path.to_string_lossy().into_owned()
+            };
             this.update_in(cx, |this, window, cx| {
-                let value = path.to_string_lossy().into_owned();
                 this.input(kind)
                     .clone()
                     .update(cx, |s, cx| s.set_value(value, window, cx));
@@ -482,7 +512,7 @@ mod tests {
         let o = overrides_for(
             &original,
             " Hades ",
-            ["https://cdn/cover.jpg", "", "", "", ""],
+            ["https://cdn/cover.jpg", "", "", "", "", ""],
             &[],
             &none,
         );
@@ -490,7 +520,7 @@ mod tests {
         let o = overrides_for(
             &original,
             "Hades II",
-            [" /home/me/cover.png ", "", "", "", ""],
+            [" /home/me/cover.png ", "", "", "", "", ""],
             &[],
             &none,
         );
@@ -498,7 +528,7 @@ mod tests {
         assert_eq!(o.art_cover.as_deref(), Some("/home/me/cover.png"));
         // An emptied title falls back to the store title.
         assert_eq!(
-            overrides_for(&original, "  ", ["", "", "", "", ""], &[], &none).title,
+            overrides_for(&original, "  ", ["", "", "", "", "", ""], &[], &none).title,
             None
         );
     }
@@ -516,12 +546,17 @@ mod tests {
             "/home/me/wide.jpg",
             "/home/me/hero.jpg",
             "https://cdn/logo.png",
+            "https://cdn2.steamgriddb.com/icon/hades.png",
         ];
         let o = overrides_for(&original, "Hades", art, &[], &BTreeSet::new());
         assert_eq!(o.art_wide.as_deref(), Some("/home/me/wide.jpg"));
         assert_eq!(o.art_background.as_deref(), Some("/home/me/hero.jpg"));
         // The store's own logo is not an override.
         assert_eq!(o.art_logo, None);
+        assert_eq!(
+            o.art_icon.as_deref(),
+            Some("https://cdn2.steamgriddb.com/icon/hades.png")
+        );
     }
 
     #[test]
@@ -534,7 +569,14 @@ mod tests {
         let known = [Single, Coop];
         let entered = |modes: &[GameMode]| {
             let modes = modes.iter().copied().collect();
-            overrides_for(&original, "Portal 2", ["", "", "", "", ""], &known, &modes).game_modes
+            overrides_for(
+                &original,
+                "Portal 2",
+                ["", "", "", "", "", ""],
+                &known,
+                &modes,
+            )
+            .game_modes
         };
         assert_eq!(entered(&[Coop, Single]), None);
         assert_eq!(

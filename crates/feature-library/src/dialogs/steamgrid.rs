@@ -78,6 +78,8 @@ pub enum ArtKind {
     Background,
     /// The game's name as artwork, usually transparent (SteamGridDB "logos").
     Logo,
+    /// Square icon used for Desktop and Start Menu shortcuts (SteamGridDB "icons").
+    Icon,
 }
 
 impl ArtKind {
@@ -87,7 +89,7 @@ impl ArtKind {
             ArtKind::Cover => &["600x900", "342x482", "660x930"],
             ArtKind::Square => &["512x512", "1024x1024"],
             ArtKind::Wide => &["460x215", "920x430"],
-            ArtKind::Background | ArtKind::Logo => &[],
+            ArtKind::Background | ArtKind::Logo | ArtKind::Icon => &[],
         };
         ImageFilter {
             dimensions: dimensions.iter().map(|d| d.to_string()).collect(),
@@ -103,6 +105,7 @@ impl ArtKind {
             ArtKind::Wide => "library.art.none_found.wide",
             ArtKind::Background => "library.art.none_found.background",
             ArtKind::Logo => "library.art.none_found.logo",
+            ArtKind::Icon => "library.art.none_found.icon",
         };
         t_args(key, &[("name", game)])
     }
@@ -115,6 +118,7 @@ impl ArtKind {
             ArtKind::Wide => "library.art.title.wide",
             ArtKind::Background => "library.art.title.background",
             ArtKind::Logo => "library.art.title.logo",
+            ArtKind::Icon => "library.art.title.icon",
         })
     }
 
@@ -126,6 +130,7 @@ impl ArtKind {
             ArtKind::Wide => (10.0, 4.67),
             ArtKind::Background => (12.5, 4.0),
             ArtKind::Logo => (9.0, 4.0),
+            ArtKind::Icon => (6.0, 6.0),
         }
     }
 }
@@ -191,6 +196,7 @@ pub fn web_search_query(query: &str, kind: ArtKind) -> String {
         ArtKind::Wide => "game header banner",
         ArtKind::Background => "wallpaper",
         ArtKind::Logo => "logo",
+        ArtKind::Icon => "game icon",
     };
     format!("\"{q}\" {suffix}")
 }
@@ -229,7 +235,7 @@ pub fn steam_images(kind: ArtKind, m: &SteamArtMatch) -> Vec<SgdbImage> {
                 height: Some(215),
             },
         ],
-        ArtKind::Square | ArtKind::Logo => Vec::new(),
+        ArtKind::Square | ArtKind::Logo | ArtKind::Icon => Vec::new(),
     }
 }
 
@@ -278,7 +284,7 @@ pub fn vndb_images(kind: ArtKind, novel: &VndbNovel) -> Vec<SgdbImage> {
     match kind {
         ArtKind::Cover => novel.cover.iter().map(image).collect(),
         ArtKind::Background => novel.screenshots.iter().map(image).collect(),
-        ArtKind::Square | ArtKind::Wide | ArtKind::Logo => Vec::new(),
+        ArtKind::Square | ArtKind::Wide | ArtKind::Logo | ArtKind::Icon => Vec::new(),
     }
 }
 
@@ -346,7 +352,7 @@ pub fn igdb_images(kind: ArtKind, game: &IgdbGame) -> Vec<SgdbImage> {
             .chain(&game.screenshots)
             .filter_map(|id| image(id, ImageSize::ScreenshotMed, ImageSize::FullHD))
             .collect(),
-        ArtKind::Square | ArtKind::Wide | ArtKind::Logo => Vec::new(),
+        ArtKind::Square | ArtKind::Wide | ArtKind::Logo | ArtKind::Icon => Vec::new(),
     }
 }
 
@@ -998,6 +1004,7 @@ impl ArtPicker {
             ArtKind::Square => (false, Some(WebShape::Square)),
             ArtKind::Wide | ArtKind::Background => (false, Some(WebShape::Wide)),
             ArtKind::Logo => (true, None),
+            ArtKind::Icon => (true, Some(WebShape::Square)),
         };
         self.filter = None;
         self.cursor = None;
@@ -1180,6 +1187,7 @@ impl ArtPicker {
                 let images = match kind {
                     ArtKind::Background => steamgrid::heroes(&key, game.id, &filter).await?,
                     ArtKind::Logo => steamgrid::logos(&key, game.id, &filter).await?,
+                    ArtKind::Icon => steamgrid::icons(&key, game.id, &filter).await?,
                     ArtKind::Cover | ArtKind::Square | ArtKind::Wide => {
                         steamgrid::grids(&key, game.id, &filter).await?
                     }
@@ -1534,6 +1542,7 @@ impl ArtPicker {
             match kind {
                 ArtKind::Background => steamgrid::heroes(&key, game.id, &filter).await,
                 ArtKind::Logo => steamgrid::logos(&key, game.id, &filter).await,
+                ArtKind::Icon => steamgrid::icons(&key, game.id, &filter).await,
                 ArtKind::Cover | ArtKind::Square | ArtKind::Wide => {
                     steamgrid::grids(&key, game.id, &filter).await
                 }
@@ -1831,9 +1840,9 @@ impl ArtPicker {
                 &[("number", &(ix + 1).to_string())],
             ),
         };
-        // Logos keep their transparency and are shown whole.
-        let logo = self.kind == ArtKind::Logo;
-        let thumb = art_img(&image.thumb, pixels, logo, cx);
+        // Logos and icons keep their transparency and are shown whole.
+        let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
+        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
         let url = image.url.clone();
         // Avoid nested `overflow_hidden()` inside the scrolled grid: GPUI's
         // `cover_bounds` expands an empty intersected content mask at a
@@ -1846,7 +1855,7 @@ impl ArtPicker {
             .rounded(radius)
             .bg(muted_bg)
             .map(|el| match thumb {
-                Some(img) => el.child(img.size_full().rounded(radius).object_fit(if logo {
+                Some(img) => el.child(img.size_full().rounded(radius).object_fit(if keep_alpha {
                     ObjectFit::Contain
                 } else {
                     ObjectFit::Cover
@@ -2246,6 +2255,7 @@ pub fn open_art_picker_dialog(
         ArtSlot::Wide => ArtKind::Wide,
         ArtSlot::Background => ArtKind::Background,
         ArtSlot::Logo => ArtKind::Logo,
+        ArtSlot::Icon => ArtKind::Icon,
     };
     let picker = cx.new(|cx| ArtPicker::for_game(kind, game, title, window, cx));
     window

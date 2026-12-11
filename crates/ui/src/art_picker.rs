@@ -18,6 +18,8 @@ pub enum ArtSlot {
     Background,
     /// The game's name as artwork, usually transparent.
     Logo,
+    /// Square icon used for Desktop and Start Menu shortcuts.
+    Icon,
 }
 
 /// Called with the full-size image URL the user picked.

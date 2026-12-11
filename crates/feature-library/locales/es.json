@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Explorar",
   "library.look.view_style": "Estilo de vista",
   "library.filters.tab.filters": "Filtros",
-  "library.filters.tab.organize": "Ordenar y agrupar"
+  "library.filters.tab.organize": "Ordenar y agrupar",
+  "library.art.none_found.icon": "No se encontraron iconos para «{name}».",
+  "library.art.title.icon": "Buscar un icono",
+  "library.edit.icon_art": "Icono",
+  "library.edit.icon_hint": "Se usa en los accesos directos del escritorio y del menú Inicio.",
+  "library.edit.store_icon": "Icono predeterminado",
+  "library.sideload.preview.icon": "Icono del acceso directo",
+  "library.sideload.preview.upload_icon": "Subir icono",
+  "library.sideload.preview.remove_icon": "Quitar icono"
 }

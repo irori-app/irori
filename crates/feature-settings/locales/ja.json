@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "限定されたフォルダー権限を持つ制限付き Windows アカウント irori-sandbox で実行されます。",
   "settings.field.ui_sidebar_recent_games.help": "最近プレイしたゲームを左サイドバーに表示して素早くアクセスできるようにします。",
   "settings.field.ui_sidebar_recent_games.label": "サイドバーに最近のゲームを表示",
-  "settings.field.ui_sidebar_recent_games.tip": "オフにするとサイドバーをナビゲーションと固定コレクションのみにします。"
+  "settings.field.ui_sidebar_recent_games.tip": "オフにするとサイドバーをナビゲーションと固定コレクションのみにします。",
+  "settings.art.icon": "アイコン",
+  "settings.art.icon_hint": "デスクトップやスタートメニューのショートカットに使われます。",
+  "settings.art.not_an_icon": "PNG、JPEG、WebP、ICO、または Windows の .exe ファイルを選んでください。",
+  "settings.art.source.program": "ゲームのプログラムから",
+  "settings.art.use_default": "デフォルトを使用",
+  "settings.art.use_exe_icon": "実行ファイルのアイコンを使用"
 }

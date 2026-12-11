@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Działa na ograniczonym koncie Windows irori-sandbox z uprawnieniami ograniczonymi do wybranych folderów.",
   "settings.field.ui_sidebar_recent_games.help": "Wyświetla ostatnio uruchamiane gry na lewym pasku bocznym.",
   "settings.field.ui_sidebar_recent_games.label": "Pokaż ostatnie gry na pasku bocznym",
-  "settings.field.ui_sidebar_recent_games.tip": "Wyłącz, aby pozostawić na pasku bocznym tylko nawigację i przypięte kolekcje."
+  "settings.field.ui_sidebar_recent_games.tip": "Wyłącz, aby pozostawić na pasku bocznym tylko nawigację i przypięte kolekcje.",
+  "settings.art.icon": "Ikona",
+  "settings.art.icon_hint": "Używana dla skrótów na pulpicie i w menu Start.",
+  "settings.art.not_an_icon": "Wybierz plik PNG, JPEG, WebP, ICO lub Windows .exe.",
+  "settings.art.source.program": "Z programu gry",
+  "settings.art.use_default": "Użyj domyślnej",
+  "settings.art.use_exe_icon": "Użyj ikony pliku wykonywalnego"
 }

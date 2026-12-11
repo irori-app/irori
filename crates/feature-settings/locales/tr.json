@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Sınırlı klasör izinleriyle kısıtlı irori-sandbox Windows hesabı altında çalışır.",
   "settings.field.ui_sidebar_recent_games.help": "Hızlı erişim için son oynanan oyunları sol kenar çubuğunda listeler.",
   "settings.field.ui_sidebar_recent_games.label": "Kenar çubuğunda son oyunları göster",
-  "settings.field.ui_sidebar_recent_games.tip": "Kenar çubuğunu yalnızca gezinme ve sabitlenmiş koleksiyonlar için tutmak üzere kapatın."
+  "settings.field.ui_sidebar_recent_games.tip": "Kenar çubuğunu yalnızca gezinme ve sabitlenmiş koleksiyonlar için tutmak üzere kapatın.",
+  "settings.art.icon": "Simge",
+  "settings.art.icon_hint": "Masaüstü ve Başlat Menüsü kısayolları için kullanılır.",
+  "settings.art.not_an_icon": "PNG, JPEG, WebP, ICO veya Windows .exe dosyası seçin.",
+  "settings.art.source.program": "Oyunun programından",
+  "settings.art.use_default": "Varsayılanı kullan",
+  "settings.art.use_exe_icon": "Yürütülebilir simgesini kullan"
 }

@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Запускается под ограниченной учётной записью Windows irori-sandbox с правами на выбранные папки.",
   "settings.field.ui_sidebar_recent_games.help": "Отображает недавно запущенные игры в левой боковой панели для быстрого доступа.",
   "settings.field.ui_sidebar_recent_games.label": "Показывать недавние игры на боковой панели",
-  "settings.field.ui_sidebar_recent_games.tip": "Отключите, чтобы оставить на боковой панели только навигацию и закреплённые коллекции."
+  "settings.field.ui_sidebar_recent_games.tip": "Отключите, чтобы оставить на боковой панели только навигацию и закреплённые коллекции.",
+  "settings.art.icon": "Значок",
+  "settings.art.icon_hint": "Используется для ярлыков на рабочем столе и в меню «Пуск».",
+  "settings.art.not_an_icon": "Выберите файл PNG, JPEG, WebP, ICO или Windows .exe.",
+  "settings.art.source.program": "Из программы игры",
+  "settings.art.use_default": "По умолчанию",
+  "settings.art.use_exe_icon": "Использовать значок исполняемого файла"
 }

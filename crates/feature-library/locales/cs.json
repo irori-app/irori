@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Procházet",
   "library.look.view_style": "Styl zobrazení",
   "library.filters.tab.filters": "Filtry",
-  "library.filters.tab.organize": "Řadit a seskupit"
+  "library.filters.tab.organize": "Řadit a seskupit",
+  "library.art.none_found.icon": "Pro „{name}“ nebyly nalezeny žádné ikony.",
+  "library.art.title.icon": "Najít ikonu",
+  "library.edit.icon_art": "Ikona",
+  "library.edit.icon_hint": "Používá se pro zástupce na ploše a v nabídce Start.",
+  "library.edit.store_icon": "Výchozí ikona",
+  "library.sideload.preview.icon": "Ikona zástupce",
+  "library.sideload.preview.upload_icon": "Nahrát ikonu",
+  "library.sideload.preview.remove_icon": "Odebrat ikonu"
 }

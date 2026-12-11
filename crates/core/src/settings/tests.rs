@@ -1139,3 +1139,13 @@ fn store_sandbox_defaults_round_trip_and_tolerate_unknown_stores() {
     let back: AppSettings = serde_json::from_value(serialized).unwrap();
     assert_eq!(back.store_sandbox, parsed.store_sandbox);
 }
+
+#[test]
+fn shortcut_icon_from_exe_defaults_to_true_and_respects_explicit_false() {
+    assert!(AppSettings::default().shortcut_icon_from_exe);
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(from_empty.shortcut_icon_from_exe);
+    let disabled: AppSettings =
+        serde_json::from_str(r#"{"iroriShortcutIconFromExe": false}"#).unwrap();
+    assert!(!disabled.shortcut_icon_from_exe);
+}

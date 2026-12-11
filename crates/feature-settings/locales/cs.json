@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Běží pod omezeným účtem Windows irori-sandbox s vymezenými oprávněními ke složkám.",
   "settings.field.ui_sidebar_recent_games.help": "Zobrazí naposledy hrané hry v levém postranním panelu pro rychlý přístup.",
   "settings.field.ui_sidebar_recent_games.label": "Zobrazit nedávné hry v postranním panelu",
-  "settings.field.ui_sidebar_recent_games.tip": "Vypnutím ponecháte postranní panel zaměřený na navigaci a připnuté kolekce."
+  "settings.field.ui_sidebar_recent_games.tip": "Vypnutím ponecháte postranní panel zaměřený na navigaci a připnuté kolekce.",
+  "settings.art.icon": "Ikona",
+  "settings.art.icon_hint": "Používá se pro zástupce na ploše a v nabídce Start.",
+  "settings.art.not_an_icon": "Vyberte soubor PNG, JPEG, WebP, ICO nebo Windows .exe.",
+  "settings.art.source.program": "Z programu hry",
+  "settings.art.use_default": "Použít výchozí",
+  "settings.art.use_exe_icon": "Použít ikonu spustitelného souboru"
 }

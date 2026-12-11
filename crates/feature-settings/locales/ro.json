@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Rulează sub contul Windows restricționat irori-sandbox cu permisiuni limitate per folder.",
   "settings.field.ui_sidebar_recent_games.help": "Listează jocurile jucate recent în bara laterală stângă pentru acces rapid.",
   "settings.field.ui_sidebar_recent_games.label": "Afișează jocurile recente în bara laterală",
-  "settings.field.ui_sidebar_recent_games.tip": "Dezactivează pentru a păstra bara laterală axată pe navigare și colecții fixate."
+  "settings.field.ui_sidebar_recent_games.tip": "Dezactivează pentru a păstra bara laterală axată pe navigare și colecții fixate.",
+  "settings.art.icon": "Pictogramă",
+  "settings.art.icon_hint": "Folosită pentru comenzile rapide de pe desktop și din meniul Start.",
+  "settings.art.not_an_icon": "Alege un fișier PNG, JPEG, WebP, ICO sau Windows .exe.",
+  "settings.art.source.program": "Din programul jocului",
+  "settings.art.use_default": "Folosește implicit",
+  "settings.art.use_exe_icon": "Folosește pictograma executabilului"
 }

@@ -1514,5 +1514,13 @@
   "library.look.mode_browse": "Browse",
   "library.look.view_style": "View style",
   "library.filters.tab.filters": "Filters",
-  "library.filters.tab.organize": "Sort & Group"
+  "library.filters.tab.organize": "Sort & Group",
+  "library.art.none_found.icon": "No icons found for “{name}”.",
+  "library.art.title.icon": "Find an icon",
+  "library.edit.icon_art": "Icon",
+  "library.edit.icon_hint": "Used for Desktop and Start Menu shortcuts.",
+  "library.edit.store_icon": "Default icon",
+  "library.sideload.preview.icon": "Shortcut icon",
+  "library.sideload.preview.upload_icon": "Upload icon",
+  "library.sideload.preview.remove_icon": "Remove icon"
 }

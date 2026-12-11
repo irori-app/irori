@@ -50,6 +50,7 @@ pub(super) fn active_accent(cx: &App) -> Hsla {
 pub(super) enum ArtUrlTarget {
     Cover,
     Background,
+    Icon,
 }
 
 pub(super) const FIND_ONLINE_FLASH_DURATION: Duration = Duration::from_millis(1300);
@@ -216,13 +217,13 @@ pub fn save_mode(editing: Option<&str>, provisional: Option<&str>) -> SaveMode {
     }
 }
 
-/// Effective cover and background art when editing an existing sideloaded app:
-/// per-game overrides (written by Game Settings) take precedence over the
+/// Effective cover, background, and icon art when editing an existing sideloaded
+/// app: per-game overrides (written by Game Settings) take precedence over the
 /// values stored in `SideloadStore`.
 pub(super) fn effective_sideload_art(
     existing: &SideloadApp,
     overrides: Option<&GameOverrides>,
-) -> (Option<String>, Option<String>) {
+) -> (Option<String>, Option<String>, Option<String>) {
     let non_empty = |value: Option<&str>| {
         value
             .map(str::trim)
@@ -235,12 +236,15 @@ pub(super) fn effective_sideload_art(
     let background = overrides
         .and_then(|o| non_empty(o.art_background.as_deref()))
         .or_else(|| non_empty(existing.background_art.as_deref()));
-    (cover, background)
+    let icon = overrides
+        .and_then(|o| non_empty(o.art_icon.as_deref()))
+        .or_else(|| non_empty(existing.icon_art.as_deref()));
+    (cover, background, icon)
 }
 
 /// Reconcile `UserData::overrides` after saving a sideloaded app in "Edit app":
-/// apply `modes` and clear `art_cover` and `art_background` so the freshly
-/// saved `SideloadStore` artwork takes effect immediately without being
+/// apply `modes` and clear `art_cover`, `art_background`, and `art_icon` so the
+/// freshly saved `SideloadStore` artwork takes effect immediately without being
 /// shadowed by stale overrides. Keeps unrelated overrides (`art_wide`,
 /// `art_logo`, etc.) intact. Returns `true` if `overrides` changed.
 pub(super) fn sync_saved_sideload_overrides(
@@ -256,6 +260,9 @@ pub(super) fn sync_saved_sideload_overrides(
         changed = true;
     }
     if overrides.art_background.take().is_some() {
+        changed = true;
+    }
+    if overrides.art_icon.take().is_some() {
         changed = true;
     }
     changed

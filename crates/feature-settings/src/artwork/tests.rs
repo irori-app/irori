@@ -137,5 +137,48 @@ fn only_images_are_accepted() {
     assert!(is_image(Path::new("/a/b/Cover.PNG")));
     assert!(is_image(Path::new("shot.webp")));
     assert!(!is_image(Path::new("game.exe")));
+    assert!(!is_image(Path::new("icon.ico")));
     assert!(!is_image(Path::new("noext")));
+
+    assert!(is_icon_file(Path::new("icon.png")));
+    assert!(is_icon_file(Path::new("icon.ICO")));
+    assert!(is_icon_file(Path::new("GTAIV.EXE")));
+    assert!(!is_icon_file(Path::new("readme.txt")));
+    assert!(is_exe(Path::new("GTAIV.exe")));
+    assert!(!is_exe(Path::new("icon.ico")));
+}
+
+#[test]
+fn icon_slot_reports_program_override_and_store_sources() {
+    let g = GameInfo {
+        runner: Some(Runner::Gog),
+        title: "Hades".into(),
+        art_icon: Some("https://cdn/store-icon.png".into()),
+        ..Default::default()
+    };
+    let empty = GameOverrides::default();
+    assert_eq!(
+        source_with_exe(&empty, Some(&g), ArtSlot::Icon, true, true),
+        Source::Program
+    );
+    assert_eq!(
+        source_with_exe(&empty, Some(&g), ArtSlot::Icon, true, false),
+        Source::Store
+    );
+    assert_eq!(
+        source_with_exe(&empty, Some(&g), ArtSlot::Icon, false, true),
+        Source::Store
+    );
+
+    let custom = with_art(
+        &empty,
+        Some(&g),
+        ArtSlot::Icon,
+        Some("https://cdn2.steamgriddb.com/icon/1.png".into()),
+    );
+    assert_eq!(
+        source_with_exe(&custom, Some(&g), ArtSlot::Icon, true, true),
+        Source::Web
+    );
+    assert!(with_art(&custom, Some(&g), ArtSlot::Icon, None).is_empty());
 }

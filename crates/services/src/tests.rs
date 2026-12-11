@@ -3591,3 +3591,45 @@ fn window_activation_rescan_runs_local_only_after_install_client_action() {
     );
     assert!(!b.has_recent_client_action());
 }
+
+#[test]
+fn art_icon_override_sets_and_clears_custom_art_icon_flag() {
+    isolate_paths();
+    let id = irori_core::GameId::new(Runner::Gog, "icon-override-game");
+    let game = irori_core::GameInfo {
+        runner: Some(Runner::Gog),
+        app_name: "icon-override-game".into(),
+        title: "Icon Test".into(),
+        art_icon: Some("https://store/icon.png".into()),
+        ..Default::default()
+    };
+    let store: irori_core::DynStore = Arc::new(ListStore {
+        runner: Runner::Gog,
+        games: vec![Arc::new(game.finalize())],
+    });
+    let b = Backend::start_for_tests(move |_, _| vec![store]).unwrap();
+    let rt = b.runtime();
+
+    let initial = b.game(&id).unwrap();
+    assert_eq!(initial.art_icon.as_deref(), Some("https://store/icon.png"));
+    assert!(!initial.custom_art_icon);
+
+    rt.block_on(b.set_game_overrides(
+        &id,
+        irori_core::GameOverrides {
+            art_icon: Some("https://cdn2.steamgriddb.com/icon/99.png".into()),
+            ..Default::default()
+        },
+    ));
+    let customized = b.game(&id).unwrap();
+    assert_eq!(
+        customized.art_icon.as_deref(),
+        Some("https://cdn2.steamgriddb.com/icon/99.png")
+    );
+    assert!(customized.custom_art_icon);
+
+    rt.block_on(b.set_game_overrides(&id, irori_core::GameOverrides::default()));
+    let reset = b.game(&id).unwrap();
+    assert_eq!(reset.art_icon.as_deref(), Some("https://store/icon.png"));
+    assert!(!reset.custom_art_icon);
+}

@@ -43,6 +43,10 @@ pub struct GameInfo {
     pub art_logo: Option<String>,
     pub art_background: Option<String>,
     pub art_icon: Option<String>,
+    /// True when `art_icon` came from the user's explicit override rather than
+    /// the store, so shortcut icons prefer it over the program's `.exe` icon.
+    #[serde(skip)]
+    pub custom_art_icon: bool,
     /// `file://` URL of the icon of the game's own program, which covers
     /// show when the game has no cover art. Filled by services at each
     /// library rebuild, never stored by a store.
@@ -687,6 +691,8 @@ pub struct GameOverrides {
     pub art_wide: Option<String>,
     pub art_background: Option<String>,
     pub art_logo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art_icon: Option<String>,
     /// The game's modes as the user set them, replacing what stores and
     /// wikis say (an empty list says the game has none of them).
     #[serde(
@@ -787,6 +793,10 @@ impl GameOverrides {
                 .art_logo
                 .as_deref()
                 .is_some_and(|l| game.art_logo.as_deref() != Some(l))
+            || self
+                .art_icon
+                .as_deref()
+                .is_some_and(|i| game.art_icon.as_deref() != Some(i) || !game.custom_art_icon)
     }
 
     /// Whether [`Self::apply_metadata`] would modify `game`.

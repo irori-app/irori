@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Răsfoiește",
   "library.look.view_style": "Stil de afișare",
   "library.filters.tab.filters": "Filtre",
-  "library.filters.tab.organize": "Sortează și grupează"
+  "library.filters.tab.organize": "Sortează și grupează",
+  "library.art.none_found.icon": "Nu s-au găsit pictograme pentru „{name}”.",
+  "library.art.title.icon": "Caută o pictogramă",
+  "library.edit.icon_art": "Pictogramă",
+  "library.edit.icon_hint": "Folosită pentru comenzile rapide de pe desktop și din meniul Start.",
+  "library.edit.store_icon": "Pictogramă implicită",
+  "library.sideload.preview.icon": "Pictograma comenzii rapide",
+  "library.sideload.preview.upload_icon": "Încarcă pictogramă",
+  "library.sideload.preview.remove_icon": "Elimină pictograma"
 }

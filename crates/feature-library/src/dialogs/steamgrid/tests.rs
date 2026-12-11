@@ -164,6 +164,7 @@ fn vndb_offers_its_cover_and_screenshots_only() {
     assert_eq!(vndb_images(ArtKind::Background, &novel).len(), 2);
     assert!(vndb_images(ArtKind::Logo, &novel).is_empty());
     assert!(vndb_images(ArtKind::Square, &novel).is_empty());
+    assert!(vndb_images(ArtKind::Icon, &novel).is_empty());
 }
 
 #[test]
@@ -178,6 +179,7 @@ fn filters_per_kind() {
         vec!["460x215", "920x430"]
     );
     assert_eq!(ArtKind::Background.filter(), ImageFilter::default());
+    assert_eq!(ArtKind::Icon.filter(), ImageFilter::default());
 }
 
 #[test]
@@ -197,6 +199,7 @@ fn steam_source_offers_covers_wide_and_backgrounds_only() {
     assert!(backgrounds[1].url.ends_with("/570/header.jpg"));
     assert!(steam_images(ArtKind::Square, &m).is_empty());
     assert!(steam_images(ArtKind::Logo, &m).is_empty());
+    assert!(steam_images(ArtKind::Icon, &m).is_empty());
 }
 
 #[test]
@@ -212,6 +215,10 @@ fn web_search_query_appends_slot_hint_unless_present() {
     assert_eq!(
         web_search_query("Portal 2", ArtKind::Logo),
         "\"Portal 2\" logo"
+    );
+    assert_eq!(
+        web_search_query("Portal 2", ArtKind::Icon),
+        "\"Portal 2\" game icon"
     );
     assert_eq!(
         web_search_query("Portal 2 wallpaper", ArtKind::Background),

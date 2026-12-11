@@ -68,8 +68,41 @@ impl SideloadDialog {
     {
         cx.spawn_in(window, async move |this, cx| {
             let Some(path) = picked.await else { return };
+            let is_icon = this
+                .read_with(cx, |this, _| std::ptr::eq(target(this), &this.icon))
+                .unwrap_or(false);
+            let value = if is_icon
+                && path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            {
+                let exe = path.clone();
+                let Ok(task) = cx.update(|_, cx| {
+                    irori_ui::run(cx, async move {
+                        irori_extras::shortcuts::icon::extract_custom_exe_icon(&exe).await
+                    })
+                }) else {
+                    return;
+                };
+                match task.await {
+                    Ok(png) => png.to_string_lossy().into_owned(),
+                    Err(e) => {
+                        this.update_in(cx, |_, window, cx| {
+                            crate::notify_error(
+                                t("library.sideload.picker.select"),
+                                &e,
+                                window,
+                                cx,
+                            );
+                        })
+                        .ok();
+                        return;
+                    }
+                }
+            } else {
+                path.to_string_lossy().into_owned()
+            };
             this.update_in(cx, |this, window, cx| {
-                let value = path.to_string_lossy().into_owned();
                 let input = target(this).clone();
                 input.update(cx, |s, cx| s.set_value(value, window, cx));
                 // Suggest a title from the executable when none was entered.

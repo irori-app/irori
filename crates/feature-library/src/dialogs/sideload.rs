@@ -117,6 +117,7 @@ pub struct SideloadDialog {
     user_agent: Entity<InputState>,
     cover: Entity<InputState>,
     background: Entity<InputState>,
+    icon: Entity<InputState>,
     pub(crate) description: Entity<TextareaState>,
     developer: Entity<InputState>,
     release_date: Entity<InputState>,
@@ -249,10 +250,14 @@ impl SideloadDialog {
                 .get(&id.key())
                 .cloned()
         });
-        let (initial_cover, initial_background) = if editing.is_some() {
+        let (initial_cover, initial_background, initial_icon) = if editing.is_some() {
             effective_sideload_art(&existing, user_overrides.as_ref())
         } else {
-            (existing.cover_art.clone(), existing.background_art.clone())
+            (
+                existing.cover_art.clone(),
+                existing.background_art.clone(),
+                existing.icon_art.clone(),
+            )
         };
         let mut input = |placeholder: SharedString, value: String| {
             cx.new(|cx| {
@@ -294,6 +299,10 @@ impl SideloadDialog {
         let background = input(
             t("library.sideload.placeholder.image"),
             initial_background.unwrap_or_default(),
+        );
+        let icon = input(
+            t("library.sideload.placeholder.image"),
+            initial_icon.unwrap_or_default(),
         );
         let developer = input(
             t("library.sideload.placeholder.optional"),
@@ -415,6 +424,7 @@ impl SideloadDialog {
         for state in [
             &cover,
             &background,
+            &icon,
             &arguments,
             &command,
             &install_folder,
@@ -453,6 +463,7 @@ impl SideloadDialog {
             user_agent,
             cover,
             background,
+            icon,
             description,
             developer,
             release_date,
@@ -530,6 +541,7 @@ impl SideloadDialog {
             launch_fullscreen: self.fullscreen,
             cover_art: optional_text(&self.cover, cx),
             background_art: optional_text(&self.background, cx),
+            icon_art: optional_text(&self.icon, cx),
             install_folder: path(&self.install_folder),
             launcher_args: text(&self.arguments, cx),
             description: Some(self.description.read(cx).value().to_string()),
@@ -655,6 +667,7 @@ impl SideloadDialog {
                 b.userdata.set_overrides(&id, own);
             }
             if !added {
+                b.refresh_game_shortcuts(&id).await;
                 return Ok(false);
             }
             if let Some(rom) = &replaces {
@@ -695,94 +708,5 @@ impl SideloadDialog {
             .ok();
         })
         .detach();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn toggle_more_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.more = open;
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn toggle_compat_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.compat_expanded = open;
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_env_vars_for_test(
-        &mut self,
-        value: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let value = value.to_string();
-        self.env_vars
-            .update(cx, |s, cx| s.set_value(value, window, cx));
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn find_online_flash_for_test(&self) -> Option<u64> {
-        self.find_online_flash
-    }
-
-    #[cfg(test)]
-    pub(crate) fn error_for_test(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
-        self.picker.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_art_for_test(
-        &mut self,
-        cover: Option<&str>,
-        background: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(cover) = cover {
-            let cover = cover.to_string();
-            self.cover
-                .update(cx, |s, cx| s.set_value(cover, window, cx));
-        }
-        if let Some(background) = background {
-            let background = background.to_string();
-            self.background
-                .update(cx, |s, cx| s.set_value(background, window, cx));
-        }
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_title_for_test(
-        &mut self,
-        value: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let value = value.to_string();
-        self.title
-            .update(cx, |s, cx| s.set_value(value, window, cx));
-        cx.notify();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.save(window, cx);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn wine_setup_for_test(&self, cx: &App) -> Option<WineSetup> {
-        self.wine_setup(cx)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn created_prefix_for_test(&self) -> Option<&irori_runtime::CreatedPrefix> {
-        self.created_prefix.as_ref()
     }
 }

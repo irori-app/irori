@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "ブラウズ",
   "library.look.view_style": "表示スタイル",
   "library.filters.tab.filters": "フィルター",
-  "library.filters.tab.organize": "並び替えとグループ"
+  "library.filters.tab.organize": "並び替えとグループ",
+  "library.art.none_found.icon": "「{name}」のアイコンが見つかりませんでした。",
+  "library.art.title.icon": "アイコンを検索",
+  "library.edit.icon_art": "アイコン",
+  "library.edit.icon_hint": "デスクトップやスタートメニューのショートカットに使われます。",
+  "library.edit.store_icon": "デフォルトのアイコン",
+  "library.sideload.preview.icon": "ショートカットアイコン",
+  "library.sideload.preview.upload_icon": "アイコンをアップロード",
+  "library.sideload.preview.remove_icon": "アイコンを削除"
 }

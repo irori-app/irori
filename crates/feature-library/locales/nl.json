@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Bladeren",
   "library.look.view_style": "Weergavestijl",
   "library.filters.tab.filters": "Filters",
-  "library.filters.tab.organize": "Sorteren en groeperen"
+  "library.filters.tab.organize": "Sorteren en groeperen",
+  "library.art.none_found.icon": "Geen pictogrammen gevonden voor “{name}”.",
+  "library.art.title.icon": "Pictogram zoeken",
+  "library.edit.icon_art": "Pictogram",
+  "library.edit.icon_hint": "Gebruikt voor snelkoppelingen op het bureaublad en in het startmenu.",
+  "library.edit.store_icon": "Standaardpictogram",
+  "library.sideload.preview.icon": "Snelkoppelingspictogram",
+  "library.sideload.preview.upload_icon": "Pictogram uploaden",
+  "library.sideload.preview.remove_icon": "Pictogram verwijderen"
 }
