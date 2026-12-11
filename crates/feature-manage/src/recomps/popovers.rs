@@ -283,7 +283,7 @@ impl RecompsSection {
         let current = self.sort;
         let trigger = popover_trigger_pill(
             "recomp-sort-trigger",
-            IconName::ArrowUpDown,
+            IconName::ArrowDownUp,
             Some(current.label()),
             current != RecompSort::Popular,
             cx,

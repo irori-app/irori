@@ -26,6 +26,7 @@ define_irori_icons!(
     AppWindow,
     ArchiveRestore,
     ArrowDown,
+    ArrowDownAZ,
     ArrowDownUp,
     ArrowLeft,
     ArrowRight,
