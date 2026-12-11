@@ -257,6 +257,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "columns",
         "row size",
         "above the library",
+        "continue playing",
         "recently played",
         "top section",
         "crop",

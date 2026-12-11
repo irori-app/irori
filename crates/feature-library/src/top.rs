@@ -11,7 +11,7 @@ use irori_ui::i18n::t;
 /// What the top row shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopKind {
-    /// Recently played games as large landscape cards with a Play button.
+    /// Recently played installed games as large landscape cards with a Play button.
     ContinuePlaying,
     Favourites,
 }
@@ -32,10 +32,10 @@ pub fn parse_key(key: &str) -> Option<GameId> {
 }
 
 /// Games of the top row. Hidden games are left out unless `show_hidden`;
-/// recently played games keep most-recent-first order. Favourites put the
-/// most recently played first, so the row's large first card is the
-/// favourite the user is playing now; favourites never played follow by
-/// title.
+/// recently played games include only installed titles and keep
+/// most-recent-first order. Favourites put the most recently played first, so
+/// the row's large first card is the favourite the user is playing now;
+/// favourites never played follow by title.
 pub fn top_games(
     setting: LibraryTopSection,
     max_recent: usize,
@@ -47,13 +47,12 @@ pub fn top_games(
     let (kind, games) = match setting {
         LibraryTopSection::Disabled => return None,
         LibraryTopSection::RecentlyPlayed | LibraryTopSection::RecentlyPlayedInstalled => {
-            let installed_only = setting == LibraryTopSection::RecentlyPlayedInstalled;
             let keys = user.recent_keys();
             let games: Vec<_> = keys
                 .iter()
                 .filter_map(|k| parse_key(k))
                 .filter_map(|id| lookup(&id))
-                .filter(|g| !installed_only || g.is_installed)
+                .filter(|g| g.is_installed)
                 .filter(visible)
                 .take(max_recent.max(1))
                 .collect();
@@ -190,13 +189,9 @@ mod tests {
             .insert("gog:1".into(), played("2026-10-01T10:00:00Z"));
         user.playtime
             .insert("legendary:b".into(), played("2026-10-20T10:00:00Z"));
-        user.playtime.insert(
-            "legendary:a".into(),
-            PlaytimeRecord {
-                total_minutes: 5,
-                ..Default::default()
-            },
-        );
+        // Newer uninstalled game must be excluded from Continue playing.
+        user.playtime
+            .insert("legendary:a".into(), played("2026-10-25T10:00:00Z"));
         let (_, recent) =
             top_games(LibraryTopSection::RecentlyPlayed, 8, false, &user, &lookup).unwrap();
         let titles: Vec<_> = recent.iter().map(|g| g.title.as_str()).collect();
@@ -242,7 +237,12 @@ mod tests {
             top_games(LibraryTopSection::RecentlyPlayed, 8, false, &user, &lookup).unwrap();
         assert_eq!(kind, TopKind::ContinuePlaying);
         let titles: Vec<_> = recent.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, vec!["Alan Wake", "Hades"]);
+        assert_eq!(titles, vec!["Hades"]);
+
+        let (_, recent) =
+            top_games(LibraryTopSection::RecentlyPlayed, 8, true, &user, &lookup).unwrap();
+        let titles: Vec<_> = recent.iter().map(|g| g.title.as_str()).collect();
+        assert_eq!(titles, vec!["Hades", "Witcher"]);
 
         let (_, recent) = top_games(
             LibraryTopSection::RecentlyPlayedInstalled,
@@ -256,8 +256,24 @@ mod tests {
         assert_eq!(titles, vec!["Hades", "Witcher"]);
 
         let (_, recent) =
-            top_games(LibraryTopSection::RecentlyPlayed, 1, false, &user, &lookup).unwrap();
+            top_games(LibraryTopSection::RecentlyPlayed, 1, true, &user, &lookup).unwrap();
         assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].title, "Hades");
+
+        let only_uninstalled = UserData {
+            recent: vec!["legendary:a".into()],
+            ..Default::default()
+        };
+        assert!(
+            top_games(
+                LibraryTopSection::RecentlyPlayed,
+                8,
+                false,
+                &only_uninstalled,
+                &lookup,
+            )
+            .is_none()
+        );
 
         let (kind, favs) =
             top_games(LibraryTopSection::Favourites, 8, false, &user, &lookup).unwrap();
