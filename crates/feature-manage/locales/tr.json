@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Kapat",
   "manage.deals.detail.price_comparison": "Fiyat karşılaştırması",
   "manage.deals.detail.current_offer": "Güncel teklif",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshop’lar resmi olmayan gri pazar satıcılarıdır. Resmi mağazalar anahtarları doğrudan yayıncılardan temin eder."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshop’lar resmi olmayan gri pazar satıcılarıdır. Resmi mağazalar anahtarları doğrudan yayıncılardan temin eder.",
+  "manage.accounts.kpi.games": "Kütüphane oyunları",
+  "manage.accounts.kpi.installed": "Yüklü",
+  "manage.accounts.kpi.accounts": "Hesaplar",
+  "manage.accounts.kpi.priority": "Mağaza önceliği"
 }

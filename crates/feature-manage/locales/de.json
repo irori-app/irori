@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Schließen",
   "manage.deals.detail.price_comparison": "Preisvergleich",
   "manage.deals.detail.current_offer": "Aktuelles Angebot",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshops sind inoffizielle Graumarkt-Händler. Offizielle Shops beziehen Keys direkt von den Publishern."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops sind inoffizielle Graumarkt-Händler. Offizielle Shops beziehen Keys direkt von den Publishern.",
+  "manage.accounts.kpi.games": "Spiele in Bibliothek",
+  "manage.accounts.kpi.installed": "Installiert",
+  "manage.accounts.kpi.accounts": "Konten",
+  "manage.accounts.kpi.priority": "Store-Priorität"
 }

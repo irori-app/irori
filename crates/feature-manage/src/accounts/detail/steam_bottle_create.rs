@@ -6,7 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::select::{Select, SelectState};
+use gpui_kit::component::select::SelectState;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -20,7 +20,7 @@ use irori_ui::i18n::t;
 use irori_ui::style::visible_size;
 use irori_ui::surface::hairline_color;
 
-use crate::common::{capsule_input, info_tip};
+use crate::common::{capsule_input, capsule_select, info_tip};
 use crate::launchers::WineChoice;
 
 use super::super::AccountsView;
@@ -163,7 +163,13 @@ impl Render for CreateSteamBottleDialog {
                                 cx,
                             )),
                     )
-                    .child(Select::new(&self.runtime_select).small()),
+                    .child(capsule_select(
+                        &self.runtime_select,
+                        IconName::Cpu,
+                        None,
+                        window,
+                        cx,
+                    )),
             )
             .child(
                 v_flex()

@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Sluiten",
   "manage.deals.detail.price_comparison": "Prijsvergelijking",
   "manage.deals.detail.current_offer": "Huidige aanbieding",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshops zijn onofficiële wederverkopers op de grijze markt. Officiële winkels krijgen sleutels rechtstreeks van uitgevers."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops zijn onofficiële wederverkopers op de grijze markt. Officiële winkels krijgen sleutels rechtstreeks van uitgevers.",
+  "manage.accounts.kpi.games": "Games in bibliotheek",
+  "manage.accounts.kpi.installed": "Geïnstalleerd",
+  "manage.accounts.kpi.accounts": "Accounts",
+  "manage.accounts.kpi.priority": "Winkelprioriteit"
 }

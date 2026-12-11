@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Stäng",
   "manage.deals.detail.price_comparison": "Prisjämförelse",
   "manage.deals.detail.current_offer": "Aktuellt erbjudande",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshops är inofficiella återförsäljare på gråmarknaden. Officiella butiker får nycklar direkt från utgivarna."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops är inofficiella återförsäljare på gråmarknaden. Officiella butiker får nycklar direkt från utgivarna.",
+  "manage.accounts.kpi.games": "Spel i biblioteket",
+  "manage.accounts.kpi.installed": "Installerade",
+  "manage.accounts.kpi.accounts": "Konton",
+  "manage.accounts.kpi.priority": "Butiksprioritet"
 }

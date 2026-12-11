@@ -1567,5 +1567,9 @@
   "manage.deals.detail.close": "Fechar",
   "manage.deals.detail.price_comparison": "Comparação de preços",
   "manage.deals.detail.current_offer": "Oferta atual",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshops são revendedores não oficiais do mercado cinza. As lojas oficiais obtêm chaves diretamente das editoras."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops são revendedores não oficiais do mercado cinza. As lojas oficiais obtêm chaves diretamente das editoras.",
+  "manage.accounts.kpi.games": "Jogos na biblioteca",
+  "manage.accounts.kpi.installed": "Instalados",
+  "manage.accounts.kpi.accounts": "Contas",
+  "manage.accounts.kpi.priority": "Prioridade da loja"
 }

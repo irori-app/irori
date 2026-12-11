@@ -44,14 +44,6 @@ impl AccountsView {
         let is_connected = section == AccountSection::Connected;
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let hairline = hairline_color(cx);
-        let accent = store_accent(runner, cx);
-        let accent_icon = legible(
-            accent,
-            &[theme.background, theme.secondary],
-            ICON_CONTRAST,
-            cx,
-        );
         let info_color = theme.info;
         let info_fg = legible(
             info_color,
@@ -172,127 +164,27 @@ impl AccountsView {
             .then(|| Self::turn_off_button(runner))
             .flatten();
 
-        let add_account_header = (!card_data.disabled
-            && card_data.can_add
-            && card_data.accounts.iter().any(|a| a.signed_in))
-        .then(|| {
-            Button::new("add-account")
-                .debug_selector(|| "add-account".into())
-                .small()
-                .primary()
-                .rounded_full()
-                .icon(IconName::Plus)
-                .label(t("manage.accounts.add_account"))
-                .disabled(!self.online)
-                .on_click(move |_, window, cx| open_account_login_dialog(runner, None, window, cx))
+        let priority_rank = is_connected.then(|| {
+            let eff = app.ui.effective_store_priority();
+            store_priority_rank(&eff, runner)
         });
-
-        let caps = store_capability_tags(runner);
-        let caps_row = (!caps.is_empty()).then(|| {
-            h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap_1p5()
-                .children(caps.into_iter().map(|cap| {
-                    div()
-                        .px_2p5()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(theme.secondary)
-                        .border_1()
-                        .border_color(hairline)
-                        .text_xs()
-                        .text_color(muted)
-                        .child(cap)
-                }))
-        });
-
-        let hero = v_flex()
-            .id(ElementId::Name(
-                format!("store-detail-hero-{}", runner.id()).into(),
-            ))
-            .debug_selector(move || format!("store-detail-{}", runner.id()))
-            .w_full()
-            .gap_2p5()
-            .pb_1()
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w(rems(14.))
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .w_10()
-                                    .h_10()
-                                    .rounded_full()
-                                    .bg(if is_connected {
-                                        accent.opacity(0.16)
-                                    } else {
-                                        theme.secondary
-                                    })
-                                    .border_1()
-                                    .border_color(if is_connected {
-                                        accent.opacity(0.45)
-                                    } else {
-                                        hairline
-                                    })
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_shrink_0()
-                                    .child(store_icon(runner).size(rems(1.3)).text_color(
-                                        if is_connected { accent_icon } else { muted },
-                                    )),
-                            )
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_xl()
-                                            .font_bold()
-                                            .truncate()
-                                            .child(runner.store_name()),
-                                    )
-                                    .child(
-                                        div()
-                                            .when(steam_connected, |d| {
-                                                d.debug_selector(|| "store-connected-steam".into())
-                                            })
-                                            .child(state_pill),
-                                    )
-                                    .child(info_tip(
-                                        format!("store-blurb-{}", runner.id()),
-                                        blurb,
-                                        cx,
-                                    )),
-                            ),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .flex_shrink_0()
-                            .children(open_store)
-                            .children(add_account_header)
-                            .child(primary_cta)
-                            .children(turn_off),
-                    ),
-            )
-            .children(caps_row);
+        let hero = hero::render_store_hero(
+            hero::StoreHeroProps {
+                runner,
+                is_connected,
+                steam_connected,
+                state_pill,
+                blurb,
+                open_store,
+                primary_cta,
+                turn_off,
+                games: card_data.games,
+                installed: card_data.installed,
+                accounts_count: card_data.accounts.len(),
+                priority_rank,
+            },
+            cx,
+        );
 
         let psn_notice = (runner == Runner::Psn).then(|| {
             h_flex()
@@ -355,19 +247,29 @@ impl AccountsView {
                 .into_any_element();
         }
 
-        // Non-Steam stores: flat vertically stacked sections matching Less is More
-        // (Accounts -> store-specific Integration & Tools -> Installation).
+        // Non-Steam stores: adaptive full-width Bento grid (3 cols ultrawide,
+        // 2 cols desktop, 1 col compact) with Accounts, Integration & Tools,
+        // and Install folder side by side.
         let accounts_card = self.render_accounts_panel(card_data, &app, window, cx);
         let store_extras = self.render_store_extras(runner, &app, cx);
         let folder_card = self.render_install_folder_card(runner, &app, cx);
 
+        let bento = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_start()
+            .gap_4()
+            .child(div().flex_1().min_w(rems(21.)).child(accounts_card))
+            .when_some(store_extras, |row, extras| {
+                row.child(div().flex_1().min_w(rems(19.)).child(extras))
+            })
+            .child(div().flex_1().min_w(rems(18.)).child(folder_card));
+
         v_flex()
             .w_full()
-            .gap_5()
+            .gap_4()
             .child(hero)
-            .child(accounts_card)
-            .children(store_extras)
-            .child(folder_card)
+            .child(bento)
             .into_any_element()
     }
 
@@ -574,10 +476,36 @@ impl AccountsView {
             }
         }
 
+        let add_account_btn = (!card_data.disabled
+            && card_data.can_add
+            && (!card_data.accounts.is_empty()
+                || classify_card(card_data) == AccountSection::Connected))
+            .then(|| {
+                Button::new("add-account")
+                    .debug_selector(|| "add-account".into())
+                    .xsmall()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::Plus)
+                    .label(t("manage.accounts.add_account"))
+                    .disabled(!self.online)
+                    .on_click(move |_, window, cx| {
+                        open_account_login_dialog(runner, None, window, cx)
+                    })
+            });
+
         v_flex()
             .w_full()
             .gap_2()
-            .child(section_heading(t("manage.accounts.section.accounts"), cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(section_heading(t("manage.accounts.section.accounts"), cx))
+                    .children(add_account_btn),
+            )
             .child(container)
             .into_any_element()
     }
@@ -691,6 +619,7 @@ impl AccountsView {
 
 pub(super) mod aurelia;
 mod extras;
+mod hero;
 mod importer;
 mod steam;
 mod steam_bottle;
@@ -703,54 +632,4 @@ pub(super) fn section_heading(label: SharedString, cx: &gpui_kit::App) -> gpui_k
         .font_semibold()
         .text_color(cx.theme().muted_foreground)
         .child(label)
-}
-
-fn store_capability_tags(runner: Runner) -> Vec<SharedString> {
-    match runner {
-        Runner::Steam => vec![
-            t("manage.accounts.cap.multi_account"),
-            t("manage.accounts.cap.cloud_saves"),
-            t("manage.accounts.cap.achievements"),
-            t("manage.accounts.cap.friends"),
-            t("manage.accounts.cap.workshop"),
-        ],
-        Runner::Legendary => vec![
-            t("manage.accounts.cap.multi_account"),
-            t("manage.accounts.cap.cloud_saves"),
-            t("manage.accounts.cap.achievements"),
-            t("manage.accounts.cap.epic_overlay"),
-        ],
-        Runner::Gog => vec![
-            t("manage.accounts.cap.multi_account"),
-            t("manage.accounts.cap.drm_free"),
-            t("manage.accounts.cap.cloud_saves"),
-            t("manage.accounts.cap.achievements"),
-        ],
-        Runner::Xbox => vec![
-            t("manage.accounts.cap.game_pass"),
-            t("manage.accounts.cap.achievements"),
-            t("manage.accounts.cap.friends"),
-            t("manage.accounts.cap.pc_offline"),
-        ],
-        Runner::Nile => vec![
-            t("manage.accounts.cap.multi_account"),
-            t("manage.accounts.cap.prime_gaming"),
-        ],
-        Runner::Itch => vec![
-            t("manage.accounts.cap.multi_account"),
-            t("manage.accounts.cap.indies"),
-            t("manage.accounts.cap.installers"),
-        ],
-        Runner::Zoom => vec![
-            t("manage.accounts.cap.multi_account"),
-            t("manage.accounts.cap.drm_free"),
-            t("manage.accounts.cap.classics"),
-        ],
-        Runner::Psn => vec![
-            t("manage.accounts.cap.read_only"),
-            t("manage.accounts.cap.ps_consoles"),
-            t("manage.accounts.cap.playtime"),
-        ],
-        _ => Vec::new(),
-    }
 }

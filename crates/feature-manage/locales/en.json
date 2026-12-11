@@ -1652,5 +1652,9 @@
   "manage.deals.detail.close": "Close",
   "manage.deals.detail.price_comparison": "Price comparison",
   "manage.deals.detail.current_offer": "Current offer",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshops are unofficial gray-market resellers. Official stores source keys directly from publishers."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshops are unofficial gray-market resellers. Official stores source keys directly from publishers.",
+  "manage.accounts.kpi.games": "Library games",
+  "manage.accounts.kpi.installed": "Installed",
+  "manage.accounts.kpi.accounts": "Accounts",
+  "manage.accounts.kpi.priority": "Store priority"
 }

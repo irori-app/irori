@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "닫기",
   "manage.deals.detail.price_comparison": "가격 비교",
   "manage.deals.detail.current_offer": "현재 혜택",
-  "manage.deals.detail.keyshop_disclaimer": "키샵은 비공식 그레이마켓 리셀러입니다. 공식 스토어는 퍼블리셔로부터 직접 키를 공급받습니다."
+  "manage.deals.detail.keyshop_disclaimer": "키샵은 비공식 그레이마켓 리셀러입니다. 공식 스토어는 퍼블리셔로부터 직접 키를 공급받습니다.",
+  "manage.accounts.kpi.games": "라이브러리 게임",
+  "manage.accounts.kpi.installed": "설치됨",
+  "manage.accounts.kpi.accounts": "계정",
+  "manage.accounts.kpi.priority": "스토어 우선순위"
 }

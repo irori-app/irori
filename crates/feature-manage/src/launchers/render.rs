@@ -224,7 +224,13 @@ impl LaunchersSection {
                                     cx,
                                 )),
                         )
-                        .child(div().w(rems(18.)).child(Select::new(&self.wine_select))),
+                        .child(crate::common::capsule_select(
+                            &self.wine_select,
+                            IconName::Wrench,
+                            Some(rems(18.)),
+                            window,
+                            cx,
+                        )),
                 )
                 .into_any_element()
         });
@@ -381,7 +387,13 @@ impl Render for LaunchersSection {
                                             cx,
                                         )),
                                 )
-                                .child(div().w(rems(16.)).child(Select::new(&self.wine_select))),
+                                .child(crate::common::capsule_select(
+                                    &self.wine_select,
+                                    IconName::Wrench,
+                                    Some(rems(16.)),
+                                    window,
+                                    cx,
+                                )),
                         )
                     }),
             )

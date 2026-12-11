@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Закрыть",
   "manage.deals.detail.price_comparison": "Сравнение цен",
   "manage.deals.detail.current_offer": "Текущее предложение",
-  "manage.deals.detail.keyshop_disclaimer": "Магазины ключей являются неофициальными реселлерами серого рынка. Официальные магазины получают ключи напрямую от издателей."
+  "manage.deals.detail.keyshop_disclaimer": "Магазины ключей являются неофициальными реселлерами серого рынка. Официальные магазины получают ключи напрямую от издателей.",
+  "manage.accounts.kpi.games": "Игры в библиотеке",
+  "manage.accounts.kpi.installed": "Установлено",
+  "manage.accounts.kpi.accounts": "Аккаунты",
+  "manage.accounts.kpi.priority": "Приоритет магазина"
 }

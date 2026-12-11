@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Zamknij",
   "manage.deals.detail.price_comparison": "Porównanie cen",
   "manage.deals.detail.current_offer": "Aktualna oferta",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshopy to nieoficjalni sprzedawcy z szarej strefy. Oficjalne sklepy pozyskują klucze bezpośrednio od wydawców."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshopy to nieoficjalni sprzedawcy z szarej strefy. Oficjalne sklepy pozyskują klucze bezpośrednio od wydawców.",
+  "manage.accounts.kpi.games": "Gry w bibliotece",
+  "manage.accounts.kpi.installed": "Zainstalowane",
+  "manage.accounts.kpi.accounts": "Konta",
+  "manage.accounts.kpi.priority": "Priorytet sklepu"
 }

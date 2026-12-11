@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Fermer",
   "manage.deals.detail.price_comparison": "Comparaison des prix",
   "manage.deals.detail.current_offer": "Offre actuelle",
-  "manage.deals.detail.keyshop_disclaimer": "Les keyshops sont des revendeurs non officiels du marché gris. Les boutiques officielles obtiennent leurs clés directement auprès des éditeurs."
+  "manage.deals.detail.keyshop_disclaimer": "Les keyshops sont des revendeurs non officiels du marché gris. Les boutiques officielles obtiennent leurs clés directement auprès des éditeurs.",
+  "manage.accounts.kpi.games": "Jeux en bibliothèque",
+  "manage.accounts.kpi.installed": "Installés",
+  "manage.accounts.kpi.accounts": "Comptes",
+  "manage.accounts.kpi.priority": "Priorité de la boutique"
 }

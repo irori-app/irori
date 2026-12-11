@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "閉じる",
   "manage.deals.detail.price_comparison": "価格比較",
   "manage.deals.detail.current_offer": "現在のオファー",
-  "manage.deals.detail.keyshop_disclaimer": "キーショップは非公式のグレーマーケット再販業者です。公式ストアはパブリッシャーから直接キーを仕入れています。"
+  "manage.deals.detail.keyshop_disclaimer": "キーショップは非公式のグレーマーケット再販業者です。公式ストアはパブリッシャーから直接キーを仕入れています。",
+  "manage.accounts.kpi.games": "ライブラリのゲーム",
+  "manage.accounts.kpi.installed": "インストール済み",
+  "manage.accounts.kpi.accounts": "アカウント",
+  "manage.accounts.kpi.priority": "ストア優先度"
 }

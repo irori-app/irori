@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "关闭",
   "manage.deals.detail.price_comparison": "价格对比",
   "manage.deals.detail.current_offer": "当前优惠",
-  "manage.deals.detail.keyshop_disclaimer": "密钥商店是非官方灰市经销商。官方商店直接从发行商获取密钥。"
+  "manage.deals.detail.keyshop_disclaimer": "密钥商店是非官方灰市经销商。官方商店直接从发行商获取密钥。",
+  "manage.accounts.kpi.games": "库中游戏",
+  "manage.accounts.kpi.installed": "已安装",
+  "manage.accounts.kpi.accounts": "账号",
+  "manage.accounts.kpi.priority": "商店优先级"
 }

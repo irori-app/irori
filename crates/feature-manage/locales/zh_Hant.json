@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "關閉",
   "manage.deals.detail.price_comparison": "價格比較",
   "manage.deals.detail.current_offer": "目前優惠",
-  "manage.deals.detail.keyshop_disclaimer": "金鑰商店是非官方灰市經銷商。官方商店直接向發行商取得金鑰。"
+  "manage.deals.detail.keyshop_disclaimer": "金鑰商店是非官方灰市經銷商。官方商店直接向發行商取得金鑰。",
+  "manage.accounts.kpi.games": "收藏庫遊戲",
+  "manage.accounts.kpi.installed": "已安裝",
+  "manage.accounts.kpi.accounts": "帳號",
+  "manage.accounts.kpi.priority": "商店優先順序"
 }

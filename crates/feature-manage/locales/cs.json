@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Zavřít",
   "manage.deals.detail.price_comparison": "Porovnání cen",
   "manage.deals.detail.current_offer": "Aktuální nabídka",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshopy jsou neoficiální přeprodejci ze šedého trhu. Oficiální obchody získávají klíče přímo od vydavatelů."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshopy jsou neoficiální přeprodejci ze šedého trhu. Oficiální obchody získávají klíče přímo od vydavatelů.",
+  "manage.accounts.kpi.games": "Hry v knihovně",
+  "manage.accounts.kpi.installed": "Nainstalováno",
+  "manage.accounts.kpi.accounts": "Účty",
+  "manage.accounts.kpi.priority": "Priorita obchodu"
 }

@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Закрити",
   "manage.deals.detail.price_comparison": "Порівняння цін",
   "manage.deals.detail.current_offer": "Поточна пропозиція",
-  "manage.deals.detail.keyshop_disclaimer": "Кейшопи є неофіційними реселерами сірого ринку. Офіційні магазини отримують ключі безпосередньо від видавців."
+  "manage.deals.detail.keyshop_disclaimer": "Кейшопи є неофіційними реселерами сірого ринку. Офіційні магазини отримують ключі безпосередньо від видавців.",
+  "manage.accounts.kpi.games": "Ігри в бібліотеці",
+  "manage.accounts.kpi.installed": "Встановлено",
+  "manage.accounts.kpi.accounts": "Акаунти",
+  "manage.accounts.kpi.priority": "Пріоритет магазину"
 }

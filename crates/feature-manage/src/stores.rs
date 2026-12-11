@@ -733,30 +733,31 @@ impl Render for StoresView {
                 }),
             );
 
-        if matches!(
-            self.tab,
-            StoresTab::Stores | StoresTab::News | StoresTab::Mods
-        ) {
-            return page
-                .px_6()
-                .pt_3()
+        let scroll_body = matches!(self.tab, StoresTab::Deals | StoresTab::Recomp);
+        let body_wrap = if scroll_body {
+            div()
+                .id("stores-tab-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(div().w_full().pb_6().child(body))
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
                 .pb_6()
-                .gap_3p5()
-                .children(header_row)
-                .child(div().flex_1().min_h_0().w_full().child(body))
-                .into_any_element();
-        }
+                .child(body)
+                .into_any_element()
+        };
 
-        page.overflow_y_scrollbar()
-            .child(
-                v_flex()
-                    .px_6()
-                    .pt_3()
-                    .pb_6()
-                    .gap_3p5()
-                    .children(header_row)
-                    .child(body),
-            )
+        page.px_6()
+            .pt_3()
+            .gap_3p5()
+            .children(header_row)
+            .child(body_wrap)
             .into_any_element()
     }
 }

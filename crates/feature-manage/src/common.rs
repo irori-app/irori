@@ -6,7 +6,8 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::select::{Select, SelectDelegate, SelectItem, SelectState};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Div, ElementId, Entity, FocusHandle, Focusable as _, Hsla,
@@ -99,6 +100,48 @@ pub(crate) fn capsule_input(
         .border_color(border)
         .children(prefix)
         .child(div().flex_1().min_w_0().child(input))
+        .into_any_element()
+}
+
+/// Clean tonal capsule select (`appearance(false)`) with a leading icon and
+/// hairline border that shifts to accent on focus without clipped rectangles.
+pub(crate) fn capsule_select<D>(
+    state: &Entity<SelectState<D>>,
+    icon: IconName,
+    width: Option<gpui_kit::Rems>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement
+where
+    D: SelectDelegate + 'static,
+    <D::Item as SelectItem>::Value: PartialEq + Clone,
+{
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
+    };
+    let muted = theme.muted_foreground;
+    h_flex()
+        .when_some(width, |el, w| el.w(w))
+        .when(width.is_none(), |el| el.w_full())
+        .h(rems(1.95))
+        .px_2p5()
+        .gap_1p5()
+        .items_center()
+        .rounded_full()
+        .bg(theme.secondary.opacity(0.45))
+        .border_1()
+        .border_color(border)
+        .child(Icon::new(icon).xsmall().text_color(muted))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Select::new(state).small().appearance(false)),
+        )
         .into_any_element()
 }
 

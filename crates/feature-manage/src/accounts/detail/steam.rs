@@ -119,26 +119,48 @@ impl AccountsView {
                 .child(text)
         });
 
+        let add_steam_account_btn = (!card_data.disabled && card_data.can_add).then(|| {
+            Button::new("add-account")
+                .debug_selector(|| "add-account".into())
+                .xsmall()
+                .outline()
+                .rounded_full()
+                .icon(IconName::Plus)
+                .label(t("manage.accounts.add_account"))
+                .disabled(!self.online)
+                .on_click(|_, window, cx| {
+                    open_account_login_dialog(Runner::Steam, None, window, cx)
+                })
+        });
+
         let steam_accounts_card = v_flex()
             .w_full()
             .gap_2()
             .child(
                 h_flex()
+                    .w_full()
                     .px_0p5()
                     .items_center()
-                    .gap_1p5()
+                    .justify_between()
+                    .gap_2()
                     .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.accounts.steam_account_title")),
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.accounts.steam_account_title")),
+                            )
+                            .child(info_tip(
+                                "steam-account-tip",
+                                t("manage.accounts.steam_account_tip"),
+                                cx,
+                            )),
                     )
-                    .child(info_tip(
-                        "steam-account-tip",
-                        t("manage.accounts.steam_account_tip"),
-                        cx,
-                    )),
+                    .children(add_steam_account_btn),
             )
             .child(
                 v_flex()
@@ -357,6 +379,22 @@ impl AccountsView {
         let bottle_card = super::steam_bottle::bottle_card_visible(cfg!(target_os = "macos"))
             .then(|| self.render_steam_bottle_card(app, cx));
 
+        let local_card = card(cx)
+            .p_4()
+            .gap_2p5()
+            .children(card_data.steam_waiting.clone().map(|text| {
+                h_flex()
+                    .debug_selector(|| "steam-shortcuts-waiting".into())
+                    .gap_2()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(Icon::new(IconName::Clock).xsmall())
+                    .child(div().min_w_0().child(text))
+            }))
+            .child(local_row)
+            .children(client_row);
+
         v_flex()
             .w_full()
             .gap_4()
@@ -366,28 +404,26 @@ impl AccountsView {
                     .flex_wrap()
                     .items_start()
                     .gap_4()
-                    .child(div().flex_1().min_w(rems(20.)).child(steam_accounts_card))
-                    .child(div().flex_1().min_w(rems(17.)).child(steam_folder_card)),
+                    .child(div().flex_1().min_w(rems(21.)).child(steam_accounts_card))
+                    .child(div().flex_1().min_w(rems(21.)).child(local_card))
+                    .child(div().flex_1().min_w(rems(18.)).child(steam_folder_card)),
             )
-            .children(bottle_card)
             .child(
-                card(cx)
-                    .p_4()
-                    .gap_2p5()
-                    .children(card_data.steam_waiting.clone().map(|text| {
-                        h_flex()
-                            .debug_selector(|| "steam-shortcuts-waiting".into())
-                            .gap_2()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(Icon::new(IconName::Clock).xsmall())
-                            .child(div().min_w_0().child(text))
-                    }))
-                    .child(local_row)
-                    .children(client_row),
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_start()
+                    .gap_4()
+                    .when_some(bottle_card, |row, bc| {
+                        row.child(div().flex_1().min_w(rems(22.)).child(bc))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(rems(22.))
+                            .child(self.render_aurelia_card(app, cx)),
+                    ),
             )
-            .child(self.render_aurelia_card(app, cx))
             .into_any_element()
     }
 }

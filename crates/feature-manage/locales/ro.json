@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Închide",
   "manage.deals.detail.price_comparison": "Comparație de prețuri",
   "manage.deals.detail.current_offer": "Oferta curentă",
-  "manage.deals.detail.keyshop_disclaimer": "Keyshop-urile sunt revânzători neoficiali de pe piața gri. Magazinele oficiale obțin cheile direct de la editori."
+  "manage.deals.detail.keyshop_disclaimer": "Keyshop-urile sunt revânzători neoficiali de pe piața gri. Magazinele oficiale obțin cheile direct de la editori.",
+  "manage.accounts.kpi.games": "Jocuri în bibliotecă",
+  "manage.accounts.kpi.installed": "Instalate",
+  "manage.accounts.kpi.accounts": "Conturi",
+  "manage.accounts.kpi.priority": "Prioritate magazin"
 }

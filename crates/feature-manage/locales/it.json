@@ -1458,5 +1458,9 @@
   "manage.deals.detail.close": "Chiudi",
   "manage.deals.detail.price_comparison": "Confronto prezzi",
   "manage.deals.detail.current_offer": "Offerta attuale",
-  "manage.deals.detail.keyshop_disclaimer": "I keyshop sono rivenditori non ufficiali del mercato grigio. I negozi ufficiali ricevono le chiavi direttamente dagli editori."
+  "manage.deals.detail.keyshop_disclaimer": "I keyshop sono rivenditori non ufficiali del mercato grigio. I negozi ufficiali ricevono le chiavi direttamente dagli editori.",
+  "manage.accounts.kpi.games": "Giochi in libreria",
+  "manage.accounts.kpi.installed": "Installati",
+  "manage.accounts.kpi.accounts": "Account",
+  "manage.accounts.kpi.priority": "Priorità negozio"
 }
