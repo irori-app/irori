@@ -1,140 +1,107 @@
-//! Split play button and navigation button helpers for the game page hero.
+//! Split primary button (`Play ▾` / `Install ▾`), unified menu trigger, and
+//! navigation button helpers for the game page hero.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+use gpui_kit::component::menu::DropdownMenu as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px, rems,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, canvas, div, px, rems,
 };
-use irori_services::LaunchParams;
-use irori_ui::i18n::t;
+use irori_core::GameInfo;
+use irori_ui::backend;
+use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 
-use crate::ops;
 use crate::page::GamePage;
+use crate::state::PrimaryAction;
 
 use super::PILL;
 
 impl GamePage {
-    /// Whether Play gets a ▾ menu (launch options, the user's own actions,
-    /// sandbox and one-off variants). More actions leaves those to it.
-    pub(crate) fn offers_play_menu(&self, cx: &App) -> bool {
-        self.launch_options.len() > 1
-            || !irori_ui::user_actions::list(&self.id, cx).is_empty()
-            || self.id.runner.manages_installs()
+    /// Whether the primary action button (`Play ▾` or `Install ▾`) hosts the
+    /// unified game menu, replacing the standalone `...` button in the tools
+    /// row. Other states (`Stop`, `Downloading`, `ReadOnly`, `viewer_mode`…)
+    /// keep the fallback `...` button so actions remain reachable without
+    /// risking accidental clicks on `Stop` or `Cancel`.
+    pub(crate) fn primary_hosts_game_menu(&self, cx: &App) -> bool {
+        !irori_ui::models::viewer_mode(cx)
+            && matches!(
+                self.primary_action(cx),
+                Some(PrimaryAction::Play | PrimaryAction::Install)
+            )
     }
 
-    /// Play as a split button: launch options (when the store offers
-    /// several), the user's own actions and one-off variants (verbose logs,
-    /// no update check).
+    /// Right-half chevron button of a split primary pill (`Play ▾` /
+    /// `Install ▾`) that opens the unified game menu and measures its own
+    /// bottom edge for dropdown clamping.
+    fn render_split_menu_trigger(&self, game: &GameInfo, cx: &mut Context<Self>) -> AnyElement {
+        let menu_id = self.id.clone();
+        let shortcuts = self.shortcuts_exist;
+        let store_url = self.store_url(game);
+        let page = cx.entity().downgrade();
+        let anchor_bottom = self.more_anchor_bottom.clone();
+        let measure_anchor = self.more_anchor_bottom.clone();
+        let ink = cx.theme().primary_foreground;
+        let anchor_measure = canvas(
+            move |bounds, _, _| {
+                measure_anchor.set(Some(bounds.bottom()));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+
+        div()
+            .relative()
+            .debug_selector(|| "game-more-trigger".into())
+            .child(anchor_measure)
+            .child(
+                Button::new("game-more")
+                    .primary()
+                    .rounded_r_full()
+                    .rounded_l(px(0.))
+                    .h(rems(2.75))
+                    .px_3()
+                    .icon(Icon::new(IconName::ChevronDown).small().text_color(ink))
+                    .accessibility_label(t("game.hero.more_actions"))
+                    .tooltip(t("game.hero.more_actions"))
+                    .dropdown_menu(move |menu, window, cx| {
+                        crate::page::menu::build_menu(
+                            menu,
+                            &menu_id,
+                            crate::page::menu::MenuOptions {
+                                shortcuts_exist: shortcuts,
+                                store_url: store_url.clone(),
+                                page: Some(page.clone()),
+                                anchor_bottom: anchor_bottom.get(),
+                            },
+                            window,
+                            cx,
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Play as a unified split button (`Play ▾`) whose chevron hosts the full
+    /// game menu (including `Play with >`).
     pub(super) fn render_play_button(
         &self,
+        game: &GameInfo,
         stacked: bool,
-        is_browser: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let has_menu = self.offers_play_menu(cx);
-        let play = self.render_play_pill(stacked, false, has_menu, cx);
-        if !has_menu {
-            return play;
-        }
-        let page = cx.entity();
-        let options = if self.launch_options.len() > 1 {
-            self.launch_options.clone()
-        } else {
-            Vec::new()
-        };
-        let current = self.selected_option.clone();
-        let emulated = self.id.runner == irori_core::Runner::Emulation;
-        let can_sandbox = irori_runtime::sandbox::applies_to(self.id.runner) && !is_browser;
-        let configured_sandbox = self.sandbox;
-        let show_prepare = self.needs_prepare;
-        let id = self.id.clone();
+        let play = self.render_play_pill(stacked, false, true, cx);
         let (fill, ink) = {
             let t = cx.theme();
             (t.primary, t.primary_foreground)
         };
-        let more = Button::new("play-with")
-            .primary()
-            .rounded_r_full()
-            .rounded_l(px(0.))
-            .h(rems(2.75))
-            .px_3()
-            .icon(Icon::new(IconName::ChevronDown).small().text_color(ink))
-            .accessibility_label(t("game.hero.play_with"))
-            .tooltip(t("game.hero.play_with"))
-            .dropdown_menu(move |mut menu, _, cx| {
-                menu = menu.label(t("game.hero.play_with"));
-                if show_prepare {
-                    let i = id.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("game.menu.prepare_first_launch"))
-                                .icon(IconName::Wrench)
-                                .on_click(move |_, window, cx| {
-                                    ops::prepare_game(&i, window, cx).detach();
-                                }),
-                        )
-                        .separator();
-                }
-                for option in &options {
-                    let page = page.clone();
-                    let chosen = option.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(option.label())
-                            .checked(current.as_ref() == Some(option))
-                            .on_click(move |_, window, cx| {
-                                let chosen = chosen.clone();
-                                page.update(cx, |p, cx| p.play(Some(chosen), window, cx));
-                            }),
-                    );
-                }
-                if !options.is_empty() {
-                    menu = menu.separator();
-                }
-                if emulated {
-                    let id = id.clone();
-                    menu = menu
-                        .item(
-                            PopupMenuItem::new(t("game.play_with.menu"))
-                                .icon(IconName::Joystick)
-                                .on_click(move |_, window, cx| {
-                                    crate::open_play_with_dialog(id.clone(), window, cx)
-                                }),
-                        )
-                        .separator();
-                }
-                menu = irori_ui::user_actions::menu_items(menu, &id, true, cx).separator();
-                if can_sandbox {
-                    let (page, option) = (page.clone(), current.clone());
-                    menu = menu.item(
-                        PopupMenuItem::new(t("game.menu.play_sandboxed"))
-                            .icon(IconName::ShieldCheck)
-                            .on_click(move |_, window, cx| {
-                                let p = crate::page::sandbox::run_sandboxed_params(
-                                    configured_sandbox,
-                                    option.clone(),
-                                );
-                                page.update(cx, |page, cx| page.play_with(p, window, cx));
-                            }),
-                    );
-                }
-                for (label, icon, params) in crate::page::menu::PLAY_VARIANTS {
-                    let page = page.clone();
-                    let option = current.clone();
-                    menu = menu.item(PopupMenuItem::new(t(label)).icon(icon).on_click(
-                        move |_, window, cx| {
-                            let p = params(LaunchParams {
-                                option: option.clone(),
-                                ..Default::default()
-                            });
-                            page.update(cx, |page, cx| page.play_with(p, window, cx));
-                        },
-                    ));
-                }
-                menu
-            });
+        let more = self.render_split_menu_trigger(game, cx);
         h_flex()
             .when(stacked, |r| r.w_full())
             .items_center()
@@ -142,6 +109,62 @@ impl GamePage {
             .bg(fill)
             .shadow_md()
             .child(play)
+            .child(div().w(px(1.)).h(rems(1.35)).bg(ink.opacity(0.24)))
+            .child(more)
+            .into_any_element()
+    }
+
+    /// Install as a unified split button (`Install… ▾`) whose chevron hosts the
+    /// game menu (import, shortcuts, open, edit, hide).
+    pub(super) fn render_install_button(
+        &self,
+        game: &GameInfo,
+        stacked: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (fill, ink) = {
+            let t = cx.theme();
+            (t.primary, t.primary_foreground)
+        };
+        let label = if backend(cx).store_manages_installs(self.id.runner) {
+            t("game.common.install_ellipsis")
+        } else {
+            t_args(
+                "game.menu.install_in_client",
+                &[("store", self.id.runner.store_name())],
+            )
+        };
+        let install = div()
+            .id("primary-action")
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .keyboard_focusable(cx)
+            .when_else(stacked, |d| d.flex_1().min_w_0(), |d| d.flex_shrink_0())
+            .h(rems(2.75))
+            .px_6()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .rounded_l_full()
+            .rounded_r(px(0.))
+            .bg(fill)
+            .text_color(ink)
+            .font_extrabold()
+            .cursor_pointer()
+            .hover(|s| s.bg(fill.opacity(0.88)))
+            .active(|s| s.bg(fill.opacity(0.76)))
+            .child(Icon::new(IconName::Download).text_color(ink))
+            .child(div().min_w_0().truncate().child(label))
+            .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx)));
+        let more = self.render_split_menu_trigger(game, cx);
+        h_flex()
+            .when(stacked, |r| r.w_full())
+            .items_center()
+            .rounded_full()
+            .bg(fill)
+            .shadow_md()
+            .child(install)
             .child(div().w(px(1.)).h(rems(1.35)).bg(ink.opacity(0.24)))
             .child(more)
             .into_any_element()

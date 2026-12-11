@@ -146,14 +146,17 @@ pub(crate) fn build_menu(
             }
         }
     } else if !game.is_installed && client {
-        has_leading = true;
-        let i = id.clone();
-        menu = menu.item(
-            in_client("game.menu.install_in_client", IconName::Download).on_click(
-                move |_, window, cx| ops::client_action(&i, ClientAction::Install, window, cx),
-            ),
-        );
+        if page.is_none() {
+            has_leading = true;
+            let i = id.clone();
+            menu = menu.item(
+                in_client("game.menu.install_in_client", IconName::Download).on_click(
+                    move |_, window, cx| ops::client_action(&i, ClientAction::Install, window, cx),
+                ),
+            );
+        }
         if super::prepare_strip::menu_offers_windows_bottle(&game, page.as_ref(), cx) {
+            has_leading = true;
             let i = id.clone();
             menu = menu.item(
                 item("game.menu.install_in_bottle", IconName::Package)
@@ -161,18 +164,20 @@ pub(crate) fn build_menu(
             );
         }
     } else if !game.is_installed && ubisoft_launcher {
-        has_leading = true;
-        let i = id.clone();
-        menu = menu.item(
-            PopupMenuItem::new(t_args(
-                "game.menu.install_in_client",
-                &[("store", "Ubisoft Connect")],
-            ))
-            .icon(IconName::Download)
-            .on_click(move |_, window, cx| {
-                ops::client_action(&i, ClientAction::Install, window, cx)
-            }),
-        );
+        if page.is_none() {
+            has_leading = true;
+            let i = id.clone();
+            menu = menu.item(
+                PopupMenuItem::new(t_args(
+                    "game.menu.install_in_client",
+                    &[("store", "Ubisoft Connect")],
+                ))
+                .icon(IconName::Download)
+                .on_click(move |_, window, cx| {
+                    ops::client_action(&i, ClientAction::Install, window, cx)
+                }),
+            );
+        }
     } else if !game.is_installed {
         if sideload && game.browser_url.is_none() {
             has_leading = true;
@@ -184,16 +189,22 @@ pub(crate) fn build_menu(
             );
         }
         if !sideload && manages_installs {
-            has_leading = true;
-            let i = id.clone();
-            menu = menu.item(
-                item("game.common.install_ellipsis", IconName::Download)
-                    .disabled(!idle)
-                    .on_click(move |_, window, cx| {
-                        install::open_install_sheet(i.clone(), window, cx)
-                    }),
-            );
+            let mut added_top = false;
+            if page.is_none() {
+                has_leading = true;
+                added_top = true;
+                let i = id.clone();
+                menu = menu.item(
+                    item("game.common.install_ellipsis", IconName::Download)
+                        .disabled(!idle)
+                        .on_click(move |_, window, cx| {
+                            install::open_install_sheet(i.clone(), window, cx)
+                        }),
+                );
+            }
             if id.runner != Runner::Steam {
+                has_leading = true;
+                added_top = true;
                 let i = id.clone();
                 menu = menu.item(
                     item("game.menu.import", IconName::FolderInput)
@@ -205,12 +216,14 @@ pub(crate) fn build_menu(
             }
             // Steam starts Irori for the shortcut, which offers the install.
             if game.installable {
+                has_leading = true;
+                if added_top {
+                    menu = menu.separator();
+                }
                 let i = id.clone();
-                menu = menu.separator().item(
-                    item("game.menu.add_to_steam", IconName::Gamepad2).on_click(
-                        move |_, window, cx| ops::add_shortcuts(&i, true, window, cx).detach(),
-                    ),
-                );
+                menu = menu.item(item("game.menu.add_to_steam", IconName::Gamepad2).on_click(
+                    move |_, window, cx| ops::add_shortcuts(&i, true, window, cx).detach(),
+                ));
                 let i = id.clone();
                 menu = menu.item(
                     item("game.menu.remove_from_steam", IconName::CircleMinus).on_click(
@@ -231,15 +244,14 @@ pub(crate) fn build_menu(
             PrimaryAction::Play | PrimaryAction::Update
         );
         let page_entity = page.as_ref().and_then(|p| p.upgrade());
-        // The page's Play ▾ already offers launch variants, the sandbox, the
-        // user's own actions and the emulator choice.
-        let play_menu = page_entity
-            .as_ref()
-            .is_some_and(|p| p.read(cx).offers_play_menu(cx));
         let needs_prepare = page_entity
             .as_ref()
             .is_some_and(|p| p.read(cx).needs_prepare);
-        if !play_menu {
+        if let Some(page_ent) = &page_entity {
+            menu =
+                helpers::append_play_with_submenu(menu, id, &game, page_ent, playable, window, cx);
+        } else {
+            // Context menus (library, sidebar): show launch variants flat at the top.
             // Steam starts its games itself: no Irori logs or update check.
             let variants = if id.runner.manages_installs() {
                 &PLAY_VARIANTS[..]
@@ -290,20 +302,17 @@ pub(crate) fn build_menu(
                 .installed_platform()
                 .is_none_or(|p| p == InstallPlatform::Windows)
         {
-            // Play ▾ offers "Prepare for first launch" while it is due.
-            if !(play_menu && needs_prepare) {
-                let i = id.clone();
-                let label = if needs_prepare {
-                    "game.menu.prepare_first_launch"
-                } else {
-                    "game.menu.rerun_setup"
-                };
-                manage.push(item(label, IconName::Wrench).disabled(!idle).on_click(
-                    move |_, window, cx| {
-                        ops::prepare_game(&i, window, cx).detach();
-                    },
-                ));
-            }
+            let i = id.clone();
+            let label = if needs_prepare {
+                "game.menu.prepare_first_launch"
+            } else {
+                "game.menu.rerun_setup"
+            };
+            manage.push(item(label, IconName::Wrench).disabled(!idle).on_click(
+                move |_, window, cx| {
+                    ops::prepare_game(&i, window, cx).detach();
+                },
+            ));
             if matches!(id.runner, Runner::Itch | Runner::Zoom | Runner::Sideload) {
                 let i = id.clone();
                 manage.push(
