@@ -1,40 +1,40 @@
 name: Feature request
-description: Propose a focused improvement within Irori's scope
+description: Suggest an improvement that fits Irori
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Read [`CONTRIBUTING.md`](https://github.com/irori-app/irori/blob/main/CONTRIBUTING.md) and [`AGENTS.md`](https://github.com/irori-app/irori/blob/main/AGENTS.md) before opening a feature request so proposals stay aligned with Irori's native GPUI architecture, low idle footprint, responsive screen targets, and 19-language support.
-        Describe the real user problem in plain language before suggesting technical details.
+        Start with the real friction you hit, not an implementation spec.
+        Skim [`CONTRIBUTING.md`](https://github.com/irori-app/irori/blob/main/CONTRIBUTING.md) and [`AGENTS.md`](https://github.com/irori-app/irori/blob/main/AGENTS.md) so the idea fits Irori's native GPUI design and scope.
   - type: textarea
     id: problem
     attributes:
-      label: What user problem or friction does this solve?
-      description: Describe the concrete workflow problem you hit today rather than jumping straight to an implementation.
+      label: What friction or gap does this solve?
+      description: Describe what gets in your way today.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Expected behavior across desktop, Big Picture, and screen ratios
-      description: Explain how the feature should behave with mouse/keyboard and controller/D-pad across handheld `16:10` (Steam Deck `1280x800`), standard `16:9`, and ultrawide `21:9` displays.
+      label: How should it work?
+      description: Cover desktop and Big Picture (mouse/keyboard and gamepad) across `16:10`, `16:9`, `21:9`, and `32:9` screens.
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives or workarounds
-      description: Optional note on workarounds you use today or other approaches you considered.
+      label: Workarounds or alternatives
+      description: Optional note on how you handle this today.
   - type: checkboxes
     id: scope_confirmation
     attributes:
-      label: Scope and guardrails check
+      label: Scope check
       options:
-        - label: I searched existing issues and discussions for similar requests.
+        - label: I searched existing issues and discussions for similar ideas.
           required: true
-        - label: This fits Irori's scope in CONTRIBUTING.md (no embedded web engines, parallel UI toolkits, telemetry, or piracy sources).
+        - label: This fits CONTRIBUTING.md (no embedded web engines, parallel UI toolkits, telemetry, or piracy sources).
           required: true
-        - label: This can run without background idle polling and can be localized cleanly across all 19 supported languages.
+        - label: This needs zero background idle polling and translates cleanly across all shipped languages.
           required: true

@@ -1,106 +1,119 @@
-# Benchmarks
+<p align="center">
+  <img alt="Irori" src="../assets/brand/irori-glyph.svg" height="56">
+</p>
 
-How the numbers in the README and on [irori.app](https://irori.app) were measured,
-so anyone can check them.
+<h1 align="center">Benchmarks</h1>
 
-## Irori 1.1.0 across 0, 300, 1,000, and real multi-store libraries
+<p align="center"><b>Measured on real hardware, reproducible on yours.</b></p>
 
-Measured on 25 November 2026 on CachyOS (Linux `7.3.5-2-cachyos-bore`, KDE Plasma
-on Wayland) with an AMD Radeon RX 9070 XT (`radv`, Mesa `26.3.1-arch3.5`) using
-the `irori 1.1.0` release binary (`/usr/bin/irori`, `108.1 MB`).
+<p align="center">
+  <img alt="1 native process" src="https://img.shields.io/badge/processes-1%20native-ff6b2c">
+  <img alt="0.00% idle CPU" src="https://img.shields.io/badge/idle%20CPU-0.00%25-ff6b2c">
+  <img alt="0 MiB tray VRAM" src="https://img.shields.io/badge/tray%20VRAM-0%20MiB-ff6b2c">
+</p>
 
-Each scenario ran 2 rounds with `--settle 45` and `--idle 30` (`compare.py`
-strips host overlay environment variables such as `MANGOHUD` so FPS HUD polling
-does not skew launcher measurements):
+<p align="center">
+  <a href="#irori-160-current"><b>1.6.0 Numbers</b></a> ·
+  <a href="#vram-and-runtime-states"><b>VRAM & Tray</b></a> ·
+  <a href="#empty-profile-comparison"><b>Comparison</b></a> ·
+  <a href="#historical-baselines"><b>History</b></a> ·
+  <a href="#method"><b>Method</b></a> ·
+  <a href="#limits"><b>Limits</b></a>
+</p>
 
-- Synthetic runs (0, 300, and 1,000 games): throwaway `IRORI_HOME`, seeded with
-  multi-paragraph descriptions, developers, release dates, genres, `300x450`
-  cover PNGs, and `1280x720` hero PNGs.
-- Real multi-store profile (`1,440` games in the library UI; `916` listed by
-  `irori list`): active multi-store library opened in Focus view with cached
-  store covers, screenshots, descriptions, ProtonDB, and HowLongToBeat metadata.
+How the performance numbers in [README.md](../README.md) and [irori.app](https://irori.app) were measured, so anyone can verify them.
 
-| Scenario | Memory PSS (median) | Memory PSS (rounds) | Processes | Idle CPU (median) | Binary size |
-| --- | --- | --- | --- | --- | --- |
-| 0 games (synthetic empty) | 122.4 MiB | 122.5, 122.2 MiB | 1 | 0.02 % | 108.1 MB |
-| 300 games (rich synthetic + art) | 146.8 MiB | 155.4, 138.1 MiB | 1 | 0.00 % | 108.1 MB |
-| 1,000 games (rich synthetic + art) | 147.7 MiB | 150.3, 145.0 MiB | 1 | 0.02 % | 108.1 MB |
-| 1,440 games (real multi-store Focus view) | 385.1 MiB | 336.3, 433.9 MiB | 1 | 0.03 % | 108.1 MB |
+## Irori 1.6.0 (Current)
 
-To repeat the synthetic suite on Linux:
+Measured on Linux (CachyOS, KDE Plasma Wayland, AMD Radeon RX 9070 XT `radv`) using the stripped `81.12 MiB` release binary (`77.77 MiB` on Flatpak and Nix) and [`docs/benchmarks/compare.py`](benchmarks/compare.py) (3 rounds, `--settle 45 --idle 30`, host overlays stripped):
 
-```bash
-python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
-  --library-sizes 0,300,1000 --rounds 2 --settle 45 --idle 30 --output results.csv
-```
+| Scenario | Memory PSS (median) | Processes | Idle CPU (median) | Binary size |
+| --- | --- | --- | --- | --- |
+| 0 games (synthetic empty) | `116.5 MiB` | `1` | `0.00 %` | `81.1 MiB` |
+| 300 games (rich synthetic + art) | `132.4 MiB` | `1` | `0.00 %` | `81.1 MiB` |
+| 1,000 games (rich synthetic + art) | `136.6 MiB` | `1` | `0.00 %` | `81.1 MiB` |
+| 1,416 games (real multi-store library) | `168.3 MiB` (`148.9 MiB` at `1280x800`) | `1` | `0.00 %` | `81.1 MiB` |
 
-To measure your own existing profile (aggregate process/memory/CPU only):
+> [!TIP]
+> Linux release builds also apply 3-stage offline temporal LLVM PGO with `rust-lld` startup sorting (`--bp-startup-sort=function`, `--call-graph-profile-sort=cdsort`). In cold-cache Wayland launches (`POSIX_FADV_DONTNEED`, 10s settle + 15s idle), PSS drops further to `95.57 MiB` (empty), `108.24 MiB` (300 games), and `110.67 MiB` (1,000 games), with resident `.text` at `50.0%`.
 
-```bash
-python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
-  --real-profile --rounds 2 --settle 45 --idle 30 --output real.csv
-```
+## VRAM and Runtime States
 
-### Benchmark Screenshots
+Five-state runtime measurements on the same real `1,416`-game library (XWayland `radv`, `SwapPss = 0.00 MiB`):
 
-0 games (empty throwaway profile, 122.4 MiB median PSS):
+| State | Memory / VRAM | Notes |
+| --- | --- | --- |
+| Active browsing (10 game pages, Settings, all 5 Stores tabs, Downloads) | `198.6 MiB` RAM | Settles to `195.0 MiB` after 60s open idle (`21` threads, `0.000%` CPU) |
+| Hidden to system tray | `157.2 MiB` RAM, `0 MiB` VRAM | Releases Vulkan / D3D11 GPU contexts (`17` threads, `0.000%` CPU) |
+| Peak `VmHWM` | `245.7 MiB` | `212.0 MiB` before opening the 2,445-entry Recomp catalog |
+| Desktop 1080p Grid & post-resize | `78.8 MiB` VRAM | Down `53.9%` / `66.5%` vs. pre-1.6.0 (`170.8 / 234.9 MiB`) |
+| Minimized desktop window | `29.5 MiB` VRAM | Down `79.8%` vs. pre-1.6.0 (`145.6 MiB`) |
+| Steam Deck (`1280x800`) Game Page | `52.1 MiB` VRAM | Down `31.0%` vs. pre-1.6.0 |
+
+## Empty-Profile Comparison
+
+Empty profile (`--settle 45 --idle 30`). Irori 1.6.0 measured on CachyOS Wayland (RX 9070 XT); Heroic 2.22.4 reference from the Nobara Linux (RX 7900 XTX) run below:
+
+| Metric | Irori 1.6.0 | Heroic 2.22.4 |
+| --- | --- | --- |
+| Memory PSS (empty profile) | `116.5 MiB` (`95.6 MiB` cold-cache PGO) | `478.2 MiB` |
+| Processes | `1` | `7` |
+| Idle CPU (% of one core) | `0.00 %` | `6.6 %` (median) |
+| Program size | `81.1 MiB` (`77.8 MiB` Flatpak/Nix) | `368 MB` |
+
+## Historical Baselines
+
+<details>
+<summary><b>Irori 1.1.0 (25 November 2026, CachyOS KDE Wayland, RX 9070 XT)</b></summary>
+
+Measured with `/usr/bin/irori` (`108.1 MB`), 2 rounds, `--settle 45 --idle 30`:
+
+| Scenario | Memory PSS (median) | Rounds | Processes | Idle CPU (median) |
+| --- | --- | --- | --- | --- |
+| 0 games (synthetic empty) | 122.4 MiB | 122.5, 122.2 MiB | 1 | 0.02 % |
+| 300 games (rich synthetic + art) | 146.8 MiB | 155.4, 138.1 MiB | 1 | 0.00 % |
+| 1,000 games (rich synthetic + art) | 147.7 MiB | 150.3, 145.0 MiB | 1 | 0.02 % |
+| 1,440 games (real Focus view) | 385.1 MiB | 336.3, 433.9 MiB | 1 | 0.03 % |
 
 ![Empty library benchmark screenshot](benchmarks/bench-0-games.webp)
 
-300 seeded games with rendered cover art (146.8 MiB median PSS):
-
 ![300 games benchmark screenshot](benchmarks/bench-300-games.webp)
-
-1,000 seeded games with rendered cover art (147.7 MiB median PSS):
 
 ![1,000 games benchmark screenshot](benchmarks/bench-1000-games.webp)
 
-## Irori 0.2.0 and Heroic 2.22.4 (Historical baseline)
+</details>
 
-| | Irori 0.2.0 | Heroic 2.22.4 |
+<details>
+<summary><b>Irori 0.2.0 vs. Heroic 2.22.4 (30 October 2026, Nobara KDE Wayland, RX 7900 XTX)</b></summary>
+
+| Metric | Irori 0.2.0 | Heroic 2.22.4 |
 | --- | --- | --- |
-| Memory (median of 3 rounds) | 87.5 MiB | 478.2 MiB |
-| Memory (all rounds) | 87.4 to 92.2 MiB | 472.7 to 483.4 MiB |
+| Memory PSS (median of 3 rounds) | 87.5 MiB (87.4 to 92.2 MiB) | 478.2 MiB (472.7 to 483.4 MiB) |
 | Processes | 1 | 7 |
-| CPU while idle, % of one core | 0.0, 0.0, 0.0 | 6.6, 0.2, 7.1 |
-| Program size | 76 MB | 368 MB |
+| Idle CPU (% of one core) | 0.0, 0.0, 0.0 | 6.6, 0.2, 7.1 |
+| Program size | 76 MB | 368 MB (`/usr/lib64/heroic`) |
 
-Measured on 30 October 2026 on Nobara (Linux 7.2, KDE on Wayland) with an AMD
-Radeon RX 7900 XTX (`--settle 45`, `--idle 30`, empty profile). Irori was the
-`irori` binary from the 0.2.0 Linux tarball, and Heroic was Fedora's
-`heroic-games-launcher` package. Program size is that binary for Irori and
-`/usr/lib64/heroic` for Heroic, which includes the store tools Heroic ships with.
+</details>
 
 ## Method
 
-[`benchmarks/compare.py`](benchmarks/compare.py) runs each app with a throwaway
-home directory by default (or the active user profile with `--real-profile`):
-window open at its default size, stripping host overlay variables (`MANGOHUD`,
-`ENABLE_VKBASALT`, `OBS_VKCAPTURE`, `GALLIUM_HUD`) unless `--keep-overlays` is
-passed. In comparison mode (`--irori` and `--heroic`), it alternates between both
-apps. In each round it:
-
-1. Starts the app in a new session, so every process it spawns can be found.
-2. Waits for startup work to settle (`--settle`, 45 seconds by default).
-3. Counts the session's CPU time over the idle window (`--idle`, 30 seconds by
-   default), as a percentage of one core.
-4. Reads memory as the sum of each process's PSS from `/proc/<pid>/smaps_rollup`.
-   PSS divides shared pages between the processes using them, so an app with
-   several processes isn't counted twice for the same memory.
-5. Closes the app.
-
-To repeat the Heroic comparison when both apps are installed:
+[`benchmarks/compare.py`](benchmarks/compare.py) launches each app in a new session with a throwaway `IRORI_HOME` (or your real profile with `--real-profile`), strips overlay variables (`MANGOHUD`, `ENABLE_VKBASALT`, `OBS_VKCAPTURE`, `GALLIUM_HUD`), settles for `--settle 45`, measures CPU over `--idle 30`, sums process PSS from `/proc/<pid>/smaps_rollup`, and exits.
 
 ```bash
+# Synthetic suite (0, 300, 1,000 games)
+python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
+  --library-sizes 0,300,1000 --rounds 3 --settle 45 --idle 30 --output results.csv
+
+# Your own profile (aggregate memory and CPU only)
+python3 docs/benchmarks/compare.py --irori /usr/bin/irori --irori-only \
+  --real-profile --rounds 3 --settle 45 --idle 30 --output real.csv
+
+# Side-by-side comparison when both are installed
 python3 docs/benchmarks/compare.py --irori irori --heroic heroic
 ```
 
 ## Limits
 
-- Synthetic 300- and 1,000-game runs measure cold open and virtualized grid
-  rendering with local art and text, not active scrolling stress or live store
-  API sync. The `1,440`-game real-profile row covers an active multi-store
-  library settled in Focus view.
-- Video memory (VRAM) isn't counted for either app.
-- Each benchmark reflects one machine; other drivers, compositors, and window
-  sizes will produce different numbers.
+- Synthetic 300- and 1,000-game runs measure cold open and virtualized rendering with local art, not continuous scrolling or live store sync.
+- `compare.py` measures process RAM (PSS) and CPU only; VRAM figures come from separate five-state GPU measurements.
+- Numbers vary across GPUs, drivers, compositors, and window resolutions.
