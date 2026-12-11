@@ -341,7 +341,8 @@ impl LibraryFilter {
                 continue;
             }
             if !parsed.modes_match(library.game_modes(g))
-                || !parsed.tags_match(library.store_tags(g))
+                || !parsed.tags_match_with_genres(library.store_tags(g), &g.genres)
+                || !parsed.exo_match(g.exo_collection.as_deref())
             {
                 continue;
             }

@@ -6,7 +6,7 @@
 //! and quick year-range pills (`This year`, `Last 5 years`, `Older`) on
 //! `Release year`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -24,9 +24,10 @@ use irori_ui::models;
 use irori_ui::style::KeyboardFocusable as _;
 
 use super::FilterModel;
+use super::drilldown_rows::{developer_rows, exo_collection_rows, release_year_rows, system_rows};
 use super::widgets::{FilterSegment, active_accent, segmented_filter_bar};
 use crate::dialogs::collection::POPULAR_TAGS;
-use crate::filter::{self, CategoryFilter, Company, ReleaseWindow, ViewFilter};
+use crate::filter::{CategoryFilter, ReleaseWindow, ViewFilter};
 
 /// Which facet is currently drilled into inside the Filters popover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +72,7 @@ impl Facet {
             Facet::ReleaseYear => {
                 f.release_years.len() + usize::from(f.released != ReleaseWindow::Any)
             }
-            Facet::System => f.systems.len(),
+            Facet::System => f.systems.len() + f.exo_collections.len(),
         }
     }
 
@@ -88,23 +89,29 @@ impl Facet {
                 f.released = ReleaseWindow::Any;
                 f.release_years.clear();
             }
-            Facet::System => f.systems.clear(),
+            Facet::System => {
+                f.systems.clear();
+                f.exo_collections.clear();
+            }
         }
     }
 }
 
-type RowClick = Box<dyn Fn(&mut Window, &mut App)>;
+pub(super) type RowClick = Box<dyn Fn(&mut Window, &mut App)>;
 
-struct DrillRow {
-    id: SharedString,
-    label: SharedString,
-    count: usize,
-    selected: bool,
-    leading: Option<AnyElement>,
-    on_click: RowClick,
+pub(super) struct DrillRow {
+    pub(super) id: SharedString,
+    pub(super) label: SharedString,
+    pub(super) count: usize,
+    pub(super) selected: bool,
+    pub(super) leading: Option<AnyElement>,
+    pub(super) on_click: RowClick,
 }
 
-fn toggle_in(model: Entity<FilterModel>, change: impl Fn(&mut ViewFilter) + 'static) -> RowClick {
+pub(super) fn toggle_in(
+    model: Entity<FilterModel>,
+    change: impl Fn(&mut ViewFilter) + 'static,
+) -> RowClick {
     Box::new(move |_, cx| {
         model.update(cx, |m, cx| m.update(|f| change(f), cx));
     })
@@ -114,7 +121,7 @@ fn fold(s: &str) -> String {
     s.trim().to_lowercase()
 }
 
-fn matches_query(label: &str, query_lower: &str) -> bool {
+pub(super) fn matches_query(label: &str, query_lower: &str) -> bool {
     query_lower.is_empty() || label.to_lowercase().contains(query_lower)
 }
 
@@ -400,159 +407,6 @@ fn tag_rows(
         .collect()
 }
 
-fn developer_rows(
-    f: &ViewFilter,
-    snapshot: &LibrarySnapshot,
-    query_lower: &str,
-    model: &Entity<FilterModel>,
-) -> Vec<DrillRow> {
-    let mut counts: HashMap<String, (usize, String)> = HashMap::new();
-    for dev in snapshot
-        .games
-        .iter()
-        .filter_map(|g| Company::Developer.of(g))
-    {
-        let key = filter::company_key(dev);
-        if key.is_empty() {
-            continue;
-        }
-        counts.entry(key).or_insert_with(|| (0, dev.to_owned())).0 += 1;
-    }
-    for picked in &f.developers {
-        let key = filter::company_key(picked);
-        counts.entry(key).or_insert_with(|| (0, picked.clone()));
-    }
-    let picked_keys: HashSet<String> = f
-        .developers
-        .iter()
-        .map(|d| filter::company_key(d))
-        .collect();
-    let mut items: Vec<(String, usize, String)> = counts
-        .into_iter()
-        .map(|(k, (n, name))| (k, n, name))
-        .filter(|(_, _, name)| matches_query(name, query_lower))
-        .collect();
-    irori_core::util::sort_by(&mut items, |a, b| {
-        let sa = picked_keys.contains(&a.0);
-        let sb = picked_keys.contains(&b.0);
-        sb.cmp(&sa)
-            .then_with(|| b.1.cmp(&a.1))
-            .then_with(|| a.2.to_lowercase().cmp(&b.2.to_lowercase()))
-    });
-
-    items
-        .into_iter()
-        .map(|(key, count, name)| {
-            let selected = picked_keys.contains(&key);
-            let m = model.clone();
-            let id = SharedString::from(format!("drill-dev-{key}"));
-            let name_for_click = name.clone();
-            DrillRow {
-                id,
-                label: name.into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    let before = f.developers.len();
-                    f.developers.retain(|d| filter::company_key(d) != key);
-                    if f.developers.len() == before {
-                        f.developers.insert(name_for_click.clone());
-                    }
-                }),
-            }
-        })
-        .collect()
-}
-
-fn release_year_rows(
-    f: &ViewFilter,
-    snapshot: &LibrarySnapshot,
-    query_lower: &str,
-    model: &Entity<FilterModel>,
-) -> Vec<DrillRow> {
-    let mut counts: BTreeMap<i32, usize> = BTreeMap::new();
-    for y in snapshot
-        .games
-        .iter()
-        .filter_map(|g| snapshot.release_date(g).and_then(filter::release_year_of))
-    {
-        *counts.entry(y).or_insert(0) += 1;
-    }
-    for &picked in &f.release_years {
-        counts.entry(picked).or_insert(0);
-    }
-    counts
-        .into_iter()
-        .rev()
-        .filter(|(year, _)| matches_query(&year.to_string(), query_lower))
-        .map(|(year, count)| {
-            let selected = f.release_years.contains(&year);
-            let m = model.clone();
-            DrillRow {
-                id: SharedString::from(format!("drill-year-{year}")),
-                label: year.to_string().into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    if !f.release_years.remove(&year) {
-                        f.released = ReleaseWindow::Any;
-                        f.release_years.insert(year);
-                    }
-                }),
-            }
-        })
-        .collect()
-}
-
-fn system_rows(
-    f: &ViewFilter,
-    snapshot: &LibrarySnapshot,
-    query_lower: &str,
-    model: &Entity<FilterModel>,
-) -> Vec<DrillRow> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for sys in snapshot.games.iter().filter_map(|g| g.system.as_ref()) {
-        *counts.entry(sys.clone()).or_insert(0) += 1;
-    }
-    for picked in &f.systems {
-        counts.entry(picked.clone()).or_insert(0);
-    }
-    let mut items: Vec<(String, String, usize)> = counts
-        .into_iter()
-        .map(|(id, n)| {
-            let label = irori_engines::systems::get(&id).map_or(id.clone(), |s| s.short.clone());
-            (id, label, n)
-        })
-        .filter(|(_, label, _)| matches_query(label, query_lower))
-        .collect();
-    irori_core::util::sort_by(&mut items, |a, b| {
-        b.2.cmp(&a.2)
-            .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
-    });
-    items
-        .into_iter()
-        .map(|(id, label, count)| {
-            let selected = f.systems.contains(&id);
-            let m = model.clone();
-            let id_for_click = id.clone();
-            DrillRow {
-                id: SharedString::from(format!("drill-system-{id}")),
-                label: label.into(),
-                count,
-                selected,
-                leading: None,
-                on_click: toggle_in(m, move |f| {
-                    if !f.systems.remove(&id_for_click) {
-                        f.systems.insert(id_for_click.clone());
-                    }
-                }),
-            }
-        })
-        .collect()
-}
-
 /// Render the active facet's drill-down picker inside the Filters popover.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_drilldown(
@@ -583,6 +437,11 @@ pub(super) fn render_drilldown(
         Facet::Developer => developer_rows(f, &snapshot, &query_lower, model),
         Facet::ReleaseYear => release_year_rows(f, &snapshot, &query_lower, model),
         Facet::System => system_rows(f, &snapshot, &query_lower, model),
+    };
+    let exo_rows = if facet == Facet::System {
+        exo_collection_rows(f, &snapshot, &query_lower, model)
+    } else {
+        Vec::new()
     };
 
     let theme = cx.theme();
@@ -678,80 +537,100 @@ pub(super) fn render_drilldown(
         )
     });
 
-    let list_items: Vec<AnyElement> = rows
-        .into_iter()
-        .map(|row| {
-            let selected = row.selected;
-            let on_click = row.on_click;
-            let debug_id = row.id.to_string();
-            let mono = mono.clone();
-            let check_box = h_flex()
-                .flex_none()
-                .size(px(16.))
-                .items_center()
-                .justify_center()
-                .rounded(px(5.))
-                .border_1()
-                .when(selected, |el| {
-                    el.bg(primary)
-                        .border_color(primary)
-                        .text_color(primary_fg)
-                        .child(Icon::new(IconName::Check).xsmall())
-                })
-                .when(!selected, |el| el.border_color(border));
+    let render_row = |row: DrillRow| -> AnyElement {
+        let selected = row.selected;
+        let on_click = row.on_click;
+        let debug_id = row.id.to_string();
+        let mono = mono.clone();
+        let check_box = h_flex()
+            .flex_none()
+            .size(px(16.))
+            .items_center()
+            .justify_center()
+            .rounded(px(5.))
+            .border_1()
+            .when(selected, |el| {
+                el.bg(primary)
+                    .border_color(primary)
+                    .text_color(primary_fg)
+                    .child(Icon::new(IconName::Check).xsmall())
+            })
+            .when(!selected, |el| el.border_color(border));
 
-            h_flex()
-                .id(row.id)
-                .debug_selector(move || debug_id.clone())
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_2p5()
-                .py_1p5()
-                .rounded(rems(0.75))
-                .border_1()
-                .cursor_pointer()
-                .keyboard_focusable(cx)
+        h_flex()
+            .id(row.id)
+            .debug_selector(move || debug_id.clone())
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_2p5()
+            .py_1p5()
+            .rounded(rems(0.75))
+            .border_1()
+            .cursor_pointer()
+            .keyboard_focusable(cx)
+            .text_xs()
+            .when(selected, |el| {
+                el.bg(primary.opacity(0.14))
+                    .border_color(primary.opacity(0.6))
+                    .text_color(active_fg)
+                    .font_semibold()
+            })
+            .when(!selected, |el| {
+                el.bg(row_bg)
+                    .border_color(border)
+                    .text_color(fg)
+                    .hover(move |s| s.bg(hover_bg))
+            })
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(check_box)
+                    .children(row.leading)
+                    .child(div().min_w_0().truncate().child(row.label)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .font_family(mono)
+                    .text_xs()
+                    .text_color(if row.count == 0 {
+                        muted.opacity(0.45)
+                    } else {
+                        muted
+                    })
+                    .child(row.count.to_string()),
+            )
+            .on_click(move |_, window, cx| on_click(window, cx))
+            .into_any_element()
+    };
+
+    let mut list_items: Vec<AnyElement> = rows.into_iter().map(&render_row).collect();
+    if !exo_rows.is_empty() {
+        if !list_items.is_empty() {
+            list_items.push(
+                div()
+                    .pt_1()
+                    .child(irori_ui::surface::hairline(cx))
+                    .into_any_element(),
+            );
+        }
+        list_items.push(
+            div()
+                .px_1()
+                .pt_1()
                 .text_xs()
-                .when(selected, |el| {
-                    el.bg(primary.opacity(0.14))
-                        .border_color(primary.opacity(0.6))
-                        .text_color(active_fg)
-                        .font_semibold()
-                })
-                .when(!selected, |el| {
-                    el.bg(row_bg)
-                        .border_color(border)
-                        .text_color(fg)
-                        .hover(move |s| s.bg(hover_bg))
-                })
-                .child(
-                    h_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .items_center()
-                        .gap_2()
-                        .child(check_box)
-                        .children(row.leading)
-                        .child(div().min_w_0().truncate().child(row.label)),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .font_family(mono)
-                        .text_xs()
-                        .text_color(if row.count == 0 {
-                            muted.opacity(0.45)
-                        } else {
-                            muted
-                        })
-                        .child(row.count.to_string()),
-                )
-                .on_click(move |_, window, cx| on_click(window, cx))
-                .into_any_element()
-        })
-        .collect();
+                .font_semibold()
+                .text_color(muted)
+                .child(t("library.filters.section.exo_collections"))
+                .into_any_element(),
+        );
+        list_items.extend(exo_rows.into_iter().map(&render_row));
+    }
 
     v_flex()
         .id("library-filters-drilldown")

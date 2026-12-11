@@ -124,6 +124,10 @@ pub struct GameInfo {
     /// The console or platform of an emulated game (a systems catalog id
     /// such as `snes`).
     pub system: Option<String>,
+    /// Local eXo pack identifier (`"eXoDOS"`, `"eXoWin9x"`, `"eXoDemoscene"`,
+    /// `"RLP"`, etc.), kept separate from `system` and `store_tags`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exo_collection: Option<String>,
     /// Short labels shown as badges: a ROM's region and revision ("USA",
     /// "Rev 1").
     pub tags: Vec<String>,

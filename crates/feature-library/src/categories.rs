@@ -94,6 +94,11 @@ pub fn smart_from_view(name: &str, view: &ViewFilter) -> (SmartCategory, ViewFil
             systems: view.systems.clone(),
         });
     }
+    if !view.exo_collections.is_empty() {
+        rules.push(Rule::ExoCollection {
+            collections: view.exo_collections.clone(),
+        });
+    }
     if !view.statuses.is_empty() {
         rules.push(Rule::Status {
             statuses: view.statuses.clone(),

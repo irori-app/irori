@@ -575,6 +575,9 @@ pub struct ViewFilter {
     /// Emulated games of these systems only (systems catalog ids); empty
     /// shows every game.
     pub systems: BTreeSet<String>,
+    /// Local eXo packs (`"eXoDOS"`, `"eXoWin9x"`, etc.); empty shows every game.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub exo_collections: BTreeSet<String>,
     /// Games in any of these play statuses (as stats count them: a game
     /// without one is played or not played); empty shows every game.
     pub statuses: BTreeSet<EffectiveStatus>,
@@ -675,6 +678,7 @@ impl ViewFilter {
             self.released != ReleaseWindow::Any,
             !self.release_years.is_empty(),
             !self.systems.is_empty(),
+            !self.exo_collections.is_empty(),
             !self.statuses.is_empty(),
             self.max_age.is_some(),
             !self.modes.is_empty(),
@@ -845,6 +849,10 @@ impl ViewFilter {
                 .iter()
                 .map(|id| irori_engines::systems::get(id).map_or(id.as_str(), |s| s.short.as_str()))
                 .collect();
+            out.push(names.join(&t("library.filter.list_separator")));
+        }
+        if !self.exo_collections.is_empty() {
+            let names: Vec<&str> = self.exo_collections.iter().map(String::as_str).collect();
             out.push(names.join(&t("library.filter.list_separator")));
         }
         if !self.release_years.is_empty() {
@@ -1203,6 +1211,24 @@ pub fn present_systems(library: &LibrarySnapshot) -> Vec<String> {
     present
 }
 
+/// Local eXo collections present in the library, ordered by frequency descending then name.
+pub fn present_exo_collections(library: &LibrarySnapshot) -> Vec<(String, usize)> {
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for exo in library
+        .games
+        .iter()
+        .filter_map(|g| g.exo_collection.as_ref())
+    {
+        *counts.entry(exo.clone()).or_insert(0) += 1;
+    }
+    let mut out: Vec<(String, usize)> = counts.into_iter().collect();
+    irori_core::util::sort_by(&mut out, |a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+    });
+    out
+}
+
 /// What a controller filter or fact is called.
 pub fn controller_label(level: irori_core::ControllerSupport) -> gpui_kit::SharedString {
     t(match level {
@@ -1292,9 +1318,10 @@ pub fn apply_in(
                 && !left_out.iter().any(|s| categories.contains(s, &id))
         });
     }
-    // `smart:` search terms: in one of the categories each names (the index
-    // holds every copy of an entry).
-    let terms = irori_services::search::ParsedQuery::new(&filter.query).smart_ids(user);
+    // `smart:` and `collection:` search terms: in one of the categories each
+    // names (the index holds every copy of an entry).
+    let parsed_query = irori_services::search::ParsedQuery::new(&filter.query);
+    let terms = parsed_query.smart_ids(user);
     if !terms.is_empty() {
         games.retain(|g| {
             let id = g.id();
@@ -1303,17 +1330,47 @@ pub fn apply_in(
                 .all(|any| any.iter().any(|s| categories.contains(s, &id)))
         });
     }
+    let col_terms = parsed_query.collection_targets(user);
+    let exc_col_terms = parsed_query.excluded_collection_targets(user);
+    if !col_terms.is_empty() || !exc_col_terms.is_empty() {
+        games.retain(|g| {
+            let id = g.id();
+            let mut copy_keys: Vec<String> =
+                library.copies_of(&id).iter().map(GameId::key).collect();
+            if copy_keys.is_empty() {
+                copy_keys.push(id.key());
+            }
+            let in_target = |(smart_ids, manual_names): &(Vec<String>, Vec<String>)| {
+                smart_ids.iter().any(|s| categories.contains(s, &id))
+                    || manual_names.iter().any(|name| {
+                        user.categories
+                            .get(name)
+                            .is_some_and(|set| copy_keys.iter().any(|k| set.contains(k)))
+                    })
+            };
+            col_terms.iter().all(in_target) && !exc_col_terms.iter().any(in_target)
+        });
+    }
     if let Some(account) = &filter.account
         && filter.shown_store(stores) == Some(account.runner)
         && library.owners.keys().any(|id| id.runner == account.runner)
     {
         games.retain(|g| library.owners(&g.id()).contains(&account.account_id));
     }
-    if !filter.systems.is_empty() {
+    if !filter.systems.is_empty() || !filter.exo_collections.is_empty() {
         games.retain(|g| {
-            g.system
-                .as_ref()
-                .is_some_and(|s| filter.systems.contains(s))
+            let sys_ok = !filter.systems.is_empty()
+                && g.system
+                    .as_ref()
+                    .is_some_and(|s| filter.systems.contains(s));
+            let exo_ok = !filter.exo_collections.is_empty()
+                && g.exo_collection.as_ref().is_some_and(|c| {
+                    filter
+                        .exo_collections
+                        .iter()
+                        .any(|w| w.eq_ignore_ascii_case(c))
+                });
+            sys_ok || exo_ok
         });
     }
     if !filter.statuses.is_empty() {

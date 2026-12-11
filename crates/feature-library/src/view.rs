@@ -17,6 +17,7 @@ mod render_focus_list;
 mod render_grid;
 mod render_list;
 mod score_fetch;
+mod search_help;
 pub(crate) mod sort;
 mod tabs_manager;
 mod toolbar;
@@ -85,6 +86,7 @@ pub struct LibraryView {
     nav_focus: gamepad_nav::LibraryNavFocus,
     search: Entity<InputState>,
     pub(super) search_open: bool,
+    pub(super) search_help_open: bool,
     filters: Entity<FilterModel>,
     filters_panel: Entity<FiltersPanel>,
     pub(super) filters_open: bool,
@@ -349,7 +351,11 @@ impl LibraryView {
                             .update(cx, |m, cx| m.update(|f| f.query = query, cx));
                     }
                     InputEvent::PressEnter { .. } => this.enter_results(window, cx),
-                    InputEvent::Blur if state.read(cx).value().is_empty() && this.search_open => {
+                    InputEvent::Blur
+                        if state.read(cx).value().is_empty()
+                            && this.search_open
+                            && !this.search_help_open =>
+                    {
                         this.search_open = false;
                         cx.notify();
                     }
@@ -378,6 +384,7 @@ impl LibraryView {
             nav_focus,
             search,
             search_open,
+            search_help_open: false,
             filters,
             filters_panel,
             filters_open: false,
@@ -1170,11 +1177,16 @@ impl LibraryView {
         let list = div()
             .size_full()
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
-                if this.filters_open || this.look_open || this.tabs_manager_open {
+                if this.filters_open
+                    || this.look_open
+                    || this.tabs_manager_open
+                    || this.search_help_open
+                {
                     this.filters_open = false;
                     this.look_open = false;
                     this.tabs_manager_open = false;
                     this.tabs_manager_menu_open = None;
+                    this.search_help_open = false;
                     cx.notify();
                 }
             }))

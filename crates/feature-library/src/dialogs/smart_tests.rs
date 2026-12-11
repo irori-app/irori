@@ -73,7 +73,10 @@ fn typed_values_read_back_as_they_were_written() {
                 | Kind::Mode
                 | Kind::AgeRating
                 | Kind::System
+                | Kind::ExoCollection
                 | Kind::Category
+                | Kind::Tags
+                | Kind::Genre
         );
         let ways = [kind.typed(), kind.hint().is_some(), picked];
         assert_eq!(ways.iter().filter(|w| **w).count(), 1, "{kind:?}");
@@ -85,4 +88,33 @@ fn typed_values_read_back_as_they_were_written() {
     for group in Group::ALL {
         assert!(Kind::ALL.iter().any(|k| k.group() == group));
     }
+}
+
+#[test]
+fn collection_with_leave_out_routes_to_smart_editor() {
+    let with_leave_out = SmartCategory::new(
+        "No Early Access",
+        Match::Any,
+        vec![Rule::Tags {
+            tags: vec!["RPG".into()],
+        }],
+        vec![Rule::Tags {
+            tags: vec!["Early Access".into()],
+        }],
+    );
+    assert!(!crate::dialogs::collection::is_simple_tag_collection(
+        &with_leave_out
+    ));
+
+    let simple = SmartCategory::new(
+        "Just RPG",
+        Match::Any,
+        vec![Rule::Tags {
+            tags: vec!["RPG".into()],
+        }],
+        vec![],
+    );
+    assert!(crate::dialogs::collection::is_simple_tag_collection(
+        &simple
+    ));
 }

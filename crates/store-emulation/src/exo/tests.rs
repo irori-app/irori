@@ -318,6 +318,9 @@ async fn emulation_store_publishes_exo_metadata_art_and_install_state() {
     let keen = games.iter().find(|g| g.title == "Commander Keen").unwrap();
     assert!(keen.is_installed);
     assert!(!keen.installable);
+    assert_eq!(keen.exo_collection.as_deref(), Some("eXoDOS"));
+    assert!(keen.store_tags.is_empty());
+    assert!(keen.tags.iter().any(|t| t == "eXoDOS"));
     assert_eq!(keen.developer.as_deref(), Some("id Software"));
     assert_eq!(keen.publisher.as_deref(), Some("Apogee"));
     assert_eq!(keen.genres, ["Platform"]);

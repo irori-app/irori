@@ -222,12 +222,27 @@ pub struct ParsedQuery {
     /// One entry per `tag:` term: the tags it names ([`tag_key`]), any of
     /// which a game must have.
     pub tags: Vec<Vec<String>>,
+    /// One entry per `-tag:` term: the tags it names ([`tag_key`]), none of
+    /// which a game may have.
+    pub excluded_tags: Vec<Vec<String>>,
+    /// One entry per `exo:` term: the eXo collections it names ([`tag_key`]),
+    /// any of which a game must belong to.
+    pub exo: Vec<Vec<String>>,
+    /// One entry per `-exo:` term: the eXo collections it names ([`tag_key`]),
+    /// none of which a game may belong to.
+    pub excluded_exo: Vec<Vec<String>>,
     /// One entry per `category:` term: the manual categories it names
     /// ([`tag_key`] of the name), any of which a game must be in.
     pub categories: Vec<Vec<String>>,
     /// One entry per `smart:` term: the smart categories it names, any of
     /// which a game must be in.
     pub smart: Vec<Vec<String>>,
+    /// One entry per `collection:` term: matches either smart categories
+    /// (collections) or legacy manual categories by name or prefix.
+    pub collections: Vec<Vec<String>>,
+    /// One entry per `-collection:` term: excludes games in any matching
+    /// smart or manual category.
+    pub excluded_collections: Vec<Vec<String>>,
 }
 
 /// The loose keys of a term's comma-separated names; `None` when it names
@@ -241,11 +256,31 @@ fn term_keys(rest: &str) -> Option<Vec<String>> {
     (!keys.is_empty()).then_some(keys)
 }
 
+/// Whether `word` is an operator prefix with no value yet (`"tag:"`, `"-tag:"`,
+/// `"mode:"`, `"category:"`, `"smart:"`, `"exo:"`, `"-exo:"`). Ignored while
+/// typing or right after clicking an operator in the search help popover so the
+/// library does not run a bogus text search for `"tag"`.
+fn is_bare_operator(word: &str) -> bool {
+    [
+        "tag:",
+        "-tag:",
+        "mode:",
+        "collection:",
+        "-collection:",
+        "category:",
+        "smart:",
+        "exo:",
+        "-exo:",
+    ]
+    .iter()
+    .any(|op| word.eq_ignore_ascii_case(op))
+}
+
 /// The rest of `word` after `prefix` (any case), if it starts with it.
 fn after<'a>(word: &'a str, prefix: &str) -> Option<&'a str> {
     word.get(..prefix.len())
         .filter(|p| p.eq_ignore_ascii_case(prefix))
-        .map(|_| &word[prefix.len()..])
+        .and_then(|_| word.get(prefix.len()..))
 }
 
 /// Which of `names` a term's `key` names: those whose loose key is `key`,
@@ -284,9 +319,25 @@ impl ParsedQuery {
         let mut text: Vec<&str> = Vec::new();
         let mut modes = Vec::new();
         let mut tags = Vec::new();
+        let mut excluded_tags = Vec::new();
+        let mut exo = Vec::new();
+        let mut excluded_exo = Vec::new();
         let mut categories = Vec::new();
         let mut smart = Vec::new();
+        let mut collections = Vec::new();
+        let mut excluded_collections = Vec::new();
         for word in raw.split_whitespace() {
+            if is_bare_operator(word) {
+                continue;
+            }
+            if let Some(keys) = after(word, "-collection:").and_then(term_keys) {
+                excluded_collections.push(keys);
+                continue;
+            }
+            if let Some(keys) = after(word, "collection:").and_then(term_keys) {
+                collections.push(keys);
+                continue;
+            }
             if let Some(keys) = after(word, "category:").and_then(term_keys) {
                 categories.push(keys);
                 continue;
@@ -295,31 +346,29 @@ impl ParsedQuery {
                 smart.push(keys);
                 continue;
             }
-            if let Some(rest) = word
-                .get(..4)
-                .filter(|p| p.eq_ignore_ascii_case("tag:"))
-                .map(|_| &word[4..])
-            {
-                let any: Vec<String> = rest
-                    .split(',')
-                    .map(tag_key)
-                    .filter(|k| !k.is_empty())
-                    .collect();
-                if !any.is_empty() {
-                    tags.push(any);
-                    continue;
-                }
+            if let Some(keys) = after(word, "-tag:").and_then(term_keys) {
+                excluded_tags.push(keys);
+                continue;
             }
-            let named = word
-                .get(..5)
-                .filter(|p| p.eq_ignore_ascii_case("mode:"))
-                .and_then(|_| {
-                    let mut any = Vec::new();
-                    for part in word[5..].split(',').filter(|p| !p.is_empty()) {
-                        any.extend(GameMode::from_search(part)?);
-                    }
-                    (!any.is_empty()).then(|| irori_core::game_mode::normalized(any))
-                });
+            if let Some(keys) = after(word, "tag:").and_then(term_keys) {
+                tags.push(keys);
+                continue;
+            }
+            if let Some(keys) = after(word, "-exo:").and_then(term_keys) {
+                excluded_exo.push(keys);
+                continue;
+            }
+            if let Some(keys) = after(word, "exo:").and_then(term_keys) {
+                exo.push(keys);
+                continue;
+            }
+            let named = after(word, "mode:").and_then(|rest| {
+                let mut any = Vec::new();
+                for part in rest.split(',').filter(|p| !p.is_empty()) {
+                    any.extend(GameMode::from_search(part)?);
+                }
+                (!any.is_empty()).then(|| irori_core::game_mode::normalized(any))
+            });
             match named {
                 Some(any) => modes.push(any),
                 None => text.push(word),
@@ -329,8 +378,13 @@ impl ParsedQuery {
             text: text.join(" "),
             modes,
             tags,
+            excluded_tags,
+            exo,
+            excluded_exo,
             categories,
             smart,
+            collections,
+            excluded_collections,
         }
     }
 
@@ -373,14 +427,67 @@ impl ParsedQuery {
             .collect()
     }
 
-    /// Whether a game with `store_tags` passes every `tag:` term.
+    /// For each `collection:` term, returns `(smart_ids, manual_category_names)`
+    /// matching any comma-separated part by exact name or prefix.
+    pub fn collection_targets(&self, user: &crate::UserData) -> Vec<(Vec<String>, Vec<String>)> {
+        resolve_collection_targets(&self.collections, user)
+    }
+
+    /// For each `-collection:` term, returns `(smart_ids, manual_category_names)`
+    /// matching any comma-separated part by exact name or prefix.
+    pub fn excluded_collection_targets(
+        &self,
+        user: &crate::UserData,
+    ) -> Vec<(Vec<String>, Vec<String>)> {
+        resolve_collection_targets(&self.excluded_collections, user)
+    }
+
+    /// Whether a game with `store_tags` passes every `tag:` and `-tag:` term.
     pub fn tags_match<S: AsRef<str>>(&self, store_tags: &[S]) -> bool {
-        self.tags.is_empty() || {
-            let keys: Vec<String> = store_tags.iter().map(|t| tag_key(t.as_ref())).collect();
-            self.tags
-                .iter()
-                .all(|any| any.iter().any(|k| keys.contains(k)))
+        self.tags_match_with_genres(store_tags, &[])
+    }
+
+    /// Whether a game with `store_tags` and `genres` passes every `tag:` and
+    /// `-tag:` term. Keys match by prefix so typing `tag:rp` filters live as
+    /// the user types.
+    pub fn tags_match_with_genres<S: AsRef<str>>(
+        &self,
+        store_tags: &[S],
+        genres: &[String],
+    ) -> bool {
+        if self.tags.is_empty() && self.excluded_tags.is_empty() {
+            return true;
         }
+        let keys: Vec<String> = store_tags
+            .iter()
+            .map(|t| tag_key(t.as_ref()))
+            .chain(genres.iter().map(|g| tag_key(g)))
+            .collect();
+        self.tags
+            .iter()
+            .all(|any| any.iter().any(|k| keys.iter().any(|t| t.starts_with(k))))
+            && self
+                .excluded_tags
+                .iter()
+                .all(|any| !any.iter().any(|k| keys.iter().any(|t| t.starts_with(k))))
+    }
+
+    /// Whether a game with `exo_collection` passes every `exo:` and `-exo:` term
+    /// (prefix match so typing `exo:exod` narrows live).
+    pub fn exo_match(&self, exo_collection: Option<&str>) -> bool {
+        if self.exo.is_empty() && self.excluded_exo.is_empty() {
+            return true;
+        }
+        let key = exo_collection.map(tag_key);
+        let inc_ok = self.exo.iter().all(|any| {
+            key.as_ref()
+                .is_some_and(|k| any.iter().any(|wanted| k.starts_with(wanted)))
+        });
+        let exc_ok = self.excluded_exo.iter().all(|any| {
+            !key.as_ref()
+                .is_some_and(|k| any.iter().any(|left_out| k.starts_with(left_out)))
+        });
+        inc_ok && exc_ok
     }
 
     /// Whether a game with `game_modes` passes every `mode:` term.
@@ -389,6 +496,42 @@ impl ParsedQuery {
             .iter()
             .all(|any| any.iter().any(|m| game_modes.contains(m)))
     }
+}
+
+fn resolve_collection_targets(
+    terms: &[Vec<String>],
+    user: &crate::UserData,
+) -> Vec<(Vec<String>, Vec<String>)> {
+    terms
+        .iter()
+        .map(|any| {
+            let mut smart_ids: Vec<String> = any
+                .iter()
+                .flat_map(|part| {
+                    named(
+                        part,
+                        user.smart_categories
+                            .iter()
+                            .map(|(id, c)| (c.name.as_str(), id.clone())),
+                    )
+                })
+                .collect();
+            smart_ids.sort();
+            smart_ids.dedup();
+            let mut manual: Vec<String> = any
+                .iter()
+                .flat_map(|part| {
+                    named(
+                        part,
+                        user.categories.keys().map(|n| (n.as_str(), n.clone())),
+                    )
+                })
+                .collect();
+            manual.sort();
+            manual.dedup();
+            (smart_ids, manual)
+        })
+        .collect()
 }
 
 /// Folded search fields of every game of one library snapshot, in the
@@ -614,287 +757,5 @@ fn split_camel(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tag_terms_match_steam_tags_loosely() {
-        let q = ParsedQuery::new("hades TAG:rogue-like tag:co_op,Open-World");
-        assert_eq!(q.text, "hades");
-        assert_eq!(
-            q.tags,
-            [
-                vec!["roguelike".to_owned()],
-                vec!["coop".into(), "openworld".into()]
-            ]
-        );
-        let tags = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(q.tags_match(&tags(&["Roguelike", "Open World"])));
-        assert!(!q.tags_match(&tags(&["Roguelike"])));
-        assert!(ParsedQuery::new("portal").tags_match::<&str>(&[]));
-        // An empty term stays text.
-        assert_eq!(ParsedQuery::new("tag: x").text, "tag: x");
-    }
-
-    #[test]
-    fn category_terms_name_categories_loosely() {
-        let mut user = crate::UserData::default();
-        user.categories
-            .insert("Story games".into(), ["gog:1".to_string()].into());
-        user.categories
-            .insert("Story".into(), ["gog:2".to_string()].into());
-        user.categories
-            .insert("Later".into(), ["gog:3".to_string()].into());
-        user.smart_categories.insert(
-            "s-1".into(),
-            crate::SmartCategory::new("Unplayed", crate::Match::All, vec![], vec![]),
-        );
-        let keys = |k: &str| vec![k.to_string()];
-        let q = ParsedQuery::new("CATEGORY:story-games witcher");
-        assert_eq!(q.text, "witcher");
-        assert_eq!(q.categories, [vec!["storygames".to_string()]]);
-        assert!(q.categories_match(&user, &keys("gog:1")));
-        assert!(!q.categories_match(&user, &keys("gog:2")));
-        // A whole name wins over names it starts.
-        let q = ParsedQuery::new("category:story");
-        assert!(q.categories_match(&user, &keys("gog:2")));
-        assert!(!q.categories_match(&user, &keys("gog:1")));
-        // Else a name's start, and any of several; every term must hold.
-        let q = ParsedQuery::new("category:lat,storyg");
-        assert!(q.categories_match(&user, &keys("gog:3")));
-        assert!(q.categories_match(&user, &keys("gog:1")));
-        let q = ParsedQuery::new("category:later category:story");
-        assert!(!q.categories_match(&user, &keys("gog:3")));
-        assert!(q.categories_match(&user, &["gog:3".into(), "steam:9".into(), "gog:2".into()]));
-        // A name no category has matches nothing; no term matches all.
-        assert!(!ParsedQuery::new("category:nope").categories_match(&user, &keys("gog:1")));
-        assert!(ParsedQuery::new("hades").categories_match(&user, &keys("gog:1")));
-        // Smart categories by name, to their ids.
-        let q = ParsedQuery::new("smart:unplay smart:gone");
-        assert_eq!(q.smart_ids(&user), [vec!["s-1".to_string()], vec![]]);
-        // An empty term stays text.
-        assert_eq!(
-            ParsedQuery::new("category: smart:").text,
-            "category: smart:"
-        );
-    }
-
-    #[test]
-    fn mode_terms_split_from_the_text() {
-        let q = ParsedQuery::new("  portal  MODE:co-op mode:local,online ");
-        assert_eq!(q.text, "portal");
-        assert_eq!(
-            q.modes,
-            [
-                vec![GameMode::Coop],
-                vec![GameMode::Local, GameMode::Online]
-            ]
-        );
-        let both = [GameMode::Coop, GameMode::Online];
-        assert!(q.modes_match(&both));
-        assert!(!q.modes_match(&[GameMode::Coop]));
-        assert!(!q.modes_match(&[]));
-        // Something that isn't a mode is searched as text.
-        let q = ParsedQuery::new("mode:racing mode:");
-        assert_eq!(q.text, "mode:racing mode:");
-        assert!(q.modes.is_empty());
-        assert!(q.modes_match(&[]));
-        let q = ParsedQuery::new("mode:multiplayer");
-        assert!(q.text.is_empty());
-        assert!(q.modes_match(&[GameMode::Mmo]));
-        assert!(!q.modes_match(&[GameMode::Single]));
-    }
-
-    fn game(title: &str) -> Arc<GameInfo> {
-        Arc::new(
-            GameInfo {
-                app_name: title.into(),
-                title: title.into(),
-                ..Default::default()
-            }
-            .finalize(),
-        )
-    }
-
-    fn rank(games: &[Arc<GameInfo>], q: &str) -> Vec<String> {
-        let index = SearchIndex::build(games);
-        let query = Query::new(q).unwrap();
-        let mut hits: Vec<(i64, &Arc<GameInfo>)> = games
-            .iter()
-            .enumerate()
-            .filter_map(|(ix, g)| Some((index.score(ix, &query, g)?, g)))
-            .collect();
-        hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.sort_title.cmp(&b.1.sort_title)));
-        hits.into_iter().map(|(_, g)| g.title.clone()).collect()
-    }
-
-    #[test]
-    fn folds_case_accents_and_punctuation() {
-        assert_eq!(
-            fold("Pokémon: Légendes — Arceus!"),
-            "pokemon legendes arceus"
-        );
-        assert_eq!(fold("Assassin’s Creed"), "assassins creed");
-        assert_eq!(fold("Ratchet & Clank"), "ratchet and clank");
-        assert_eq!(fold("  ..  "), "");
-        // Trademark signs don't split a word; Greek accents fold too.
-        assert_eq!(fold("Pokémon™Ranger"), "pokemonranger");
-        assert_eq!(fold("Οδύσσεια"), "οδυσσεια");
-    }
-
-    #[test]
-    fn ranks_exact_then_prefix_then_word_then_fuzzy() {
-        let games = vec![
-            game("Portal Knights"),
-            game("Portal"),
-            game("Portal 2"),
-            game("Lost Portal Saga"),
-            game("Pirtal Wars"),
-            game("Hades"),
-        ];
-        assert_eq!(
-            rank(&games, "portal"),
-            [
-                "Portal",
-                "Portal 2",
-                "Portal Knights",
-                "Lost Portal Saga",
-                "Pirtal Wars"
-            ]
-        );
-    }
-
-    #[test]
-    fn forgives_typos_swaps_and_partial_words() {
-        let games = vec![
-            game("The Witcher 3: Wild Hunt"),
-            game("Hollow Knight"),
-            game("Cyberpunk 2077"),
-        ];
-        assert_eq!(rank(&games, "wticher"), ["The Witcher 3: Wild Hunt"]);
-        assert_eq!(rank(&games, "holow knight"), ["Hollow Knight"]);
-        assert_eq!(rank(&games, "cyberpnuk"), ["Cyberpunk 2077"]);
-        assert_eq!(rank(&games, "wtch"), ["The Witcher 3: Wild Hunt"]);
-        assert!(rank(&games, "zzzz").is_empty());
-        // Short words must be typed right: they are prefixes while typing.
-        assert!(rank(&games, "hpl").is_empty());
-    }
-
-    #[test]
-    fn reads_numerals_and_initials() {
-        let games = vec![
-            game("Final Fantasy VII"),
-            game("Grand Theft Auto V"),
-            game("Red Dead Redemption 2"),
-            game("Gravity Rush"),
-        ];
-        assert_eq!(rank(&games, "final fantasy 7"), ["Final Fantasy VII"]);
-        assert_eq!(rank(&games, "gta"), ["Grand Theft Auto V"]);
-        assert_eq!(rank(&games, "gta5"), ["Grand Theft Auto V"]);
-        assert_eq!(rank(&games, "rdr2"), ["Red Dead Redemption 2"]);
-        assert_eq!(
-            rank(&games, "red dead redemption ii"),
-            ["Red Dead Redemption 2"]
-        );
-    }
-
-    #[test]
-    fn searches_alternative_titles_folders_and_people_below_titles() {
-        let renamed = Arc::new(
-            GameInfo {
-                app_name: "a".into(),
-                title: "My favourite".into(),
-                alt_titles: vec!["Disco Elysium".into()],
-                ..Default::default()
-            }
-            .finalize(),
-        );
-        let folder = Arc::new(
-            GameInfo {
-                app_name: "b".into(),
-                title: "Unknown app".into(),
-                folder_name: Some("StardewValley".into()),
-                ..Default::default()
-            }
-            .finalize(),
-        );
-        let by_studio = Arc::new(
-            GameInfo {
-                app_name: "c".into(),
-                title: "Hades".into(),
-                developer: Some("Supergiant Games".into()),
-                ..Default::default()
-            }
-            .finalize(),
-        );
-        let games = vec![renamed, folder, by_studio, game("Supergiant Story")];
-        assert_eq!(rank(&games, "disco"), ["My favourite"]);
-        assert_eq!(rank(&games, "stardew"), ["Unknown app"]);
-        assert_eq!(rank(&games, "supergiant"), ["Supergiant Story", "Hades"]);
-        assert_eq!(rank(&games, "supregiant"), ["Supergiant Story", "Hades"]);
-    }
-
-    #[test]
-    fn scores_ten_thousand_games_quickly() {
-        let words = [
-            "dark", "star", "legend", "knight", "dragon", "city", "racing", "space", "quest",
-            "tales", "battle", "shadow",
-        ];
-        let games: Vec<Arc<GameInfo>> = (0..10_000)
-            .map(|i| {
-                let title = format!(
-                    "{} {} {}",
-                    words[i % words.len()],
-                    words[(i / 12) % words.len()],
-                    i
-                );
-                Arc::new(
-                    GameInfo {
-                        app_name: i.to_string(),
-                        title,
-                        developer: Some(format!("Studio {}", i % 97)),
-                        ..Default::default()
-                    }
-                    .finalize(),
-                )
-            })
-            .collect();
-        let built = std::time::Instant::now();
-        let index = SearchIndex::build(&games);
-        let build_time = built.elapsed();
-        let query = Query::new("dragn quets").unwrap();
-        let started = std::time::Instant::now();
-        let hits = games
-            .iter()
-            .enumerate()
-            .filter(|(ix, g)| index.score(*ix, &query, g).is_some())
-            .count();
-        let elapsed = started.elapsed();
-        assert!(hits > 0);
-        // Generous for unoptimized CI builds; release builds take a few
-        // milliseconds.
-        assert!(elapsed.as_millis() < 1500, "search took {elapsed:?}");
-        assert!(build_time.as_millis() < 3000, "index took {build_time:?}");
-    }
-
-    #[test]
-    fn folded_field_matches_accents_words_typos_and_substrings() {
-        let field = FoldedField::new("Aparência e acessibilidade").unwrap();
-        assert_eq!(
-            field.matches(&Query::new("aparencia").unwrap()),
-            Some((MatchTier::Prefix, 0))
-        );
-        assert_eq!(
-            field.matches(&Query::new("acessibilidade aparencia").unwrap()),
-            Some((MatchTier::Word, 0))
-        );
-        assert!(matches!(
-            field.matches(&Query::new("aparencai").unwrap()),
-            Some((MatchTier::Fuzzy, 1))
-        ));
-
-        let hud = FoldedField::new("MangoHud").unwrap();
-        assert_eq!(hud.matches(&Query::new("hud").unwrap()), None);
-        assert!(hud.contains_all_words(&Query::new("hud").unwrap()));
-    }
-}
+#[path = "search_tests.rs"]
+mod tests;

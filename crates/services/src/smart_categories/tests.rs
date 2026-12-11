@@ -1035,3 +1035,50 @@ fn hybrid_and_manual_only_collections_round_trip_and_evaluate_cleanly() {
         HashSet::from([combined_lib.games[0].id()])
     );
 }
+
+#[test]
+fn exo_collection_rule_includes_excludes_and_round_trips() {
+    let mut dos_plain = game(Runner::Emulation, "1", "Quake");
+    dos_plain.system = Some("dos".into());
+    let mut exodos = game(Runner::Emulation, "2", "Commander Keen");
+    exodos.system = Some("dos".into());
+    exodos.exo_collection = Some("eXoDOS".into());
+    let mut demo = game(Runner::Emulation, "3", "Second Reality");
+    demo.system = Some("dos".into());
+    demo.exo_collection = Some("eXoDemoscene".into());
+
+    let user = UserData::default();
+    let lib = library(vec![dos_plain, exodos, demo], &user);
+
+    let rule = Rule::ExoCollection {
+        collections: ["eXoDOS".to_string()].into(),
+    };
+    assert_eq!(rule.kind(), "exoCollection");
+    let raw = serde_json::to_value(&rule).unwrap();
+    assert_eq!(raw["rule"], json!("exoCollection"));
+    let back: Rule = serde_json::from_value(raw).unwrap();
+    assert_eq!(back, rule);
+
+    // Include DOS, leave out eXoDOS -> keeps plain DOS + eXoDemoscene.
+    let dos_not_exodos = category(
+        Match::All,
+        vec![Rule::System {
+            systems: ["dos".to_string()].into(),
+        }],
+        vec![rule.clone()],
+    );
+    assert_eq!(
+        members(dos_not_exodos, &lib, &user),
+        ["emulation:1", "emulation:3"]
+    );
+
+    // Include eXoDOS case-insensitively.
+    let only_exodos = category(
+        Match::All,
+        vec![Rule::ExoCollection {
+            collections: ["exodos".to_string()].into(),
+        }],
+        vec![],
+    );
+    assert_eq!(members(only_exodos, &lib, &user), ["emulation:2"]);
+}

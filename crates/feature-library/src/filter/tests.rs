@@ -939,3 +939,46 @@ fn view_filter_persists_score_provider_and_keeps_it_on_reset() {
     assert_eq!(filter.sort, LibrarySort::Score);
     assert_eq!(filter.score_provider, ScoreProvider::OpenCritic);
 }
+
+#[test]
+fn exo_collections_filter_combines_with_systems_and_converts_to_smart_category() {
+    let mut plain_dos = (*game(Runner::Emulation, "1", "Quake", true)).clone();
+    plain_dos.system = Some("dos".into());
+    let mut exodos = (*game(Runner::Emulation, "2", "Commander Keen", true)).clone();
+    exodos.system = Some("dos".into());
+    exodos.exo_collection = Some("eXoDOS".into());
+    let mut snes = (*game(Runner::Emulation, "3", "Chrono Trigger", true)).clone();
+    snes.system = Some("snes".into());
+
+    let lib = snapshot(vec![Arc::new(plain_dos), Arc::new(exodos), Arc::new(snes)]);
+    let user = UserData::default();
+    let none = HashSet::new();
+    let stores = Runner::ALL.to_vec();
+
+    assert_eq!(present_exo_collections(&lib), vec![("eXoDOS".into(), 1)]);
+
+    let mut f = ViewFilter::default();
+    f.exo_collections.insert("eXoDOS".into());
+    assert_eq!(f.active_count(), 1);
+    assert_eq!(
+        titles(&apply(&f, &stores, &lib, &user, &none, &none)),
+        vec!["Commander Keen"]
+    );
+
+    // Combining a system and an eXo collection inside the System drill-down is a union.
+    f.systems.insert("snes".into());
+    assert_eq!(
+        titles(&apply(&f, &stores, &lib, &user, &none, &none)),
+        vec!["Commander Keen", "Chrono Trigger"]
+    );
+
+    let (smart, rest) = crate::categories::smart_from_view("Retro", &f);
+    assert!(rest.exo_collections.is_empty());
+    assert!(smart.rules.iter().any(|c| matches!(
+        &c.rule,
+        Some(irori_services::Rule::ExoCollection { collections }) if collections.contains("eXoDOS")
+    )));
+
+    f.reset_filters();
+    assert!(f.exo_collections.is_empty());
+}

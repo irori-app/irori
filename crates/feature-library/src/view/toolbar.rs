@@ -378,30 +378,44 @@ impl LibraryView {
         });
 
         let search_tooltip = super::search_placeholder_for(active_tab.as_ref(), false, &user);
-        let search_expanded = self.search_open || !filter.query.is_empty();
+        let has_exo = models(cx)
+            .library
+            .read(cx)
+            .snapshot
+            .games
+            .iter()
+            .any(|g| g.exo_collection.is_some());
+        let search_expanded = self.search_open || self.search_help_open || !filter.query.is_empty();
         let search_focused = self.search.focus_handle(cx).is_focused(window);
         let hairline = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let secondary = theme.secondary;
+        let search_expand_delta =
+            if irori_ui::style::visible_size(window).width >= window.rem_size() * 68. {
+                16.3
+            } else {
+                12.8
+            };
         let search_box = if search_expanded {
+            let help_popover = self.render_search_help_popover(has_exo, cx);
             h_flex()
                 .id("library-search")
                 .debug_selector(|| "library-search".into())
                 .h(rems(1.75))
-                .px_2p5()
-                .gap_1p5()
+                .pl_2p5()
+                .pr_1()
+                .gap_1()
                 .items_center()
                 .rounded_full()
                 .bg(secondary)
                 .border_1()
-                .border_color(if search_focused {
+                .border_color(if search_focused || self.search_help_open {
                     primary.opacity(0.65)
                 } else {
                     hairline
                 })
                 .overflow_hidden()
                 .flex_shrink_0()
-                .tooltip(move |window, cx| Tooltip::new(search_tooltip.clone()).build(window, cx))
                 .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
                     if !this.any_popover_open() {
                         this.step_band(super::gamepad_nav::Band::Toolbar, false, window, cx);
@@ -434,10 +448,14 @@ impl LibraryView {
                             .cleanable(true),
                     ),
                 )
+                .child(div().flex_shrink_0().child(help_popover))
                 .with_animation(
                     "library-search-expand",
                     Animation::new(irori_ui::motion::QUICK).with_easing(ease_out_quint()),
-                    |el, t| el.w(rems(2.2 + 11.3 * t)).opacity(0.6 + 0.4 * t),
+                    move |el, t| {
+                        el.w(rems(2.2 + search_expand_delta * t))
+                            .opacity(0.6 + 0.4 * t)
+                    },
                 )
                 .into_any_element()
         } else {

@@ -245,6 +245,8 @@ pub enum Rule {
     },
     /// Emulated on any of these systems (systems catalogue ids).
     System { systems: BTreeSet<String> },
+    /// Belongs to any of these local eXo collections (`"eXoDOS"`, `"eXoWin9x"`, etc.).
+    ExoCollection { collections: BTreeSet<String> },
     /// In any of these manual categories.
     Category { names: BTreeSet<String> },
     /// Found by this search, as the library's search box finds games.
@@ -363,6 +365,7 @@ impl Rule {
             Rule::LastPlayed { .. } => "lastPlayed",
             Rule::Hltb { .. } => "hltb",
             Rule::System { .. } => "system",
+            Rule::ExoCollection { .. } => "exoCollection",
             Rule::Category { .. } => "category",
             Rule::Query { .. } => "query",
             Rule::Favourite {} => "favourite",
