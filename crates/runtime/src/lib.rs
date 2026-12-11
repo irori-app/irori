@@ -63,7 +63,9 @@ pub use discovery::{DiscoveredWine, WineSource, recommended};
 pub use download::{Cancelled, is_cancelled};
 pub use hooks::{LaunchHooks, set_hooks};
 pub use manager::{Release, ReleaseKind, available_releases};
-pub use prefix::{CreatedPrefix, WineContext, create_wine_prefix};
+pub use prefix::{
+    CreatedPrefix, PreparedPrefix, WineContext, create_game_prefix, create_wine_prefix,
+};
 pub use prefix_run::{open_uri_in_prefix_dir, run_in_prefix_dir, wine_context_for_prefix};
 pub use tools::{DxTool, PrefixProfileReport, VerbOutcome};
 
@@ -746,13 +748,15 @@ async fn gather_facts(
 
     let (wc, dxmt, metalfx, steps) = match how {
         Gather::Launch(ctx) => {
-            let wc = wine_context(app, settings, target.game, ctx, true).await?;
+            let wc = prefix::wine_context_for_target(app, settings, target, ctx, true).await?;
             let (dxmt, metalfx, steps) =
                 Box::pin(set_up_prefix(app, settings, target, &wc, ctx)).await?;
             (wc, dxmt, metalfx, steps)
         }
         Gather::Preview => {
             let wc = preview_wine_context(app, settings, target.game).await?;
+            let effective = with_wine(settings, &wc.wine);
+            let wc = prefix::attach_umu_identity(wc, target, &effective).await;
             let (dxmt, metalfx) = if cfg!(target_os = "macos") {
                 let (w, s) = (wc.wine.clone(), settings.clone());
                 irori_core::task::spawn_blocking(move || {
@@ -769,13 +773,7 @@ async fn gather_facts(
         }
     };
     let effective = with_wine(settings, &wc.wine);
-    let umu_game_id = if wc.uses_umu {
-        umu::resolve(target.id, &target.game.title, &effective)
-            .await
-            .map(|found| found.id)
-    } else {
-        None
-    };
+    let umu_game_id = wc.umu_game_id.clone();
     let auto_proxy_dlls = if effective.auto_proxy_dlls
         && let Some(root) = target.game.install_path()
     {
@@ -1562,6 +1560,7 @@ fn build_prefix_command_with_home(
     let original_install = target.game.install_path();
     let mut cmd = WineCommand::new(argv);
     cmd.env = env::wrapper_env(target.id);
+    prefix::apply_umu_game_id(&mut cmd.env, wc);
     cmd.install_path = original_install.clone();
     cmd.game_id = target.folder_id();
     if let Some(file) = cmd.argv.iter().find_map(|arg| {
@@ -1612,7 +1611,7 @@ pub async fn prepare_in_prefix(
     if argv.is_empty() {
         bail!("nothing to run");
     }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
     let effective = with_wine(settings, &wc.wine);
     let cmd = build_prefix_command(target, argv, false, &wc);
     ACTIVE
@@ -1671,7 +1670,7 @@ pub async fn run_in_prefix(
     if argv.is_empty() {
         bail!("nothing to run");
     }
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
     let effective = with_wine(settings, &wc.wine);
     let cmd = build_prefix_command(target, argv, wait, &wc);
     prefix::run_wine(app, &effective, &wc, cmd, &ctx).await
@@ -1807,7 +1806,7 @@ pub async fn winetricks(
     verbs: Vec<String>,
     ctx: OpContext,
 ) -> Result<ExecResult> {
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     tools::run_winetricks(app, &effective, &wc, &target.id.app_name, &verbs, &ctx).await
@@ -1823,7 +1822,7 @@ pub async fn apply_prefix_profile(
     profile_id: &str,
     ctx: OpContext,
 ) -> Result<PrefixProfileReport> {
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     Box::pin(tools::apply_prefix_profile_to_prefix(
@@ -1979,7 +1978,7 @@ pub async fn set_dx_tool(
         cfg!(target_os = "linux"),
         "DXVK management is available on Linux. macOS runtimes manage their own graphics libraries."
     );
-    let wc = wine_context(app, settings, target.game, &ctx, false).await?;
+    let wc = prefix::wine_context_for_target(app, settings, target, &ctx, false).await?;
     let effective = with_wine(settings, &wc.wine);
     prefix::verify_prefix(app, &effective, &wc, &ctx).await?;
     if enabled {

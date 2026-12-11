@@ -3480,5 +3480,10 @@
   "settings.art.use_exe_icon": "Använd körbara filens ikon",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Auto · {limiter}",
-  "settings.setup.saves": "Sparfiler"
+  "settings.setup.saves": "Sparfiler",
+  "settings.tools.create_prefix.label": "Skapa prefix",
+  "settings.tools.create_prefix.help": "Initiera det här spelets Wine- eller Proton-prefix före installation eller spel.",
+  "settings.tools.create_prefix.action": "Skapa prefix",
+  "settings.tools.create_prefix.created": "Wine-prefix skapat",
+  "settings.tools.create_prefix.ready": "Wine-prefixet är redan klart"
 }

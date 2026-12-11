@@ -3480,5 +3480,10 @@
   "settings.art.use_exe_icon": "Использовать значок исполняемого файла",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Авто · {limiter}",
-  "settings.setup.saves": "Сохранения"
+  "settings.setup.saves": "Сохранения",
+  "settings.tools.create_prefix.label": "Создать префикс",
+  "settings.tools.create_prefix.help": "Инициализировать префикс Wine или Proton для этой игры до установки или запуска.",
+  "settings.tools.create_prefix.action": "Создать префикс",
+  "settings.tools.create_prefix.created": "Префикс Wine создан",
+  "settings.tools.create_prefix.ready": "Префикс Wine уже готов"
 }

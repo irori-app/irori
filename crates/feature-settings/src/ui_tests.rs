@@ -3223,3 +3223,149 @@ fn settings_view_lazy_panels_memory_round_trip_and_active_work_guard(cx: &mut Te
         assert!(v.defaults_form().is_none());
     });
 }
+
+#[gpui_kit::test]
+fn game_settings_tools_shows_create_prefix_for_uninstalled_windows_game(cx: &mut TestAppContext) {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use crate::GameSettingsView;
+    use irori_core::{
+        DynStore, ExtraInfo, GameInfo, InstallInfo, InstallInfoQuery, InstallPlatform,
+        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RemoveArgs,
+        Runner, Store, UpdateRequest, UserInfo, async_trait,
+    };
+
+    struct UninstalledStore {
+        games: Vec<Arc<GameInfo>>,
+    }
+
+    #[async_trait]
+    impl Store for UninstalledStore {
+        fn runner(&self) -> Runner {
+            Runner::Itch
+        }
+        async fn init(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            Some(UserInfo::default())
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> anyhow::Result<UserInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn logout(&self) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games.iter().find(|g| g.app_name == app_name).cloned()
+        }
+        async fn extra_info(&self, _: &str) -> anyhow::Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            _: &str,
+            _: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> anyhow::Result<InstallInfo> {
+            anyhow::bail!("not supported")
+        }
+        async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(
+            &self,
+            _: &str,
+            _: &InstallRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn update(
+            &self,
+            _: &str,
+            _: &UpdateRequest,
+            _: OpContext,
+        ) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> anyhow::Result<Outcome> {
+            Ok(Outcome::Done)
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        async fn launch(
+            &self,
+            _: &str,
+            _: &LaunchRequest,
+            _: OpContext,
+        ) -> anyhow::Result<LaunchPlan> {
+            anyhow::bail!("not supported")
+        }
+    }
+
+    cx.executor().allow_parking();
+    let _ = test_backend();
+    let game = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Itch),
+            app_name: "uninstalled-tools-game".into(),
+            title: "Uninstalled Tools Game".into(),
+            is_installed: false,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let id = game.id();
+    let backend = Backend::start_for_tests(move |_, _| {
+        vec![Arc::new(UninstalledStore { games: vec![game] }) as DynStore]
+    })
+    .expect("backend");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while backend.game(&id).is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(backend.game(&id).is_some());
+
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(backend.clone(), cx);
+        crate::init(cx);
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
+            cx.new(|cx| GameSettingsView::new(id, "tools".into(), window, cx))
+        })
+        .expect("game settings window")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    assert!(
+        vcx.debug_bounds("tool-CreatePrefix").is_some(),
+        "Create prefix button must render in Game Settings -> Tools before install"
+    );
+}

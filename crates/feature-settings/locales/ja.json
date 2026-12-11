@@ -3480,5 +3480,10 @@
   "settings.art.use_exe_icon": "実行ファイルのアイコンを使用",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "自動 · {limiter}",
-  "settings.setup.saves": "セーブ"
+  "settings.setup.saves": "セーブ",
+  "settings.tools.create_prefix.label": "プレフィックスを作成",
+  "settings.tools.create_prefix.help": "インストールやプレイの前にこのゲームの Wine または Proton プレフィックスを初期化します。",
+  "settings.tools.create_prefix.action": "プレフィックスを作成",
+  "settings.tools.create_prefix.created": "Wine プレフィックスを作成しました",
+  "settings.tools.create_prefix.ready": "Wine プレフィックスはすでに準備完了です"
 }

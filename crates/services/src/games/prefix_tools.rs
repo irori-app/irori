@@ -45,6 +45,46 @@ impl Backend {
         .await
     }
 
+    /// Create and initialize a managed game's Wine prefix ahead of installation
+    /// or first launch (using its configured build, prefix path, and resolved
+    /// umu `GAMEID` + `STORE`), without running post-install game setup yet.
+    pub async fn create_game_prefix(
+        &self,
+        id: &GameId,
+        cancel: CancellationToken,
+    ) -> Result<irori_runtime::PreparedPrefix> {
+        let game = self.game(id).context("unknown game")?;
+        if self.is_running(id) {
+            bail!("already running");
+        }
+        if self.statuses.is_busy(id) {
+            bail!("another operation is in progress");
+        }
+        let app = self.settings.app();
+        let settings = self.settings.game(id);
+        let prefix = irori_runtime::prefix_path(&app, &settings, &game);
+        let lock = self.prefix_lock(&prefix);
+        let _prefix_guard =
+            super::launch_step(&cancel, async { Ok(lock.clone().lock_owned().await) }).await?;
+        if let Some(other) = self.running_game_in_prefix(id, &prefix) {
+            bail!(
+                "{other} is currently running in the same Wine prefix; wait for it to close before preparing {}",
+                game.title
+            );
+        }
+        let _status_guard = self.statuses.guard(id, StatusKind::Winetricks);
+        let target = Target {
+            id,
+            game: &game,
+            platform: InstallPlatform::Windows,
+        };
+        let ctx = self.op_context(id, cancel);
+        Box::pin(irori_runtime::create_game_prefix(
+            &app, &settings, target, &ctx,
+        ))
+        .await
+    }
+
     /// Run a Windows program (or `winecfg`, `regedit`…) in the game's prefix.
     /// When the game is idle, tracks it in `self.running` with
     /// [`StatusKind::Playing`] and streams output to the game log so the game

@@ -3480,5 +3480,10 @@
   "settings.art.use_exe_icon": "Usar icono del ejecutable",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Automático · {limiter}",
-  "settings.setup.saves": "Partidas"
+  "settings.setup.saves": "Partidas",
+  "settings.tools.create_prefix.label": "Crear prefijo",
+  "settings.tools.create_prefix.help": "Inicializa el prefijo de Wine o Proton de este juego antes de instalar o jugar.",
+  "settings.tools.create_prefix.action": "Crear prefijo",
+  "settings.tools.create_prefix.created": "Prefijo de Wine creado",
+  "settings.tools.create_prefix.ready": "El prefijo de Wine ya está listo"
 }

@@ -546,3 +546,169 @@ async fn create_wine_prefix_initializes_prefix_and_games_dir_without_executable(
             .is_err()
     );
 }
+
+#[test]
+fn wine_spec_propagates_umu_identity_and_respects_user_overrides() {
+    let app = AppSettings::default();
+    let host = HostEnv::default();
+
+    let umu_wc = ctx_for(WineKind::Proton, true)
+        .with_umu_identity(Some("umu-1091500".into()), Some("itchio".into()));
+    let cmd = WineCommand::new(["createprefix"]);
+    let spec = wine_spec(&app, &GameSettings::default(), &umu_wc, &cmd, &host);
+    assert_eq!(
+        spec.env.get("GAMEID").map(String::as_str),
+        Some("umu-1091500")
+    );
+    assert_eq!(spec.env.get("STORE").map(String::as_str), Some("itchio"));
+
+    // User environment_options take precedence over resolved umu identity.
+    let custom = GameSettings {
+        environment_options: vec![
+            irori_core::EnvVar {
+                key: "GAMEID".into(),
+                value: "umu-0".into(),
+            },
+            irori_core::EnvVar {
+                key: "STORE".into(),
+                value: "gog".into(),
+            },
+        ],
+        ..Default::default()
+    };
+    let overridden = wine_spec(&app, &custom, &umu_wc, &cmd, &host);
+    assert_eq!(
+        overridden.env.get("GAMEID").map(String::as_str),
+        Some("umu-0")
+    );
+    assert_eq!(overridden.env.get("STORE").map(String::as_str), Some("gog"));
+
+    // Direct Proton (uses_umu = false) does not inject umu GAMEID/STORE.
+    let direct_wc = ctx_for(WineKind::Proton, false)
+        .with_umu_identity(Some("umu-1091500".into()), Some("itchio".into()));
+    let direct = wine_spec(&app, &GameSettings::default(), &direct_wc, &cmd, &host);
+    assert!(!direct.env.contains_key("GAMEID"));
+    assert!(!direct.env.contains_key("STORE"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn verify_prefix_passes_resolved_umu_game_id_and_store_to_createprefix() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let umu_bin = dir.path().join("umu-run");
+    let proton_bin = dir.path().join("proton");
+    let recorded = dir.path().join("recorded.env");
+    std::fs::write(&proton_bin, b"#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&proton_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         printf 'GAMEID=%s\\nSTORE=%s\\nARGS=%s\\n' \"$GAMEID\" \"$STORE\" \"$*\" > '{}'\n\
+         mkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\n\
+         touch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\n\
+         exit 1\n",
+        recorded.display()
+    );
+    std::fs::write(&umu_bin, script).unwrap();
+    std::fs::set_permissions(&umu_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let prefix = dir.path().join("pfx");
+    let wc = WineContext::new(
+        WineInstallation {
+            bin: proton_bin.to_string_lossy().into_owned(),
+            name: "GE-Proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        prefix.clone(),
+        true,
+        umu_bin,
+    )
+    .with_umu_identity(Some("umu-650670".into()), Some("itchio".into()));
+
+    let created = verify_prefix(
+        &AppSettings::default(),
+        &GameSettings::default(),
+        &wc,
+        &OpContext::detached(),
+    )
+    .await
+    .unwrap();
+    assert!(created);
+
+    let env_dump = std::fs::read_to_string(&recorded).unwrap();
+    assert!(env_dump.contains("GAMEID=umu-650670\n"), "{env_dump}");
+    assert!(env_dump.contains("STORE=itchio\n"), "{env_dump}");
+    assert!(env_dump.contains("ARGS=createprefix\n"), "{env_dump}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn create_game_prefix_initializes_idempotently_and_rejects_traversal() {
+    use irori_core::{GameId, GameInfo, InstallPlatform, Runner};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("wine");
+    std::fs::write(
+        &bin,
+        b"#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\ntouch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let prefixes_root = dir.path().join("Prefixes");
+    let app = AppSettings {
+        default_wine_prefix_dir: prefixes_root.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let settings = GameSettings {
+        wine_version: WineInstallation {
+            bin: bin.to_string_lossy().into_owned(),
+            name: "Test Wine".into(),
+            wineserver: Some(fake_wineserver(dir.path())),
+            kind: WineKind::Wine,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let game = GameInfo {
+        runner: Some(Runner::Itch),
+        app_name: "grimoire".into(),
+        title: "Grimoire".into(),
+        ..Default::default()
+    };
+    let id = GameId::new(Runner::Itch, "grimoire");
+    let target = crate::Target {
+        id: &id,
+        game: &game,
+        platform: InstallPlatform::Windows,
+    };
+
+    let first = crate::create_game_prefix(&app, &settings, target, &OpContext::detached())
+        .await
+        .unwrap();
+    assert!(first.newly_initialized);
+    assert!(first.prefix.join("system.reg").is_file());
+    // Does not create the portable sideload Games/<title> folder.
+    assert!(!first.prefix.join("drive_c/Games").exists());
+
+    let second = crate::create_game_prefix(&app, &settings, target, &OpContext::detached())
+        .await
+        .unwrap();
+    assert!(!second.newly_initialized);
+    assert_eq!(second.prefix, first.prefix);
+
+    let mut bad = settings.clone();
+    bad.wine_prefix = dir
+        .path()
+        .join("Prefixes/../escape")
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        crate::create_game_prefix(&app, &bad, target, &OpContext::detached())
+            .await
+            .is_err()
+    );
+}

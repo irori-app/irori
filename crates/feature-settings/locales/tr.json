@@ -3480,5 +3480,10 @@
   "settings.art.use_exe_icon": "Yürütülebilir simgesini kullan",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "Otomatik · {limiter}",
-  "settings.setup.saves": "Kayıtlar"
+  "settings.setup.saves": "Kayıtlar",
+  "settings.tools.create_prefix.label": "Önek oluştur",
+  "settings.tools.create_prefix.help": "Kurulumdan veya oynamadan önce bu oyunun Wine ya da Proton önekini başlatın.",
+  "settings.tools.create_prefix.action": "Önek oluştur",
+  "settings.tools.create_prefix.created": "Wine öneki oluşturuldu",
+  "settings.tools.create_prefix.ready": "Wine öneki zaten hazır"
 }

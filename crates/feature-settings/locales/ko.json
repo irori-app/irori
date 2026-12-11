@@ -3480,5 +3480,10 @@
   "settings.art.use_exe_icon": "실행 파일 아이콘 사용",
   "settings.game.section.gamescope": "Gamescope",
   "settings.frame_rate.using_auto": "자동 · {limiter}",
-  "settings.setup.saves": "저장 파일"
+  "settings.setup.saves": "저장 파일",
+  "settings.tools.create_prefix.label": "프리픽스 만들기",
+  "settings.tools.create_prefix.help": "설치하거나 플레이하기 전에 이 게임의 Wine 또는 Proton 프리픽스를 초기화합니다.",
+  "settings.tools.create_prefix.action": "프리픽스 만들기",
+  "settings.tools.create_prefix.created": "Wine 프리픽스가 생성되었습니다",
+  "settings.tools.create_prefix.ready": "Wine 프리픽스가 이미 준비되었습니다"
 }

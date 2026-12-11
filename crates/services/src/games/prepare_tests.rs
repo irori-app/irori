@@ -289,3 +289,86 @@ fn first_launch_offer_persists_after_crash_and_clears_after_clean_run() {
         assert!(!after_clean.should_prompt);
     });
 }
+
+#[cfg(unix)]
+#[test]
+fn create_game_prefix_initializes_uninstalled_game_and_rejects_busy() {
+    use irori_core::process::CancellationToken;
+    use irori_core::{StatusKind, WineInstallation, WineKind};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    crate::tests::isolate_paths();
+    let dir = tempfile::tempdir().unwrap();
+    let wine_bin = dir.path().join("wine");
+    let wineserver_bin = dir.path().join("wineserver");
+    std::fs::write(
+        &wine_bin,
+        b"#!/bin/sh\nmkdir -p \"$WINEPREFIX/drive_c\" \"$WINEPREFIX/dosdevices\"\ntouch \"$WINEPREFIX/system.reg\" \"$WINEPREFIX/user.reg\" \"$WINEPREFIX/userdef.reg\"\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::write(&wineserver_bin, b"#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&wine_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&wineserver_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let uninstalled = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Itch),
+            app_name: "grimoire-pre".into(),
+            title: "Grimoire Pre".into(),
+            is_installed: false,
+            installable: true,
+            platforms: vec![InstallPlatform::Windows],
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let store = Arc::new(PrepareTestStore::new(Runner::Itch, vec![uninstalled]));
+    let dyn_store: irori_core::DynStore = store.clone();
+    let backend = Backend::start_for_tests(move |_, _| vec![dyn_store]).unwrap();
+    let id = GameId::new(Runner::Itch, "grimoire-pre");
+    let prefix = dir.path().join("grimoire-prefix");
+
+    backend.runtime().block_on(async {
+        backend.rebuild_library();
+        let wine = WineInstallation {
+            bin: wine_bin.to_string_lossy().into_owned(),
+            name: "Test Wine".into(),
+            wineserver: Some(wineserver_bin.to_string_lossy().into_owned()),
+            kind: WineKind::Wine,
+            ..Default::default()
+        };
+        backend.settings.set_game_value(
+            &id,
+            "wineVersion",
+            Some(serde_json::to_value(&wine).unwrap()),
+        );
+        backend.settings.set_game_value(
+            &id,
+            "winePrefix",
+            Some(serde_json::Value::String(
+                prefix.to_string_lossy().into_owned(),
+            )),
+        );
+
+        let first = backend
+            .create_game_prefix(&id, CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(first.newly_initialized);
+        assert_eq!(first.prefix, prefix);
+        assert!(prefix.join("system.reg").is_file());
+
+        let second = backend
+            .create_game_prefix(&id, CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(!second.newly_initialized);
+
+        let _busy = backend.statuses.guard(&id, StatusKind::Installing);
+        let err = backend
+            .create_game_prefix(&id, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("in progress"), "{err:#}");
+    });
+}

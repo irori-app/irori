@@ -619,3 +619,69 @@ fn build_prefix_command_adds_external_paths_to_steam_compat_mounts() {
     );
     assert!(!cmd_wine.env.contains_key("STEAM_COMPAT_MOUNTS"));
 }
+
+#[test]
+fn build_prefix_command_uses_resolved_umu_game_id_and_preserves_user_override() {
+    let game = GameInfo {
+        runner: Some(Runner::Itch),
+        app_name: "grimoire".into(),
+        title: "Grimoire".into(),
+        ..Default::default()
+    };
+    let id = GameId::new(Runner::Itch, "grimoire");
+    let target = Target {
+        id: &id,
+        game: &game,
+        platform: InstallPlatform::Windows,
+    };
+    let wc = WineContext::new(
+        WineInstallation {
+            bin: "/p/GE/proton".into(),
+            name: "GE-Proton".into(),
+            kind: WineKind::Proton,
+            ..Default::default()
+        },
+        PathBuf::from("/prefixes/grimoire"),
+        true,
+        PathBuf::from("/usr/bin/umu-run"),
+    )
+    .with_umu_identity(Some("umu-650670".into()), Some("itchio".into()));
+
+    let cmd = build_prefix_command_with_home(
+        target,
+        vec!["/tmp/setup.exe".into()],
+        true,
+        &wc,
+        Some(Path::new("/home/u")),
+    );
+    assert_eq!(
+        cmd.env.get("GAMEID").map(String::as_str),
+        Some("umu-650670")
+    );
+    assert_eq!(cmd.env.get("STORE").map(String::as_str), Some("itchio"));
+
+    let host = env::HostEnv::default();
+    let spec = prefix::wine_spec(
+        &AppSettings::default(),
+        &GameSettings::default(),
+        &wc,
+        &cmd,
+        &host,
+    );
+    assert_eq!(
+        spec.env.get("GAMEID").map(String::as_str),
+        Some("umu-650670")
+    );
+    assert_eq!(spec.env.get("STORE").map(String::as_str), Some("itchio"));
+
+    let mut custom = GameSettings::default();
+    custom.environment_options.push(irori_core::EnvVar {
+        key: "GAMEID".into(),
+        value: "umu-0".into(),
+    });
+    let overridden = prefix::wine_spec(&AppSettings::default(), &custom, &wc, &cmd, &host);
+    assert_eq!(
+        overridden.env.get("GAMEID").map(String::as_str),
+        Some("umu-0")
+    );
+}
