@@ -9,11 +9,10 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
-use gpui_kit::{App, Context, IntoElement, SharedString, Window};
+use gpui_kit::{App, Context, SharedString, WeakEntity, Window};
 use irori_core::GameId;
 use irori_ui::backend;
 use irori_ui::i18n::t;
@@ -160,58 +159,42 @@ pub(crate) fn linked_message(report: &irori_services::TitleLinkReport) -> Shared
 }
 
 impl LibraryView {
-    /// The bulk bar's Details menu for the picked `ids`.
-    pub(super) fn details_button(
-        &self,
+    /// Populate the bulk bar's `Details >` submenu for the picked `ids`.
+    pub(super) fn details_menu_items(
+        menu: PopupMenu,
+        view: WeakEntity<Self>,
         ids: Rc<Vec<GameId>>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let view = cx.entity().downgrade();
-        Button::new("bulk-details")
-            .small()
-            .outline()
-            .icon(IconName::RefreshCw)
-            .label(t("library.bulk.details.menu"))
-            .disabled(ids.is_empty())
-            .dropdown_menu(move |menu, _, _| {
-                let (refresh, link) = (view.clone(), view.clone());
-                let (refresh_ids, link_ids, edit_ids) = (ids.clone(), ids.clone(), ids.clone());
-                menu.item(
-                    PopupMenuItem::new(t("library.bulk.details.fields"))
-                        .icon(IconName::ListFilter)
-                        .on_click(|_, window, cx| {
-                            crate::dialogs::fields::open_fields_dialog(window, cx)
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(t("library.bulk.details.edit"))
-                        .icon(IconName::Tags)
-                        .on_click(move |_, window, cx| {
-                            crate::dialogs::metadata::open_metadata_dialog(
-                                edit_ids.to_vec(),
-                                window,
-                                cx,
-                            )
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(t("library.bulk.details.refresh"))
-                        .icon(IconName::RefreshCw)
-                        .on_click(move |_, window, cx| {
-                            let ids = refresh_ids.to_vec();
-                            let _ = refresh
-                                .update(cx, |this, cx| this.refresh_details_of(ids, window, cx));
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(t("library.bulk.details.link_steam"))
-                        .icon(IconName::Link)
-                        .on_click(move |_, window, cx| {
-                            let ids = link_ids.to_vec();
-                            let _ = link.update(cx, |this, cx| this.link_to_steam(ids, window, cx));
-                        }),
-                )
-            })
+    ) -> PopupMenu {
+        let (refresh, link) = (view.clone(), view);
+        let (refresh_ids, link_ids, edit_ids) = (ids.clone(), ids.clone(), ids);
+        menu.item(
+            PopupMenuItem::new(t("library.bulk.details.fields"))
+                .icon(IconName::ListFilter)
+                .on_click(|_, window, cx| crate::dialogs::fields::open_fields_dialog(window, cx)),
+        )
+        .item(
+            PopupMenuItem::new(t("library.bulk.details.edit"))
+                .icon(IconName::Tags)
+                .on_click(move |_, window, cx| {
+                    crate::dialogs::metadata::open_metadata_dialog(edit_ids.to_vec(), window, cx)
+                }),
+        )
+        .item(
+            PopupMenuItem::new(t("library.bulk.details.refresh"))
+                .icon(IconName::RefreshCw)
+                .on_click(move |_, window, cx| {
+                    let ids = refresh_ids.to_vec();
+                    let _ = refresh.update(cx, |this, cx| this.refresh_details_of(ids, window, cx));
+                }),
+        )
+        .item(
+            PopupMenuItem::new(t("library.bulk.details.link_steam"))
+                .icon(IconName::Link)
+                .on_click(move |_, window, cx| {
+                    let ids = link_ids.to_vec();
+                    let _ = link.update(cx, |this, cx| this.link_to_steam(ids, window, cx));
+                }),
+        )
     }
 
     pub(super) fn refresh_details_of(

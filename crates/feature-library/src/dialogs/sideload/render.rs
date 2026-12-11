@@ -7,6 +7,9 @@ impl Render for SideloadDialog {
         if let Some(picker) = &self.picker {
             return v_flex().id("sideload-art").child(picker.clone());
         }
+        if let Some(fetcher) = &self.fetcher {
+            return v_flex().id("sideload-meta-fetcher").child(fetcher.clone());
+        }
         let emulated = self.emulated;
         let can_emulate = self.editing.is_none()
             && self.replaces.is_none()
@@ -22,7 +25,7 @@ impl Render for SideloadDialog {
             .clone()
             .filter(|_| windows)
             .map(|wine| self.render_compatibility_card(wine, cx));
-        let launch_card = (!emulated).then(|| self.render_launch_details_card(cx));
+        let launch_card = (!emulated).then(|| self.render_launch_details_card(window, cx));
         let artwork_panel = self.render_artwork_panel(window, cx);
         let split = visible_size(window).width >= window.rem_size() * 48.;
 
@@ -37,31 +40,43 @@ impl Render for SideloadDialog {
 
         let platform_selector = h_flex()
             .id("sideload-platform")
-            .p_1()
-            .gap_1()
-            .rounded(rems(0.75))
+            .p_0p5()
+            .gap_0p5()
+            .rounded_full()
             .bg(rail_bg)
             .border_1()
             .border_color(hairline)
             .children(PLATFORMS.iter().enumerate().map(|(ix, &p)| {
                 let selected = !emulated && platform == p;
+                let plat_tint = match p {
+                    SideloadPlatform::Windows => theme.info,
+                    SideloadPlatform::Linux | SideloadPlatform::Mac => theme.warning,
+                    SideloadPlatform::Browser => theme.success,
+                };
+                let icon_color = irori_ui::style::legible(
+                    plat_tint,
+                    &[theme.background, theme.secondary],
+                    irori_ui::style::ICON_CONTRAST,
+                    cx,
+                );
                 h_flex()
                     .id(SharedString::from(format!("platform-{ix}")))
                     .flex_1()
+                    .w_0()
                     .min_w_0()
                     .justify_center()
                     .items_center()
                     .gap_1p5()
                     .px_2p5()
                     .py_1()
-                    .rounded(rems(0.55))
+                    .rounded_full()
                     .border_1()
                     .cursor_pointer()
                     .keyboard_focusable(cx)
                     .text_xs()
                     .when(selected, |el| {
                         el.bg(primary.opacity(0.18))
-                            .border_color(primary)
+                            .border_color(primary.opacity(0.62))
                             .text_color(active_fg)
                             .font_semibold()
                     })
@@ -70,7 +85,12 @@ impl Render for SideloadDialog {
                             .text_color(muted)
                             .hover(move |s| s.bg(hover_bg).text_color(fg))
                     })
-                    .child(Icon::new(platform_icon(p)).xsmall().flex_shrink_0())
+                    .child(
+                        Icon::new(platform_icon(p))
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(icon_color),
+                    )
                     .child(div().min_w_0().truncate().child(platform_label(p)))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.emulated || this.platform != p {
@@ -86,25 +106,32 @@ impl Render for SideloadDialog {
                     }))
             }))
             .when(can_emulate, |row| {
+                let emu_icon_color = irori_ui::style::legible(
+                    theme.chart_5,
+                    &[theme.background, theme.secondary],
+                    irori_ui::style::ICON_CONTRAST,
+                    cx,
+                );
                 row.child(
                     h_flex()
                         .id("platform-emulator")
                         .debug_selector(|| "platform-emulator".into())
                         .flex_1()
+                        .w_0()
                         .min_w_0()
                         .justify_center()
                         .items_center()
                         .gap_1p5()
                         .px_2p5()
                         .py_1()
-                        .rounded(rems(0.55))
+                        .rounded_full()
                         .border_1()
                         .cursor_pointer()
                         .keyboard_focusable(cx)
                         .text_xs()
                         .when(emulated, |el| {
                             el.bg(primary.opacity(0.18))
-                                .border_color(primary)
+                                .border_color(primary.opacity(0.62))
                                 .text_color(active_fg)
                                 .font_semibold()
                         })
@@ -113,7 +140,12 @@ impl Render for SideloadDialog {
                                 .text_color(muted)
                                 .hover(move |s| s.bg(hover_bg).text_color(fg))
                         })
-                        .child(Icon::new(IconName::Gamepad2).xsmall().flex_shrink_0())
+                        .child(
+                            Icon::new(IconName::Gamepad2)
+                                .xsmall()
+                                .flex_shrink_0()
+                                .text_color(emu_icon_color),
+                        )
                         .child(
                             div()
                                 .min_w_0()
@@ -175,145 +207,177 @@ impl Render for SideloadDialog {
             .filter(|sys| !sys.bios.files.is_empty())
             .map(|sys| self.render_bios_row(sys, cx));
 
+        let mut form_items = v_form()
+            .child(field().label(t("library.sideload.field.title")).child(
+                crate::dialogs::collection_look::capsule_input(
+                    &self.title,
+                    None,
+                    false,
+                    false,
+                    window,
+                    cx,
+                ),
+            ))
+            .child(
+                field()
+                    .label(t("library.sideload.field.platform"))
+                    .child(platform_selector),
+            );
+        if emulated {
+            form_items = form_items
+                .child(
+                    field().label(t("library.sideload.field.rom_file")).child(
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .gap_2()
+                            .child(div().flex_1().min_w_0().child(
+                                crate::dialogs::collection_look::capsule_input(
+                                    &self.executable,
+                                    None,
+                                    false,
+                                    false,
+                                    window,
+                                    cx,
+                                ),
+                            ))
+                            .child(
+                                Button::new("browse-rom-file")
+                                    .outline()
+                                    .rounded_full()
+                                    .icon(IconName::File)
+                                    .label(t("library.sideload.browse_file"))
+                                    .tooltip(t("library.sideload.rom_file_hint"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.browse(|d| &d.executable, false, window, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("browse-rom-folder")
+                                    .outline()
+                                    .rounded_full()
+                                    .icon(IconName::FolderOpen)
+                                    .label(t("library.sideload.browse_folder"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.browse_rom_folder(window, cx)
+                                    })),
+                            ),
+                    ),
+                )
+                .child(
+                    field().label_indent(false).child(
+                        v_flex()
+                            .w_full()
+                            .gap_1p5()
+                            .child(
+                                h_flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_medium()
+                                            .text_color(fg)
+                                            .child(t("library.sideload.field.system")),
+                                    )
+                                    .when_some(selected_sys_hint.clone(), |row, hint| {
+                                        row.child(
+                                            div()
+                                                .id("sideload-system-hint")
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .text_color(muted)
+                                                .hover(move |s| s.text_color(fg))
+                                                .tooltip(move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(
+                                                        hint.clone(),
+                                                    )
+                                                    .build(window, cx)
+                                                })
+                                                .child(Icon::new(IconName::Info).xsmall()),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                Select::new(&self.rom_system_select)
+                                    .placeholder(t("library.sideload.system_placeholder")),
+                            ),
+                    ),
+                )
+                .when_some(bios_row, |form, row| {
+                    form.child(
+                        field()
+                            .label(t("library.sideload.field.bios"))
+                            .description(t("library.sideload.bios.hint"))
+                            .child(row),
+                    )
+                });
+        } else if !browser {
+            let exec_header = h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_medium()
+                        .text_color(fg)
+                        .child(t("library.sideload.field.executable")),
+                )
+                .when(windows, |row| {
+                    row.child(
+                        Button::new("run-installer")
+                            .xsmall()
+                            .outline()
+                            .rounded_full()
+                            .text_color(active_fg)
+                            .icon(IconName::PackageOpen)
+                            .label(t("library.sideload.need_installer"))
+                            .tooltip(t("library.sideload.run_installer_tooltip"))
+                            .loading(installer_busy)
+                            .disabled(installer_busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.run_installer(window, cx)),
+                            ),
+                    )
+                });
+            form_items = form_items
+                .child(
+                    field().label_indent(false).child(
+                        v_flex()
+                            .w_full()
+                            .gap_1p5()
+                            .child(exec_header)
+                            .child(self.path_row(
+                                "browse-executable",
+                                |this| &this.executable,
+                                false,
+                                window,
+                                cx,
+                            )),
+                    ),
+                )
+                .when_some(installer_panel, |form, panel| {
+                    form.child(field().label_indent(false).child(panel))
+                });
+        } else {
+            form_items =
+                form_items.child(field().label(t("library.sideload.field.address")).child(
+                    crate::dialogs::collection_look::capsule_input(
+                        &self.url, None, false, false, window, cx,
+                    ),
+                ));
+        }
+
         let left_column = v_flex()
             .flex_1()
             .min_w_0()
             .gap_3()
-            .child(
-                v_form()
-                    .child(
-                        field()
-                            .label(t("library.sideload.field.title"))
-                            .when(emulated, |f| {
-                                f.description(t("library.sideload.emulator_title_hint"))
-                            })
-                            .child(Input::new(&self.title)),
-                    )
-                    .child(
-                        field()
-                            .label(t("library.sideload.field.platform"))
-                            .when(browser, |f| f.description(t("library.sideload.web_hint")))
-                            .child(platform_selector),
-                    )
-                    .when(emulated, |form| {
-                        form.child(
-                            field()
-                                .label(t("library.sideload.field.rom_file"))
-                                .description(t("library.sideload.rom_file_hint"))
-                                .child(
-                                    h_flex()
-                                        .w_full()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(Input::new(&self.executable)),
-                                        )
-                                        .child(
-                                            Button::new("browse-rom-file")
-                                                .outline()
-                                                .icon(IconName::File)
-                                                .label(t("library.sideload.browse_file"))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.browse(
-                                                        |d| &d.executable,
-                                                        false,
-                                                        window,
-                                                        cx,
-                                                    )
-                                                })),
-                                        )
-                                        .child(
-                                            Button::new("browse-rom-folder")
-                                                .outline()
-                                                .icon(IconName::FolderOpen)
-                                                .label(t("library.sideload.browse_folder"))
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.browse_rom_folder(window, cx)
-                                                })),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            field()
-                                .label(t("library.sideload.field.system"))
-                                .when_some(selected_sys_hint.clone(), |f, hint| f.description(hint))
-                                .child(
-                                    Select::new(&self.rom_system_select)
-                                        .placeholder(t("library.sideload.system_placeholder")),
-                                ),
-                        )
-                        .when_some(bios_row, |form, row| {
-                            form.child(
-                                field()
-                                    .label(t("library.sideload.field.bios"))
-                                    .description(t("library.sideload.bios.hint"))
-                                    .child(row),
-                            )
-                        })
-                    })
-                    .when(!browser && !emulated, |form| {
-                        let exec_header = h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_sm()
-                                    .font_medium()
-                                    .text_color(fg)
-                                    .child(t("library.sideload.field.executable")),
-                            )
-                            .when(windows, |row| {
-                                row.child(
-                                    Button::new("run-installer")
-                                        .xsmall()
-                                        .ghost()
-                                        .text_color(active_fg)
-                                        .icon(IconName::PackageOpen)
-                                        .label(t("library.sideload.need_installer"))
-                                        .tooltip(t("library.sideload.run_installer_tooltip"))
-                                        .loading(installer_busy)
-                                        .disabled(installer_busy)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.run_installer(window, cx)
-                                        })),
-                                )
-                            });
-                        form.child(
-                            field()
-                                .label_indent(false)
-                                .description(match platform {
-                                    SideloadPlatform::Windows => {
-                                        t("library.sideload.executable_hint.windows")
-                                    }
-                                    _ => t("library.sideload.executable_hint.native"),
-                                })
-                                .child(v_flex().w_full().gap_1p5().child(exec_header).child(
-                                    self.path_row(
-                                        "browse-executable",
-                                        |this| &this.executable,
-                                        false,
-                                        cx,
-                                    ),
-                                )),
-                        )
-                        .when_some(installer_panel, |form, panel| {
-                            form.child(field().label_indent(false).child(panel))
-                        })
-                    })
-                    .when(browser, |form| {
-                        form.child(
-                            field()
-                                .label(t("library.sideload.field.address"))
-                                .child(Input::new(&self.url)),
-                        )
-                    }),
-            )
+            .child(form_items)
             .children(compat_card)
             .children(launch_card);
 

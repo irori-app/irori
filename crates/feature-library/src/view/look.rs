@@ -1,8 +1,8 @@
 //! Irori's tabbed Display studio popover in the library toolbar.
 //!
-//! Uses a two-mode `Browse` | `Focus` header switch paired with a symmetric
-//! `Grid` | `List` sub-style selector and context-aware studio tabs (`Layout`,
-//! `Cards`, `Backdrop`) inside a frosted glass container.
+//! Uses a direct 3-mode `Grid` | `List` | `Focus` wireframe header paired with
+//! centered context-aware studio tabs (`Layout`, `Cards`, `Backdrop`) inside a
+//! frosted glass container.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -11,9 +11,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity,
-    Window, div, rems, transparent_black,
+    Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, rems,
+    transparent_black,
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
@@ -21,15 +21,22 @@ use irori_core::settings::{
     UiPrefs,
 };
 use irori_ui::i18n::t;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{backend, models};
 
 use super::{LibraryView, display_mode_button, persist_ui};
 
 mod backdrop;
+mod card_preview;
+mod controls;
 mod focus;
+mod previews;
 mod sections;
 use backdrop::build_backdrop_tab;
+pub(super) use controls::{
+    Segment, active_accent, control_label, control_label_with_icon, segmented_bar,
+    semantic_icon_color, semantic_toggle_pill, separator, surface_card,
+};
 use sections::{build_cards_tab, build_layout_tab};
 
 /// Active sub-tab inside Irori's Display studio popover.
@@ -59,255 +66,71 @@ pub(super) fn offers_background(ui: &UiPrefs, background: LibraryBackground) -> 
         || ui.library_background == background
 }
 
-/// Readable primary accent text colour on the popover surface.
-pub(super) fn active_accent(cx: &App) -> Hsla {
-    let theme = cx.theme();
-    legible(theme.primary, &[theme.popover], TEXT_CONTRAST, cx)
-}
-
-pub(super) fn control_label(label: SharedString, cx: &App) -> AnyElement {
-    div()
-        .text_xs()
-        .font_medium()
-        .text_color(cx.theme().muted_foreground)
-        .child(label)
-        .into_any_element()
-}
-
-pub(super) fn separator(cx: &App) -> AnyElement {
-    irori_ui::surface::hairline(cx).into_any_element()
-}
-
-/// Subtle tonal card grouping related controls inside Display studio tabs.
-pub(super) fn surface_card(children: impl IntoIterator<Item = AnyElement>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.30 } else { 0.55 });
-    v_flex()
-        .w_full()
-        .p_2p5()
-        .gap_2p5()
-        .rounded(rems(0.7))
-        .bg(bg)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_color(cx))
-        .children(children)
-        .into_any_element()
-}
-
-type SegmentClick = Box<dyn Fn(&mut Window, &mut App)>;
-
-/// One segment inside [`segmented_bar`].
-pub(super) struct Segment {
-    id: &'static str,
-    icon: Option<IconName>,
-    label: SharedString,
-    selected: bool,
-    on_click: SegmentClick,
-}
-
-impl Segment {
-    pub(super) fn new(
-        id: &'static str,
-        label: SharedString,
-        selected: bool,
-        on_click: impl Fn(&mut App) + 'static,
-    ) -> Self {
-        Self {
-            id,
-            icon: None,
-            label,
-            selected,
-            on_click: Box::new(move |_, cx| on_click(cx)),
-        }
-    }
-
-    pub(super) fn with_icon(
-        id: &'static str,
-        icon: IconName,
-        label: SharedString,
-        selected: bool,
-        on_click: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        Self {
-            id,
-            icon: Some(icon),
-            label,
-            selected,
-            on_click: Box::new(on_click),
-        }
-    }
-}
-
-/// Single-line segmented control with hairline rail and accent active state.
-pub(super) fn segmented_bar(segments: impl IntoIterator<Item = Segment>, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let rail_bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.50 } else { 0.65 });
-    let border = irori_ui::surface::hairline_color(cx);
-
-    h_flex()
-        .w_full()
-        .p_0p5()
-        .gap_1()
-        .rounded(rems(0.55))
-        .bg(rail_bg)
-        .border_1()
-        .border_color(border)
-        .children(segments.into_iter().map(move |seg| {
-            let on_click = seg.on_click;
-            let debug_id = seg.id;
-            h_flex()
-                .id(seg.id)
-                .debug_selector(move || debug_id.into())
-                .flex_auto()
-                .min_w_0()
-                .justify_center()
-                .items_center()
-                .gap_1()
-                .px_1p5()
-                .py_1()
-                .rounded(rems(0.4))
-                .border_1()
-                .cursor_pointer()
-                .keyboard_focusable(cx)
-                .text_xs()
-                .when(seg.selected, |el| {
-                    el.bg(primary.opacity(0.18))
-                        .border_color(primary.opacity(0.58))
-                        .text_color(active_fg)
-                        .font_semibold()
-                })
-                .when(!seg.selected, |el| {
-                    el.border_color(transparent_black())
-                        .text_color(muted)
-                        .hover(move |s| s.bg(hover_bg).text_color(fg))
-                })
-                .when_some(seg.icon, |el, glyph| {
-                    el.child(Icon::new(glyph).xsmall().flex_shrink_0())
-                })
-                .child(div().min_w_0().truncate().child(seg.label))
-                .on_click(move |_, window, cx| on_click(window, cx))
-        }))
-        .into_any_element()
-}
-
-/// Multi-select accent-highlighted pill (for cover badges, list columns, and Sort/Group).
-pub(super) fn toggle_pill(
-    id: impl Into<SharedString>,
-    label: SharedString,
-    selected: bool,
-    on_click: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let border = irori_ui::surface::hairline_color(cx);
-    let idle_bg = theme.secondary.opacity(0.4);
-    let hover_bg = irori_ui::surface::hover_wash(cx);
-    let id: SharedString = id.into();
-    let debug_id = id.to_string();
-
-    h_flex()
-        .id(id)
-        .debug_selector(move || debug_id.clone())
-        .max_w_full()
-        .min_w_0()
-        .items_center()
-        .px_2p5()
-        .py_1()
-        .rounded_full()
-        .border_1()
-        .cursor_pointer()
-        .keyboard_focusable(cx)
-        .text_xs()
-        .when(selected, |el| {
-            el.bg(primary.opacity(0.16))
-                .border_color(primary.opacity(0.65))
-                .text_color(active_fg)
-                .font_semibold()
-        })
-        .when(!selected, |el| {
-            el.bg(idle_bg)
-                .border_color(border)
-                .text_color(muted)
-                .hover(move |s| s.bg(hover_bg).text_color(fg))
-        })
-        .child(div().min_w_0().truncate().child(label))
-        .on_click(move |_, _, cx| on_click(cx))
-        .into_any_element()
-}
-
-/// Two-mode (`Browse` | `Focus`) capsule switch at the top of Display studio.
+/// Three-mode (`Grid` | `List` | `Focus`) visual wireframe selector at the top
+/// of the Display studio popover.
 fn layout_strip(
     current: LibraryLayout,
+    focus_sidebar_mode: FocusSidebarMode,
     tab_hint: Option<SharedString>,
     view: &WeakEntity<LibraryView>,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
+    let fg = theme.foreground;
     let primary = theme.primary;
     let active_fg = active_accent(cx);
-    let fg = theme.foreground;
-    let muted = theme.muted_foreground;
-    let rail_bg = theme
-        .secondary
-        .opacity(if theme.mode.is_dark() { 0.52 } else { 0.68 });
-    let border = irori_ui::surface::hairline_color(cx);
-    let hover = irori_ui::surface::hover_wash(cx);
+    let is_grid = current == LibraryLayout::Grid;
+    let is_list = current == LibraryLayout::List;
     let is_focus = current == LibraryLayout::Focus;
 
-    struct ModeButton {
-        id: &'static str,
-        icon: IconName,
-        label: SharedString,
-        selected: bool,
-        on_click: SegmentClick,
-    }
-    let browse_view = view.clone();
+    let grid_view = view.clone();
+    let list_view = view.clone();
     let focus_view = view.clone();
-    let modes = [
-        ModeButton {
-            id: "look-mode-browse",
-            icon: IconName::LayoutGrid,
-            label: t("library.look.mode_browse"),
-            selected: !is_focus,
-            on_click: Box::new(move |window, cx| {
-                browse_view
-                    .update(cx, |this, cx| {
-                        let target = match this.last_browse_layout {
-                            LibraryLayout::List => LibraryLayout::List,
-                            LibraryLayout::Grid | LibraryLayout::Focus => LibraryLayout::Grid,
-                        };
-                        this.on_show_layout(target, window, cx);
-                    })
-                    .ok();
-            }),
+    let grid_tile = previews::visual_tile(
+        "look-layout-grid",
+        t("library.toolbar.grid"),
+        is_grid,
+        previews::grid_mode_glyph(is_grid, cx),
+        move |window, cx| {
+            grid_view
+                .update(cx, |this, cx| {
+                    this.on_show_layout(LibraryLayout::Grid, window, cx)
+                })
+                .ok();
         },
-        ModeButton {
-            id: "look-mode-focus",
-            icon: IconName::LayoutPanelLeft,
-            label: t("library.toolbar.focus"),
-            selected: is_focus,
-            on_click: Box::new(move |window, cx| {
-                focus_view
-                    .update(cx, |this, cx| {
-                        this.on_show_layout(LibraryLayout::Focus, window, cx)
-                    })
-                    .ok();
-            }),
+        cx,
+    );
+    let list_tile = previews::visual_tile(
+        "look-layout-list",
+        t("library.toolbar.list"),
+        is_list,
+        previews::list_mode_glyph(is_list, cx),
+        move |window, cx| {
+            list_view
+                .update(cx, |this, cx| {
+                    if this.look_tab == LookTab::Cards {
+                        this.look_tab = LookTab::Layout;
+                    }
+                    this.on_show_layout(LibraryLayout::List, window, cx)
+                })
+                .ok();
         },
-    ];
+        cx,
+    );
+    let focus_tile = previews::visual_tile(
+        "look-mode-focus",
+        t("library.toolbar.focus"),
+        is_focus,
+        previews::focus_mode_glyph(focus_sidebar_mode, is_focus, cx),
+        move |window, cx| {
+            focus_view
+                .update(cx, |this, cx| {
+                    this.on_show_layout(LibraryLayout::Focus, window, cx)
+                })
+                .ok();
+        },
+        cx,
+    );
 
     v_flex()
         .debug_selector(|| "look-section-layout".into())
@@ -331,11 +154,12 @@ fn layout_strip(
                             .px_2()
                             .py_0p5()
                             .rounded_full()
-                            .bg(theme.secondary.opacity(0.65))
+                            .bg(primary.opacity(0.14))
                             .border_1()
-                            .border_color(border)
+                            .border_color(primary.opacity(0.45))
                             .text_xs()
-                            .text_color(muted)
+                            .font_medium()
+                            .text_color(active_fg)
                             .child(text),
                     )
                 }),
@@ -343,45 +167,10 @@ fn layout_strip(
         .child(
             h_flex()
                 .w_full()
-                .p_1()
-                .gap_1()
-                .rounded(rems(0.7))
-                .bg(rail_bg)
-                .border_1()
-                .border_color(border)
-                .children(modes.into_iter().map(|mode| {
-                    let id = mode.id;
-                    let on_click = mode.on_click;
-                    h_flex()
-                        .id(id)
-                        .debug_selector(move || id.into())
-                        .flex_1()
-                        .min_w_0()
-                        .justify_center()
-                        .items_center()
-                        .gap_1p5()
-                        .py_1p5()
-                        .px_2p5()
-                        .rounded(rems(0.5))
-                        .border_1()
-                        .cursor_pointer()
-                        .keyboard_focusable(cx)
-                        .text_xs()
-                        .when(mode.selected, |el| {
-                            el.bg(primary.opacity(0.18))
-                                .border_color(primary.opacity(0.60))
-                                .text_color(active_fg)
-                                .font_semibold()
-                        })
-                        .when(!mode.selected, |el| {
-                            el.border_color(transparent_black())
-                                .text_color(muted)
-                                .hover(move |s| s.bg(hover).text_color(fg))
-                        })
-                        .child(Icon::new(mode.icon).xsmall().flex_shrink_0())
-                        .child(div().truncate().child(mode.label))
-                        .on_click(move |_, window, cx| on_click(window, cx))
-                })),
+                .gap_2()
+                .child(grid_tile)
+                .child(list_tile)
+                .child(focus_tile),
         )
         .into_any_element()
 }
@@ -395,7 +184,8 @@ pub(super) fn shows_cards_tab(layout: LibraryLayout, focus_sidebar_mode: FocusSi
     }
 }
 
-/// Studio sub-tab strip (`Layout` | `Cards` | `Backdrop`) using underlined editorial tabs.
+/// Centered studio sub-tab strip (`Layout` | `Cards` | `Backdrop`) using
+/// equal-width underlined editorial tabs.
 fn studio_tabs(
     show_cards: bool,
     active: LookTab,
@@ -404,6 +194,7 @@ fn studio_tabs(
 ) -> AnyElement {
     let theme = cx.theme();
     let primary = theme.primary;
+    let active_fg = active_accent(cx);
     let fg = theme.foreground;
     let muted = theme.muted_foreground;
     let border = irori_ui::surface::hairline_color(cx);
@@ -411,14 +202,14 @@ fn studio_tabs(
     let mut tabs: Vec<(LookTab, &'static str, IconName, SharedString)> = vec![(
         LookTab::Layout,
         "look-tab-layout",
-        IconName::SlidersHorizontal,
+        IconName::LayoutGrid,
         t("library.look.tab.layout"),
     )];
     if show_cards {
         tabs.push((
             LookTab::Cards,
             "look-tab-cards",
-            IconName::LayoutGrid,
+            IconName::SlidersHorizontal,
             t("library.look.tab.cards"),
         ));
     }
@@ -431,16 +222,19 @@ fn studio_tabs(
 
     h_flex()
         .w_full()
+        .justify_center()
         .gap_1()
         .border_b_1()
         .border_color(border)
         .children(tabs.into_iter().map(|(tab, id, icon, label)| {
             let selected = active == tab;
             let view = view.clone();
+            let icon_color = if selected { active_fg } else { muted };
             h_flex()
                 .id(id)
                 .debug_selector(move || id.into())
                 .flex_1()
+                .w_0()
                 .min_w_0()
                 .justify_center()
                 .items_center()
@@ -459,7 +253,12 @@ fn studio_tabs(
                         .text_color(muted)
                         .hover(move |s| s.text_color(fg))
                 })
-                .child(Icon::new(icon).xsmall().flex_shrink_0())
+                .child(
+                    Icon::new(icon)
+                        .xsmall()
+                        .flex_shrink_0()
+                        .text_color(icon_color),
+                )
                 .child(div().truncate().child(label))
                 .on_click(move |_, _, cx| {
                     view.update(cx, |this, cx| {
@@ -498,6 +297,7 @@ fn reset_display_defaults(cx: &App) {
         u.show_store_badges = defaults.show_store_badges;
         u.store_badges_always = defaults.store_badges_always;
         u.store_badges_one_store = defaults.store_badges_one_store;
+        u.cover_compat_badges = defaults.cover_compat_badges;
         u.cover_categories = defaults.cover_categories;
         u.group_copies = defaults.group_copies;
         u.library_background = defaults.library_background;
@@ -516,14 +316,6 @@ fn reset_display_defaults(cx: &App) {
 }
 
 impl LibraryView {
-    /// Remember the latest non-Focus layout (`Grid` or `List`) so toggling
-    /// `Focus -> Browse` restores the user's preferred Browse style.
-    pub(super) fn remember_browse_layout(&mut self, layout: LibraryLayout) {
-        if matches!(layout, LibraryLayout::Grid | LibraryLayout::List) {
-            self.last_browse_layout = layout;
-        }
-    }
-
     /// Clear per-tab visual display overrides for the active tab (keeping its
     /// sort and grouping) and restore visual defaults in-memory immediately.
     pub(crate) fn reset_display_for_active_tab(
@@ -551,7 +343,6 @@ impl LibraryView {
         }
         self.layout = defaults.library_layout;
         self.chosen_layout = defaults.library_layout;
-        self.last_browse_layout = LibraryLayout::Grid;
         self.cover_shape = defaults.cover_shape;
         self.list_row_size = defaults.library_list_row_size;
         self.focus_cover_size = defaults.library_focus_cover_size;
@@ -641,7 +432,7 @@ impl LibraryView {
                 let tab_hint = tab_state.per_tab.then(|| t("library.look.per_tab_hint"));
                 let visible = irori_ui::style::visible_bounds(window);
                 let rem = window.rem_size();
-                let max_h = (visible.size.height - rem * 12.).max(rem * 12.);
+                let max_h = (visible.size.height - rem * 15.).max(rem * 10.);
                 let select_view = view.clone();
                 let reset_view = view.clone();
                 let more_view = view.clone();
@@ -660,7 +451,17 @@ impl LibraryView {
                     LookTab::Backdrop => build_backdrop_tab(ui, cx),
                 };
 
+                let mut separated_items: Vec<AnyElement> = Vec::new();
+                for (ix, item) in body_items.into_iter().enumerate() {
+                    if ix > 0 {
+                        separated_items.push(separator(cx));
+                    }
+                    separated_items.push(item);
+                }
+
                 let theme = cx.theme();
+                let accent_fg = active_accent(cx);
+                let hover_bg = irori_ui::surface::hover_wash(cx);
                 irori_ui::surface::glass_panel(rem * 0.95, cx)
                     .id("library-look-panel")
                     .debug_selector(|| "library-look-panel".into())
@@ -668,9 +469,15 @@ impl LibraryView {
                     .flex_col()
                     .w(rems(24.5))
                     .p_3p5()
-                    .gap_3()
+                    .gap_2p5()
                     .text_color(theme.popover_foreground)
-                    .child(layout_strip(layout, tab_hint, &view, cx))
+                    .child(layout_strip(
+                        layout,
+                        tab_state.focus_sidebar_mode,
+                        tab_hint,
+                        &view,
+                        cx,
+                    ))
                     .child(studio_tabs(show_cards, effective_tab, &view, cx))
                     .child(
                         v_flex().w_full().max_h(max_h).child(
@@ -683,7 +490,7 @@ impl LibraryView {
                                         .overflow_y_scrollbar()
                                         .pr_1p5()
                                         .gap_2p5()
-                                        .children(body_items),
+                                        .children(separated_items),
                                 ),
                             ),
                         ),
@@ -695,39 +502,40 @@ impl LibraryView {
                             .items_center()
                             .justify_between()
                             .gap_1p5()
-                            .child({
-                                let btn = Button::new("library-look-select")
-                                    .xsmall()
-                                    .rounded_full()
-                                    .icon(IconName::ListChecks)
-                                    .label(if selecting {
-                                        t("library.bulk.done")
-                                    } else {
-                                        t("library.look.select")
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        select_view
-                                            .update(cx, |this, cx| {
-                                                this.look_open = false;
-                                                this.toggle_selection_mode(cx);
-                                            })
-                                            .ok();
-                                    });
-                                if selecting {
-                                    btn.primary()
-                                } else {
-                                    btn.outline()
-                                }
-                            })
                             .child(
                                 h_flex()
                                     .items_center()
                                     .gap_1()
+                                    .child({
+                                        let btn = Button::new("library-look-select")
+                                            .xsmall()
+                                            .rounded_full()
+                                            .icon(IconName::ListChecks)
+                                            .label(if selecting {
+                                                t("library.bulk.done")
+                                            } else {
+                                                t("library.look.select")
+                                            })
+                                            .on_click(move |_, _, cx| {
+                                                select_view
+                                                    .update(cx, |this, cx| {
+                                                        this.look_open = false;
+                                                        this.toggle_selection_mode(cx);
+                                                    })
+                                                    .ok();
+                                            });
+                                        if selecting {
+                                            btn.primary()
+                                        } else {
+                                            btn.outline()
+                                        }
+                                    })
                                     .child(
                                         Button::new("library-look-reset")
                                             .debug_selector(|| "library-look-reset".into())
                                             .xsmall()
-                                            .ghost()
+                                            .outline()
+                                            .rounded_full()
                                             .icon(IconName::RotateCcw)
                                             .tooltip(t("library.look.reset"))
                                             .on_click(move |_, window, cx| {
@@ -740,25 +548,39 @@ impl LibraryView {
                                                     })
                                                     .ok();
                                             }),
-                                    )
-                                    .child(
-                                        Button::new("library-look-more")
-                                            .xsmall()
-                                            .ghost()
-                                            .label(t("library.look.more"))
-                                            .on_click(move |_, _, cx| {
-                                                more_view
-                                                    .update(cx, |this, cx| {
-                                                        this.look_open = false;
-                                                        cx.notify();
-                                                    })
-                                                    .ok();
-                                                irori_ui::navigate(
-                                                    irori_ui::Route::Settings("appearance".into()),
-                                                    cx,
-                                                );
-                                            }),
                                     ),
+                            )
+                            .child(
+                                h_flex()
+                                    .id("library-look-more")
+                                    .items_center()
+                                    .gap_1()
+                                    .px_2p5()
+                                    .py_1()
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .keyboard_focusable(cx)
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(accent_fg)
+                                    .hover(move |s| s.bg(hover_bg))
+                                    .child(Icon::new(IconName::Palette).xsmall().flex_shrink_0())
+                                    .child(t("library.look.more"))
+                                    .child(
+                                        Icon::new(IconName::ChevronRight).xsmall().flex_shrink_0(),
+                                    )
+                                    .on_click(move |_, _, cx| {
+                                        more_view
+                                            .update(cx, |this, cx| {
+                                                this.look_open = false;
+                                                cx.notify();
+                                            })
+                                            .ok();
+                                        irori_ui::navigate(
+                                            irori_ui::Route::Settings("appearance".into()),
+                                            cx,
+                                        );
+                                    }),
                             ),
                     )
             })

@@ -43,7 +43,7 @@ pub(crate) fn layout_commands(state: &GameState) -> MenuLayout {
                 out.primary.push(cmd);
             }
             ToggleFavourite => out.favourite = Some(cmd),
-            Edit | EditMetadata | PlayAsPcGame | RemoveFromRecent | ToggleHidden => {
+            Edit | PlayAsPcGame | RemoveFromRecent | ToggleHidden => {
                 out.manage_edit.push(cmd);
             }
             AddShortcut | RemoveShortcut | AddToSteam | RemoveFromSteam => {
@@ -105,7 +105,7 @@ pub(super) fn game_menu(
     };
     let plan = layout_commands(&state);
     let rem = window.rem_size();
-    let mut menu = menu.min_w(rem * 15.5).max_w(rem * 20.5);
+    let mut menu = menu.min_w(rem * 16.5).max_w(rem * 21.5);
 
     // 0. Identity mini-header (thumbnail, title, store/status/playtime).
     menu = menu
@@ -119,7 +119,7 @@ pub(super) fn game_menu(
 
     // 1. Primary actions: Play/Install, Open game page, Game settings…, user actions.
     for command in plan.primary {
-        menu = menu.item(command_item(view, &id, command, &state));
+        menu = menu.item(command_item(view, &id, command, &state, cx));
     }
     if game.is_installed && !irori_ui::user_actions::list(&id, cx).is_empty() {
         let actions_id = id.clone();
@@ -132,25 +132,10 @@ pub(super) fn game_menu(
         );
     }
 
-    // 2. Organize & Mods: Favorites, Mods, Collections >, Play status >.
+    // 2. Organize: Favorites, Collections >, Play status >.
     menu = menu.separator();
     if let Some(fav) = plan.favourite {
-        menu = menu.item(command_item(view, &id, fav, &state));
-    }
-    if !state.browser && game.system.is_none() {
-        let mods_id = id.clone();
-        menu = menu.item(
-            PopupMenuItem::element(move |_, _| {
-                gpui_kit::component::h_flex()
-                    .h(rems(1.85))
-                    .items_center()
-                    .child(t("library.menu.mods"))
-            })
-            .icon(Icon::new(IconName::Puzzle))
-            .on_click(move |_, window, cx| {
-                irori_ui::hooks::open_mod_store(mods_id.clone(), window, cx);
-            }),
-        );
+        menu = menu.item(command_item(view, &id, fav, &state, cx));
     }
     {
         let col_view = view.clone();
@@ -197,6 +182,7 @@ pub(super) fn game_menu(
     }
     {
         let status_id = id.clone();
+        let status_icon = super::menu_header::play_status_submenu_icon(current_play_status, cx);
         let status_label = match current_play_status {
             Some(st) => {
                 let status_name = irori_ui::play_status::label(st);
@@ -208,7 +194,7 @@ pub(super) fn game_menu(
             None => irori_ui::play_status::title(),
         };
         menu = menu.submenu_with_icon(
-            Some(Icon::new(IconName::Flag)),
+            Some(status_icon),
             status_label,
             window,
             cx,
@@ -216,13 +202,14 @@ pub(super) fn game_menu(
         );
     }
 
-    // 3. Manage > submenu grouping edit, metadata, copies, hide, shortcuts/Steam, folder, verify, logs.
+    // 3. Manage > submenu: Files & Prefix -> Mods & Shortcuts -> Edit & Details.
     let manage_view = view.clone();
     let manage_game = game.clone();
     let manage_state = state.clone();
     let manage_edit = plan.manage_edit;
     let manage_shortcuts = plan.manage_shortcuts;
     let manage_files = plan.manage_files;
+    let show_mods = !state.browser && game.system.is_none();
     menu = menu.separator().submenu_with_icon(
         Some(Icon::new(IconName::Settings2)),
         t("library.menu.manage"),
@@ -230,6 +217,80 @@ pub(super) fn game_menu(
         cx,
         move |mut sub, window, cx| {
             let gid = manage_game.id();
+            let can_prepare = super::menu_header::can_prepare_prefix(&manage_game, &manage_state);
+            let has_files_group = !manage_files.is_empty() || can_prepare;
+            if has_files_group {
+                for cmd in &manage_files {
+                    sub = sub.item(command_item(
+                        &manage_view,
+                        &gid,
+                        cmd.clone(),
+                        &manage_state,
+                        cx,
+                    ));
+                }
+                if can_prepare {
+                    sub = sub.item(super::menu_header::prepare_prefix_item(gid.clone(), cx));
+                }
+            }
+            let show_saves = !manage_state.viewer_mode
+                && manage_game.is_installed
+                && irori_ui::save_backups::offers_backups(&manage_game);
+            if show_mods || !manage_shortcuts.is_empty() || show_saves {
+                if has_files_group {
+                    sub = sub.separator();
+                }
+                if show_mods {
+                    sub = sub.item(super::menu_header::mods_item(gid.clone()));
+                }
+                if !manage_shortcuts.is_empty() {
+                    let sc_view = manage_view.clone();
+                    let sc_id = gid.clone();
+                    let sc_state = manage_state.clone();
+                    let sc_cmds = manage_shortcuts.clone();
+                    sub = sub.submenu_with_icon(
+                        Some(Icon::new(IconName::FolderSymlink)),
+                        t("library.menu.shortcuts"),
+                        window,
+                        cx,
+                        move |mut sc_sub, _, cx| {
+                            for cmd in &sc_cmds {
+                                sc_sub = sc_sub.item(command_item(
+                                    &sc_view,
+                                    &sc_id,
+                                    cmd.clone(),
+                                    &sc_state,
+                                    cx,
+                                ));
+                            }
+                            sc_sub
+                        },
+                    );
+                }
+                if show_saves {
+                    let saves_id = gid.clone();
+                    let saves_game = manage_game.clone();
+                    sub = sub.submenu_with_icon(
+                        Some(Icon::new(IconName::DatabaseBackup)),
+                        t("game.menu.group_saves"),
+                        window,
+                        cx,
+                        move |ssub, _, cx| {
+                            irori_ui::save_backups_menu::populate_saves_submenu(
+                                ssub,
+                                &saves_id,
+                                &saves_game,
+                                true,
+                                None,
+                                cx,
+                            )
+                        },
+                    );
+                }
+            }
+            if has_files_group || show_mods || !manage_shortcuts.is_empty() || show_saves {
+                sub = sub.separator();
+            }
             for cmd in &manage_edit {
                 if *cmd == GameCommand::ToggleHidden {
                     continue;
@@ -239,6 +300,7 @@ pub(super) fn game_menu(
                     &gid,
                     cmd.clone(),
                     &manage_state,
+                    cx,
                 ));
             }
             sub = copies_menu(sub, &manage_view, &manage_game, window, cx);
@@ -251,72 +313,21 @@ pub(super) fn game_menu(
                     &gid,
                     hide_cmd.clone(),
                     &manage_state,
-                ));
-            }
-            if !manage_shortcuts.is_empty() {
-                sub = sub.separator();
-                let sc_view = manage_view.clone();
-                let sc_id = gid.clone();
-                let sc_state = manage_state.clone();
-                let sc_cmds = manage_shortcuts.clone();
-                sub = sub.submenu_with_icon(
-                    Some(Icon::new(IconName::FolderSymlink)),
-                    t("library.menu.shortcuts"),
-                    window,
                     cx,
-                    move |mut sc_sub, _, _| {
-                        for cmd in &sc_cmds {
-                            sc_sub =
-                                sc_sub.item(command_item(&sc_view, &sc_id, cmd.clone(), &sc_state));
-                        }
-                        sc_sub
-                    },
-                );
-            }
-            if !manage_files.is_empty() {
-                sub = sub.separator();
-                for cmd in &manage_files {
-                    sub = sub.item(command_item(&manage_view, &gid, cmd.clone(), &manage_state));
-                }
+                ));
             }
             sub
         },
     );
 
-    // 4. Footer: Uninstall / Remove from library (+ bulk removal when picked).
-    if !plan.danger.is_empty() {
-        menu = menu.separator();
-        for cmd in plan.danger {
-            menu = menu.item(command_item(view, &id, cmd, &state));
-        }
-    }
-    let picked_removable = view.upgrade().and_then(|v| {
-        let v = v.read(cx);
-        (v.selection.is_active() && v.selection.contains(&id))
-            .then(|| v.removal_plan(cx).remove.len())
-            .filter(|n| *n > 0)
-    });
-    if let Some(count) = picked_removable {
-        let view = view.clone();
-        menu = menu.separator().item(
-            PopupMenuItem::new(t_args(
-                "library.bulk.remove",
-                &[("count", &count.to_string())],
-            ))
-            .icon(Icon::new(IconName::ListX))
-            .on_click(move |_, window, cx| {
-                view.update(cx, |this, cx| this.remove_picked(window, cx))
-                    .ok();
-            }),
-        );
-    }
+    // 4. Selection + Destructive footer (kept compact without extra slices).
     let is_selecting = view
         .upgrade()
         .is_some_and(|v| v.read(cx).selection.is_active());
     if !is_selecting {
         let select_view = view.clone();
         let select_id = id.clone();
-        menu = menu.separator().item(
+        menu = menu.item(
             PopupMenuItem::element(move |_, _| {
                 gpui_kit::component::h_flex()
                     .h(rems(1.85))
@@ -333,6 +344,29 @@ pub(super) fn game_menu(
                     .ok();
             }),
         );
+    }
+    let picked_removable = view.upgrade().and_then(|v| {
+        let v = v.read(cx);
+        (v.selection.is_active() && v.selection.contains(&id))
+            .then(|| v.removal_plan(cx).remove.len())
+            .filter(|n| *n > 0)
+    });
+    if let Some(count) = picked_removable {
+        let view = view.clone();
+        menu = menu.item(
+            PopupMenuItem::new(t_args(
+                "library.bulk.remove",
+                &[("count", &count.to_string())],
+            ))
+            .icon(Icon::new(IconName::ListX))
+            .on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| this.remove_picked(window, cx))
+                    .ok();
+            }),
+        );
+    }
+    for cmd in plan.danger {
+        menu = menu.item(command_item(view, &id, cmd, &state, cx));
     }
     menu
 }
@@ -559,7 +593,8 @@ fn collections_menu(
         menu = menu.separator().label(t("library.menu.manual_categories"));
         for (name, member) in manual_entries {
             menu = menu.item(
-                command_item(view, &id, GameCommand::ToggleCategory(name), &state).checked(member),
+                command_item(view, &id, GameCommand::ToggleCategory(name), &state, cx)
+                    .checked(member),
             );
         }
     }
@@ -571,26 +606,9 @@ fn manage_command_item(
     id: &GameId,
     command: GameCommand,
     state: &GameState,
+    cx: &App,
 ) -> PopupMenuItem {
-    if command == GameCommand::EditMetadata {
-        let view = view.clone();
-        let id = id.clone();
-        let label = t("library.menu.edit_metadata_short");
-        return PopupMenuItem::element(move |_, _| {
-            gpui_kit::component::h_flex()
-                .h(rems(1.85))
-                .items_center()
-                .child(label.clone())
-        })
-        .icon(Icon::new(command.icon(state)))
-        .on_click(move |_, window, cx| {
-            view.update(cx, |this, cx| {
-                this.run_command(&id, GameCommand::EditMetadata, window, cx)
-            })
-            .ok();
-        });
-    }
-    command_item(view, id, command, state)
+    command_item(view, id, command, state, cx)
 }
 
 fn command_item(
@@ -598,6 +616,7 @@ fn command_item(
     id: &GameId,
     command: GameCommand,
     state: &GameState,
+    cx: &App,
 ) -> PopupMenuItem {
     let view = view.clone();
     let id = id.clone();
@@ -616,7 +635,14 @@ fn command_item(
     let item = if is_category {
         PopupMenuItem::new(label)
     } else {
-        irori_ui::style::styled_menu_item(label, command.icon(state), tone, Some(rems(1.85)), false)
+        let theme = cx.theme();
+        let mut icon = Icon::new(command.icon(state));
+        if let Some(color) = tone.color(theme) {
+            icon = icon.text_color(color);
+        } else if command == GameCommand::ToggleFavourite && state.favourite {
+            icon = icon.text_color(theme.warning);
+        }
+        irori_ui::style::styled_menu_item(label, icon, tone, Some(rems(1.85)), false)
     };
     item.on_click(move |_, window, cx| {
         let command = command.clone();
@@ -724,58 +750,5 @@ impl LibraryView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn steam_style_menu_layout_keeps_top_level_concise_and_preserves_every_command() {
-        let uninstalled = GameState {
-            installable: true,
-            ..Default::default()
-        };
-        let layout = layout_commands(&uninstalled);
-        assert_eq!(
-            layout.primary,
-            vec![GameCommand::Install, GameCommand::OpenPage]
-        );
-        assert_eq!(layout.favourite, Some(GameCommand::ToggleFavourite));
-        assert_eq!(
-            layout.manage_edit,
-            vec![
-                GameCommand::ToggleHidden,
-                GameCommand::Edit,
-                GameCommand::EditMetadata,
-            ]
-        );
-        assert_eq!(
-            layout.manage_shortcuts,
-            vec![GameCommand::AddToSteam, GameCommand::RemoveFromSteam]
-        );
-        assert!(layout.manage_files.is_empty());
-        assert!(layout.danger.is_empty());
-
-        let installed = GameState {
-            installed: true,
-            has_install_path: true,
-            ..Default::default()
-        };
-        let layout = layout_commands(&installed);
-        assert_eq!(
-            layout.primary,
-            vec![
-                GameCommand::Play,
-                GameCommand::OpenPage,
-                GameCommand::Settings,
-            ]
-        );
-        assert_eq!(
-            layout.manage_files,
-            vec![
-                GameCommand::Logs,
-                GameCommand::OpenFolder,
-                GameCommand::Verify,
-            ]
-        );
-        assert_eq!(layout.danger, vec![GameCommand::Uninstall]);
-    }
-}
+#[path = "menus_tests.rs"]
+mod tests;

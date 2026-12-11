@@ -2,14 +2,15 @@
 
 use super::*;
 
-/// The icon and top-level mode label (`Browse` or `Focus`) for the Display
-/// popover trigger pill in the library toolbar.
+/// The icon and unified label (`View`) for the Display studio popover trigger
+/// pill in the library toolbar.
 pub(super) fn display_mode_button(layout: LibraryLayout) -> (IconName, SharedString) {
-    match layout {
-        LibraryLayout::Grid => (IconName::LayoutGrid, t("library.look.mode_browse")),
-        LibraryLayout::List => (IconName::List, t("library.look.mode_browse")),
-        LibraryLayout::Focus => (IconName::LayoutPanelLeft, t("library.toolbar.focus")),
-    }
+    let icon = match layout {
+        LibraryLayout::Grid => IconName::LayoutGrid,
+        LibraryLayout::List => IconName::List,
+        LibraryLayout::Focus => IconName::LayoutPanelLeft,
+    };
+    (icon, t("library.look.button"))
 }
 
 /// Contextual search placeholder for the active tab/collection. In the compact
@@ -122,6 +123,88 @@ pub(crate) fn typed_search_text(keystroke: &Keystroke) -> Option<String> {
     let text = keystroke.key_char.as_deref()?;
     (!text.is_empty() && text.chars().all(|c| !c.is_control() && !c.is_whitespace()))
         .then(|| text.to_string())
+}
+
+/// Downward scroll distance from the list's top, clamped to the same bounds
+/// `VirtualList` enforces during prepaint.
+pub(super) fn clamped_scroll_offset(
+    raw_scroll_y: gpui_kit::Pixels,
+    content_height: gpui_kit::Pixels,
+    viewport_height: gpui_kit::Pixels,
+) -> gpui_kit::Pixels {
+    let offset = (-raw_scroll_y).max(gpui_kit::px(0.));
+    if viewport_height > gpui_kit::px(0.) {
+        let max_offset = (content_height - viewport_height).max(gpui_kit::px(0.));
+        offset.min(max_offset)
+    } else {
+        offset
+    }
+}
+
+/// Top coordinate and stuck state of the floating list toolbar for a top row
+/// of height `row` at clamped downward scroll `offset`.
+pub(super) fn toolbar_placement(
+    row: gpui_kit::Pixels,
+    offset: gpui_kit::Pixels,
+) -> (gpui_kit::Pixels, bool) {
+    let clamped_offset = offset.max(gpui_kit::px(0.));
+    let y = (row - clamped_offset).clamp(gpui_kit::px(0.), row.max(gpui_kit::px(0.)));
+    (y, clamped_offset > row)
+}
+
+/// The scroll offset that shows an item at `top` of `height`, moving
+/// `offset` as little as possible, with the viewport's first `inset` covered.
+pub(super) fn nearest_offset(
+    top: gpui_kit::Pixels,
+    height: gpui_kit::Pixels,
+    offset: gpui_kit::Pixels,
+    viewport: gpui_kit::Pixels,
+    inset: gpui_kit::Pixels,
+) -> gpui_kit::Pixels {
+    if top < offset + inset {
+        (top - inset).max(gpui_kit::px(0.))
+    } else if top + height > offset + viewport {
+        (top + height - viewport)
+            .min(top - inset)
+            .max(gpui_kit::px(0.))
+    } else {
+        offset
+    }
+}
+
+/// Compact dropdown menu row with a circular tinted icon halo for the
+/// `+ Add game` split-button menu.
+pub(super) fn add_game_menu_row(
+    icon: IconName,
+    tint: gpui_kit::Hsla,
+    label: SharedString,
+    cx: &gpui_kit::App,
+) -> gpui_kit::Div {
+    use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
+    use gpui_kit::{ParentElement as _, Styled as _, div, px, rems};
+    let color = irori_ui::style::legible(
+        tint,
+        &[cx.theme().popover],
+        irori_ui::style::ICON_CONTRAST,
+        cx,
+    );
+    h_flex()
+        .h(rems(1.75))
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .w(px(22.))
+                .h(px(22.))
+                .rounded_full()
+                .bg(tint.opacity(0.16))
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .child(Icon::new(icon).xsmall().text_color(color)),
+        )
+        .child(div().text_sm().child(label))
 }
 
 #[cfg(test)]

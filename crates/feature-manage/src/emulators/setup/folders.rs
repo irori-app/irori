@@ -19,6 +19,7 @@ use irori_engines::systems::{self, System};
 use irori_ui::i18n::{t, t_args};
 
 use super::SetupGuide;
+use crate::common::PILL;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct FolderSystemChoice {
@@ -241,9 +242,6 @@ impl SetupGuide {
 
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let border = theme.border;
-        let radius = theme.radius;
-        let bg = theme.background;
         let warning = theme.warning;
         let scanning = self.scanning;
 
@@ -259,17 +257,10 @@ impl SetupGuide {
                 v_flex()
                     .id(ElementId::Name(format!("setup-folder-row-{ix}").into()))
                     .gap_1()
-                    .px_2p5()
-                    .py_1p5()
-                    .when(is_sub, |d| d.ml_4())
-                    .rounded(radius)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(if has_warn {
-                        warning.opacity(0.45)
-                    } else {
-                        border
-                    })
+                    .px_3()
+                    .py_2()
+                    .when(is_sub, |d| d.pl_6())
+                    .when(has_warn, |d| d.bg(warning.opacity(0.06)))
                     .child(
                         h_flex()
                             .gap_2()
@@ -318,6 +309,7 @@ impl SetupGuide {
                                             ))
                                             .xsmall()
                                             .ghost()
+                                            .rounded(PILL)
                                             .icon(IconName::X)
                                             .tooltip(t("manage.setup.folders.remove"))
                                             .disabled(scanning)

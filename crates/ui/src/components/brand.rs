@@ -12,7 +12,7 @@ const WORDMARK_ASPECT: f32 = 488.0 / 221.0;
 fn mark_svg() -> String {
     include_str!("../../../../assets/brand/irori-mark.svg").replacen(
         "<svg ",
-        r#"<svg width="192" height="192" "#,
+        r#"<svg width="256" height="256" "#,
         1,
     )
 }
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn mark_svg_injects_intrinsic_size() {
         let svg = mark_svg();
-        assert!(svg.starts_with(r#"<svg width="192" height="192" "#));
+        assert!(svg.starts_with(r#"<svg width="256" height="256" "#));
     }
 
     #[test]

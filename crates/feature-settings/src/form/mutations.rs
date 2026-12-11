@@ -103,13 +103,23 @@ impl SettingsForm {
             FormTarget::Game(id) => plan_game_write(&self.defaults, &self.effective, path, value)
                 .map(|plan| b.settings.set_game_value(id, override_key(path), plan)),
         };
-        if let Err(e) = result {
+        if let Err(ref e) = result {
             window.push_notification(
                 Notification::error(format!("{e:#}")).title(t("settings.error.save_setting")),
                 cx,
             );
         }
         self.reload(window, cx);
+        if result.is_ok() && path == "DXVKFpsCap" {
+            let cap_set = self
+                .value("DXVKFpsCap")
+                .and_then(Value::as_str)
+                .and_then(irori_runtime::frame_limit::parse_fps)
+                .is_some();
+            if cap_set != self.bool_value("enableDXVKFpsLimit") {
+                self.write("enableDXVKFpsLimit", Value::Bool(cap_set), window, cx);
+            }
+        }
     }
 
     /// Update the unified system tray icon mode (`noTrayIcon`, `darkTrayIcon`,

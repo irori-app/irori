@@ -4,11 +4,13 @@
 //! later add to it and sync never counts it twice
 //! (`Backend::set_playtime`).
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -163,32 +165,37 @@ impl PlaytimeDialog {
 
 impl Render for PlaytimeDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let tile_bg = theme.secondary.opacity(0.5);
+        let radius = theme.radius_lg;
+        let primary = theme.primary;
         let counted = format_playtime(self.counted / 60);
         let field = |input: &Entity<InputState>, unit: &'static str| {
-            h_flex()
+            v_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_2()
-                .child(div().flex_1().min_w_0().child(Input::new(input).small()))
+                .p_3()
+                .gap_1p5()
+                .rounded(radius)
+                .bg(tile_bg)
+                .border_1()
+                .border_color(hairline)
                 .child(
                     div()
-                        .flex_shrink_0()
-                        .text_sm()
+                        .text_xs()
+                        .font_semibold()
                         .text_color(muted)
                         .child(t(unit)),
                 )
+                .child(Input::new(input).small())
         };
         v_flex()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("game.playtime_edit.help")),
-            )
+            .gap_3p5()
             .child(
                 h_flex()
+                    .w_full()
                     .gap_3()
                     .child(field(&self.hours, "game.playtime_edit.hours"))
                     .child(field(&self.minutes, "game.playtime_edit.minutes")),
@@ -202,31 +209,64 @@ impl Render for PlaytimeDialog {
                 )
             })
             .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child(t_args("game.playtime_edit.counted", &[("time", &counted)])),
-            )
-            .child(
                 h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
                     .gap_2()
-                    .justify_end()
+                    .flex_wrap()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .px_2p5()
+                            .py_1()
+                            .rounded_full()
+                            .bg(tile_bg)
+                            .border_1()
+                            .border_color(hairline)
+                            .text_xs()
+                            .text_color(muted)
+                            .child(Icon::new(IconName::Clock).xsmall().text_color(primary))
+                            .child(t_args("game.playtime_edit.counted", &[("time", &counted)])),
+                    )
                     .when(self.edited, |row| {
                         row.child(
                             Button::new("playtime-reset")
                                 .ghost()
-                                .small()
+                                .xsmall()
+                                .rounded_full()
+                                .icon(IconName::RotateCcw)
                                 .label(t("game.playtime_edit.reset"))
                                 .disabled(self.saving)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.write(None, window, cx)),
                                 ),
                         )
-                    })
+                    }),
+            )
+            .child(
+                h_flex()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("playtime-cancel")
+                            .outline()
+                            .small()
+                            .rounded_full()
+                            .label(t("game.common.cancel"))
+                            .disabled(self.saving)
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
                     .child(
                         Button::new("playtime-save")
                             .primary()
                             .small()
+                            .rounded_full()
+                            .icon(IconName::Check)
                             .label(t("game.playtime_edit.save"))
                             .loading(self.saving)
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),

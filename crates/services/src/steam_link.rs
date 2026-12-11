@@ -454,6 +454,19 @@ fn lacks_any(info: &ExtraInfo) -> bool {
         || info.score.is_none()
 }
 
+/// Basic store metadata for one Steam app, fetched on demand for the
+/// "Download metadata" flow.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamAppMetadata {
+    pub app_id: u32,
+    pub name: String,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub genres: Vec<String>,
+    /// Year-first release string (`YYYY`) when known.
+    pub release_date: Option<String>,
+}
+
 /// How "Find on Steam by title" went for a set of games.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TitleLinkReport {
@@ -615,6 +628,46 @@ impl Backend {
             .store_search(query, language)
             .await
             .context("Couldn’t search Steam")
+    }
+
+    /// Fetch public Steam store metadata (name, developer, publisher, genres,
+    /// release year) for `app_id` without requiring an API key.
+    pub async fn steam_app_metadata(&self, app_id: u32) -> Result<Option<SteamAppMetadata>> {
+        let client = self.steam_links.client()?;
+        let language =
+            irori_steam_api::achievements::steam_language(&self.settings.app().ui_language);
+        let Some(details) = client
+            .app_details(app_id, language)
+            .await
+            .context("Couldn’t fetch Steam app details")?
+        else {
+            return Ok(None);
+        };
+        let join = |list: &[String]| {
+            let clean: Vec<&str> = list
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            (!clean.is_empty()).then(|| clean.join(", "))
+        };
+        let genres: Vec<String> = details
+            .genres
+            .into_iter()
+            .map(|g| g.description.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let release_date = (!details.release_date.coming_soon)
+            .then(|| details.release_date.year().map(|y| y.to_string()))
+            .flatten();
+        Ok(Some(SteamAppMetadata {
+            app_id,
+            name: details.name.trim().to_string(),
+            developer: join(&details.developers),
+            publisher: join(&details.publishers),
+            genres,
+            release_date,
+        }))
     }
 
     /// The app with `title`, if Steam has exactly one (see

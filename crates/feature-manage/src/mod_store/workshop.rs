@@ -4,78 +4,35 @@
 //! (`has_workshop`) and Aurelia is enabled and available.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::tag::Tag;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ObjectFit, ParentElement as _,
-    Render, SharedString, Styled as _, StyledImage as _, Subscription, Window, div, rems,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Subscription, UniformListScrollHandle, Window, div, rems, uniform_list,
 };
 use irori_core::GameId;
 use irori_core::util::format_bytes;
 use irori_services::workshop::{WorkshopCard, WorkshopPage};
 use irori_services::{StoreModSort, format_compact_count};
-use irori_ui::components::{CapsuleTab, CapsuleTabs, art_img};
+use irori_ui::components::art_img;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, run};
 
-use crate::common::{PILL, card, notify_error, notify_success};
+use crate::common::{
+    capsule_input, card, notify_error, notify_success, segmented_pill, segmented_track,
+};
 
-pub(super) fn render_sub_tabs(
-    sub_view: super::ModStoreSubView,
-    installed_count: usize,
-    show_workshop: bool,
-    has_backdrop: bool,
-    cx: &mut Context<super::ModStoreSection>,
-) -> CapsuleTabs {
-    let selected_tab_ix = match sub_view {
-        super::ModStoreSubView::Catalog => 0,
-        super::ModStoreSubView::Installed => 1,
-        super::ModStoreSubView::Config => 2,
-        super::ModStoreSubView::Workshop if show_workshop => 3,
-        super::ModStoreSubView::Workshop => 0,
-    };
-    let mut tabs = vec![
-        CapsuleTab::new(t("manage.mod_store.tab.catalog")).icon(IconName::Store),
-        CapsuleTab::new(t_args(
-            "manage.mod_store.tab.installed",
-            &[("count", &installed_count.to_string())],
-        ))
-        .icon(IconName::Layers),
-        CapsuleTab::new(t("manage.mod_store.tab.config")).icon(IconName::SlidersHorizontal),
-    ];
-    if show_workshop {
-        tabs.push(CapsuleTab::new(t("manage.mod_store.tab.workshop")).icon(IconName::Puzzle));
-    }
-    CapsuleTabs::new("mod-store-sub-tabs")
-        .selected_index(selected_tab_ix)
-        .when(has_backdrop, CapsuleTabs::translucent)
-        .children(tabs)
-        .on_click(cx.listener(|this, ix: &usize, w, cx| {
-            match *ix {
-                0 => this.sub_view = super::ModStoreSubView::Catalog,
-                1 => {
-                    this.sub_view = super::ModStoreSubView::Installed;
-                    this.load_installed(w, cx);
-                }
-                2 => {
-                    this.sub_view = super::ModStoreSubView::Config;
-                    this.load_configs(w, cx);
-                }
-                3 => {
-                    this.sub_view = super::ModStoreSubView::Workshop;
-                    this.workshop.update(cx, |ws, cx| ws.ensure_loaded(w, cx));
-                }
-                _ => {}
-            }
-            cx.notify();
-        }))
-}
+use super::game_rail::GAME_RAIL_WIDTH_REM;
+use super::ui;
+
+/// Fixed height for every Workshop card so `uniform_list` measures a stable row.
+const WORKSHOP_CARD_HEIGHT_REM: f32 = 19.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum WorkshopFilter {
@@ -99,6 +56,8 @@ pub(super) struct WorkshopTab {
     state: WorkshopLoad,
     loading_more: bool,
     busy_item: Option<u64>,
+    load_gen: u64,
+    scroll: UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -132,8 +91,18 @@ impl WorkshopTab {
             state: WorkshopLoad::Idle,
             loading_more: false,
             busy_item: None,
+            load_gen: 0,
+            scroll: UniformListScrollHandle::new(),
             _subs: vec![sub],
         }
+    }
+
+    pub(super) fn clear_cache(&mut self, cx: &mut Context<Self>) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.state = WorkshopLoad::Idle;
+        self.loading_more = false;
+        self.busy_item = None;
+        cx.notify();
     }
 
     pub(super) fn set_game(
@@ -165,6 +134,8 @@ impl WorkshopTab {
         let Some(id) = self.game_id.clone() else {
             return;
         };
+        self.load_gen = self.load_gen.wrapping_add(1);
+        let generation = self.load_gen;
         if append {
             self.loading_more = true;
         } else {
@@ -197,6 +168,9 @@ impl WorkshopTab {
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |this, cx| {
+                if this.load_gen != generation {
+                    return;
+                }
                 this.loading_more = false;
                 match result {
                     Ok(mut page) => {
@@ -325,14 +299,16 @@ impl WorkshopTab {
     }
 
     fn render_card(&self, item: &WorkshopCard, cx: &mut Context<Self>) -> AnyElement {
-        let (muted, radius, thumb_bg) = {
+        let (muted, radius, thumb_bg, success) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
                 theme.radius,
                 theme.muted.opacity(0.4),
+                theme.success,
             )
         };
+        let hairline = hairline_color(cx);
         let busy = self.busy_item == Some(item.id);
         let any_busy = self.busy_item.is_some();
         let item_id = item.id;
@@ -349,7 +325,7 @@ impl WorkshopTab {
             Button::new(("workshop-unsub", item_id))
                 .small()
                 .outline()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::Trash)
                 .label(t("manage.mod_store.workshop.unsubscribe"))
                 .loading(busy)
@@ -361,7 +337,7 @@ impl WorkshopTab {
             Button::new(("workshop-sub", item_id))
                 .small()
                 .primary()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::Download)
                 .label(t("manage.mod_store.workshop.subscribe_install"))
                 .loading(busy)
@@ -427,21 +403,30 @@ impl WorkshopTab {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .pt_1()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline)
                     .child(
                         h_flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_1p5()
-                            .child(Tag::secondary().small().child(subs_text))
+                            .child(ui::neutral_badge(
+                                subs_text,
+                                Some(IconName::Download),
+                                false,
+                                cx,
+                            ))
                             .when_some(size_text, |r, sz| {
-                                r.child(Tag::secondary().small().child(sz))
+                                r.child(ui::neutral_badge(sz, None, true, cx))
                             })
                             .when(item.installed, |r| {
-                                r.child(
-                                    Tag::success()
-                                        .small()
-                                        .child(t("manage.mod_store.installed_badge")),
-                                )
+                                r.child(ui::tonal_badge(
+                                    t("manage.mod_store.installed_badge"),
+                                    success,
+                                    Some(IconName::Check),
+                                    cx,
+                                ))
                             }),
                     )
                     .child(action_btn),
@@ -453,31 +438,50 @@ impl WorkshopTab {
 impl Render for WorkshopTab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let primary = theme.primary;
         let muted = theme.muted_foreground;
+        let hairline = hairline_color(cx);
 
-        let filter_tabs = CapsuleTabs::new("workshop-filter-tabs")
-            .selected_index(match self.filter {
-                WorkshopFilter::Browse => 0,
-                WorkshopFilter::Subscribed => 1,
-            })
-            .children([
-                CapsuleTab::new(t("manage.mod_store.workshop.browse")),
-                CapsuleTab::new(t("manage.mod_store.workshop.subscribed")),
-            ])
-            .on_click(cx.listener(|this, ix: &usize, w, cx| {
-                let next = if *ix == 1 {
-                    WorkshopFilter::Subscribed
-                } else {
-                    WorkshopFilter::Browse
-                };
-                if this.filter != next {
-                    this.filter = next;
-                    this.load("*", false, w, cx);
-                }
-            }));
+        let filter_tabs = segmented_track(cx)
+            .id("workshop-filter-tabs")
+            .child(
+                segmented_pill(
+                    "workshop-filter-browse",
+                    self.filter == WorkshopFilter::Browse,
+                    primary,
+                    cx,
+                )
+                .child(t("manage.mod_store.workshop.browse"))
+                .on_click(cx.listener(|this, _, w, cx| {
+                    if this.filter != WorkshopFilter::Browse {
+                        this.filter = WorkshopFilter::Browse;
+                        this.load("*", false, w, cx);
+                    }
+                })),
+            )
+            .child(
+                segmented_pill(
+                    "workshop-filter-subscribed",
+                    self.filter == WorkshopFilter::Subscribed,
+                    primary,
+                    cx,
+                )
+                .child(t("manage.mod_store.workshop.subscribed"))
+                .on_click(cx.listener(|this, _, w, cx| {
+                    if this.filter != WorkshopFilter::Subscribed {
+                        this.filter = WorkshopFilter::Subscribed;
+                        this.load("*", false, w, cx);
+                    }
+                })),
+            );
 
+        let search_icon = Icon::new(IconName::Search)
+            .xsmall()
+            .text_color(muted)
+            .into_any_element();
         let controls = h_flex()
             .w_full()
+            .flex_shrink_0()
             .flex_wrap()
             .items_center()
             .justify_between()
@@ -487,60 +491,70 @@ impl Render for WorkshopTab {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
+                    .child(filter_tabs)
                     .when(self.filter == WorkshopFilter::Browse, |row| {
-                        row.child(
-                            div().w(rems(22.0)).child(
-                                Input::new(&self.search_input)
-                                    .px_3()
-                                    .prefix(Icon::new(IconName::Search).xsmall().text_color(muted))
-                                    .cleanable(true)
-                                    .rounded_full(),
-                            ),
-                        )
-                    })
-                    .child(filter_tabs),
+                        row.child(div().w(rems(18.0)).child(capsule_input(
+                            &self.search_input,
+                            Some(search_icon),
+                            true,
+                            true,
+                            window,
+                            cx,
+                        )))
+                    }),
             )
             .child(
                 Button::new("workshop-refresh")
                     .small()
                     .outline()
-                    .rounded(PILL)
+                    .rounded_full()
                     .icon(IconName::RefreshCw)
                     .label(t("manage.mod_store.workshop.refresh"))
                     .on_click(cx.listener(|this, _, w, cx| this.load("*", false, w, cx))),
             );
 
-        let vp_w: f32 = window.viewport_size().width.into();
-        let cols = if vp_w >= 1450.0 {
-            3
-        } else if vp_w >= 860.0 {
-            2
-        } else {
-            1
-        };
+        let rem_px: f32 = window.rem_size().into();
+        let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
+        let avail_rem = (vis_w_px / rem_px.max(1.0) - GAME_RAIL_WIDTH_REM - 4.5).max(16.0);
+        let cols = ((avail_rem / 18.0).floor() as usize).clamp(1, 6);
 
         let content: AnyElement = match &self.state {
             WorkshopLoad::Idle | WorkshopLoad::Loading => div()
-                .py_6()
+                .w_full()
+                .p_6()
+                .rounded(theme.radius_lg)
+                .bg(theme.secondary)
+                .border_1()
+                .border_color(hairline)
                 .text_sm()
                 .text_color(muted)
                 .child(t("manage.mod_store.workshop.loading"))
                 .into_any_element(),
-            WorkshopLoad::Failed(err) => v_flex()
-                .gap_3()
-                .child(Alert::error("workshop-error", err.clone()))
-                .child(
-                    Button::new("workshop-retry")
-                        .small()
-                        .outline()
-                        .rounded(PILL)
-                        .icon(IconName::RefreshCw)
-                        .label(t("manage.mod_store.workshop.retry"))
-                        .on_click(cx.listener(|this, _, w, cx| this.load("*", false, w, cx))),
+            WorkshopLoad::Failed(err) => {
+                let retry = Button::new("workshop-retry")
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::RefreshCw)
+                    .label(t("manage.mod_store.workshop.retry"))
+                    .on_click(cx.listener(|this, _, w, cx| this.load("*", false, w, cx)))
+                    .into_any_element();
+                ui::status_banner(
+                    "workshop-error",
+                    IconName::CircleX,
+                    theme.danger,
+                    err.clone(),
+                    Some(retry),
+                    cx,
                 )
-                .into_any_element(),
+            }
             WorkshopLoad::Ready(page) if page.items.is_empty() => div()
-                .py_8()
+                .w_full()
+                .p_6()
+                .rounded(theme.radius_lg)
+                .bg(theme.secondary)
+                .border_1()
+                .border_color(hairline)
                 .text_sm()
                 .text_color(muted)
                 .child(match self.filter {
@@ -549,47 +563,86 @@ impl Render for WorkshopTab {
                 })
                 .into_any_element(),
             WorkshopLoad::Ready(page) => {
-                let mut rows = v_flex().w_full().gap_3();
-                for chunk in page.items.chunks(cols) {
-                    let mut row = h_flex().w_full().items_stretch().gap_3();
-                    for item in chunk {
-                        row = row.child(div().flex_1().min_w_0().child(self.render_card(item, cx)));
-                    }
-                    for _ in chunk.len()..cols {
-                        row = row.child(div().flex_1().min_w_0());
-                    }
-                    rows = rows.child(row);
-                }
+                let row_count = page.items.len().div_ceil(cols);
                 let next_cursor = page.next_cursor.clone();
                 let can_more = self.filter == WorkshopFilter::Browse
                     && !next_cursor.is_empty()
                     && next_cursor != "*"
                     && (page.items.len() as u32) < page.total;
-                if can_more {
-                    rows = rows.child(
-                        h_flex().justify_center().pt_2().child(
-                            Button::new("workshop-load-more")
-                                .small()
-                                .outline()
-                                .rounded(PILL)
-                                .label(t("manage.mod_store.load_more"))
-                                .loading(self.loading_more)
-                                .disabled(self.loading_more)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.load(&next_cursor, true, w, cx);
-                                })),
-                        ),
-                    );
-                }
-                rows.into_any_element()
+                let list = uniform_list(
+                    "workshop-grid-rows",
+                    row_count,
+                    cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                        let WorkshopLoad::Ready(page) = &this.state else {
+                            return Vec::new();
+                        };
+                        let items = &page.items;
+                        range
+                            .map(|row_ix| {
+                                let start = row_ix * cols;
+                                let end = (start + cols).min(items.len());
+                                let mut row = h_flex()
+                                    .w_full()
+                                    .h(rems(WORKSHOP_CARD_HEIGHT_REM + 0.75))
+                                    .pb_3()
+                                    .pr_1()
+                                    .items_stretch()
+                                    .gap_3();
+                                for item in &items[start..end] {
+                                    row = row.child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .h(rems(WORKSHOP_CARD_HEIGHT_REM))
+                                            .overflow_hidden()
+                                            .child(this.render_card(item, cx)),
+                                    );
+                                }
+                                for _ in (end - start)..cols {
+                                    row = row.child(div().flex_1().min_w_0());
+                                }
+                                row.into_any_element()
+                            })
+                            .collect()
+                    }),
+                )
+                .size_full()
+                .track_scroll(&self.scroll);
+
+                return v_flex()
+                    .size_full()
+                    .min_h_0()
+                    .gap_3()
+                    .child(controls)
+                    .child(div().flex_1().min_h_0().w_full().child(list))
+                    .when(can_more, |col| {
+                        let cursor = next_cursor.clone();
+                        col.child(
+                            h_flex().flex_shrink_0().justify_center().pt_1().child(
+                                Button::new("workshop-load-more")
+                                    .small()
+                                    .outline()
+                                    .rounded_full()
+                                    .icon(IconName::ChevronDown)
+                                    .label(t("manage.mod_store.load_more"))
+                                    .loading(self.loading_more)
+                                    .disabled(self.loading_more)
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.load(&cursor, true, w, cx);
+                                    })),
+                            ),
+                        )
+                    })
+                    .into_any_element();
             }
         };
 
         v_flex()
-            .w_full()
+            .size_full()
+            .min_h_0()
             .gap_3()
             .child(controls)
-            .child(content)
+            .child(div().flex_1().min_h_0().w_full().child(content))
             .into_any_element()
     }
 }

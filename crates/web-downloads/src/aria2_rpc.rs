@@ -17,7 +17,44 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 /// Maximum JSON-RPC WebSocket message/frame size (16 MiB).
 const MAX_WS_BYTES: usize = 16 * 1024 * 1024;
 /// Timeout for a single loopback JSON-RPC call.
-const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Minimal `aria2.tellStatus` fields needed by Irori, intentionally excluding
+/// heavy payloads like `bitfield` that slow down aria2's single-threaded loop
+/// on multi-gigabyte torrents.
+pub(crate) const TELL_STATUS_KEYS: &[&str] = &[
+    "status",
+    "totalLength",
+    "completedLength",
+    "downloadSpeed",
+    "connections",
+    "numSeeders",
+    "errorMessage",
+    "dir",
+    "followedBy",
+    "bittorrent",
+    "files",
+];
+
+/// Typed error for a single timed-out RPC call so callers can distinguish
+/// transient disk/IO stalls in `aria2c` from closed connections or fatal errors.
+#[derive(Debug)]
+struct RpcTimeoutError {
+    method: String,
+}
+
+impl std::fmt::Display for RpcTimeoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "aria2 RPC call '{}' timed out", self.method)
+    }
+}
+
+impl std::error::Error for RpcTimeoutError {}
+
+/// Return `true` when `err` represents a single loopback RPC timeout.
+pub(crate) fn is_rpc_timeout(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<RpcTimeoutError>().is_some()
+}
 
 /// Push notifications sent by `aria2c` over WebSocket JSON-RPC.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +104,7 @@ pub struct Aria2Client {
     events: broadcast::Sender<Aria2Event>,
     alive: Arc<AtomicBool>,
     next_id: AtomicU64,
+    rpc_timeout: Duration,
 }
 
 impl Aria2Client {
@@ -108,6 +146,7 @@ impl Aria2Client {
                             "method": req.method,
                             "params": full_params,
                         });
+                        pending.retain(|_, reply| !reply.is_closed());
                         pending.insert(id.clone(), req.reply);
                         if let Err(err) = sink.send(Message::text(payload.to_string())).await {
                             if let Some(reply) = pending.remove(&id) {
@@ -149,7 +188,14 @@ impl Aria2Client {
             events,
             alive,
             next_id: AtomicU64::new(1),
+            rpc_timeout: RPC_TIMEOUT,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_rpc_timeout(mut self, timeout: Duration) -> Self {
+        self.rpc_timeout = timeout;
+        self
     }
 
     pub fn is_alive(&self) -> bool {
@@ -171,9 +217,13 @@ impl Aria2Client {
             })
             .await
             .map_err(|_| anyhow::anyhow!("aria2 RPC channel is closed"))?;
-        tokio::time::timeout(RPC_TIMEOUT, reply_rx)
+        tokio::time::timeout(self.rpc_timeout, reply_rx)
             .await
-            .map_err(|_| anyhow::anyhow!("aria2 RPC call '{method}' timed out"))?
+            .map_err(|_| {
+                anyhow::Error::new(RpcTimeoutError {
+                    method: method.to_string(),
+                })
+            })?
             .map_err(|_| anyhow::anyhow!("aria2 RPC closed before answering '{method}'"))?
     }
 
@@ -222,8 +272,17 @@ impl Aria2Client {
     }
 
     pub async fn tell_status(&self, gid: &str) -> Result<Aria2TaskStatus> {
+        let keys = Value::Array(
+            TELL_STATUS_KEYS
+                .iter()
+                .map(|k| Value::String((*k).to_string()))
+                .collect(),
+        );
         let val = self
-            .call("aria2.tellStatus", vec![Value::String(gid.to_string())])
+            .call(
+                "aria2.tellStatus",
+                vec![Value::String(gid.to_string()), keys],
+            )
             .await?;
         Ok(parse_task_status(&val))
     }

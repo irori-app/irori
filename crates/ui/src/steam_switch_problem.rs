@@ -5,13 +5,13 @@
 //! Reached from every game launch via [`crate::save_conflict::resolve_launch_error`]
 //! and from Steam client actions (`Install`, `Uninstall`, `Verify`, `Show`).
 
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::{App, SharedString, Window};
 use irori_core::SteamAutoLoginRequired;
 
 use crate::i18n::{t, t_args};
+use crate::toast::Toast;
 
 /// Notification key so repeated clicks replace the existing notice cleanly.
 struct SteamAutoLoginNotice;
@@ -31,7 +31,7 @@ pub fn resolve_with_title(
         Some(name) => t_args("ui.steam_switch.remember_body_named", &[("name", name)]),
         None => t("ui.steam_switch.remember_body"),
     };
-    let note = Notification::error(body)
+    Toast::error(body)
         .title(title.into())
         .id::<SteamAutoLoginNotice>()
         .autohide(false)
@@ -45,8 +45,8 @@ pub fn resolve_with_title(
                     cx.open_url("steam://open/main");
                     note.dismiss(window, cx);
                 }))
-        });
-    window.push_notification(note, cx);
+        })
+        .push(window, cx);
     true
 }
 

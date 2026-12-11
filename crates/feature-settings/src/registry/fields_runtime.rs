@@ -1,7 +1,8 @@
 use super::options::{
-    FPS_LIMIT_HELP, FPS_LIMITER, NEEDS_FPS_LIMIT, NEEDS_GAMESCOPE, NEEDS_LIMITER, NEEDS_MANGOHUD,
-    NEEDS_REPLAY, NEEDS_UPSCALING, REPLAY_AUDIO, REPLAY_CAPTURE, REPLAY_CODEC, REPLAY_FPS,
-    REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS, UPSCALE_METHOD, WINDOW_TYPE,
+    FPS_LIMIT_HELP, FPS_LIMIT_METHOD, FPS_LIMITER, NEEDS_FPS_LIMIT, NEEDS_GAMESCOPE, NEEDS_LIMITER,
+    NEEDS_MANGOHUD, NEEDS_REPLAY, NEEDS_UPSCALING, REPLAY_AUDIO, REPLAY_CAPTURE, REPLAY_CODEC,
+    REPLAY_FPS, REPLAY_QUALITY, REPLAY_RESOLUTION, REPLAY_SECONDS, UPSCALE_METHOD, VSYNC_MODES,
+    WINDOW_TYPE,
 };
 use super::types::{
     FieldKind::{Choice, Panel, Text, Toggle},
@@ -278,6 +279,45 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .keywords(&["fps", "limit", "limiter", "gamescope", "mangohud", "dxvk"])
     .requires(NEEDS_FPS_LIMIT),
     game(
+        "gamescope.fpsLimiterNoFocus",
+        "settings.field.gamescope_fps_limiter_no_focus.label",
+        Performance,
+        "settings.group.frame_rate",
+        Text(TextKind::Digits { max_len: 3 }),
+    )
+    .tooltip("settings.field.gamescope_fps_limiter_no_focus.tip")
+    .placeholder(Verbatim("30"))
+    .keywords(&["gamescope", "fps", "limit", "focus", "background"])
+    .requires(NEEDS_GAMESCOPE),
+    game(
+        "iroriFpsLimitMethod",
+        "settings.hud.fps_limit_method.pacing",
+        Performance,
+        "settings.group.frame_rate",
+        Choice(FPS_LIMIT_METHOD),
+    )
+    .help("settings.hud.fps_limit_method.help")
+    .keywords(&[
+        "fps", "limit", "pacing", "late", "early", "latency", "mangohud",
+    ])
+    .requires(NEEDS_FPS_LIMIT),
+    game(
+        "iroriVsync",
+        "settings.hud.vsync.label",
+        Performance,
+        "settings.group.frame_rate",
+        Choice(VSYNC_MODES),
+    )
+    .help("settings.hud.vsync.help")
+    .keywords(&[
+        "vsync",
+        "sync",
+        "tearing",
+        "mailbox",
+        "adaptive",
+        "vertical sync",
+    ]),
+    game(
         "gamescope.iroriEnabled",
         "settings.field.gamescope_enabled.label",
         Performance,
@@ -382,17 +422,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .tooltip("settings.field.gamescope_fps_limiter.tip")
     .placeholder(Verbatim("60"))
     .keywords(&["gamescope", "fps", "limit"])
-    .requires(NEEDS_LIMITER),
-    game(
-        "gamescope.fpsLimiterNoFocus",
-        "settings.field.gamescope_fps_limiter_no_focus.label",
-        Performance,
-        "settings.group.gamescope",
-        Text(TextKind::Digits { max_len: 3 }),
-    )
-    .tooltip("settings.field.gamescope_fps_limiter_no_focus.tip")
-    .placeholder(Verbatim("30"))
-    .keywords(&["gamescope", "fps", "limit", "focus", "background"])
     .requires(NEEDS_LIMITER),
     game(
         "gamescope.enableForceGrabCursor",

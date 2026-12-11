@@ -160,14 +160,24 @@ impl DownloadsView {
                 ("max", &max_slots.to_string()),
             ],
         );
+        let has_http = web
+            .active
+            .iter()
+            .any(|w| matches!(w.kind, WebDownloadKind::DirectUrl));
+        let has_torrent = web.active.iter().any(|w| w.kind.is_bittorrent());
+        let section_title = match (has_http, has_torrent) {
+            (true, false) => t("manage.downloads.web.section_title_http"),
+            (false, true) => t("manage.downloads.web.section_title_torrents"),
+            _ => t("manage.downloads.web.section_title"),
+        };
         let muted = cx.theme().muted_foreground;
         Some(
             v_flex()
                 .gap_2()
-                .child(
-                    SectionTitle::new(t("manage.downloads.web.section_title"))
+                .child(super::section_header(
+                    SectionTitle::new(section_title)
                         .trailing(div().text_xs().text_color(muted).child(count_text)),
-                )
+                ))
                 .child(list_card(cx).children(rows))
                 .into_any_element(),
         )
@@ -181,7 +191,7 @@ impl DownloadsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted = theme.muted_foreground;
         let hover_bg = theme.muted.opacity(0.35);
         let badge_bg = theme.muted;
@@ -277,6 +287,7 @@ impl DownloadsView {
                             .debug_selector(move || format!("web-cancel-install-{sel_key}"))
                             .outline()
                             .small()
+                            .rounded_full()
                             .icon(IconName::X)
                             .label(t("manage.downloads.cancel"))
                             .on_click(move |_, _, cx| {
@@ -292,6 +303,7 @@ impl DownloadsView {
                             ))
                             .ghost()
                             .small()
+                            .rounded_full()
                             .icon(if paused {
                                 IconName::Play
                             } else {
@@ -318,6 +330,7 @@ impl DownloadsView {
                         ))
                         .ghost()
                         .small()
+                        .rounded_full()
                         .icon(IconName::EllipsisVertical)
                         .tooltip(t("manage.downloads.web.more"))
                         .dropdown_menu(move |mut menu, _, _| {

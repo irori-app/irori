@@ -1,263 +1,286 @@
-//! The journal tab: the period's notes over the art of the latest one's
-//! game, a search field, then each note as a card with the game's cover,
-//! the day, the note's time and the day's play time, the note and the
-//! pictures it shows (a moment marked in game says it waits for words). A
-//! card opens the note to read or edit; its game opens from the button
-//! beside it. The page is one list that draws only the cards on screen.
+//! Memories -> Journal sub-view.
+//!
+//! Shares the pinned Memories top chrome (optional "A year ago" strip +
+//! Captures/Journal switcher + capsule search), then renders each day note
+//! inside a measured-height `gpui_kit::list` so long notes never clip or
+//! overlap. Clicking a note opens the note editor; clicking a cover opens the
+//! game breakdown sheet; clicking a linked screenshot opens the native
+//! Lightbox.
 
-use std::ops::Range;
-use std::rc::Rc;
+use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex, v_virtual_list,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    Pixels, SharedString, Size, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Window, div, px, rems, size,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    div, list, px, rems,
 };
 use irori_services::LibrarySnapshot;
 use irori_ui::components::{EmptyState, GameCover, art_img, clip_mark, is_clip, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::journal::shot_url;
-use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
+use irori_ui::surface::{hairline_color, hover_wash};
 use irori_ui::{Route, models, navigate};
 
-use super::hero::{HERO_REM, big_number, dotted, eyebrow};
-use super::journal::{JournalPage, Note};
+use super::album_view::{PAD_REM, capsule_pill};
+use super::hero::dotted;
+use super::journal::Note;
 use super::period::Span;
 use super::{StatsView, text};
 
-/// The page's padding, in rem.
-const PAD_REM: f32 = 1.5;
-/// Height of the search row, in rem.
-const SEARCH_REM: f32 = 3.25;
-/// Height of a note's card with the space below it, in rem.
-const NOTE_REM: f32 = 8.75;
-/// Extra height of a card that shows screenshots, in rem.
-const SHOTS_REM: f32 = 4.;
-/// Most linked screenshots a card shows.
+/// Most linked screenshots shown on a note card.
 const CARD_SHOTS: usize = 5;
-/// Width of a screenshot on a card, in rem.
-const SHOT_REM: f32 = 6.;
-/// Width of the game's cover on a card, in rem.
-const COVER_REM: f32 = 4.5;
-
-/// One entry of the journal's list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum JournalItem {
-    Hero,
-    Search,
-    Note(usize),
-    End,
-}
-
-impl JournalItem {
-    fn height_rem(&self, page: &JournalPage) -> f32 {
-        match self {
-            JournalItem::Hero => PAD_REM + HERO_REM + PAD_REM,
-            JournalItem::Search => SEARCH_REM,
-            JournalItem::Note(ix) => match page.notes.get(*ix) {
-                Some(n) if n.entry.pictures().next().is_some() => NOTE_REM + SHOTS_REM,
-                _ => NOTE_REM,
-            },
-            JournalItem::End => PAD_REM,
-        }
-    }
-}
-
-/// The list's entries for `page`.
-pub(super) fn items(page: &JournalPage) -> Vec<JournalItem> {
-    [JournalItem::Hero, JournalItem::Search]
-        .into_iter()
-        .chain((0..page.notes.len()).map(JournalItem::Note))
-        .chain(std::iter::once(JournalItem::End))
-        .collect()
-}
+/// Width of a linked screenshot thumbnail, in rem.
+const SHOT_REM: f32 = 6.5;
+/// Width of the mini game cover on a note card, in rem.
+const COVER_REM: f32 = 3.5;
 
 impl StatsView {
-    /// The journal tab without notes in the period: the headline and how to
-    /// write one, inside the page's usual scrolling body.
-    pub(super) fn render_journal(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(page) = self.journal.clone() else {
-            return div().into_any_element();
-        };
-        let searched = !page.query.trim().is_empty();
-        v_flex()
-            .gap_6()
-            .child(self.render_journal_hero(&page, window, cx))
-            .when(searched, |c| c.child(self.render_journal_search()))
-            .child(
-                EmptyState::new(
-                    IconName::NotebookPen,
-                    if searched {
-                        t_args(
-                            "library.stats.journal.no_match",
-                            &[("query", page.query.trim())],
-                        )
-                    } else if page.period.span == Span::All {
-                        t("library.stats.journal.empty.title_all")
-                    } else {
-                        t_args(
-                            "library.stats.journal.empty.title",
-                            &[("period", &text::period(&page.period))],
-                        )
-                    },
-                )
-                .description(t("library.stats.journal.empty.description")),
-            )
-            .into_any_element()
-    }
+    /// Sleek 1-row warm-tinted "A year ago" strip shown at the top of Memories
+    /// when history or journal notes exist from a year ago.
+    pub(super) fn render_year_ago_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let m = self
+            .discoveries
+            .as_ref()
+            .and_then(|d| d.memories.as_ref())
+            .filter(|m| !m.games.is_empty() || !m.notes.is_empty())?;
+        let library = models(cx).library.read(cx).snapshot.clone();
+        let theme = cx.theme();
+        let primary = theme.primary;
+        let accent_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
+        let (pill_bg, pill_hover, hairline, muted, mono) = (
+            theme.background.opacity(0.6),
+            hover_wash(cx),
+            hairline_color(cx),
+            theme.muted_foreground,
+            theme.mono_font_family.clone(),
+        );
+        let label = t_args(
+            "library.stats.memories.year_ago",
+            &[
+                ("from", &text::short_date(m.from)),
+                ("to", &text::short_date(m.to)),
+            ],
+        );
 
-    /// The journal tab with notes: one list of the headline and the cards.
-    pub(super) fn render_journal_page(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let Some(page) = self.journal.clone() else {
-            return div().into_any_element();
-        };
-        let rem = window.rem_size();
-        let sizes: Vec<Size<Pixels>> = items(&page)
+        let game_chips: Vec<AnyElement> = m
+            .games
             .iter()
-            .map(|item| size(px(0.), rem * item.height_rem(&page)))
-            .collect();
-        if *self.journal_sizes != sizes {
-            self.journal_sizes = Rc::new(sizes);
-        }
-        v_virtual_list(
-            cx.entity(),
-            "stats-journal",
-            self.journal_sizes.clone(),
-            |this, range, window, cx| this.render_journal_items(range, window, cx),
-        )
-        .track_scroll(&self.journal_scroll)
-        .size_full()
-        .into_any_element()
-    }
-
-    fn render_journal_items(
-        &mut self,
-        range: Range<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let Some(page) = self.journal.clone() else {
-            return Vec::new();
-        };
-        let list = items(&page);
-        let library = models(cx).library.read(cx).snapshot.clone();
-        range
-            .filter_map(|ix| {
-                let item = list.get(ix)?;
-                let content = match item {
-                    JournalItem::Hero => self.render_journal_hero(&page, window, cx),
-                    JournalItem::Search => self.render_journal_search(),
-                    JournalItem::Note(n) => {
-                        self.render_note(*n, page.notes.get(*n)?, &library, window, cx)
-                    }
-                    JournalItem::End => div().into_any_element(),
-                };
+            .take(3)
+            .filter_map(|(id, secs)| {
+                let game = library.get(id)?;
+                let sheet_id = id.clone();
+                let cover = GameCover::new(game.clone()).width(rems(1.1)).radius(px(3.));
                 Some(
-                    div()
-                        .w_full()
-                        .h(rems(item.height_rem(&page)))
-                        .px(rems(PAD_REM))
-                        .when(*item == JournalItem::Hero, |d| d.pt(rems(PAD_REM)))
-                        .child(content)
-                        .into_any_element(),
+                    capsule_pill(
+                        ElementId::Name(format!("memories-year-ago:{}", id.key()).into()),
+                        pill_bg,
+                        pill_hover,
+                        hairline,
+                        cx,
+                    )
+                    .max_w(rems(15.))
+                    .pl_1()
+                    .pr_3()
+                    .py_0p5()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_game_sheet(sheet_id.clone(), window, cx);
+                    }))
+                    .child(cover)
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_medium()
+                            .child(game.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .font_family(mono.clone())
+                            .text_color(muted)
+                            .child(text::duration(*secs)),
+                    )
+                    .into_any_element(),
                 )
             })
-            .collect()
+            .collect();
+
+        let quote = m.notes.first().map(|(_, _, words)| {
+            div()
+                .flex_1()
+                .min_w(rems(10.))
+                .truncate()
+                .text_xs()
+                .text_color(muted)
+                .child(format!("“{words}”"))
+        });
+
+        Some(
+            h_flex()
+                .w_full()
+                .flex_wrap()
+                .items_center()
+                .gap_2p5()
+                .px_3()
+                .py_2()
+                .rounded(theme.radius_lg)
+                .bg(primary.opacity(0.08))
+                .border_1()
+                .border_color(primary.opacity(0.28))
+                .child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1p5()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(accent_fg)
+                        .child(Icon::new(IconName::Sparkles).xsmall().text_color(accent_fg))
+                        .child(label),
+                )
+                .children(game_chips)
+                .children(quote)
+                .into_any_element(),
+        )
     }
 
-    /// The field that searches the period's notes.
-    fn render_journal_search(&self) -> AnyElement {
-        h_flex()
-            .w_full()
+    /// Tonal capsule search field for Memories -> Journal.
+    pub(super) fn render_journal_search_capsule(&self, cx: &Context<Self>) -> AnyElement {
+        div()
+            .w(rems(18.))
+            .max_w_full()
+            .px_2p5()
+            .py_0p5()
+            .rounded_full()
+            .bg(cx.theme().secondary)
+            .border_1()
+            .border_color(hairline_color(cx))
             .child(
-                div().w(rems(20.)).max_w_full().child(
-                    Input::new(&self.journal_query)
-                        .small()
-                        .prefix(Icon::new(IconName::Search).small())
-                        .cleanable(true),
-                ),
+                Input::new(&self.journal_query)
+                    .small()
+                    .appearance(false)
+                    .prefix(Icon::new(IconName::Search).small())
+                    .cleanable(true),
             )
             .into_any_element()
     }
 
-    /// The art frame over the latest note's game, with the period's count.
-    fn render_journal_hero(
-        &self,
-        page: &JournalPage,
+    /// Keep `journal_list_state` synchronized with the current note count so
+    /// GPUI measures every note card at its true height.
+    pub(super) fn sync_journal_list_state(&mut self) {
+        let count = self.journal.as_ref().map_or(0, |page| page.notes.len());
+        self.journal_list_state.reset(count);
+    }
+
+    /// Memories -> Journal sub-view: shared top chrome pinned above either a
+    /// minimal empty state or a measured-height `gpui_kit::list` of note cards.
+    pub(super) fn render_memories_journal(
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let library = models(cx).library.read(cx).snapshot.clone();
-        let latest = page.notes.first();
-        let game = latest.and_then(|n| library.get(&n.id).cloned());
-        let credit = latest.zip(game.as_ref()).map(|(note, game)| {
-            let why = t_args(
-                "library.stats.journal.latest",
-                &[
-                    ("title", &game.title),
-                    ("date", &text::short_date(note.day)),
-                ],
-            );
-            self.render_art_credit(game, why, cx)
-        });
-        let muted = cx.theme().muted_foreground;
-        let headline = v_flex()
-            .gap_2()
-            .min_w_0()
-            .child(eyebrow(
-                t_args(
-                    "library.stats.journal.eyebrow",
-                    &[("period", &text::period(&page.period))],
-                ),
-                cx,
-            ))
-            .child(big_number(page.notes.len().to_string().into()))
-            .when(!page.notes.is_empty(), |d| {
-                d.child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap_x_3()
-                        .gap_y_1()
-                        .items_center()
-                        .text_sm()
-                        .children(dotted(
-                            vec![
-                                text::count(
-                                    "library.stats.journal.notes_one",
-                                    "library.stats.journal.notes_other",
-                                    page.notes.len() as u64,
+        let chrome = self.render_memories_chrome(window, cx);
+        let body: AnyElement = match self.journal.clone() {
+            None => div().flex_1().min_h_0().into_any_element(),
+            Some(page) if page.notes.is_empty() => {
+                let searched = !page.query.trim().is_empty();
+                let title = if searched {
+                    t_args(
+                        "library.stats.journal.no_match",
+                        &[("query", page.query.trim())],
+                    )
+                } else if page.period.span == Span::All {
+                    t("library.stats.journal.empty.title_all")
+                } else {
+                    t_args(
+                        "library.stats.journal.empty.title",
+                        &[("period", &text::period(&page.period))],
+                    )
+                };
+                let mut state = EmptyState::new(IconName::NotebookPen, title);
+                if !searched {
+                    state = state.description(t("library.stats.journal.empty.description"));
+                    if self.span != Span::All {
+                        state = state.action(
+                            Button::new("memories-journal-all-time")
+                                .small()
+                                .outline()
+                                .rounded_full()
+                                .label(t("library.stats.span.all"))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.set_span(Span::All, cx)),
                                 ),
-                                text::count(
-                                    "library.stats.album.games_one",
-                                    "library.stats.album.games_other",
-                                    page.games as u64,
-                                ),
-                            ],
-                            muted,
-                        )),
-                )
-            })
-            .into_any_element();
-        let art = game.and_then(|g| g.hero_art().map(str::to_owned));
-        self.render_hero(art, headline, credit, window, cx)
+                        );
+                    }
+                }
+                div().flex_1().min_h_0().child(state).into_any_element()
+            }
+            Some(_) => {
+                let weak = cx.entity().downgrade();
+                let list_el = list(self.journal_list_state.clone(), move |ix, window, cx| {
+                    let Some(entity) = weak.upgrade() else {
+                        return div().into_any_element();
+                    };
+                    entity.update(cx, |this, cx| this.render_journal_row_at(ix, window, cx))
+                })
+                .size_full();
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(list_el)
+                    .into_any_element()
+            }
+        };
+
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w_full()
+                    .px(rems(PAD_REM))
+                    .pt(rems(PAD_REM))
+                    .pb_4()
+                    .child(chrome),
+            )
+            .child(body)
+            .into_any_element()
     }
 
-    fn render_note(
+    /// Render a single measured-height note row for `gpui_kit::list`.
+    fn render_journal_row_at(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(page) = self.journal.clone() else {
+            return div().into_any_element();
+        };
+        let Some(note) = page.notes.get(ix) else {
+            return div().into_any_element();
+        };
+        let is_last = ix + 1 == page.notes.len();
+        let library = models(cx).library.read(cx).snapshot.clone();
+        let card = self.render_note_card(ix, note, &library, window, cx);
+
+        div()
+            .w_full()
+            .px(rems(PAD_REM))
+            .pb(if is_last { rems(PAD_REM) } else { rems(0.75) })
+            .child(card)
+            .into_any_element()
+    }
+
+    fn render_note_card(
         &self,
         ix: usize,
         note: &Note,
@@ -266,11 +289,19 @@ impl StatsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (radius, fill) = (theme.radius, theme.muted);
+        let (radius, fill, hairline, muted, hover, warning) = (
+            theme.radius,
+            theme.muted,
+            hairline_color(cx),
+            theme.muted_foreground,
+            theme.list_hover,
+            theme.warning,
+        );
         let game = library.get(&note.id).cloned();
         let title = game
             .as_ref()
             .map_or_else(|| note.id.app_name.to_string(), |g| g.title.clone());
+
         let mut facts = vec![text::long_date(note.day)];
         if let Some(time) = irori_ui::journal::time_label(note.entry.time) {
             facts.push(time);
@@ -281,16 +312,26 @@ impl StatsView {
                 &[("duration", &text::duration(note.seconds))],
             ));
         }
-        let width = physical_width(rems(SHOT_REM), window);
+
+        let shot_width = physical_width(rems(SHOT_REM), window);
         let shots: Vec<AnyElement> = note
             .entry
             .pictures()
             .take(CARD_SHOTS)
-            .map(|path| {
-                let image = art_img(&shot_url(path), width, false, cx)
+            .enumerate()
+            .map(|(shot_ix, path)| {
+                let image = art_img(&shot_url(path), shot_width, false, cx)
                     .map(|img| img.size_full().object_fit(ObjectFit::Cover));
-                let clip = std::path::Path::new(path.as_str());
+                let clip_path = Path::new(path.as_str());
+                let is_video = is_clip(clip_path);
+                let mark = is_video.then(|| clip_mark(clip_path, cx));
+                let target_path = path.clone();
+
                 div()
+                    .id(ElementId::Name(
+                        format!("journal-note-{ix}-shot-{shot_ix}").into(),
+                    ))
+                    .keyboard_focusable(cx)
                     .relative()
                     .w(rems(SHOT_REM))
                     .h(rems(SHOT_REM * 9. / 16.))
@@ -298,44 +339,56 @@ impl StatsView {
                     .rounded(radius)
                     .overflow_hidden()
                     .bg(fill)
+                    .border_1()
+                    .border_color(hairline)
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_lightbox_path(Path::new(&target_path), window, cx);
+                    }))
                     .children(image)
-                    .when(is_clip(clip), |d| d.child(clip_mark(clip, cx)))
+                    .children(mark)
                     .into_any_element()
             })
             .collect();
+
+        let cover = game.map(|g| {
+            let sheet_id = note.id.clone();
+            div()
+                .id(("journal-note-cover", ix))
+                .keyboard_focusable(cx)
+                .flex_shrink_0()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.open_game_sheet(sheet_id.clone(), window, cx);
+                }))
+                .child(GameCover::new(g).width(rems(COVER_REM)))
+                .into_any_element()
+        });
+
         let heading = (!note.entry.title.is_empty()).then(|| note.entry.title.clone());
-        let id = note.id.clone();
-        let note_id = note.entry.id.clone();
+        let body_text = (!note.entry.text.trim().is_empty()).then(|| note.entry.text.clone());
         let waiting = note.entry.is_waiting();
+        let edit_id = note.id.clone();
+        let note_id = note.entry.id.clone();
         let day = note.day;
         let date = text::long_date(day);
         let open_title = title.clone();
         let game_id = note.id.clone();
-        let theme = cx.theme();
-        let (card_bg, hover) = (theme.secondary.opacity(0.5), theme.secondary);
-        h_flex()
+
+        panel(cx)
             .id(("journal-note", ix))
             .keyboard_focusable(cx)
             .w_full()
-            .h(rems(
-                if shots.is_empty() {
-                    NOTE_REM
-                } else {
-                    NOTE_REM + SHOTS_REM
-                } - 1.,
-            ))
-            .items_start()
-            .gap_4()
-            .p_4()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(card_bg)
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .on_click(cx.listener(move |_, _, window, cx| {
                 irori_ui::journal::open_editor(
-                    id.clone(),
+                    edit_id.clone(),
                     day,
                     Some(note_id.clone()),
                     &open_title,
@@ -344,71 +397,88 @@ impl StatsView {
                     cx,
                 )
             }))
-            .children(game.map(|g| GameCover::new(g).width(rems(COVER_REM)).into_any_element()))
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap_4()
+                    .children(cover)
                     .child(
-                        h_flex()
-                            .w_full()
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(theme.muted_foreground)
-                                    .child(SharedString::from(title.to_uppercase())),
-                            )
                             .child(
                                 h_flex()
-                                    .flex_shrink_0()
-                                    .gap_2()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .children(dotted(facts, theme.muted_foreground)),
-                            ),
-                    )
-                    .when_some(heading, |c, h| {
-                        c.child(div().w_full().truncate().font_semibold().child(h))
-                    })
-                    .when(waiting, |c| {
-                        c.child(
-                            h_flex()
-                                .gap_1()
-                                .items_center()
-                                .text_xs()
-                                .text_color(theme.warning)
-                                .child(Icon::new(IconName::Bookmark).xsmall())
-                                .child(t("library.stats.journal.marked")),
-                        )
-                    })
-                    .child(
-                        div()
-                            .w_full()
-                            .text_sm()
-                            .line_clamp(if note.entry.title.is_empty() { 3 } else { 2 })
-                            .child(note.entry.text.clone()),
-                    )
-                    .when(!shots.is_empty(), |c| {
-                        c.child(h_flex().pt_2().gap_2().children(shots))
-                    }),
-            )
-            .child(
-                Button::new(("journal-open-game", ix))
-                    .ghost()
-                    .xsmall()
-                    .icon(Icon::new(IconName::Gamepad2))
-                    .tooltip(t("library.stats.journal.open_game"))
-                    .accessibility_label(t("library.stats.journal.open_game"))
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        navigate(Route::Game(game_id.clone()), cx)
-                    }),
+                                    .w_full()
+                                    .items_start()
+                                    .justify_between()
+                                    .gap_3()
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_0p5()
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .text_sm()
+                                                    .font_semibold()
+                                                    .child(title),
+                                            )
+                                            .child(
+                                                h_flex()
+                                                    .flex_wrap()
+                                                    .gap_x_2()
+                                                    .gap_y_0p5()
+                                                    .items_center()
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .children(dotted(facts, muted)),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation();
+                                            })
+                                            .child(
+                                                Button::new(("journal-open-game", ix))
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .rounded_full()
+                                                    .icon(Icon::new(IconName::Gamepad2))
+                                                    .label(t("library.stats.journal.open_game"))
+                                                    .on_click(move |_, _, cx| {
+                                                        cx.stop_propagation();
+                                                        navigate(Route::Game(game_id.clone()), cx);
+                                                    }),
+                                            ),
+                                    ),
+                            )
+                            .when_some(heading, |c, h| {
+                                c.child(div().w_full().text_sm().font_semibold().child(h))
+                            })
+                            .when(waiting, |c| {
+                                c.child(
+                                    h_flex()
+                                        .gap_1()
+                                        .items_center()
+                                        .text_xs()
+                                        .text_color(warning)
+                                        .child(Icon::new(IconName::Bookmark).xsmall())
+                                        .child(t("library.stats.journal.marked")),
+                                )
+                            })
+                            .when_some(body_text, |c, text| {
+                                c.child(div().w_full().text_sm().child(text))
+                            })
+                            .when(!shots.is_empty(), |c| {
+                                c.child(h_flex().flex_wrap().pt_1().gap_2().children(shots))
+                            }),
+                    ),
             )
             .into_any_element()
     }

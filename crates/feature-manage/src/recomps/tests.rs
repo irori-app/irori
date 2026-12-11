@@ -118,6 +118,21 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+/// Wait for a Tokio-backed async load (such as the lazy Recomp catalog read)
+/// to land on the GPUI executor and paint `selector`.
+fn wait_for_selector(cx: &mut VisualTestContext, selector: &'static str) {
+    for _ in 0..100 {
+        if cx.debug_bounds(selector).is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    }
+}
+
 #[gpui_kit::test]
 fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppContext) {
     crate::ui_tests::setup(cx);
@@ -142,6 +157,7 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     // Clicking the Recomp tab mounts the section lazily, shows 3 featured console
     // picks by default, and deduplicates them from the Catalog below.
     click(&mut vcx, "stores-tab-recomp");
+    wait_for_selector(&mut vcx, "recomp-feat-twilight-gc");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
     assert!(vcx.debug_bounds("recomp-feat-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-feat-shipwright").is_some());
@@ -155,13 +171,15 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
         "secondary port stays grouped under recommended pick"
     );
 
-    // Dynamic console pill filters the grid cleanly and hides Featured.
+    // Dynamic console pill inside the Filters popover filters the grid cleanly and hides Featured.
+    click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
     assert!(vcx.debug_bounds("recomp-card-jak-pc").is_some());
     assert!(vcx.debug_bounds("recomp-card-shipwright").is_none());
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_none());
 
-    // Clicking the same active console pill toggles it off.
+    // Clicking the same active console pill inside the Filters popover toggles it off.
+    click(&mut vcx, "recomp-filters-trigger");
     click(&mut vcx, "recomp-origin-ps2");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
 
@@ -179,13 +197,15 @@ fn stores_recomp_tab_is_lazy_groups_ports_and_filters_origins(cx: &mut TestAppCo
     click(&mut vcx, "recomp-clear-filters-bar");
     assert!(vcx.debug_bounds("recomp-feat-twilight-gc").is_some());
 
-    // Linux/macOS native filter hides Windows-only ports and persists preferences.
+    // Linux/macOS native filter inside Filters popover hides Windows-only ports and persists preferences.
     if !cfg!(windows) {
+        click(&mut vcx, "recomp-filters-trigger");
         click(&mut vcx, "recomp-native-only");
         assert!(vcx.debug_bounds("recomp-card-gt4-win").is_none());
         assert!(vcx.debug_bounds("recomp-card-shipwright").is_some());
     }
 
+    click(&mut vcx, "recomp-layout-trigger");
     click(&mut vcx, "recomp-layout-wide");
     for _ in 0..20 {
         vcx.run_until_parked();

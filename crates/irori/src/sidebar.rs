@@ -7,13 +7,12 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Window, div,
     rems,
 };
 use irori_core::{GameId, GameInfo, Runner};
@@ -39,7 +38,11 @@ const RECENT_GAMES: usize = 5;
 pub(crate) fn route_has_inner_nav(route: &Route) -> bool {
     matches!(
         route,
-        Route::Settings(_) | Route::GameSettings(..) | Route::WineManager | Route::Emulators
+        Route::Stores
+            | Route::Settings(_)
+            | Route::GameSettings(..)
+            | Route::WineManager
+            | Route::Emulators
     )
 }
 
@@ -54,8 +57,30 @@ pub(crate) struct NavItem {
     pub suffix: Option<AnyElement>,
 }
 
-/// A destination row. The active one carries an irori marker; the others stay
-/// quiet until pointed at.
+fn route_shortcut(route: &Route) -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        match route {
+            Route::Library => Some("⌘1"),
+            Route::Downloads => Some("⌘2"),
+            Route::Stores => Some("⌘3"),
+            Route::Stats => Some("⌘4"),
+            Route::Settings(_) => Some("⌘,"),
+            _ => None,
+        }
+    } else {
+        match route {
+            Route::Library => Some("Ctrl+1"),
+            Route::Downloads => Some("Ctrl+2"),
+            Route::Stores => Some("Ctrl+3"),
+            Route::Stats => Some("Ctrl+4"),
+            Route::Settings(_) => Some("Ctrl+,"),
+            _ => None,
+        }
+    }
+}
+
+/// A destination row. The active one carries a translucent capsule fill;
+/// the others stay quiet until pointed at.
 pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
     let NavItem {
         id,
@@ -73,19 +98,20 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
     } else {
         (palette.text, palette.icon)
     };
-    let active_bg = primary.opacity(if theme.mode.is_dark() { 0.14 } else { 0.12 });
-    let active_border = primary.opacity(if theme.mode.is_dark() { 0.30 } else { 0.28 });
+    let active_bg = primary.opacity(if theme.mode.is_dark() { 0.15 } else { 0.13 });
+    let active_border = primary.opacity(if theme.mode.is_dark() { 0.42 } else { 0.36 });
     let hover_bg = irori_ui::surface::hover_wash(cx);
     let hover_fg = palette.selected_text;
     let tooltip = label.clone();
+    let shortcut = route_shortcut(&route);
     h_flex()
         .id(id)
         .keyboard_focusable(cx)
         .relative()
-        .h(rems(2.35))
-        .px_2p5()
+        .h(rems(2.3))
+        .px_3()
         .gap_2p5()
-        .rounded(rems(0.65))
+        .rounded_full()
         .border_1()
         .text_color(fg)
         .when(collapsed, |d| d.justify_center().px_0())
@@ -98,25 +124,16 @@ pub(crate) fn nav_item(item: NavItem, collapsed: bool, cx: &App) -> AnyElement {
                 .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         })
         .cursor_pointer()
-        .when(active, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left(px(1.))
-                    .top(rems(0.55))
-                    .bottom(rems(0.55))
-                    .w(px(3.))
-                    .rounded_full()
-                    .bg(palette.selected_icon),
-            )
-        })
         .child(Icon::new(icon).text_color(icon_color))
         .when(!collapsed, |d| {
             d.child(div().flex_1().min_w_0().truncate().child(label))
                 .children(suffix)
         })
         .when(collapsed, |d| {
-            d.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+            d.tooltip(move |window, cx| match shortcut {
+                Some(kbd) => irori_ui::tooltip::with_kbd(tooltip.clone(), kbd, window, cx),
+                None => irori_ui::tooltip::plain(tooltip.clone(), window, cx),
+            })
         })
         .on_click(move |_, _, cx| nav::navigate(route.clone(), cx))
         .into_any_element()
@@ -182,14 +199,22 @@ impl Render for RecentGames {
         let thumb_width = irori_ui::components::physical_width(rems(2.), window);
         let theme = cx.theme();
         let palette = SidebarPalette::new(cx);
-        let hover_bg = palette.highlight;
+        let hover_bg = irori_ui::surface::hover_wash(cx);
+        let active_bg = palette.highlight;
         let muted_bg = theme.muted;
+        let primary = theme.primary;
+        let primary_fg = theme.primary_foreground;
         let (active_fg, fg) = (palette.selected_text, palette.text);
+        let viewer_mode = irori_ui::models::viewer_mode(cx);
         let rows: Vec<AnyElement> = games
             .iter()
             .map(|game| {
                 let id = game.id();
                 let menu_id = id.clone();
+                let menu_images = self.images.clone();
+                let play_id = id.clone();
+                let can_play = game.is_installed && !viewer_mode;
+                let group_name = SharedString::from(format!("recent-row-{}", id.key()));
                 let active = current == Route::Game(id.clone());
                 let thumb = game
                     .cover_art()
@@ -197,22 +222,23 @@ impl Render for RecentGames {
                     .and_then(|url| art_img(&url, thumb_width, false, cx));
                 h_flex()
                     .id(ElementId::Name(format!("recent:{}", id.key()).into()))
+                    .group(group_name.clone())
                     .keyboard_focusable(cx)
-                    .h(rems(2.85))
+                    .h(rems(2.65))
                     .px_2()
                     .gap_2p5()
-                    .rounded(rems(0.6))
+                    .rounded(rems(0.72))
                     .cursor_pointer()
                     .text_sm()
                     .text_color(if active { active_fg } else { fg })
-                    .when(active, |d| d.bg(hover_bg).font_semibold())
+                    .when(active, |d| d.bg(active_bg).font_semibold())
                     .when(!active, |d| {
                         d.hover(move |s| s.bg(hover_bg).text_color(active_fg))
                     })
                     .child(
                         div()
-                            .w(rems(1.65))
-                            .h(rems(2.15))
+                            .w(rems(1.55))
+                            .h(rems(1.95))
                             .flex_shrink_0()
                             .rounded(rems(0.35))
                             .overflow_hidden()
@@ -234,10 +260,39 @@ impl Render for RecentGames {
                             .truncate()
                             .child(game.title.clone()),
                     )
+                    .when(can_play, |d| {
+                        let btn_id = ElementId::Name(format!("recent-play:{}", id.key()).into());
+                        d.child(
+                            div()
+                                .id(btn_id)
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(rems(1.55))
+                                .rounded_full()
+                                .bg(primary.opacity(0.16))
+                                .text_color(primary)
+                                .opacity(0.)
+                                .group_hover(group_name, |s| s.opacity(1.))
+                                .hover(move |s| s.bg(primary).text_color(primary_fg))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    irori_ui::hooks::play_game(play_id.clone(), window, cx);
+                                })
+                                .child(Icon::new(IconName::Play).xsmall()),
+                        )
+                    })
                     .on_click(move |_, _, cx| nav::navigate(Route::Game(id.clone()), cx))
-                    // The game's commands, plus removing it from Recent.
+                    // Concise Steam-style context menu for Recent sidebar rows.
                     .context_menu(move |menu, window, cx| {
-                        irori_game::recent_game_menu(menu, &menu_id, window, cx)
+                        irori_game::recent_game_menu(
+                            menu,
+                            &menu_id,
+                            menu_images.clone(),
+                            window,
+                            cx,
+                        )
                     })
                     .into_any_element()
             })
@@ -335,10 +390,9 @@ impl Render for SavedViewsNav {
             });
         let theme = cx.theme();
         let palette = SidebarPalette::new(cx);
-        let hover_bg = palette.highlight;
-        let radius = theme.radius;
+        let hover_bg = irori_ui::surface::hover_wash(cx);
         let (active_fg, fg) = (palette.selected_text, palette.text);
-        let (active_icon, icon) = (palette.selected_icon, palette.icon);
+        let primary = theme.primary;
         let sidebar_surfaces =
             irori_ui::glass::chrome_surfaces(&[theme.sidebar, theme.sidebar_accent], cx);
         let rows: Vec<AnyElement> = pinned
@@ -349,16 +403,7 @@ impl Render for SavedViewsNav {
                 };
                 let selector = id.clone();
                 let menu_category = category.clone();
-                let row_icon_colour = match colour {
-                    Some(c) => irori_ui::style::legible(
-                        c,
-                        &sidebar_surfaces,
-                        irori_ui::style::ICON_CONTRAST,
-                        cx,
-                    ),
-                    None if selected => active_icon,
-                    None => icon,
-                };
+                let tone = colour.unwrap_or(primary);
                 let row_text_colour = if selected {
                     colour.map_or(active_fg, |c| {
                         irori_ui::style::legible(
@@ -375,22 +420,25 @@ impl Render for SavedViewsNav {
                     .id(ElementId::Name(id.into()))
                     .debug_selector(move || selector.clone())
                     .keyboard_focusable(cx)
-                    .h(rems(2.25))
-                    .px_2p5()
-                    .gap_2p5()
-                    .rounded(radius)
+                    .h(rems(2.2))
+                    .px_2()
+                    .gap_2()
+                    .rounded_full()
+                    .border_1()
                     .cursor_pointer()
                     .text_sm()
                     .text_color(row_text_colour)
-                    .when(selected, |d| d.bg(hover_bg).font_semibold())
+                    .when(selected, |d| {
+                        d.bg(tone.opacity(0.16))
+                            .border_color(tone.opacity(0.45))
+                            .font_semibold()
+                    })
                     .when(!selected, |d| {
-                        d.hover(move |s| s.bg(hover_bg).text_color(active_fg))
+                        d.border_color(gpui_kit::transparent_black())
+                            .hover(move |s| s.bg(hover_bg).text_color(active_fg))
                     })
-                    .child(Icon::new(glyph).small().text_color(row_icon_colour))
+                    .child(irori_ui::surface::icon_halo(glyph, tone, rems(1.45), cx))
                     .child(div().flex_1().min_w_0().truncate().child(name))
-                    .when_some(colour, |d, colour| {
-                        d.child(div().flex_none().size_2().rounded_full().bg(colour))
-                    })
                     .on_click(move |_, _, cx| irori_library::show_category(category.clone(), cx))
                     .context_menu(move |menu, _, cx| {
                         irori_library::pinned_category_menu(menu, &menu_category, cx)
@@ -433,11 +481,11 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .w_full()
         .flex_1()
         .min_w_0()
-        .h(rems(2.55))
-        .px_2p5()
+        .h(rems(2.45))
+        .px_3()
         .gap_2()
         .justify_center()
-        .rounded(rems(0.75))
+        .rounded_full()
         .border_1()
         .border_color(border)
         .bg(fill)
@@ -454,7 +502,9 @@ pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
         .when(!collapsed, |d| {
             d.child(div().min_w_0().truncate().child(t("shell.nav.big_picture")))
         })
-        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .when(collapsed, |d| {
+            d.tooltip(move |window, cx| irori_ui::tooltip::plain(tooltip.clone(), window, cx))
+        })
         .on_click(|_, _, cx| nav::navigate(Route::BigPicture, cx))
         .into_any_element()
 }
@@ -468,6 +518,7 @@ mod tests {
     fn routes_with_inner_nav_collapse_outer_sidebar() {
         use irori_core::{GameId, Runner};
 
+        assert!(route_has_inner_nav(&Route::Stores));
         assert!(route_has_inner_nav(&Route::Settings("general".into())));
         assert!(route_has_inner_nav(&Route::GameSettings(
             GameId::new(Runner::Steam, "620"),

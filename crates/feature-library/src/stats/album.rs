@@ -48,6 +48,7 @@ impl Album {
     }
 
     /// The game with the most screenshots.
+    #[cfg(test)]
     pub fn top(&self) -> Option<&(GameId, usize)> {
         self.games.first()
     }

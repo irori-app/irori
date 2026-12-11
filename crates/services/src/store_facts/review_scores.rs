@@ -467,6 +467,14 @@ mod tests {
             .join("991234-english.json");
         json_store::write(&steam_path, &serde_json::json!({"metacritic": 95})).unwrap();
 
+        // Wait for startup store init to finish its initial rebuild before
+        // installing the test snapshot so it cannot race and overwrite it.
+        assert!(
+            backend
+                .wait_until_stores_ready(Duration::from_secs(5))
+                .await
+        );
+
         // Populate a library snapshot containing all three games.
         let grouped = crate::copies::Grouped {
             entries: vec![

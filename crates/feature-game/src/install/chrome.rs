@@ -74,12 +74,12 @@ impl InstallHeader {
             .id("install-store-badge")
             .items_center()
             .justify_center()
-            .px_2()
+            .px_2p5()
             .py_1()
-            .rounded(theme.radius)
+            .rounded_full()
             .bg(theme.secondary.opacity(0.65))
             .border_1()
-            .border_color(theme.border)
+            .border_color(irori_ui::surface::hairline_color(cx))
             .tooltip(move |window, cx| Tooltip::new(store_name.clone()).build(window, cx));
         match StoreLogo::of_runner(runner) {
             Some(logo) => pill
@@ -119,20 +119,18 @@ impl InstallHeader {
             .gap_3()
             .px_3p5()
             .py_2p5()
-            .rounded(theme.radius)
+            .rounded(theme.radius_lg)
             .bg(theme.secondary.opacity(0.45))
             .border_1()
-            .border_color(theme.border.opacity(0.75))
+            .border_color(irori_ui::surface::hairline_color(cx))
             .child(
                 h_flex()
                     .size(px(32.))
                     .flex_shrink_0()
                     .items_center()
                     .justify_center()
-                    .rounded(theme.radius)
-                    .bg(accent.opacity(0.14))
-                    .border_1()
-                    .border_color(accent.opacity(0.28))
+                    .rounded_full()
+                    .bg(accent.opacity(0.16))
                     .child(Icon::new(icon).size(px(16.)).text_color(accent_ink)),
             )
             .child(
@@ -225,6 +223,32 @@ impl Render for InstallHeader {
                 .map(|s| SharedString::from(s.to_string()))
         };
 
+        let compat_capsule =
+            |id: &'static str, tone: CompatBadgeTone, label: SharedString, tip: SharedString| {
+                let tone_color = match tone {
+                    CompatBadgeTone::Success => theme.success,
+                    CompatBadgeTone::Warning => theme.warning,
+                    CompatBadgeTone::Danger => theme.danger,
+                    CompatBadgeTone::Neutral => muted,
+                };
+                h_flex()
+                    .id(id)
+                    .items_center()
+                    .gap_1p5()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(tone_color.opacity(0.14))
+                    .border_1()
+                    .border_color(tone_color.opacity(0.45))
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(fg)
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(div().size(px(6.)).rounded_full().bg(tone_color))
+                    .child(label)
+                    .into_any_element()
+            };
         let mut compat_pills: Vec<AnyElement> = Vec::new();
         if cfg!(target_os = "linux")
             && let Some(c) = &compat
@@ -232,41 +256,28 @@ impl Render for InstallHeader {
             if let Some(tier) = &c.protondb_tier {
                 let tier_text = crate::page::compat::tier_label(tier);
                 let tip = t_args("game.header.protondb", &[("tier", &tier_text)]);
-                let tag = match protondb_tone(tier) {
-                    CompatBadgeTone::Success => Tag::success(),
-                    CompatBadgeTone::Warning => Tag::warning(),
-                    CompatBadgeTone::Danger => Tag::danger(),
-                    CompatBadgeTone::Neutral => Tag::secondary(),
-                };
-                compat_pills.push(
-                    div()
-                        .id("install-protondb-badge")
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                        .child(tag.xsmall().outline().font_medium().child(tier_text))
-                        .into_any_element(),
-                );
+                compat_pills.push(compat_capsule(
+                    "install-protondb-badge",
+                    protondb_tone(tier),
+                    tier_text.into(),
+                    tip,
+                ));
             }
             if let Some(deck) = c.steam_deck.filter(|d| *d != SteamDeckStatus::Unknown) {
                 let deck_label = deck.label();
                 let tip = t_args("game.header.deck", &[("status", &deck_label)]);
-                let tag = match deck {
-                    SteamDeckStatus::Verified => Tag::success(),
-                    SteamDeckStatus::Playable => Tag::warning(),
-                    SteamDeckStatus::Unsupported => Tag::danger(),
-                    SteamDeckStatus::Unknown => Tag::secondary(),
+                let tone = match deck {
+                    SteamDeckStatus::Verified => CompatBadgeTone::Success,
+                    SteamDeckStatus::Playable => CompatBadgeTone::Warning,
+                    SteamDeckStatus::Unsupported => CompatBadgeTone::Danger,
+                    SteamDeckStatus::Unknown => CompatBadgeTone::Neutral,
                 };
-                compat_pills.push(
-                    div()
-                        .id("install-deck-badge")
-                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                        .child(
-                            tag.xsmall()
-                                .outline()
-                                .font_medium()
-                                .child(format!("Deck {deck_label}")),
-                        )
-                        .into_any_element(),
-                );
+                compat_pills.push(compat_capsule(
+                    "install-deck-badge",
+                    tone,
+                    format!("Deck {deck_label}").into(),
+                    tip,
+                ));
             }
         }
 
@@ -457,6 +468,7 @@ impl Render for InstallHeader {
                                             .flex_shrink_0()
                                             .small()
                                             .ghost()
+                                            .rounded_full()
                                             .icon(IconName::X)
                                             .accessibility_label(t("game.install.close"))
                                             .tooltip(t("game.install.close"))
@@ -552,6 +564,7 @@ impl Render for InstallFooter {
                             Button::new("import-instead")
                                 .debug_selector(|| "import-instead".into())
                                 .ghost()
+                                .rounded_full()
                                 .icon(IconName::FolderInput)
                                 .label(t("game.install.import_existing"))
                                 .disabled(offline_busy || submitting)
@@ -565,6 +578,7 @@ impl Render for InstallFooter {
                                 Button::new("run-offline-installer")
                                     .debug_selector(|| "run-offline-installer".into())
                                     .ghost()
+                                    .rounded_full()
                                     .icon(IconName::PackageOpen)
                                     .label(t("game.install.run_offline_installer"))
                                     .tooltip(t(offline_tooltip))
@@ -606,6 +620,7 @@ impl Render for InstallFooter {
                         row.child(
                             Button::new("install-cancel")
                                 .outline()
+                                .rounded_full()
                                 .label(t("game.common.cancel"))
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
@@ -613,6 +628,7 @@ impl Render for InstallFooter {
                     .child(
                         Button::new("install-submit")
                             .primary()
+                            .rounded_full()
                             .when(!modify, |b| b.icon(Icon::new(IconName::Download)))
                             .label(label)
                             .loading(submitting)

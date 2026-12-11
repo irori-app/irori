@@ -106,6 +106,7 @@ impl AccountsView {
 
     pub(super) fn select_source(&mut self, selection: SourceSelection, cx: &mut Context<Self>) {
         self.selected = Some(selection);
+        self.hidden_open = false;
         if let Some(launchers) = &self.launchers {
             let focused = match selection {
                 SourceSelection::WineLauncher(kind) => Some(kind),

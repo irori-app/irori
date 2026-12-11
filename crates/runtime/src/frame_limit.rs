@@ -56,6 +56,18 @@ pub fn parse_fps(value: &str) -> Option<u32> {
 /// The limit `settings` ask for in `cx`, and through what.
 pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> {
     if !settings.enable_dxvk_fps_limit {
+        // Backwards-compatible fallback for Heroic/legacy configs that only
+        // stored a gamescope limiter without the unified switch.
+        if cx.linux
+            && cx.gamescope
+            && settings.gamescope.enable_limiter
+            && let Some(fps) = parse_fps(&settings.gamescope.fps_limiter)
+        {
+            return Some(FrameLimit {
+                limiter: Limiter::Gamescope,
+                fps,
+            });
+        }
         return None;
     }
     let fps = parse_fps(&settings.dxvk_fps_cap)?;
@@ -86,22 +98,26 @@ pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> 
 }
 
 /// `settings` with only `limit`'s limiter on: DXVK's cap off unless DXVK
-/// limits, gamescope's own limit set to it when gamescope limits and the
-/// user set none there.
+/// limits, gamescope's `-r` cap populated strictly when gamescope limits and
+/// cleared otherwise (while preserving `fps_limiter_no_focus` for `-o`).
 pub fn apply(settings: &GameSettings, limit: Option<FrameLimit>) -> GameSettings {
     let mut out = settings.clone();
     let limiter = limit.map(|l| l.limiter);
     if limiter != Some(Limiter::Dxvk) {
         out.enable_dxvk_fps_limit = false;
     }
-    if let Some(FrameLimit {
-        limiter: Limiter::Gamescope,
-        fps,
-    }) = limit
-        && !(out.gamescope.enable_limiter && parse_fps(&out.gamescope.fps_limiter).is_some())
-    {
-        out.gamescope.enable_limiter = true;
-        out.gamescope.fps_limiter = fps.to_string();
+    match limit {
+        Some(FrameLimit {
+            limiter: Limiter::Gamescope,
+            fps,
+        }) => {
+            out.gamescope.enable_limiter = true;
+            out.gamescope.fps_limiter = fps.to_string();
+        }
+        _ => {
+            out.gamescope.fps_limiter.clear();
+            out.gamescope.enable_limiter = parse_fps(&out.gamescope.fps_limiter_no_focus).is_some();
+        }
     }
     out
 }
@@ -218,18 +234,48 @@ mod tests {
         );
         assert!(scope.gamescope.enable_limiter && !scope.enable_dxvk_fps_limit);
         assert_eq!(scope.gamescope.fps_limiter, "72");
-        // gamescope's own limit, when the user set one there, stays.
+        // Unified cap takes precedence over stale gamescope.fps_limiter,
+        // while keeping fps_limiter_no_focus intact.
         let mut own = gs.clone();
         own.gamescope.enable_limiter = true;
         own.gamescope.fps_limiter = "45".into();
-        let kept = apply(
+        own.gamescope.fps_limiter_no_focus = "15".into();
+        let unified = apply(
             &own,
             Some(FrameLimit {
                 limiter: Limiter::Gamescope,
                 fps: 72,
             }),
         );
-        assert_eq!(kept.gamescope.fps_limiter, "45");
+        assert_eq!(unified.gamescope.fps_limiter, "72");
+        assert_eq!(unified.gamescope.fps_limiter_no_focus, "15");
+        // When MangoHud limits, stale gamescope `-r` is cleared so two
+        // limiters never run together, while `-o` (no-focus) is preserved.
+        let mango_clears_scope = apply(
+            &own,
+            Some(FrameLimit {
+                limiter: Limiter::MangoHud,
+                fps: 72,
+            }),
+        );
+        assert!(mango_clears_scope.gamescope.fps_limiter.is_empty());
+        assert!(mango_clears_scope.gamescope.enable_limiter);
+        assert_eq!(mango_clears_scope.gamescope.fps_limiter_no_focus, "15");
+        // Legacy fallback: Heroic configs with only gamescope limiter still resolve.
+        let mut legacy = GameSettings::default();
+        legacy.gamescope.enable_limiter = true;
+        legacy.gamescope.fps_limiter = "50".into();
+        let legacy_cx = LimitContext {
+            gamescope: true,
+            ..LINUX
+        };
+        assert_eq!(
+            resolve(&legacy, legacy_cx),
+            Some(FrameLimit {
+                limiter: Limiter::Gamescope,
+                fps: 50,
+            })
+        );
         assert!(!apply(&gs, None).enable_dxvk_fps_limit);
     }
 }

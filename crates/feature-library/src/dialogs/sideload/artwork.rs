@@ -18,73 +18,123 @@ use irori_core::{GameId, Runner};
 use irori_ui::backend;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible};
 
 use super::{optional_text, text};
-use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent};
+use crate::dialogs::metadata_fetch::{
+    ExistingMetadata, FetchedMetadata, FetcherMode, MetadataFetchEvent, MetadataFetcher,
+};
+use crate::dialogs::steamgrid::{ArtKind, ArtPicker, ArtPickerEvent, ArtSource};
 
 use super::SideloadDialog;
 use super::helpers::*;
 
 impl SideloadDialog {
-    /// Fetch official Steam cover + background art for the entered title
-    /// without requiring any API key. Only runs when explicitly clicked.
-    pub(super) fn fetch_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fetching_art {
-            return;
-        }
-        let title = text(&self.title, cx);
-        if title.is_empty() {
-            return;
-        }
-        self.fetching_art = true;
+    /// Open the shared Playnite-style "Download metadata" view to fetch cover,
+    /// background, icon, developer, release date, genres, and Steam/IGDB link
+    /// in one step.
+    pub(super) fn open_metadata_fetcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = text(&self.title, cx);
+        let linked_steam_app = self.pending_steam_link.or_else(|| {
+            self.editing.as_deref().and_then(|app_name| {
+                let b = backend(cx);
+                let id = GameId::new(Runner::Sideload, app_name);
+                let library = b.library();
+                let game = library.get(&id)?;
+                b.steam_link(game).app_id()
+            })
+        });
+        let existing = ExistingMetadata {
+            linked_steam_app,
+            exe_path: optional_text(&self.executable, cx).map(std::path::PathBuf::from),
+        };
+        let fetcher =
+            cx.new(|cx| MetadataFetcher::new(FetcherMode::Sideload, &query, existing, window, cx));
+        fetcher.update(cx, |f, cx| f.focus(window, cx));
+        self._fetcher_subscription = Some(cx.subscribe_in(
+            &fetcher,
+            window,
+            |this, _, event: &MetadataFetchEvent, window, cx| match event {
+                MetadataFetchEvent::Applied(data) => {
+                    this.apply_fetched_metadata((**data).clone(), window, cx);
+                    this.fetcher = None;
+                    this._fetcher_subscription = None;
+                    cx.notify();
+                }
+                MetadataFetchEvent::SearchWeb(q) => {
+                    let q = q.clone();
+                    this.fetcher = None;
+                    this._fetcher_subscription = None;
+                    this.find_art_with_source(
+                        ArtKind::Cover,
+                        Some(&q),
+                        Some(ArtSource::Web),
+                        window,
+                        cx,
+                    );
+                }
+                MetadataFetchEvent::Cancelled => {
+                    this.fetcher = None;
+                    this._fetcher_subscription = None;
+                    cx.notify();
+                }
+            },
+        ));
+        self.fetcher = Some(fetcher);
         cx.notify();
-        let query = title.clone();
-        let language = irori_ui::i18n::language();
-        let linked_app_id = self.editing.as_deref().and_then(|app_name| {
-            let b = backend(cx);
-            let id = GameId::new(Runner::Sideload, app_name);
-            let library = b.library();
-            let game = library.get(&id)?;
-            match b.steam_link(game) {
-                irori_services::SteamLink::Chosen(app_id) => Some(u64::from(app_id)),
-                _ => None,
-            }
-        });
-        let task = irori_ui::run(cx, async move {
-            if let Some(app_id) = linked_app_id {
-                let art = irori_extras::wiki::resolve_steam_artwork_in(app_id, &language).await;
-                let name = art.name.unwrap_or_else(|| query.clone());
-                return Ok(Some((name, art.cover_url, art.hero_url)));
-            }
-            let matches = irori_extras::wiki::search_steam_artwork_in(&query, &language).await?;
-            let wanted = irori_services::search::fold(&query);
-            let picked = matches
-                .iter()
-                .find(|m| irori_services::search::fold(&m.name) == wanted)
-                .or_else(|| {
-                    matches.iter().find(|m| {
-                        let lower = m.name.to_ascii_lowercase();
-                        !lower.contains("soundtrack") && !lower.contains(" demo")
-                    })
-                })
-                .or_else(|| matches.first());
-            let Some(picked) = picked else {
-                return Ok(None);
-            };
-            let art = irori_extras::wiki::resolve_steam_artwork_in(picked.app_id, &language).await;
-            let name = art.name.unwrap_or_else(|| picked.name.clone());
-            Ok(Some((name, art.cover_url, art.hero_url)))
-        });
-        self._fetch_art_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.apply_fetch_art_result(&title, result, window, cx);
-            });
-        }));
+    }
+
+    fn apply_fetched_metadata(
+        &mut self,
+        data: FetchedMetadata,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(title) = data.title {
+            self.title
+                .update(cx, |s, cx| s.set_value(title, window, cx));
+        }
+        if let Some(dev) = data.developer {
+            self.developer
+                .update(cx, |s, cx| s.set_value(dev, window, cx));
+        }
+        if let Some(date) = data.release_date {
+            self.release_date
+                .update(cx, |s, cx| s.set_value(date, window, cx));
+        }
+        if let Some(genres) = data.genres {
+            let joined = genres.join(", ");
+            self.genres
+                .update(cx, |s, cx| s.set_value(joined, window, cx));
+        }
+        if let Some(cover) = data.art[0].clone() {
+            self.cover
+                .update(cx, |s, cx| s.set_value(cover, window, cx));
+        }
+        if let Some(bg) = data.art[3].clone() {
+            self.background
+                .update(cx, |s, cx| s.set_value(bg, window, cx));
+        }
+        if let Some(icon) = data.art[5].clone() {
+            self.icon.update(cx, |s, cx| s.set_value(icon, window, cx));
+        }
+        if let Some(app_id) = data.steam_app_id {
+            self.pending_steam_link = Some(app_id);
+        }
+        if let Some(igdb_id) = data.igdb_id {
+            self.pending_igdb_id = Some(igdb_id);
+        }
+        self.find_online_flash = None;
+        if !data.matched_name.is_empty() {
+            let msg = t_args(
+                "library.meta_fetch.applied_toast",
+                &[("name", &data.matched_name)],
+            );
+            window.push_notification(irori_ui::toast::Toast::success(msg).build(cx), cx);
+        }
     }
 
     /// Apply the outcome of a keyless Steam artwork fetch to the dialog.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn apply_fetch_art_result(
         &mut self,
         title: &str,
@@ -150,9 +200,30 @@ impl SideloadDialog {
     }
 
     pub(super) fn find_art(&mut self, kind: ArtKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.find_art_with_source(kind, None, None, window, cx);
+    }
+
+    pub(super) fn find_art_with_source(
+        &mut self,
+        kind: ArtKind,
+        custom_query: Option<&str>,
+        initial_source: Option<ArtSource>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.find_online_flash = None;
-        let title = text(&self.title, cx);
-        let picker = cx.new(|cx| ArtPicker::for_sideload(kind, &title, window, cx));
+        let title = custom_query
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| text(&self.title, cx));
+        let picker = cx.new(|cx| {
+            let mut p = ArtPicker::for_sideload(kind, &title, window, cx);
+            if let Some(src) = initial_source {
+                p.set_source(src, cx);
+            }
+            p
+        });
         picker.update(cx, |p, cx| p.focus(window, cx));
         self._picker_subscription = Some(cx.subscribe_in(
             &picker,
@@ -218,7 +289,6 @@ impl SideloadDialog {
 
         let hairline = irori_ui::surface::hairline_color(cx);
         let hairline_strong = irori_ui::surface::hairline_strong(cx);
-        let specular = irori_ui::surface::specular_color(cx);
         let theme = cx.theme();
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
@@ -228,31 +298,6 @@ impl SideloadDialog {
         let editor_bg = theme.background.opacity(0.55);
         let primary = theme.primary;
         let active_fg = active_accent(cx);
-        let success = theme.success;
-        let success_fg = legible(success, &[theme.background], TEXT_CONTRAST, cx);
-
-        let (status_label, status_bg, status_fg) = match (has_cover, has_bg) {
-            (true, true) => (
-                t("library.sideload.preview.both_set"),
-                success.opacity(0.16),
-                success_fg,
-            ),
-            (true, false) => (
-                t("library.sideload.preview.cover_set"),
-                success.opacity(0.16),
-                success_fg,
-            ),
-            (false, true) => (
-                t("library.sideload.preview.banner_set"),
-                success.opacity(0.16),
-                success_fg,
-            ),
-            (false, false) => (
-                t("library.sideload.preview.empty"),
-                muted_bg.opacity(0.8),
-                muted,
-            ),
-        };
 
         let base_border = theme.input;
         let accent = theme.ring;
@@ -631,16 +676,8 @@ impl SideloadDialog {
                 )
         });
 
-        let fetch_label = if has_cover || has_bg {
-            t("library.sideload.fetch_art_refetch")
-        } else {
-            t("library.sideload.fetch_art_auto")
-        };
-        let fetch_tip = if title_empty {
-            t("library.sideload.fetch_art_enter_title")
-        } else {
-            t("library.sideload.fetch_art_tooltip")
-        };
+        let fetch_label = t("library.meta_fetch.button");
+        let fetch_tip = t("library.meta_fetch.tooltip");
         let highlight_fetch = !title_empty && !fetching_art && !has_cover && !has_bg;
 
         v_flex()
@@ -657,39 +694,12 @@ impl SideloadDialog {
             .border_color(hairline)
             .child(
                 div()
-                    .absolute()
-                    .top_0()
-                    .left(rems(0.85))
-                    .right(rems(0.85))
-                    .h(px(1.))
-                    .bg(specular),
-            )
-            .child(
-                h_flex()
                     .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .truncate()
-                            .child(t("library.sideload.preview.title")),
-                    )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_full()
-                            .bg(status_bg)
-                            .text_xs()
-                            .font_medium()
-                            .text_color(status_fg)
-                            .child(status_label),
-                    ),
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(muted)
+                    .truncate()
+                    .child(t("library.sideload.preview.title")),
             )
             .child(cover_card)
             .child(banner_card)
@@ -706,12 +716,14 @@ impl SideloadDialog {
                             .border_color(primary.opacity(0.38))
                             .text_color(active_fg)
                     })
-                    .icon(IconName::Image)
+                    .icon(IconName::Sparkles)
                     .label(fetch_label)
                     .tooltip(fetch_tip)
                     .loading(fetching_art)
-                    .disabled(fetching_art || title_empty)
-                    .on_click(cx.listener(|this, _, window, cx| this.fetch_art(window, cx))),
+                    .disabled(fetching_art)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_metadata_fetcher(window, cx)),
+                    ),
             )
             .into_any_element()
     }

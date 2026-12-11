@@ -5,7 +5,6 @@ use irori_core::{
 };
 use irori_services::Backend;
 
-use super::helpers::custom_fps_text;
 use super::{HudPanel, HudPanelScope};
 
 fn test_backend() -> Backend {
@@ -93,13 +92,6 @@ fn legacy_toggle_shows_on_and_off_clears_it(cx: &mut TestAppContext) {
         let _ = window.draw(cx);
     })
     .unwrap();
-}
-
-#[test]
-fn custom_fps_field_only_shows_values_outside_the_chips() {
-    assert_eq!(custom_fps_text(None), "");
-    assert_eq!(custom_fps_text(Some(144)), "");
-    assert_eq!(custom_fps_text(Some(176)), "176");
 }
 
 #[gpui_kit::test]

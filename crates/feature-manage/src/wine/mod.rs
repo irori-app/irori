@@ -978,6 +978,7 @@ impl WineManagerView {
         let trigger = Button::new("wine-more-builds")
             .debug_selector(|| "wine-more-builds".into())
             .small()
+            .rounded_full()
             .dropdown_caret(true)
             .map(|b| {
                 if other_selected {
@@ -987,6 +988,7 @@ impl WineManagerView {
                 }
             });
         Popover::new("wine-more-builds-popover")
+            .appearance(false)
             .anchor(Anchor::TopRight)
             .open(self.more_sources_open)
             .on_open_change(move |open, _, cx| {
@@ -999,18 +1001,17 @@ impl WineManagerView {
             .trigger(trigger)
             .content(move |_, _, cx| {
                 let t = cx.theme();
-                let (fg, muted, border, primary, hover, radius) = (
+                let (fg, primary, hover, radius) = (
                     t.foreground,
-                    t.muted_foreground,
-                    t.border,
                     t.primary,
-                    t.secondary.opacity(0.4),
-                    t.radius,
+                    irori_ui::surface::hover_wash(cx),
+                    rems(0.6),
                 );
+                let hairline = irori_ui::surface::hairline_color(cx);
                 let mut list = v_flex()
                     .debug_selector(|| "wine-more-builds-list".into())
-                    .w(rems(20.))
-                    .max_h(rems(26.))
+                    .w(rems(18.5))
+                    .max_h(rems(24.))
                     .overflow_y_scrollbar()
                     .gap_1p5();
                 for (gix, (group, items)) in groups.iter().enumerate() {
@@ -1018,24 +1019,40 @@ impl WineManagerView {
                         .w_full()
                         .min_w_0()
                         .gap_1()
-                        .when(gix > 0, |s| s.pt_1p5().border_t_1().border_color(border))
+                        .when(gix > 0, |s| s.pt_1p5().border_t_1().border_color(hairline))
                         .child(muted_xs(group.label(), cx).px_2().font_semibold());
                     for &source in items {
                         let (sel, v) = (source == kind, view.clone());
-                        let item = v_flex()
+                        let desc_tip = sources::source_description(source);
+                        let desc_key = format!("more-src-desc-{}", source.type_str());
+                        let info_badge = div()
+                            .id(eid("more-src-info", source.type_str()))
+                            .debug_selector(move || desc_key.clone())
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(irori_ui::tooltip::info_tip(
+                                format!("wine-src-{}", source.type_str()),
+                                desc_tip,
+                                cx,
+                            ));
+                        let item = h_flex()
                             .id(eid("more-src", source.type_str()))
                             .w_full()
                             .min_w_0()
-                            .px_2()
+                            .px_2p5()
                             .py_1p5()
-                            .gap_0p5()
+                            .gap_2()
+                            .items_center()
+                            .justify_between()
                             .rounded(radius)
+                            .border_1()
                             .cursor_pointer()
                             .map(|d| {
                                 if sel {
-                                    d.bg(primary.opacity(0.13))
+                                    d.bg(primary.opacity(0.16))
+                                        .border_color(primary.opacity(0.45))
                                 } else {
-                                    d.hover(move |s| s.bg(hover))
+                                    d.border_color(gpui_kit::transparent_black())
+                                        .hover(move |s| s.bg(hover))
                                 }
                             })
                             .on_click(move |_, win, cx| {
@@ -1043,36 +1060,28 @@ impl WineManagerView {
                                     v.update(cx, |this, cx| this.select_source(source, win, cx));
                             })
                             .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(if sel { primary } else { fg })
-                                            .child(source_label(source)),
-                                    )
-                                    .children(sources::source_badge(source).map(|b| b.pill(cx))),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(if sel { primary } else { fg })
+                                    .child(source_label(source)),
                             )
                             .child(
-                                div()
-                                    .debug_selector(move || {
-                                        format!("more-src-desc-{}", source.type_str())
-                                    })
-                                    .w_full()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .whitespace_normal()
-                                    .text_color(muted)
-                                    .child(sources::source_description(source)),
+                                h_flex()
+                                    .flex_shrink_0()
+                                    .items_center()
+                                    .gap_1()
+                                    .children(sources::source_badge(source).map(|b| b.pill(cx)))
+                                    .child(info_badge),
                             );
                         sec = sec.child(item);
                     }
                     list = list.child(sec);
                 }
-                list
+                irori_ui::surface::popover_frame(list, cx)
             })
     }
 

@@ -5057,6 +5057,7 @@ dependencies = [
  "futures",
  "gpui-kit",
  "gpui-pre",
+ "image",
  "irori-amazon",
  "irori-bigpicture",
  "irori-core",

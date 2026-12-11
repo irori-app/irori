@@ -1,6 +1,7 @@
-//! Render implementation for the command palette.
+//! Render implementation for the AAA Command Center (`Ctrl+K` / Quick Launcher).
 
 use super::*;
+use gpui_kit::KeyDownEvent;
 
 impl Render for PaletteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -21,17 +22,50 @@ impl Render for PaletteView {
                     (v.row_at(ix).cloned(), v.preview.clone())
                 };
                 preview.update(cx, |p, cx| p.show(row, cx));
+                // Keep the bottom footer legend synced with the newly highlighted row.
+                view.update(cx, |_, cx| cx.notify());
             }
         };
-        let on_confirm = move |ix: IndexPath, window: &mut Window, cx: &mut App| {
-            let Some(view) = weak.upgrade() else { return };
-            let row = view.read(cx).row_at(ix).cloned();
-            if let Some(row) = row {
-                Self::confirm(&view, host, row, window, cx);
+        let on_confirm = {
+            let weak = weak.clone();
+            move |ix: IndexPath, window: &mut Window, cx: &mut App| {
+                let Some(view) = weak.upgrade() else { return };
+                let row = view.read(cx).row_at(ix).cloned();
+                if let Some(row) = row {
+                    Self::confirm(&view, host, row, window, cx);
+                }
             }
         };
+        let on_scope: rows::ScopeCallback = {
+            let weak = weak.clone();
+            Rc::new(move |scope, window, cx| {
+                let _ = weak.update(cx, |v, cx| v.apply_scope(scope, window, cx));
+            })
+        };
+        let on_back: rows::UiCallback = {
+            let weak = weak.clone();
+            Rc::new(move |window, cx| {
+                let _ = weak.update(cx, |v, cx| v.set_level(Level::Root, window, cx));
+            })
+        };
+        let on_reset: rows::UiCallback = {
+            let weak = weak.clone();
+            Rc::new(move |window, cx| {
+                let _ = weak.update(cx, |v, cx| v.clear_search(window, cx));
+            })
+        };
+
+        let parsed = parse_input(&self.query);
+        let active_scope = parsed.scope;
+        let has_query = !parsed.text.is_empty();
+
         let placeholder = match &self.level {
-            Level::Root => t("shell.search.placeholder"),
+            Level::Root => match active_scope {
+                ScopeFilter::Settings => t("shell.palette.placeholder.settings"),
+                ScopeFilter::Commands => t("shell.palette.placeholder.commands"),
+                ScopeFilter::Categories => t("shell.palette.placeholder.views"),
+                ScopeFilter::All | ScopeFilter::PlayIntent => t("shell.search.placeholder"),
+            },
             Level::Game(id) => {
                 let title = irori_ui::backend(cx)
                     .game(id)
@@ -48,15 +82,34 @@ impl Render for PaletteView {
                 t_args("shell.palette.picked_placeholder", &[("title", &title)])
             }
         };
+
+        let launcher = self.host == Host::Window;
+        let rem = window.rem_size();
+        let visible_h = irori_ui::style::visible_size(window).height;
+        let body_h = if launcher {
+            (visible_h - rem * 5.0).max(rem * 16.)
+        } else {
+            (visible_h - rem * 10.).clamp(rem * 20., rem * 28.)
+        };
+        // Search input row inside `Command` is ~2.35rem tall; let the virtual
+        // list span the full remaining body height right down to the footer.
+        let list_max_h = (body_h - rem * 2.35).max(rem * 12.);
+
         let mut list = Command::new(&self.state)
             .bordered(false)
-            .rounded(cx.theme().radius_lg)
+            .bg(gpui_kit::transparent_black())
+            .rounded(px(0.))
+            .h_full()
             .placeholder(placeholder)
-            .max_h(px(440.))
+            .max_h(list_max_h)
             .filterable(false)
             .on_query(on_query)
             .on_select(on_select)
-            .on_confirm(on_confirm);
+            .on_confirm(on_confirm)
+            .empty(move |_, _, cx| {
+                rows::empty_state(active_scope, has_query, on_reset.clone(), cx)
+            });
+
         for (ix, group) in self.shown.iter().enumerate() {
             if ix > 0 {
                 list = list.separator();
@@ -68,7 +121,7 @@ impl Render for PaletteView {
             cmd_group = cmd_group.items(group.rows.iter().map(Row::item));
             list = list.group(cmd_group);
         }
-        let launcher = self.host == Host::Window;
+
         let theme = cx.theme();
         let radius = theme.radius_lg;
         let (surface, border, spec) = (
@@ -76,17 +129,18 @@ impl Render for PaletteView {
             irori_ui::surface::hairline_strong(cx),
             irori_ui::surface::specular_color(cx),
         );
-        h_flex()
+        let selected_row = self.selected(cx).cloned();
+        let total_rows = self.total_rows();
+
+        v_flex()
             .relative()
             .image_cache(self.images.clone())
             .w_full()
-            .items_stretch()
+            .bg(surface)
+            .rounded(radius)
+            .overflow_hidden()
             .when(launcher, |root| {
-                root.size_full()
-                    .items_start()
-                    .bg(surface)
-                    .border_1()
-                    .border_color(border)
+                root.size_full().border_1().border_color(border)
             })
             .child(
                 div()
@@ -97,6 +151,19 @@ impl Render for PaletteView {
                     .h(px(1.))
                     .bg(spec),
             )
+            // Tab / Shift+Tab cycles scopes at the root level without leaving the search field.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let ks = &event.keystroke;
+                if this.level == Level::Root
+                    && ks.key.eq_ignore_ascii_case("tab")
+                    && !ks.modifiers.control
+                    && !ks.modifiers.alt
+                    && !ks.modifiers.platform
+                {
+                    cx.stop_propagation();
+                    this.cycle_scope(!ks.modifiers.shift, window, cx);
+                }
+            }))
             // In the capture phase, before the search field takes the keys
             // for its cursor and the dialog takes Escape.
             .capture_action(cx.listener(|this, _: &MoveRight, window, cx| {
@@ -144,7 +211,36 @@ impl Render for PaletteView {
                     }
                 }
             }))
-            .child(div().flex_1().min_w_0().child(list))
-            .when(is_wide(window), |row| row.child(self.preview.clone()))
+            .child(rows::top_bar(
+                active_scope,
+                &self.level,
+                on_scope,
+                on_back,
+                cx,
+            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .when(launcher, |el| el.flex_1().min_h_0())
+                    .when(!launcher, |el| el.h(body_h))
+                    .items_stretch()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .overflow_hidden()
+                            .bg(surface)
+                            .child(list),
+                    )
+                    .when(is_wide(window), |row| row.child(self.preview.clone())),
+            )
+            .child(rows::footer_bar(
+                self.host,
+                &self.level,
+                selected_row.as_ref(),
+                total_rows,
+                cx,
+            ))
     }
 }

@@ -441,10 +441,18 @@ impl FieldSpec {
             "iroriGpu" if host == HostPlatform::Windows => return false,
             _ => {}
         }
-        // Legacy MangoHud toggles are superseded by the native Performance HUD
-        // panel (which has its own "Start hidden" switch); their FieldSpec
-        // entries stay registered so preset labels resolve.
-        if matches!(self.path, "showMangohud" | "iroriMangohudHidden") {
+        // Legacy MangoHud, DXVK FPS counter, and duplicate gamescope FPS
+        // limiter controls are superseded by Performance HUD and the unified
+        // Frame rate & VSync block; their FieldSpec entries stay registered so
+        // presets and legacy overrides still resolve cleanly.
+        if matches!(
+            self.path,
+            "showMangohud"
+                | "iroriMangohudHidden"
+                | "showFps"
+                | "gamescope.enableLimiter"
+                | "gamescope.fpsLimiter"
+        ) {
             return false;
         }
         // Per-game Performance HUD is available on Linux (MangoHud) and macOS
@@ -452,8 +460,8 @@ impl FieldSpec {
         if self.path == "panel.performance-hud" {
             return irori_core::HudBackend::current().is_supported();
         }
-        // DXVK_HUD=fps and broken Linux anti-cheat override are Linux-only.
-        if matches!(self.path, "showFps" | "allowInstallationBrokenAnticheat") {
+        // Broken Linux anti-cheat override is Linux-only.
+        if self.path == "allowInstallationBrokenAnticheat" {
             return host == HostPlatform::Linux;
         }
         // A portable Irori never adds itself to the Start menu.
@@ -480,6 +488,8 @@ impl FieldSpec {
                     | "showMangohud"
                     | "iroriMangohudHidden"
                     | "iroriFpsLimiter"
+                    | "iroriFpsLimitMethod"
+                    | "iroriVsync"
                     | "nvidiaPrime"
                     | "enableFsync"
                     | "iroriNtsync"

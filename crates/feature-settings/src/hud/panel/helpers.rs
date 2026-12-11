@@ -59,16 +59,6 @@ impl SelectItem for HudOption {
     }
 }
 
-pub(super) const FPS_PRESETS: [(u32, &str, &str); 7] = [
-    (30, "hud-fps-30", "30"),
-    (60, "hud-fps-60", "60"),
-    (90, "hud-fps-90", "90"),
-    (120, "hud-fps-120", "120"),
-    (144, "hud-fps-144", "144"),
-    (165, "hud-fps-165", "165"),
-    (240, "hud-fps-240", "240"),
-];
-
 pub(super) use chips::{choice_button, info_button, locked_metric_chip, metric_chip, palette_dots};
 pub(super) use colors::COLOR_SLOTS;
 pub(crate) use colors::ColorSlot;
@@ -110,18 +100,6 @@ pub(super) struct CachedDisplay {
     pub(super) palette_dots: [[Hsla; 3]; 4],
     /// Formatted display path for benchmark CSV logging folder.
     pub(super) log_output_display: SharedString,
-}
-
-/// Text for the custom FPS field: empty when the limit matches a shortcut chip.
-pub(super) fn custom_fps_text(limit: Option<u32>) -> String {
-    match limit {
-        Some(v) if !is_fps_preset(v) => v.to_string(),
-        _ => String::new(),
-    }
-}
-
-pub(super) fn is_fps_preset(value: u32) -> bool {
-    FPS_PRESETS.iter().any(|&(cap, _, _)| cap == value)
 }
 
 /// Whether the global mode counts as "On" (the legacy toggle turns Off into On).

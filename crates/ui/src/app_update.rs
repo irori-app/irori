@@ -1,12 +1,11 @@
 //! Shared UI actions for Irori's own updates, used by Settings > About, the
 //! Updates page, shell notices, and the command palette.
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Task, Window};
 use irori_services::{AppUpdateStatus, SelfInstall};
 
 use crate::i18n::t;
+use crate::toast::Toast;
 
 /// Whether Irori can install `status.available` itself.
 pub fn can_install(status: &AppUpdateStatus) -> bool {
@@ -38,11 +37,9 @@ pub fn run_update_in_terminal(window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             if let Err(e) = task.await {
                 let _ = cx.update(|window, cx| {
-                    window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("ui.app_update.terminal_failed")),
-                        cx,
-                    );
+                    Toast::error(format!("{e:#}"))
+                        .title(t("ui.app_update.terminal_failed"))
+                        .push(window, cx);
                 });
             }
         })
@@ -78,10 +75,9 @@ pub fn restart_into_update(window: &mut Window, cx: &mut App) -> Task<bool> {
                     m.restarting = false;
                     cx.notify();
                 });
-                window.push_notification(
-                    Notification::error(format!("{e:#}")).title(t("ui.app_update.restart_failed")),
-                    cx,
-                );
+                Toast::error(format!("{e:#}"))
+                    .title(t("ui.app_update.restart_failed"))
+                    .push(window, cx);
             });
             false
         }

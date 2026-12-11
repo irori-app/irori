@@ -87,7 +87,7 @@ impl ProgressSummary {
 impl RenderOnce for ProgressSummary {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let label = match &self.status.context {
-            Some(c) => format!("{} — {c}", status_label(self.status.kind)),
+            Some(c) => format!("{} · {c}", status_label(self.status.kind)),
             None => status_label(self.status.kind).to_string(),
         };
         let progress = self.status.progress.unwrap_or_default();

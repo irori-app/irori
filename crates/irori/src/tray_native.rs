@@ -1,64 +1,145 @@
 //! Native macOS menu-bar and Windows notification-area menus. All native
 //! objects stay on GPUI's main thread; callbacks only send shell commands.
 use crate::ShellCommand;
+use crate::tray_icons::{TRAY_MENU_ICON_SIZE, TrayIconBitmap, TrayMenuIcons};
+use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry, truncate_tray_title};
 use futures::channel::mpsc::UnboundedSender;
-use irori_core::{GameId, TrayIconMode};
+use irori_core::TrayIconMode;
+use irori_ui::Route;
 use irori_ui::i18n::t;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder,
-    menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
+    menu::{Icon as MenuIcon, IconMenuItem, Menu, MenuEvent, PredefinedMenuItem, Submenu},
 };
 
 thread_local! {
     static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
 }
-#[derive(Clone)]
-pub struct TrayHandle {
-    actions: Arc<Mutex<HashMap<String, ShellCommand>>>,
+
+struct TrayState {
+    actions: HashMap<String, ShellCommand>,
+    recent: Vec<TrayGameEntry>,
+    favorites: Vec<TrayGameEntry>,
+    dark: bool,
 }
 
-fn menu(handle: &TrayHandle, recent: Vec<(GameId, String)>) -> anyhow::Result<Menu> {
+#[derive(Clone)]
+pub struct TrayHandle {
+    state: Arc<Mutex<TrayState>>,
+}
+
+fn menu_icon(bitmap: &TrayIconBitmap) -> Option<MenuIcon> {
+    MenuIcon::from_rgba(
+        bitmap.rgba.clone(),
+        TRAY_MENU_ICON_SIZE,
+        TRAY_MENU_ICON_SIZE,
+    )
+    .ok()
+}
+
+fn build_menu(
+    recent: &[TrayGameEntry],
+    favorites: &[TrayGameEntry],
+    dark: bool,
+) -> anyhow::Result<(Menu, HashMap<String, ShellCommand>)> {
     let menu = Menu::new();
     let mut actions = HashMap::new();
-    for (id, label, command) in [
-        ("show", t("shell.tray.show"), ShellCommand::Show),
+    let icons = TrayMenuIcons::for_theme(dark);
+
+    let shown: Vec<&TrayGameEntry> = recent.iter().take(MAX_TRAY_RECENT).collect();
+    for game in &shown {
+        let id = format!("recent:{}", game.id.key());
+        let icon = menu_icon(game.icon.as_ref().unwrap_or(&icons.game_fallback));
+        let label = truncate_tray_title(&game.title);
+        menu.append(&IconMenuItem::with_id(id.clone(), &label, true, icon, None))?;
+        actions.insert(id, ShellCommand::Launch(game.id.clone()));
+    }
+    if !favorites.is_empty() {
+        let submenu = Submenu::with_id("favorites", t("shell.tray.favorites"), true);
+        submenu.set_icon(menu_icon(&icons.favorites));
+        for game in favorites {
+            let id = format!("fav:{}", game.id.key());
+            let icon = menu_icon(game.icon.as_ref().unwrap_or(&icons.game_fallback));
+            let label = truncate_tray_title(&game.title);
+            submenu.append(&IconMenuItem::with_id(id.clone(), &label, true, icon, None))?;
+            actions.insert(id, ShellCommand::Launch(game.id.clone()));
+        }
+        menu.append(&submenu)?;
+    }
+    if !shown.is_empty() || !favorites.is_empty() {
+        menu.append(&PredefinedMenuItem::separator())?;
+    }
+    for (id, label, icon_bmp, command) in [
+        (
+            "library",
+            t("shell.nav.library"),
+            &icons.library,
+            ShellCommand::OpenRoute(Route::Library),
+        ),
+        (
+            "settings",
+            t("shell.nav.settings"),
+            &icons.settings,
+            ShellCommand::OpenRoute(Route::Settings("general".into())),
+        ),
         (
             "big-picture",
             t("shell.nav.big_picture"),
+            &icons.big_picture,
             ShellCommand::BigPicture,
         ),
     ] {
-        menu.append(&MenuItem::with_id(id, label.as_ref(), true, None))?;
+        menu.append(&IconMenuItem::with_id(
+            id,
+            label.as_ref(),
+            true,
+            menu_icon(icon_bmp),
+            None,
+        ))?;
         actions.insert(id.into(), command);
     }
-    if !recent.is_empty() {
-        menu.append(&PredefinedMenuItem::separator())?;
-    }
-    for (game, title) in recent {
-        let id = format!("recent:{}", game.key());
-        menu.append(&MenuItem::with_id(id.clone(), title, true, None))?;
-        actions.insert(id, ShellCommand::Launch(game));
-    }
     menu.append(&PredefinedMenuItem::separator())?;
-    menu.append(&MenuItem::with_id(
+    menu.append(&IconMenuItem::with_id(
         "quit",
-        t("shell.tray.quit").as_ref(),
+        t("shell.tray.exit").as_ref(),
         true,
+        menu_icon(&icons.exit),
         None,
     ))?;
     actions.insert("quit".into(), ShellCommand::Quit);
-    *handle
-        .actions
-        .lock()
-        .map_err(|_| anyhow::anyhow!("Tray menu is unavailable"))? = actions;
-    Ok(menu)
+    Ok((menu, actions))
+}
+
+fn apply_menu(handle: &TrayHandle) {
+    let rebuilt = {
+        let Ok(mut state) = handle.state.lock() else {
+            return;
+        };
+        match build_menu(&state.recent, &state.favorites, state.dark) {
+            Ok((menu, actions)) => {
+                state.actions = actions;
+                Ok(menu)
+            }
+            Err(e) => Err(e),
+        }
+    };
+    match rebuilt {
+        Ok(menu) => ICON.with(|slot| {
+            if let Some(icon) = slot.borrow().as_ref() {
+                icon.set_menu(Some(Box::new(menu)));
+            }
+        }),
+        Err(e) => tracing::warn!("updating tray: {e:#}"),
+    }
 }
 
 const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
+const TRAY_ICON_SIZE: u32 = if cfg!(target_os = "macos") { 44 } else { 64 };
+const TRAY_ICON_INSET: u32 = if cfg!(target_os = "macos") { 2 } else { 0 };
 
 fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
     let svg = if mode == TrayIconMode::Silhouette {
@@ -67,29 +148,42 @@ fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
         ICON_SVG
     };
     let tree = resvg::usvg::Tree::from_data(svg, &Default::default())?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(32, 32)
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(TRAY_ICON_SIZE, TRAY_ICON_SIZE)
         .ok_or_else(|| anyhow::anyhow!("Could not allocate the tray icon"))?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(
-            32.0 / tree.size().width(),
-            32.0 / tree.size().height(),
-        ),
-        &mut pixmap.as_mut(),
-    );
-    Ok(Icon::from_rgba(pixmap.data().to_vec(), 32, 32)?)
+    let inner = (TRAY_ICON_SIZE - TRAY_ICON_INSET * 2) as f32;
+    let transform = resvg::tiny_skia::Transform::from_scale(
+        inner / tree.size().width(),
+        inner / tree.size().height(),
+    )
+    .post_translate(TRAY_ICON_INSET as f32, TRAY_ICON_INSET as f32);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    Ok(Icon::from_rgba(
+        pixmap.data().to_vec(),
+        TRAY_ICON_SIZE,
+        TRAY_ICON_SIZE,
+    )?)
 }
 
-fn build(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> anyhow::Result<TrayHandle> {
+fn build(
+    tx: UnboundedSender<ShellCommand>,
+    mode: TrayIconMode,
+    dark: bool,
+) -> anyhow::Result<TrayHandle> {
+    let (menu, actions) = build_menu(&[], &[], dark)?;
     let handle = TrayHandle {
-        actions: Arc::new(Mutex::new(HashMap::new())),
+        state: Arc::new(Mutex::new(TrayState {
+            actions,
+            recent: Vec::new(),
+            favorites: Vec::new(),
+            dark,
+        })),
     };
-    let actions = handle.actions.clone();
+    let state = handle.state.clone();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let command = actions
+        let command = state
             .lock()
             .ok()
-            .and_then(|m| m.get(event.id.as_ref()).cloned());
+            .and_then(|s| s.actions.get(event.id.as_ref()).cloned());
         if let Some(command) = command {
             let _ = tx.unbounded_send(command);
         }
@@ -98,7 +192,7 @@ fn build(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> anyhow::Resul
     let builder = TrayIconBuilder::new()
         .with_tooltip("Irori")
         .with_icon(icon)
-        .with_menu(Box::new(menu(&handle, Vec::new())?));
+        .with_menu(Box::new(menu));
     #[cfg(target_os = "macos")]
     let builder = builder.with_icon_as_template(mode == TrayIconMode::Silhouette);
     let tray = builder.build()?;
@@ -106,8 +200,12 @@ fn build(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> anyhow::Resul
     Ok(handle)
 }
 
-pub fn start(tx: UnboundedSender<ShellCommand>, mode: TrayIconMode) -> Option<TrayHandle> {
-    match build(tx, mode) {
+pub fn start(
+    tx: UnboundedSender<ShellCommand>,
+    mode: TrayIconMode,
+    dark: bool,
+) -> Option<TrayHandle> {
+    match build(tx, mode, dark) {
         Ok(handle) => Some(handle),
         Err(e) => {
             tracing::warn!("system tray unavailable: {e:#}");
@@ -137,17 +235,24 @@ pub fn set_icon(mode: TrayIconMode) {
     });
 }
 
+pub fn set_dark(handle: &TrayHandle, dark: bool) {
+    if let Ok(mut state) = handle.state.lock() {
+        if state.dark == dark {
+            return;
+        }
+        state.dark = dark;
+    }
+    apply_menu(handle);
+}
+
 pub fn stop() {
     ICON.with(|slot| *slot.borrow_mut() = None);
 }
 
-pub fn set_recent(handle: &TrayHandle, recent: Vec<(GameId, String)>) {
-    match menu(handle, recent) {
-        Ok(menu) => ICON.with(|slot| {
-            if let Some(icon) = slot.borrow().as_ref() {
-                icon.set_menu(Some(Box::new(menu)));
-            }
-        }),
-        Err(e) => tracing::warn!("updating tray: {e:#}"),
+pub fn set_games(handle: &TrayHandle, recent: Vec<TrayGameEntry>, favorites: Vec<TrayGameEntry>) {
+    if let Ok(mut state) = handle.state.lock() {
+        state.recent = recent;
+        state.favorites = favorites;
     }
+    apply_menu(handle);
 }

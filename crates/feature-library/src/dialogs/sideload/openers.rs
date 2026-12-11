@@ -45,7 +45,7 @@ impl SideloadFooter {
 impl Render for SideloadFooter {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.dialog.read(cx);
-        if state.picker.is_some() {
+        if state.picker.is_some() || state.fetcher.is_some() {
             return v_flex().id("sideload-footer");
         }
         let adding = state.editing.is_none();
@@ -100,7 +100,7 @@ impl Render for SideloadFooter {
                             .gap_2()
                             .child(
                                 Button::new("sideload-cancel")
-                                    .ghost()
+                                    .outline()
                                     .rounded_full()
                                     .label(t("library.common.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),

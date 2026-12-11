@@ -137,7 +137,7 @@ fn is_unc_path(raw: &str) -> bool {
 /// Resolve an art reference (`file://` URL, absolute/home path, or cached
 /// `http(s)://` URL under `Paths::art_original`) to an existing local file on
 /// disk without making any network requests.
-fn local_art_path(source: &str, paths: &Paths) -> Option<PathBuf> {
+pub(crate) fn local_art_path(source: &str, paths: &Paths) -> Option<PathBuf> {
     let source = source.trim();
     if source.is_empty() || source.starts_with("data:") {
         return None;

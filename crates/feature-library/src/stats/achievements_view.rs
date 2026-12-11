@@ -1,9 +1,9 @@
-//! The achievements section of the overview: what every game's achievements
-//! add up to (unlocked, completion, perfect games, points, hardcore), the
-//! rarest unlock and the latest ones across the library, and the insight
-//! card counting the period's unlocks. Totals come from the answers stores
-//! gave so far (`irori_services::achievements`); "Check played games" asks
-//! the stores of every game with playtime, one after another.
+//! The Achievements Showcase Bento section of the Overview tab: completion ring
+//! with crisp tabular totals (unlocked, perfect games, games with achievements,
+//! points, hardcore), an amber-tinted rarest unlock spotlight, and a compact
+//! 2-column grid of the latest unlocks across the library. Totals come from the
+//! answers stores gave so far (`irori_services::achievements`); "Check played
+//! games" asks the stores of every game with playtime, one after another.
 
 use chrono::{Local, NaiveDate, TimeZone as _};
 use gpui_kit::assets::IconName;
@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
     rems,
 };
@@ -23,14 +23,15 @@ use irori_core::GameId;
 use irori_services::{AchievementTotals, LibrarySnapshot, Unlock};
 use irori_ui::components::{SectionTitle, art_img};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, panel};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, panel};
+use irori_ui::surface::{hairline_color, hover_wash, surface_inset};
 use irori_ui::{Route, backend, models, navigate};
 
 use super::StatsView;
 use super::period::Period;
 use super::text;
 
-/// Latest unlocks listed.
+/// Latest unlocks listed in the showcase grid.
 const RECENT: usize = 6;
 
 /// Unix time of a local day's start.
@@ -117,32 +118,23 @@ impl StatsView {
         Some(index.totals(|k| game_of(k, library).is_some(), RECENT))
     }
 
-    /// The insight card counting the period's unlocks, when there are any.
-    pub(super) fn achievement_insight(
+    /// Concise fact for the Overview hero strip counting the period's unlocks.
+    pub(super) fn period_achievements_summary(
         &self,
         period: Period,
         library: &LibrarySnapshot,
-    ) -> Option<(SharedString, Option<GameId>)> {
+    ) -> Option<SharedString> {
         let index = self.achievements.as_ref()?;
         let today = Local::now().date_naive();
         let (from, until) = (day_start(period.start), day_start(period.end(today)));
         let count = index.unlocked_between(|k| game_of(k, library).is_some(), from, until);
-        if count == 0 {
-            return None;
-        }
-        let latest = index
-            .totals(|k| game_of(k, library).is_some(), 1)
-            .recent
-            .first()
-            .and_then(|(k, _)| game_of(k, library));
-        Some((
+        (count > 0).then(|| {
             text::count(
-                "library.stats.insight.achievements_one",
-                "library.stats.insight.achievements_other",
+                "library.stats.overview.achievements_one",
+                "library.stats.overview.achievements_other",
                 count as u64,
-            ),
-            latest,
-        ))
+            )
+        })
     }
 
     pub(super) fn render_achievements_section(
@@ -153,9 +145,13 @@ impl StatsView {
     ) -> AnyElement {
         let totals = self.achievement_totals(library).unwrap_or_default();
         let scanning = self.achievements_scanning;
+        let hairline = hairline_color(cx);
         let check = Button::new("stats-achievements-scan")
-            .small()
             .ghost()
+            .small()
+            .rounded_full()
+            .border_1()
+            .border_color(hairline)
             .icon(Icon::new(IconName::RefreshCw))
             .label(t("library.stats.achievements.scan"))
             .loading(scanning)
@@ -168,6 +164,7 @@ impl StatsView {
             .gap_2()
             .child(SectionTitle::new(t("library.stats.achievements.title")))
             .child(check);
+
         if totals.games == 0 {
             return panel(cx)
                 .gap_3()
@@ -180,15 +177,75 @@ impl StatsView {
                 )
                 .into_any_element();
         }
+
+        let icon_px = {
+            let px: f32 = (window.rem_size() * 2.75 * window.scale_factor())
+                .ceil()
+                .into();
+            px as u32
+        };
+        let rarest = totals
+            .rarest
+            .as_ref()
+            .map(|(key, u)| self.render_rarest_spotlight(key, u, icon_px, library, cx));
+        let recent: Vec<AnyElement> = totals
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(ix, (key, u))| {
+                self.render_recent_tile(
+                    SharedString::from(format!("stats-unlock-{ix}")),
+                    key,
+                    u,
+                    icon_px,
+                    library,
+                    cx,
+                )
+            })
+            .collect();
+
+        let summary_card = self.render_summary_card(&totals, cx);
+        let muted = cx.theme().muted_foreground;
+
+        panel(cx)
+            .gap_4()
+            .child(header)
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_stretch()
+                    .gap_3()
+                    .child(summary_card)
+                    .children(rarest)
+                    .when(!recent.is_empty(), |row| {
+                        row.child(
+                            v_flex()
+                                .flex_grow(6.)
+                                .flex_basis(rems(24.))
+                                .min_w(rems(20.))
+                                .gap_2()
+                                .child(caption(t("library.stats.achievements.recent"), muted))
+                                .child(div().grid().grid_cols(2).gap_2().children(recent)),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// Left Bento tile: completion `ProgressCircle` + crisp tabular counters.
+    fn render_summary_card(&self, totals: &AchievementTotals, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
+        let mono = theme.mono_font_family.clone();
         let percent = if totals.total == 0 {
             0.0
         } else {
             totals.unlocked as f32 / totals.total as f32 * 100.0
         };
+
         let ring = ProgressCircle::new("stats-achievements-ring")
-            .size(rems(6.))
+            .size(rems(5.25))
             .color(theme.chart_2)
             .value(percent)
             .accessibility_label(t_args(
@@ -200,7 +257,8 @@ impl StatsView {
                     .items_center()
                     .child(
                         div()
-                            .text_xl()
+                            .font_family(mono.clone())
+                            .text_lg()
                             .font_extrabold()
                             .child(format!("{}%", percent.round() as u32)),
                     )
@@ -211,22 +269,31 @@ impl StatsView {
                             .child(t("library.stats.achievements.done")),
                     ),
             );
-        let tile = |value: String, label: SharedString| {
+
+        let stat_cell = |value: String, label: SharedString| {
             v_flex()
-                .min_w(rems(7.))
+                .min_w(rems(5.2))
                 .gap_0p5()
-                .child(div().text_2xl().font_extrabold().child(value))
+                .child(
+                    div()
+                        .font_family(mono.clone())
+                        .text_base()
+                        .font_bold()
+                        .truncate()
+                        .child(value),
+                )
                 .child(div().text_xs().text_color(muted).truncate().child(label))
         };
-        let mut tiles = vec![
-            tile(
+
+        let mut stats = vec![
+            stat_cell(
                 totals.unlocked.to_string(),
                 t_args(
                     "library.stats.achievements.unlocked_of",
                     &[("total", &totals.total.to_string())],
                 ),
             ),
-            tile(
+            stat_cell(
                 totals.perfect.to_string(),
                 text::count_word(
                     "library.stats.achievements.perfect_one",
@@ -234,7 +301,7 @@ impl StatsView {
                     totals.perfect as u64,
                 ),
             ),
-            tile(
+            stat_cell(
                 totals.games.to_string(),
                 text::count_word(
                     "library.stats.achievements.games_one",
@@ -244,91 +311,45 @@ impl StatsView {
             ),
         ];
         if totals.points > 0 {
-            tiles.push(tile(
+            stats.push(stat_cell(
                 totals.points.to_string(),
                 t("library.stats.achievements.points"),
             ));
         }
         if totals.hardcore > 0 {
-            tiles.push(tile(
+            stats.push(stat_cell(
                 totals.hardcore.to_string(),
                 t("library.stats.achievements.hardcore"),
             ));
         }
-        let icon_px = {
-            let px: f32 = (window.rem_size() * 2.5 * window.scale_factor())
-                .ceil()
-                .into();
-            px as u32
-        };
-        let rarest = totals
-            .rarest
-            .as_ref()
-            .map(|(key, u)| self.render_unlock("stats-rarest", key, u, true, icon_px, library, cx));
-        let recent: Vec<AnyElement> = totals
-            .recent
-            .iter()
-            .enumerate()
-            .map(|(ix, (key, u))| {
-                self.render_unlock(
-                    SharedString::from(format!("stats-unlock-{ix}")),
-                    key,
-                    u,
-                    false,
-                    icon_px,
-                    library,
-                    cx,
-                )
-            })
-            .collect();
-        let theme = cx.theme();
-        panel(cx)
+
+        surface_inset(cx)
+            .flex()
+            .flex_row()
+            .flex_grow(3.5)
+            .flex_basis(rems(17.))
+            .min_w(rems(15.))
+            .p_3p5()
             .gap_4()
-            .child(header)
+            .items_center()
+            .child(ring)
             .child(
                 h_flex()
+                    .flex_1()
+                    .min_w_0()
                     .flex_wrap()
-                    .items_center()
-                    .gap_6()
-                    .child(ring)
-                    .child(h_flex().flex_wrap().gap_6().children(tiles)),
+                    .gap_x_4()
+                    .gap_y_2()
+                    .children(stats),
             )
-            .children(rarest.map(|r| {
-                v_flex()
-                    .gap_2()
-                    .child(caption(t("library.stats.achievements.rarest"), muted))
-                    .child(r)
-            }))
-            .when(!recent.is_empty(), |d| {
-                d.child(
-                    v_flex()
-                        .gap_2()
-                        .pt_2()
-                        .border_t_1()
-                        .border_color(theme.border)
-                        .child(caption(t("library.stats.achievements.recent"), muted))
-                        .child(
-                            div()
-                                .grid()
-                                .grid_cols(2)
-                                .gap_x_6()
-                                .gap_y_3()
-                                .children(recent),
-                        ),
-                )
-            })
             .into_any_element()
     }
 
-    /// One unlock: its image, name, game and date (or rarity), opening the
-    /// game's page.
-    #[allow(clippy::too_many_arguments)] // One row of the section; splitting it hides nothing.
-    fn render_unlock(
+    /// Middle Bento tile: amber/primary-tinted rarest unlock spotlight.
+    fn render_rarest_spotlight(
         &self,
-        id: impl Into<SharedString>,
         key: &str,
         u: &Unlock,
-        show_rarity: bool,
         icon_px: u32,
         library: &LibrarySnapshot,
         cx: &mut Context<Self>,
@@ -339,30 +360,160 @@ impl StatsView {
             .and_then(|g| library.get(g))
             .map(|g| g.title.clone())
             .unwrap_or_default();
-        let when = if show_rarity && u.rarity > 0.0 {
-            t_args(
-                "library.stats.achievements.rarity",
-                &[("percent", &format!("{:.1}", u.rarity))],
-            )
-        } else {
-            irori_core::util::parse_rfc3339(&u.at)
-                .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
-                .map(|d| d.with_timezone(&Local).date_naive())
-                .map(text::short_date)
-                .unwrap_or_default()
-        };
         let image = (!u.icon.is_empty())
             .then(|| art_img(&u.icon, icon_px, true, cx))
             .flatten();
+
         let theme = cx.theme();
-        let (muted, hover) = (theme.muted_foreground, theme.list_hover);
-        let id: SharedString = id.into();
-        h_flex()
-            .id(id)
-            .min_w_0()
-            .gap_3()
-            .items_center()
+        let muted = theme.muted_foreground;
+        let accent = theme.warning;
+        let accent_fg = legible(accent, &[theme.secondary, theme.muted], TEXT_CONTRAST, cx);
+        let mono = theme.mono_font_family.clone();
+        let hover_bg = accent.opacity(0.14);
+
+        let rarity_pill = (u.rarity > 0.0).then(|| {
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(accent.opacity(0.16))
+                .border_1()
+                .border_color(accent.opacity(0.36))
+                .font_family(mono)
+                .text_xs()
+                .font_semibold()
+                .text_color(accent_fg)
+                .child(t_args(
+                    "library.stats.achievements.rarity",
+                    &[("percent", &format!("{:.1}", u.rarity))],
+                ))
+        });
+
+        let artwork = div()
+            .size(rems(3.0))
+            .flex_shrink_0()
             .rounded(theme.radius)
+            .overflow_hidden()
+            .bg(accent.opacity(0.14))
+            .border_1()
+            .border_color(accent.opacity(0.32))
+            .map(|d| match image {
+                Some(img) => d.child(
+                    img.image_cache(&self.images)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover),
+                ),
+                None => d
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(IconName::Trophy).small().text_color(accent_fg)),
+            });
+
+        v_flex()
+            .id("stats-rarest")
+            .flex_grow(3.)
+            .flex_basis(rems(15.))
+            .min_w(rems(14.))
+            .justify_between()
+            .gap_3()
+            .p_3p5()
+            .rounded(theme.radius)
+            .bg(accent.opacity(0.08))
+            .border_1()
+            .border_color(accent.opacity(0.28))
+            .when(game.is_some(), |d| {
+                d.keyboard_focusable(cx)
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover_bg))
+            })
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(caption(t("library.stats.achievements.rarest"), accent_fg))
+                    .children(rarity_pill),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .gap_3()
+                    .child(artwork)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .line_clamp(2)
+                                    .child(u.name.clone()),
+                            )
+                            .when(!title.is_empty(), |col| {
+                                col.child(div().text_xs().text_color(muted).truncate().child(title))
+                            }),
+                    ),
+            )
+            .when_some(game, |d, id| {
+                d.on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx))
+            })
+            .into_any_element()
+    }
+
+    /// One compact recent unlock tile in the right-hand showcase grid.
+    fn render_recent_tile(
+        &self,
+        id: SharedString,
+        key: &str,
+        u: &Unlock,
+        icon_px: u32,
+        library: &LibrarySnapshot,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let game = game_of(key, library);
+        let title = game
+            .as_ref()
+            .and_then(|g| library.get(g))
+            .map(|g| g.title.clone())
+            .unwrap_or_default();
+        let when = irori_core::util::parse_rfc3339(&u.at)
+            .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+            .map(|d| d.with_timezone(&Local).date_naive())
+            .map(text::short_date)
+            .unwrap_or_default();
+        let image = (!u.icon.is_empty())
+            .then(|| art_img(&u.icon, icon_px, true, cx))
+            .flatten();
+
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let hover = hover_wash(cx);
+        let sub = if title.is_empty() {
+            when
+        } else {
+            t_args(
+                "library.stats.achievements.in_game",
+                &[("title", &title), ("when", &when)],
+            )
+        };
+
+        surface_inset(cx)
+            .id(id)
+            .flex()
+            .flex_row()
+            .min_w_0()
+            .p_2()
+            .gap_2p5()
+            .items_center()
             .when(game.is_some(), |d| {
                 d.keyboard_focusable(cx)
                     .cursor_pointer()
@@ -370,7 +521,7 @@ impl StatsView {
             })
             .child(
                 div()
-                    .size(rems(2.5))
+                    .size(rems(2.25))
                     .flex_shrink_0()
                     .rounded(theme.radius)
                     .overflow_hidden()
@@ -385,30 +536,22 @@ impl StatsView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(Icon::new(IconName::Trophy).small().text_color(muted)),
+                            .child(Icon::new(IconName::Trophy).xsmall().text_color(muted)),
                     }),
             )
             .child(
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .gap_0p5()
                     .child(
                         div()
-                            .text_sm()
-                            .font_medium()
+                            .text_xs()
+                            .font_semibold()
                             .truncate()
                             .child(u.name.clone()),
                     )
-                    .child(div().text_xs().text_color(muted).truncate().child(
-                        if title.is_empty() {
-                            when.clone()
-                        } else {
-                            t_args(
-                                "library.stats.achievements.in_game",
-                                &[("title", &title), ("when", &when)],
-                            )
-                        },
-                    )),
+                    .child(div().text_xs().text_color(muted).truncate().child(sub)),
             )
             .when_some(game, |d, id| {
                 d.on_click(move |_, _, cx| navigate(Route::Game(id.clone()), cx))
@@ -417,7 +560,7 @@ impl StatsView {
     }
 }
 
-fn caption(text: SharedString, color: gpui_kit::Hsla) -> AnyElement {
+fn caption(text: SharedString, color: Hsla) -> AnyElement {
     div()
         .text_xs()
         .font_bold()

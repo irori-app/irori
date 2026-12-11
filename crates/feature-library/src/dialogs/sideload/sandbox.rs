@@ -1,15 +1,18 @@
 //! Per-game sandbox card and override persistence helper for [`SideloadDialog`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div};
+use gpui_kit::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, div, px,
+};
 use irori_core::{Runner, SandboxSettings};
 use irori_sideload::SideloadPlatform;
 use irori_ui::i18n::t;
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
 use super::SideloadDialog;
 
@@ -75,16 +78,38 @@ impl SideloadDialog {
     fn render_sandbox_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let customized = self.sandbox != self.sandbox_default;
-
-        let badge = if customized {
-            Tag::info()
-                .xsmall()
-                .child(t("library.sideload.sandbox.custom"))
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let shield_color = legible(
+            theme.success,
+            &[theme.background, theme.secondary],
+            ICON_CONTRAST,
+            cx,
+        );
+        let (badge_bg, badge_fg, badge_text) = if customized {
+            (
+                theme.info.opacity(0.16),
+                legible(theme.info, &[theme.background], TEXT_CONTRAST, cx),
+                t("library.sideload.sandbox.custom"),
+            )
         } else {
-            Tag::secondary()
-                .xsmall()
-                .child(t("library.sideload.sandbox.from_default"))
+            (
+                theme.muted.opacity(0.75),
+                theme.muted_foreground,
+                t("library.sideload.sandbox.from_default"),
+            )
         };
+        let badge = div()
+            .flex_shrink_0()
+            .px_2()
+            .py_0p5()
+            .rounded_full()
+            .bg(badge_bg)
+            .border_1()
+            .border_color(hairline)
+            .text_xs()
+            .font_medium()
+            .text_color(badge_fg)
+            .child(badge_text);
 
         let header = h_flex()
             .w_full()
@@ -98,9 +123,20 @@ impl SideloadDialog {
                     .gap_2()
                     .min_w_0()
                     .child(
-                        Icon::new(IconName::Shield)
-                            .small()
-                            .text_color(theme.muted_foreground),
+                        div()
+                            .flex_shrink_0()
+                            .w(px(26.))
+                            .h(px(26.))
+                            .rounded_full()
+                            .bg(theme.success.opacity(0.16))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                Icon::new(IconName::Shield)
+                                    .xsmall()
+                                    .text_color(shield_color),
+                            ),
                     )
                     .child(
                         div()
@@ -114,8 +150,9 @@ impl SideloadDialog {
             .when(customized, |row| {
                 row.child(
                     Button::new("sideload-sandbox-reset")
-                        .ghost()
+                        .outline()
                         .xsmall()
+                        .rounded_full()
                         .icon(IconName::RotateCcw)
                         .label(t("library.sideload.sandbox.reset"))
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -151,21 +188,20 @@ impl SideloadDialog {
                     })),
             );
 
+        let help = t("library.sideload.sandbox.help");
         v_flex()
+            .id("sideload-sandbox-card")
             .w_full()
             .rounded(theme.radius)
             .border_1()
-            .border_color(theme.border)
-            .bg(theme.secondary)
+            .border_color(hairline)
+            .bg(theme.secondary.opacity(0.42))
             .p_3()
             .gap_2()
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(help.clone()).build(window, cx)
+            })
             .child(header)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t("library.sideload.sandbox.help")),
-            )
             .child(switches)
             .into_any_element()
     }

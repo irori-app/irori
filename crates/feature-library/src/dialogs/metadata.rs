@@ -7,11 +7,12 @@
 
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::{
     App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
@@ -19,8 +20,12 @@ use gpui_kit::{
 };
 use irori_core::{GameId, GameInfo, MetadataEdit};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
+use irori_ui::toast::Toast;
+use irori_ui::tooltip::info_tip;
 use irori_ui::{backend, models};
 
+use super::collection_look::capsule_input;
 use super::text;
 
 /// What the picked games share of each detail: `Some` when every game has
@@ -187,13 +192,14 @@ impl MetadataDialog {
                         };
                         let before = before.clone();
                         window.push_notification(
-                            Notification::success(msg)
+                            Toast::success(msg)
                                 .action(move |_, _, cx| {
                                     let note = cx.entity().downgrade();
                                     let before = before.clone();
                                     Button::new("bulk-metadata-undo")
                                         .label(t("library.bulk.undo"))
                                         .small()
+                                        .rounded_full()
                                         .on_click(move |_, window, cx| {
                                             let (b, before) = (backend(cx), before.clone());
                                             irori_ui::state::run_infallible(cx, async move {
@@ -203,12 +209,15 @@ impl MetadataDialog {
                                             let _ = note.update(cx, |n, cx| n.dismiss(window, cx));
                                         })
                                 })
-                                .autohide(true),
+                                .autohide(true)
+                                .build(cx),
                             cx,
                         );
                     }
                     Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("library.metadata.failed")),
+                        Toast::error(format!("{e:#}"))
+                            .title(t("library.metadata.failed"))
+                            .build(cx),
                         cx,
                     ),
                 }
@@ -229,13 +238,22 @@ impl MetadataDialog {
 }
 
 impl Render for MetadataDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let field = |label: SharedString, input: &Entity<InputState>| {
-            v_flex()
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fg = cx.theme().foreground;
+        let field = |label: SharedString,
+                     tip: Option<(&'static str, SharedString)>,
+                     input: &Entity<InputState>| {
+            let mut head = h_flex()
+                .items_center()
                 .gap_1()
-                .child(div().text_sm().child(label))
-                .child(Input::new(input).small())
+                .child(div().text_xs().font_semibold().text_color(fg).child(label));
+            if let Some((id, text)) = tip {
+                head = head.child(info_tip(id, text, cx));
+            }
+            v_flex()
+                .gap_1p5()
+                .child(head)
+                .child(capsule_input(input, None, false, true, window, cx))
         };
         let reset = MetadataEdit {
             developer: Some(None),
@@ -243,24 +261,35 @@ impl Render for MetadataDialog {
             genres: Some(None),
         };
         v_flex()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("library.metadata.help")),
-            )
-            .child(field(t("library.metadata.developer"), &self.developer))
-            .child(field(t("library.metadata.publisher"), &self.publisher))
-            .child(field(t("library.metadata.genres"), &self.genres))
+            .gap_3p5()
+            .child(field(
+                t("library.metadata.developer"),
+                Some(("bulk-meta-help", t("library.metadata.help"))),
+                &self.developer,
+            ))
+            .child(field(
+                t("library.metadata.publisher"),
+                None,
+                &self.publisher,
+            ))
+            .child(field(
+                t("library.sideload.field.genres"),
+                Some(("bulk-meta-genres", t("library.metadata.genres"))),
+                &self.genres,
+            ))
             .child(
                 h_flex()
                     .gap_2()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline_color(cx))
                     .justify_between()
                     .child(
                         Button::new("metadata-reset")
                             .ghost()
                             .small()
+                            .rounded_full()
+                            .icon(IconName::RotateCcw)
                             .label(t("library.metadata.reset"))
                             .disabled(self.saving)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -268,15 +297,27 @@ impl Render for MetadataDialog {
                             })),
                     )
                     .child(
-                        Button::new("metadata-save")
-                            .primary()
-                            .small()
-                            .label(t("library.metadata.save"))
-                            .loading(self.saving)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let edit = this.entered(cx);
-                                this.save(edit, window, cx)
-                            })),
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("metadata-cancel")
+                                    .small()
+                                    .rounded_full()
+                                    .label(t("library.common.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("metadata-save")
+                                    .primary()
+                                    .small()
+                                    .rounded_full()
+                                    .label(t("library.metadata.save"))
+                                    .loading(self.saving)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let edit = this.entered(cx);
+                                        this.save(edit, window, cx)
+                                    })),
+                            ),
                     ),
             )
     }

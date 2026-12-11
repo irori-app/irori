@@ -48,27 +48,33 @@ impl AccountsView {
         let effective_default = explicit_default.or(first_signed_in);
 
         let steam_accounts_body: AnyElement = if !card_data.accounts.is_empty() {
-            v_flex()
-                .gap_2()
-                .children(card_data.accounts.iter().map(|account| {
-                    let is_default = effective_default == Some(account.account_id.as_str());
-                    let auto_switch = several.then(|| remembered.contains(&account.account_id));
-                    self.render_account(runner, account, several, is_default, auto_switch, cx)
-                }))
-                .into_any_element()
+            let mut list = v_flex();
+            for (idx, account) in card_data.accounts.iter().enumerate() {
+                if idx > 0 {
+                    list = list.child(irori_ui::surface::hairline(cx));
+                }
+                let is_default = effective_default == Some(account.account_id.as_str());
+                let auto_switch = several.then(|| remembered.contains(&account.account_id));
+                list = list.child(self.render_account(
+                    runner,
+                    account,
+                    several,
+                    is_default,
+                    auto_switch,
+                    cx,
+                ));
+            }
+            list.into_any_element()
         } else {
             h_flex()
                 .w_full()
+                .flex_1()
                 .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .px_3()
+                .px_3p5()
                 .py_3()
-                .rounded(radius)
-                .bg(bg)
-                .border_1()
-                .border_color(border)
                 .child(
                     div()
                         .flex_1()
@@ -84,7 +90,7 @@ impl AccountsView {
                     Button::new("steam-account-login")
                         .small()
                         .outline()
-                        .rounded(PILL)
+                        .rounded_full()
                         .icon(IconName::LogIn)
                         .label(t("manage.accounts.login"))
                         .disabled(!self.online)
@@ -92,21 +98,6 @@ impl AccountsView {
                 )
                 .into_any_element()
         };
-
-        let add_steam_account_btn =
-            (card_data.can_add && !card_data.accounts.is_empty()).then(|| {
-                Button::new("add-account")
-                    .debug_selector(|| "add-account".into())
-                    .small()
-                    .outline()
-                    .rounded(PILL)
-                    .icon(IconName::Plus)
-                    .label(t("manage.accounts.add_account"))
-                    .disabled(!self.online)
-                    .on_click(|_, window, cx| {
-                        open_account_login_dialog(Runner::Steam, None, window, cx)
-                    })
-            });
 
         let steam_optional_summary = (!card_data.accounts.is_empty()).then(|| {
             let total: usize = card_data.accounts.iter().map(|a| a.games).sum();
@@ -117,14 +108,38 @@ impl AccountsView {
                     &[("count", &n.to_string())],
                 ),
             };
-            div().text_xs().text_color(muted).child(text)
+            div()
+                .px_3p5()
+                .py_2()
+                .text_xs()
+                .text_color(muted)
+                .child(text)
+        });
+
+        let add_steam_account_btn = (!card_data.disabled && card_data.can_add).then(|| {
+            Button::new("add-account")
+                .debug_selector(|| "add-account".into())
+                .xsmall()
+                .outline()
+                .rounded_full()
+                .icon(IconName::Plus)
+                .label(t("manage.accounts.add_account"))
+                .disabled(!self.online)
+                .on_click(|_, window, cx| {
+                    open_account_login_dialog(Runner::Steam, None, window, cx)
+                })
         });
 
         let steam_accounts_card = card(cx)
+            .id("steam-accounts-card")
+            .h_full()
             .p_4()
             .gap_3()
             .child(
                 h_flex()
+                    .w_full()
+                    .min_h(rems(1.6))
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
@@ -147,17 +162,32 @@ impl AccountsView {
                     )
                     .children(add_steam_account_btn),
             )
-            .child(steam_accounts_body)
-            .children(steam_optional_summary);
+            .child(
+                v_flex()
+                    .w_full()
+                    .flex_1()
+                    .overflow_hidden()
+                    .rounded(radius)
+                    .border_1()
+                    .border_color(border)
+                    .bg(bg)
+                    .child(steam_accounts_body)
+                    .when_some(steam_optional_summary, |col, summary| {
+                        col.child(irori_ui::surface::hairline(cx)).child(summary)
+                    }),
+            );
 
         let steam_dir_for_open = steam_dir.clone();
         let steam_folder_card = card(cx)
             .id("store-install-folder-steam")
             .debug_selector(|| "store-install-folder-steam".into())
+            .h_full()
             .p_4()
             .gap_3()
             .child(
                 h_flex()
+                    .w_full()
+                    .min_h(rems(1.6))
                     .flex_wrap()
                     .items_center()
                     .justify_between()
@@ -171,9 +201,9 @@ impl AccountsView {
                     )
                     .child(
                         Button::new("steam-folder-open")
-                            .small()
+                            .xsmall()
                             .outline()
-                            .rounded(PILL)
+                            .rounded_full()
                             .icon(IconName::FolderOpen)
                             .label(t("manage.accounts.folder.open"))
                             .on_click(move |_, _, cx| cx.reveal_path(&steam_dir_for_open)),
@@ -181,10 +211,12 @@ impl AccountsView {
             )
             .child(
                 h_flex()
+                    .w_full()
+                    .flex_1()
                     .items_center()
                     .gap_2p5()
-                    .px_3()
-                    .py_2p5()
+                    .px_3p5()
+                    .py_3()
                     .rounded(radius)
                     .bg(bg)
                     .border_1()
@@ -261,8 +293,30 @@ impl AccountsView {
                 )
         });
 
+        let rescan_btn = div()
+            .id(ElementId::Name(
+                format!("rescan-tip-{}", runner.id()).into(),
+            ))
+            .tooltip(move |window, cx| {
+                plain_tooltip(t("manage.accounts.rescan_tooltip"), window, cx)
+            })
+            .child(
+                Button::new("rescan")
+                    .xsmall()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::RefreshCw)
+                    .label(t("manage.accounts.rescan"))
+                    .loading(refreshing)
+                    .disabled(refreshing)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.refresh(runner, STORE_WIDE.to_string(), window, cx)
+                    })),
+            );
+
         let local_row = h_flex()
             .w_full()
+            .flex_1()
             .flex_wrap()
             .items_center()
             .justify_between()
@@ -276,93 +330,27 @@ impl AccountsView {
             .child(
                 h_flex()
                     .flex_1()
-                    .min_w(rems(16.))
-                    .items_start()
-                    .gap_3()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2p5()
+                    .child(icon_halo(
+                        IconName::HardDrive,
+                        if found { info_color } else { muted },
+                        rems(1.85),
+                        cx,
+                    ))
                     .child(
                         div()
-                            .w_8()
-                            .h_8()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(radius)
-                            .bg(if found {
-                                info_color.opacity(0.12)
-                            } else {
-                                muted_bg
-                            })
-                            .border_1()
-                            .border_color(if found {
-                                info_color.opacity(0.24)
-                            } else {
-                                border
-                            })
-                            .flex_shrink_0()
-                            .child(Icon::new(IconName::HardDrive).small().text_color(if found {
-                                info_color
-                            } else {
-                                muted
-                            })),
-                    )
-                    .child(
-                        v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_medium()
-                                            .child(t("manage.accounts.local_source_title")),
-                                    )
-                                    .when_some(local_count_label, |row, count| {
-                                        row.child(
-                                            div()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(info_color)
-                                                .child(count),
-                                        )
-                                    }),
-                            )
-                            .child(div().text_xs().text_color(muted).child(local_subtitle)),
+                            .text_xs()
+                            .text_color(muted)
+                            .child(local_subtitle),
                     ),
             )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_shrink_0()
-                    .children(hidden_chip)
-                    .child(
-                        div()
-                            .id(ElementId::Name(
-                                format!("rescan-tip-{}", runner.id()).into(),
-                            ))
-                            .tooltip(move |window, cx| {
-                                plain_tooltip(t("manage.accounts.rescan_tooltip"), window, cx)
-                            })
-                            .child(
-                                Button::new("rescan")
-                                    .small()
-                                    .outline()
-                                    .rounded(PILL)
-                                    .icon(IconName::RefreshCw)
-                                    .label(t("manage.accounts.rescan"))
-                                    .loading(refreshing)
-                                    .disabled(refreshing)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.refresh(runner, STORE_WIDE.to_string(), window, cx)
-                                    })),
-                            ),
-                    ),
-            );
+            .when_some(hidden_chip, |row, chip| {
+                row.child(div().flex_shrink_0().child(chip))
+            });
 
         let reading = self.steam_ops.read(cx).reading;
         let client_row = card_data
@@ -373,6 +361,54 @@ impl AccountsView {
         let bottle_card = super::steam_bottle::bottle_card_visible(cfg!(target_os = "macos"))
             .then(|| self.render_steam_bottle_card(app, cx));
 
+        let local_card = card(cx)
+            .h_full()
+            .p_4()
+            .gap_3()
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_h(rems(1.6))
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.accounts.local_source_title")),
+                            )
+                            .when_some(local_count_label, |row, count| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .font_medium()
+                                        .text_color(info_color)
+                                        .child(count),
+                                )
+                            }),
+                    )
+                    .child(rescan_btn),
+            )
+            .children(card_data.steam_waiting.clone().map(|text| {
+                h_flex()
+                    .debug_selector(|| "steam-shortcuts-waiting".into())
+                    .gap_2()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(Icon::new(IconName::Clock).xsmall())
+                    .child(div().min_w_0().child(text))
+            }))
+            .child(local_row)
+            .children(client_row);
+
         v_flex()
             .w_full()
             .gap_4()
@@ -380,30 +416,28 @@ impl AccountsView {
                 h_flex()
                     .w_full()
                     .flex_wrap()
-                    .items_start()
+                    .items_stretch()
                     .gap_4()
                     .child(div().flex_1().min_w(rems(20.)).child(steam_accounts_card))
-                    .child(div().flex_1().min_w(rems(17.)).child(steam_folder_card)),
+                    .child(div().flex_1().min_w(rems(20.)).child(local_card))
+                    .child(div().flex_1().min_w(rems(20.)).child(steam_folder_card)),
             )
-            .children(bottle_card)
             .child(
-                card(cx)
-                    .p_4()
-                    .gap_2p5()
-                    .children(card_data.steam_waiting.clone().map(|text| {
-                        h_flex()
-                            .debug_selector(|| "steam-shortcuts-waiting".into())
-                            .gap_2()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(Icon::new(IconName::Clock).xsmall())
-                            .child(div().min_w_0().child(text))
-                    }))
-                    .child(local_row)
-                    .children(client_row),
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_stretch()
+                    .gap_4()
+                    .when_some(bottle_card, |row, bc| {
+                        row.child(div().flex_1().min_w(rems(22.)).child(bc))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(rems(22.))
+                            .child(self.render_aurelia_card(app, cx)),
+                    ),
             )
-            .child(self.render_aurelia_card(app, cx))
             .into_any_element()
     }
 }

@@ -4,7 +4,12 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, InteractiveElement as _, Window};
+use irori_core::NoticeLevel;
 use irori_ui::i18n::t;
+use irori_ui::nav::{self, Route};
+use irori_ui::toast::Toast;
+
+use super::keyring_notice::{apply_logins_locked_action, is_logins_locked};
 
 /// Names the notice of a countdown to sleeping or powering off, so it can be
 /// taken away when the countdown ends.
@@ -20,11 +25,12 @@ pub(super) type OpenCrashSheet = std::rc::Rc<dyn Fn(std::path::PathBuf, &mut Win
 pub(super) fn last_crash_notification(
     path: std::path::PathBuf,
     open_sheet: OpenCrashSheet,
+    cx: &App,
 ) -> Notification {
     let click_path = path.clone();
     let click_open = open_sheet.clone();
     let action_path = path;
-    Notification::warning(t("shell.notice.crashed_last_time_message"))
+    Toast::warning(t("shell.notice.crashed_last_time_message"))
         .title(t("shell.notice.crashed_last_time"))
         .id::<LastCrashNote>()
         .autohide(false)
@@ -45,6 +51,96 @@ pub(super) fn last_crash_notification(
                     note.dismiss(window, cx);
                 }))
         })
+        .build(cx)
+}
+
+/// Convert a backend [`irori_core::Notice`] into a styled in-app toast with
+/// contextual navigation and quick-action capsule buttons.
+pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notification {
+    let (title, message) = irori_ui::system_notify::notice_text(n);
+    let mut note = match n.level {
+        NoticeLevel::Info => Toast::info(title.clone()),
+        NoticeLevel::Success => Toast::success(title.clone()),
+        NoticeLevel::Warning => Toast::warning(title.clone()),
+        NoticeLevel::Error => Toast::error(title.clone()),
+    };
+    if let Some(msg) = message {
+        note = note.title(title).message(msg);
+    }
+    if let Some(route) = irori_ui::system_notify::notice_route(n) {
+        note = note.on_click(move |_, _, cx| nav::navigate(route.clone(), cx));
+    }
+    if n.github_token_action {
+        note = note.action(|_, _, cx| {
+            Button::new("notice-github-add-token")
+                .small()
+                .outline()
+                .label(t("shell.notice.add_github_token"))
+                .on_click(cx.listener(|note, _, window, cx| {
+                    cx.stop_propagation();
+                    nav::navigate(Route::Settings("field:githubApiToken".into()), cx);
+                    note.dismiss(window, cx);
+                }))
+        });
+    }
+    if !cfg!(windows) && has_wine_rollback_shortcut(n) {
+        note = note.action(|_, _, cx| {
+            Button::new("component-rollback-shortcut")
+                .small()
+                .outline()
+                .label(t("shell.notice.manage_rollback"))
+                .on_click(cx.listener(|note, _, window, cx| {
+                    cx.stop_propagation();
+                    nav::navigate(Route::WineManager, cx);
+                    note.dismiss(window, cx);
+                }))
+        });
+    } else if n.title_key == Some("shell.notice.installed")
+        && let Some(game_id) = n.game.clone()
+        && game_id.runner.manages_installs()
+        && game_id.runner != irori_core::Runner::Emulation
+        && irori_ui::backend(cx)
+            .game(&game_id)
+            .is_some_and(|g| g.installed_platform() == Some(irori_core::InstallPlatform::Windows))
+    {
+        note = note
+            .id::<irori_game::ops::GamePrepareNotice>()
+            .action(move |_, _, cx| {
+                let id = game_id.clone();
+                Button::new("installed-prepare-shortcut")
+                    .small()
+                    .outline()
+                    .label(t("shell.notice.prepare"))
+                    .on_click(cx.listener(move |note, _, window, cx| {
+                        cx.stop_propagation();
+                        irori_game::ops::prepare_game(&id, window, cx).detach();
+                        note.dismiss(window, cx);
+                    }))
+            });
+    }
+    if is_logins_locked(n) {
+        note = apply_logins_locked_action(note);
+    }
+    if is_power_countdown(n) {
+        // Stays until the countdown ends or is cancelled, with the
+        // way to cancel it right there.
+        note = note
+            .id::<PowerCountdownNote>()
+            .autohide(false)
+            .on_click(|_, _, cx| nav::navigate(Route::Downloads, cx))
+            .action(|_, _, cx| {
+                Button::new("power-countdown-keep-on")
+                    .small()
+                    .primary()
+                    .label(t("shell.notice.keep_on"))
+                    .on_click(cx.listener(|note, _, window, cx| {
+                        cx.stop_propagation();
+                        irori_manage::keep_on(cx);
+                        note.dismiss(window, cx);
+                    }))
+            });
+    }
+    note.build(cx)
 }
 
 /// The notice the backend raises when a finished queue starts counting down

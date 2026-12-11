@@ -1,48 +1,46 @@
-//! The stats page, in three tabs over the art of the period's game:
+//! The Activity page (formerly Stats), in four focused tabs beneath a pinned
+//! 1-row hub header:
 //!
 //! - **Overview**: play time in a week, month, year or all time, against the
-//!   period before; days played, streak and sessions; a chart stacked by
-//!   game; insights (games played side by side, the backlog goal, a game
-//!   picked up again, new games); the most played games as covers.
-//! - **Backlog**: the games beaten and abandoned in a year on a timeline, the
-//!   yearly goal and its pace, and the library grouped by play status.
+//!   period before; days played, streak and sessions; a chart stacked by game
+//!   with an interactive 365-day hearth heatmap view; pulse chips & next
+//!   milestones; a ranked podium of the most played games; and the library's
+//!   achievements showcase.
 //! - **Journeys**: a lane per game over the period (days played, where it
-//!   started, beaten or abandoned), games played at once, days to beat and
-//!   pace; a week shows its month.
-//! - **Discoveries**: the period in sentences scored by how unusual they are
-//!   (pin or hide each kind), milestones reached and next, a year ago, and
-//!   "Copy summary".
-//! - **Album**: the screenshots the user took in the period, by game.
-//! - **Journal**: the notes the user wrote on days in the period.
+//!   started, beaten or abandoned), aligned daily concurrency strip, days to
+//!   beat and pace; a week shows its month.
+//! - **Backlog**: the games beaten and abandoned in a year on a visual cover
+//!   timeline, the yearly goal ring and pace, the library status bar, and a
+//!   2×2 Bento of Up next, Quiet on the shelf, The pile and How Long To Beat.
+//! - **Memories**: unified Captures (screenshots & clips with native Lightbox)
+//!   and Journal (searchable day notes), anchored by a compact "A year ago"
+//!   strip when history reaches back a year.
 //!
-//! The Year in review opens from the controls (and is offered on the
-//! overview through December and January); it is its own full-window route.
+//! The Year in review opens from the hub header; it is its own full-window
+//! route (`year_view`, `year_stories`, `year_card`).
 //!
-//! The overview ends with the library's achievements: completion, perfect
-//! games, points, the rarest and the latest unlocks.
-//!
-//! Any game on the page (top games, insights, the backlog's covers) opens
-//! its sheet: its numbers over the period shown (`sheet`, `sheet_view`).
-//!
-//! The session history and the screenshots are read off the UI thread when a
-//! session ends; the numbers are derived from them when they, the library or
-//! the chosen period change, never while drawing.
+//! Any game on the page opens its breakdown sheet (`sheet`, `sheet_view`).
 
 mod achievements_view;
 pub(crate) mod album;
 mod album_view;
 pub(crate) mod backlog;
 mod backlog_extras_view;
+mod backlog_timeline;
 mod backlog_view;
 pub(crate) mod discoveries;
-mod discoveries_view;
+mod heatmap_view;
 mod hero;
 pub(crate) mod journal;
 mod journal_view;
 pub(crate) mod journeys;
+mod journeys_lane;
 mod journeys_view;
+mod lightbox_view;
 pub(crate) mod model;
 pub(crate) mod overview;
+mod overview_podium;
+mod overview_pulse;
 mod overview_view;
 pub(crate) mod period;
 pub(crate) mod sheet;
@@ -50,6 +48,7 @@ mod sheet_view;
 mod text;
 pub(crate) mod year;
 mod year_card;
+mod year_primitives;
 mod year_stories;
 pub(crate) mod year_view;
 
@@ -62,17 +61,18 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{VirtualListScrollHandle, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Size, Styled as _, Subscription, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ListAlignment, ListState, ParentElement as _, Pixels, Render, Size,
+    Styled as _, Subscription, Window, div, px,
 };
-use irori_core::{GameId, Paths, json_store};
+use irori_core::GameId;
 use irori_services::{ScreenshotIndex, UserData};
 use irori_ui::art::LruImageCache;
 use irori_ui::components::EmptyState;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
-use serde::{Deserialize, Serialize};
 
 use album::{Album, Shot};
 use album_view::{AlbumItem, GridLayout};
@@ -81,33 +81,36 @@ use model::History;
 use overview::Overview;
 use period::{Period, Span};
 
-/// Which half of the page is shown.
+/// Top-level tabs of the Activity hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Tab {
     Overview,
     Journeys,
     Backlog,
-    Discoveries,
-    Album,
+    Memories,
+}
+
+/// Active sub-view inside the Memories tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum MemoriesMode {
+    #[default]
+    Captures,
     Journal,
 }
 
-/// What the stats page keeps between runs (`state/stats-page.json`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-struct StatsPrefs {
-    /// Kinds of discovery that lead, in the order pinned.
-    pinned: Vec<String>,
-    /// Kinds of discovery not shown.
-    hidden: Vec<String>,
-}
-
-fn prefs_file() -> std::path::PathBuf {
-    Paths::get().state_dir().join("stats-page.json")
+/// Media type filter inside Memories -> Captures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum AlbumMediaFilter {
+    #[default]
+    All,
+    Photos,
+    Clips,
 }
 
 pub struct StatsView {
+    focus: FocusHandle,
     tab: Tab,
+    memories_mode: MemoriesMode,
     span: Span,
     /// The period picked with ‹ ›; `None` shows the current one of `span`,
     /// which moves on by itself as days pass.
@@ -117,6 +120,12 @@ pub struct StatsView {
     /// `None` until the history is first read.
     history: Option<Arc<History>>,
     overview: Option<Overview>,
+    /// Toggle between stacked bars and 365-day hearth heatmap on Overview.
+    overview_heatmap: bool,
+    /// Series index spotlighted in the Overview stacked bar chart.
+    overview_highlight: Option<usize>,
+    /// Whether the `#7..#12` expansion row under the Most played podium is open.
+    overview_show_all_top: bool,
     backlog: Option<Backlog>,
     /// The period's journeys; `None` until the history is first read.
     journeys: Option<Arc<journeys::Journeys>>,
@@ -126,8 +135,6 @@ pub struct StatsView {
     journey_scroll: VirtualListScrollHandle,
     /// What stood out in the period, its milestones and a year ago.
     discoveries: Option<Arc<discoveries::Discoveries>>,
-    /// The discoveries pinned and hidden, kept between runs.
-    prefs: StatsPrefs,
     /// The backlog's queue, shelf, pile and How Long To Beat cards.
     backlog_extras: Option<backlog::Extras>,
     /// The user's screenshots; `None` until first read.
@@ -135,6 +142,8 @@ pub struct StatsView {
     album: Option<Album>,
     /// The game the album shows alone.
     album_game: Option<GameId>,
+    /// Media filter (All / Photos / Clips) inside Memories -> Captures.
+    album_media: AlbumMediaFilter,
     /// The screenshots the album's grid shows.
     album_shown: Arc<Vec<Shot>>,
     /// What the album's list holds, and each entry's size.
@@ -144,12 +153,14 @@ pub struct StatsView {
     /// The album's width, measured while drawing.
     album_width: Pixels,
     album_scroll: VirtualListScrollHandle,
-    /// The journal tab's notes; `None` until the history is first read.
+    /// Open native lightbox index into `album_shown`.
+    lightbox: Option<usize>,
+    /// The journal sub-view's notes; `None` until the history is first read.
     journal: Option<Arc<journal::JournalPage>>,
-    /// The journal tab's search field.
+    /// The journal sub-view's search field.
     journal_query: Entity<InputState>,
-    journal_sizes: Rc<Vec<Size<Pixels>>>,
-    journal_scroll: VirtualListScrollHandle,
+    /// Measured-height list state for Memories -> Journal.
+    journal_list_state: ListState,
     /// Years with play, newest first, for the Year in review.
     years: Vec<i32>,
     /// Every game's achievements, summed up; `None` until first read.
@@ -190,16 +201,20 @@ impl StatsView {
             }),
         ];
         let mut view = Self {
+            focus: cx.focus_handle(),
             tab: Tab::Overview,
+            memories_mode: MemoriesMode::Captures,
             span: Span::Month,
             picked: None,
             year: None,
             history: None,
             overview: None,
+            overview_heatmap: false,
+            overview_highlight: None,
+            overview_show_all_top: false,
             backlog: None,
             backlog_extras: None,
             discoveries: None,
-            prefs: StatsPrefs::default(),
             journeys: None,
             lane_filter: journeys::LaneFilter::default(),
             lane_sort: journeys::LaneSort::default(),
@@ -208,16 +223,17 @@ impl StatsView {
             screenshots: None,
             album: None,
             album_game: None,
+            album_media: AlbumMediaFilter::All,
             album_shown: Arc::default(),
             album_items: Rc::default(),
             album_sizes: Rc::default(),
             album_layout: GridLayout::for_width(0.),
             album_width: px(0.),
             album_scroll: VirtualListScrollHandle::new(),
+            lightbox: None,
             journal: None,
             journal_query,
-            journal_sizes: Rc::default(),
-            journal_scroll: VirtualListScrollHandle::new(),
+            journal_list_state: ListState::new(0, ListAlignment::Top, px(280.)),
             years: Vec::new(),
             achievements: None,
             achievements_scanning: false,
@@ -226,78 +242,22 @@ impl StatsView {
             _subscriptions: subscriptions,
         };
         view.reload(cx);
-        view.load_prefs(cx);
         view
     }
 
-    /// Read the page's kept choices, off the UI thread.
-    fn load_prefs(&mut self, cx: &mut Context<Self>) {
-        let b = backend(cx);
-        let task = irori_ui::state::run_infallible(cx, async move {
-            b.spawn_blocking(|| json_store::read_or_default::<StatsPrefs>(&prefs_file()))
-                .await
-                .ok()
-        });
-        cx.spawn(async move |this, cx| {
-            if let Some(Some(prefs)) = task.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.prefs = prefs;
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
-    /// Keep the page's choices, off the UI thread.
-    fn save_prefs(&mut self, cx: &mut Context<Self>) {
-        let prefs = self.prefs.clone();
-        let b = backend(cx);
-        irori_ui::state::run_infallible(cx, async move {
-            let _ = b
-                .spawn_blocking(move || {
-                    if let Err(e) = json_store::write(&prefs_file(), &prefs) {
-                        tracing::warn!("saving the stats page's choices: {e:#}");
-                    }
-                })
-                .await;
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Pin a kind of discovery (it leads from then on), or unpin it.
-    fn toggle_pin(&mut self, kind: &str, cx: &mut Context<Self>) {
-        if let Some(ix) = self.prefs.pinned.iter().position(|p| p == kind) {
-            self.prefs.pinned.remove(ix);
-        } else {
-            self.prefs.pinned.push(kind.to_string());
-        }
-        self.save_prefs(cx);
-    }
-
-    /// Stop showing a kind of discovery.
-    fn hide_kind(&mut self, kind: &str, cx: &mut Context<Self>) {
-        self.prefs.pinned.retain(|p| p != kind);
-        if !self.prefs.hidden.iter().any(|h| h == kind) {
-            self.prefs.hidden.push(kind.to_string());
-        }
-        self.save_prefs(cx);
-    }
-
-    fn today() -> NaiveDate {
+    pub(super) fn today() -> NaiveDate {
         Local::now().date_naive()
     }
 
-    /// The period the overview shows.
-    fn period(&self) -> Period {
+    /// The period the active view shows.
+    pub(super) fn period(&self) -> Period {
         self.picked.unwrap_or_else(|| {
             let first = self.history.as_ref().and_then(|h| h.first_day());
             Period::containing(self.span, Self::today(), first)
         })
     }
 
-    fn year(&self) -> i32 {
+    pub(super) fn year(&self) -> i32 {
         self.year.unwrap_or_else(|| Self::today().year())
     }
 
@@ -339,7 +299,7 @@ impl StatsView {
         .detach();
     }
 
-    /// Derive the overview and backlog of the chosen period and year.
+    /// Derive every tab's numbers for the chosen period and year.
     fn derive(&mut self, cx: &mut Context<Self>) {
         let (snapshot, user) = {
             let library = models(cx).library.read(cx);
@@ -374,14 +334,16 @@ impl StatsView {
             ))
         });
         let query = self.journal_query.read(cx).value().to_string();
-        self.journal = Some(Arc::new(journal::compute(
+        let journal_page = Arc::new(journal::compute(
             &user.journal,
             &history,
             self.period(),
             |id| snapshot.get(id).is_some(),
             today,
             &query,
-        )));
+        ));
+        self.journal = Some(journal_page);
+        self.sync_journal_list_state();
         let mut years: Vec<i32> = history.sessions.iter().map(|p| p.day.year()).collect();
         years.dedup();
         years.reverse();
@@ -417,22 +379,36 @@ impl StatsView {
         cx.notify();
     }
 
-    fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    pub(super) fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.lightbox = None;
         cx.notify();
     }
 
-    fn set_span(&mut self, span: Span, cx: &mut Context<Self>) {
+    pub(super) fn set_memories_mode(&mut self, mode: MemoriesMode, cx: &mut Context<Self>) {
+        self.memories_mode = mode;
+        self.lightbox = None;
+        self.sync_journal_list_state();
+        cx.notify();
+    }
+
+    pub(super) fn set_span(&mut self, span: Span, cx: &mut Context<Self>) {
         self.span = span;
         self.picked = None;
+        self.overview_highlight = None;
+        self.overview_heatmap = span == Span::Year;
+        self.album_media = AlbumMediaFilter::All;
+        self.lightbox = None;
         self.derive(cx);
     }
 
     /// Show the period or year before (`-1`) or after (`1`).
-    fn step(&mut self, by: i32, cx: &mut Context<Self>) {
+    pub(super) fn step(&mut self, by: i32, cx: &mut Context<Self>) {
         let today = Self::today();
+        self.overview_highlight = None;
+        self.lightbox = None;
         match self.tab {
-            Tab::Overview | Tab::Journeys | Tab::Discoveries | Tab::Album | Tab::Journal => {
+            Tab::Overview | Tab::Journeys | Tab::Memories => {
                 let period = self.period();
                 let to = if by < 0 {
                     period.previous()
@@ -452,27 +428,26 @@ impl StatsView {
     }
 
     /// Whether ‹ and › lead anywhere: back while the history (or a status
-    /// date, or a screenshot) reaches further, forward up to today.
-    fn can_step(&self, cx: &Context<Self>) -> (bool, bool) {
+    /// date, or a screenshot, or a journal entry) reaches further, forward up
+    /// to today.
+    pub(super) fn can_step(&self, cx: &Context<Self>) -> (bool, bool) {
         let today = Self::today();
         let mut first = self.history.as_ref().and_then(|h| h.first_day());
-        if self.tab == Tab::Album {
-            let oldest = self
+        if self.tab == Tab::Memories {
+            let oldest_shot = self
                 .screenshots
                 .as_ref()
                 .and_then(|i| i.shots.last())
                 .and_then(|s| album::local_day(s.taken));
-            first = first.into_iter().chain(oldest).min();
-        }
-        if self.tab == Tab::Journal {
             let user = models(cx).library.read(cx).user.clone();
             first = first
                 .into_iter()
+                .chain(oldest_shot)
                 .chain(journal::first_day(&user.journal))
                 .min();
         }
         match self.tab {
-            Tab::Overview | Tab::Journeys | Tab::Discoveries | Tab::Album | Tab::Journal => {
+            Tab::Overview | Tab::Journeys | Tab::Memories => {
                 let period = self.period();
                 let back = period
                     .previous()
@@ -497,7 +472,7 @@ impl StatsView {
     }
 
     /// Whether there is nothing to show at all: no play, no statuses, no
-    /// screenshots.
+    /// screenshots, no journal entries.
     fn is_blank(&self, cx: &Context<Self>) -> bool {
         let user = &models(cx).library.read(cx).user;
         self.history.as_ref().is_some_and(|h| h.sessions.is_empty())
@@ -506,53 +481,39 @@ impl StatsView {
             && user.journal.is_empty()
             && self.screenshots.as_ref().is_none_or(|s| s.shots.is_empty())
     }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.lightbox.is_none() || event.keystroke.modifiers.modified() {
+            return;
+        }
+        match event.keystroke.key.as_str() {
+            "escape" => self.close_lightbox(cx),
+            "left" => self.step_lightbox(-1, cx),
+            "right" => self.step_lightbox(1, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
 }
 
 impl Render for StatsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // An album with screenshots is a list of its own that scrolls the
-        // whole page.
-        let album_page = self.tab == Tab::Album
-            && self.history.is_some()
-            && self.album.as_ref().is_some_and(|a| !a.shots.is_empty())
-            && !self.is_blank(cx);
-        if album_page {
-            return v_flex()
-                .size_full()
-                .min_h_0()
-                .image_cache(self.images.clone())
-                .child(self.render_album_page(window, cx));
-        }
-        // So are the journeys.
-        if self.tab == Tab::Journeys && self.history.is_some() && !self.is_blank(cx) {
-            return v_flex()
-                .size_full()
-                .min_h_0()
-                .image_cache(self.images.clone())
-                .child(self.render_journeys(window, cx));
-        }
-        // So is a journal with notes.
-        let journal_page = self.tab == Tab::Journal
-            && self.history.is_some()
-            && self.journal.as_ref().is_some_and(|j| !j.notes.is_empty());
-        if journal_page {
-            return v_flex()
-                .size_full()
-                .min_h_0()
-                .image_cache(self.images.clone())
-                .child(self.render_journal_page(window, cx));
-        }
-        let body: AnyElement = if self.history.is_none() {
+        let header = self.render_hub_header(cx);
+        let content: AnyElement = if self.history.is_none() {
             div()
+                .flex_1()
                 .flex()
+                .items_center()
                 .justify_center()
-                .py_12()
                 .child(Spinner::new())
                 .into_any_element()
         } else if self.is_blank(cx) {
-            v_flex()
-                .gap_6()
-                .child(self.render_controls(cx))
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
                 .child(
                     EmptyState::new(IconName::ChartColumn, t("library.stats.empty.title"))
                         .description(t("library.stats.empty.description")),
@@ -560,25 +521,52 @@ impl Render for StatsView {
                 .into_any_element()
         } else {
             match self.tab {
-                Tab::Overview => self.render_overview(window, cx),
-                Tab::Backlog => self.render_backlog(window, cx),
-                Tab::Discoveries => self.render_discoveries(window, cx),
-                Tab::Journeys => self.render_journeys(window, cx),
-                Tab::Album => self.render_album(window, cx),
-                Tab::Journal => self.render_journal(window, cx),
-            }
-        };
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .image_cache(self.images.clone())
-            .child(
-                div()
-                    .id("stats-body")
+                Tab::Journeys => div()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(v_flex().p_6().gap_6().child(body)),
-            )
+                    .child(self.render_journeys(window, cx))
+                    .into_any_element(),
+                Tab::Memories => match self.memories_mode {
+                    MemoriesMode::Captures => div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.render_memories_captures(window, cx))
+                        .into_any_element(),
+                    MemoriesMode::Journal => div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.render_memories_journal(window, cx))
+                        .into_any_element(),
+                },
+                Tab::Overview | Tab::Backlog => {
+                    let body = if self.tab == Tab::Overview {
+                        self.render_overview(window, cx)
+                    } else {
+                        self.render_backlog(window, cx)
+                    };
+                    div()
+                        .id("stats-body")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .child(v_flex().p_6().gap_5().child(body))
+                        .into_any_element()
+                }
+            }
+        };
+
+        v_flex()
+            .image_cache(self.images.clone())
+            .id("activity-page")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .relative()
+            .size_full()
+            .min_h_0()
+            .child(header)
+            .child(content)
+            .when_some(self.lightbox, |d, ix| {
+                d.child(self.render_lightbox(ix, window, cx))
+            })
     }
 }

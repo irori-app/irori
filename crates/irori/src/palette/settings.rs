@@ -38,6 +38,8 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             detail: Some(settings_root_label.clone()),
             setting_path: None,
             help: None,
+            badge_count: None,
+            accent_color: None,
         });
     }
 
@@ -62,6 +64,8 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             detail: Some(sub.breadcrumb),
             setting_path: None,
             help: None,
+            badge_count: None,
+            accent_color: None,
         });
     }
 
@@ -94,6 +98,8 @@ pub(super) fn rows(cx: &App) -> Vec<Row> {
             detail: Some(s.breadcrumb),
             setting_path: Some(s.path),
             help: help_for_preview,
+            badge_count: None,
+            accent_color: None,
         });
     }
 

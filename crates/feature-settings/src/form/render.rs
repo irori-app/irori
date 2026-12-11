@@ -711,6 +711,13 @@ impl SettingsForm {
         if fields.is_empty() {
             return None;
         }
+        if matches!(self.filter, super::FormFilter::Sections(_))
+            && fields
+                .iter()
+                .all(|f| f.group == "settings.group.frame_rate")
+        {
+            return Some(self.render_frame_rate_card(window, cx));
+        }
         let border = cx.theme().border;
         let mut rendered_rows: Vec<AnyElement> = Vec::with_capacity(fields.len());
         let mut i = 0;

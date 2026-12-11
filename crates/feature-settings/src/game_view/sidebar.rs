@@ -33,6 +33,7 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
         label_key: "settings.game.sidebar.visuals",
         sections: &[
             GameSection::Performance,
+            GameSection::Gamescope,
             GameSection::Gpu,
             GameSection::PerformanceHud,
             GameSection::Optiscaler,

@@ -478,6 +478,12 @@ fn normalize_feed(feed: Feed, store: DealStore) -> Vec<CatalogProduct> {
     };
     let items = feed.items.into_iter().filter_map(|item| {
         let id = item.catalog_item_id.clone().or(item.id)?;
+        if store == DealStore::Humble
+            && (id.eq_ignore_ascii_case("humble_choice")
+                || id.eq_ignore_ascii_case("product_humble_choice"))
+        {
+            return None;
+        }
         let title = item.name?;
         let link = item.url?;
         let current: f64 = item.current_price?.trim().parse().ok()?;

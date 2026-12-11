@@ -564,7 +564,10 @@ mod tests {
             .expect("first worker should run reclaim");
         rx.recv_timeout(Duration::from_secs(1))
             .expect("second worker should run reclaim");
-        std::thread::sleep(Duration::from_millis(10));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while rendezvous.state.lock().arrived < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         assert_eq!(rendezvous.state.lock().arrived, 2);
         assert!(!rendezvous.state.lock().done);
 

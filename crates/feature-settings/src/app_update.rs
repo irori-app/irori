@@ -506,7 +506,7 @@ impl Render for AppUpdatePanel {
                     .min_w_0()
                     .items_center()
                     .gap_3p5()
-                    .child(BrandMark::new(rems(3.75)))
+                    .child(BrandMark::new(rems(4.5)))
                     .child(identity),
             )
             .child(header_actions);

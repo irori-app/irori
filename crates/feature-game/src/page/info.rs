@@ -8,9 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, IntoElement, ParentElement, SharedString, Styled,
@@ -487,57 +485,6 @@ impl GamePage {
             );
         }
         Some(col.into_any_element())
-    }
-
-    fn render_requirements(&self, cx: &App) -> AnyElement {
-        let Some(extra) = self.extra.ready() else {
-            return div().into_any_element();
-        };
-        let muted = cx.theme().muted_foreground;
-        let border = cx.theme().border;
-        let header = h_flex()
-            .w_full()
-            .gap_4()
-            .pb_2()
-            .border_b_1()
-            .border_color(border)
-            .text_xs()
-            .font_semibold()
-            .text_color(muted)
-            .child(div().w(rems(8.)).flex_shrink_0())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("game.info.requirements_minimum")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("game.info.requirements_recommended")),
-            );
-        v_flex()
-            .gap_2()
-            .children(self.render_pc_check(cx))
-            .child(header)
-            .children(extra.requirements.iter().map(|r| {
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .items_start()
-                    .text_sm()
-                    .child(
-                        div()
-                            .w(rems(8.))
-                            .flex_shrink_0()
-                            .text_color(muted)
-                            .child(r.title.clone()),
-                    )
-                    .child(div().flex_1().min_w_0().child(r.minimum.clone()))
-                    .child(div().flex_1().min_w_0().child(r.recommended.clone()))
-            }))
-            .into_any_element()
     }
 
     fn render_changelog(&self, cx: &mut Context<Self>) -> AnyElement {

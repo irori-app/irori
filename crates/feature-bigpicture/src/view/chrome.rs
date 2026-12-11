@@ -222,7 +222,7 @@ impl BigPictureView {
                     } else {
                         c.background.opacity(if is_dark { 0.58 } else { 0.78 })
                     };
-                    d.child(BrandMark::new(rems(1.75))).child(
+                    d.child(BrandMark::new(rems(2.15))).child(
                         h_flex()
                             .id("bp-tabs")
                             .role(Role::TabList)

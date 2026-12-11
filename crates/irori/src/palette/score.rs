@@ -35,6 +35,8 @@ pub(super) enum GroupKind {
     Pages,
     Settings,
     Games,
+    Collections,
+    SavedViews,
     Commands,
     QuickActions,
 }
@@ -49,6 +51,8 @@ impl GroupKind {
             GroupKind::Pages => "shell.palette.group.pages",
             GroupKind::Settings => "shell.palette.group.settings",
             GroupKind::Games => "shell.palette.group.games",
+            GroupKind::Collections => "shell.palette.group.collections",
+            GroupKind::SavedViews => "shell.palette.group.saved_views",
             GroupKind::Commands => "shell.palette.group.commands",
             GroupKind::QuickActions => "shell.palette.group.quick_actions",
         }
@@ -79,6 +83,63 @@ pub(super) enum ScopeFilter {
     Categories,
     /// `play <game>` / `jogar <game>` — prioritize launching matching installed games.
     PlayIntent,
+}
+
+impl ScopeFilter {
+    /// The scope chips shown in the Command Center's top rail, in cycle order.
+    pub(super) const RAIL: [Self; 4] =
+        [Self::All, Self::Settings, Self::Commands, Self::Categories];
+
+    /// The visible chip corresponding to this scope (`PlayIntent` highlights `All`).
+    pub(super) fn rail_scope(self) -> Self {
+        match self {
+            Self::PlayIntent => Self::All,
+            other => other,
+        }
+    }
+
+    /// Leading prefix character for this scope, if any.
+    pub(super) fn prefix(self) -> &'static str {
+        match self {
+            Self::Settings => ",",
+            Self::Commands => ">",
+            Self::Categories => "#",
+            Self::All | Self::PlayIntent => "",
+        }
+    }
+
+    /// Cycle forward (`delta = 1`) or backward (`delta = -1`) along [`Self::RAIL`].
+    pub(super) fn cycle(self, forward: bool) -> Self {
+        let cur = self.rail_scope();
+        let ix = Self::RAIL.iter().position(|&s| s == cur).unwrap_or(0);
+        let len = Self::RAIL.len();
+        let next = if forward {
+            (ix + 1) % len
+        } else {
+            (ix + len - 1) % len
+        };
+        Self::RAIL[next]
+    }
+}
+
+/// Rewrite `raw` to use `target` scope while preserving any search text after
+/// an existing scope prefix.
+pub(super) fn rewrite_scope(raw: &str, target: ScopeFilter) -> String {
+    let trimmed = raw.trim_start();
+    let rest = trimmed
+        .strip_prefix(',')
+        .or_else(|| trimmed.strip_prefix('>'))
+        .or_else(|| trimmed.strip_prefix('#'))
+        .map(str::trim_start)
+        .unwrap_or(trimmed);
+    let prefix = target.prefix();
+    if prefix.is_empty() {
+        rest.to_owned()
+    } else if rest.is_empty() {
+        prefix.to_owned()
+    } else {
+        format!("{prefix}{rest}")
+    }
 }
 
 /// Result of parsing raw input text for optional scope prefixes.
@@ -328,9 +389,11 @@ fn group_tiebreak(host: Host, kind: GroupKind) -> u8 {
             GroupKind::Settings => 2,
             GroupKind::CurrentGame => 3,
             GroupKind::Games => 4,
-            GroupKind::Commands => 5,
-            GroupKind::Recent => 6,
-            GroupKind::QuickActions => 7,
+            GroupKind::Collections => 5,
+            GroupKind::SavedViews => 6,
+            GroupKind::Commands => 7,
+            GroupKind::Recent => 8,
+            GroupKind::QuickActions => 9,
         },
         Host::Window => match kind {
             GroupKind::Live => 0,
@@ -339,8 +402,10 @@ fn group_tiebreak(host: Host, kind: GroupKind) -> u8 {
             GroupKind::Pages => 3,
             GroupKind::Settings => 4,
             GroupKind::CurrentGame => 5,
-            GroupKind::Commands => 6,
-            GroupKind::QuickActions => 7,
+            GroupKind::Collections => 6,
+            GroupKind::SavedViews => 7,
+            GroupKind::Commands => 8,
+            GroupKind::QuickActions => 9,
         },
     }
 }
@@ -355,6 +420,7 @@ fn group_cap(host: Host, kind: GroupKind, sole_group: bool) -> usize {
             GroupKind::Settings => 20,
             GroupKind::Games => 25,
             GroupKind::CurrentGame => 20,
+            GroupKind::Collections | GroupKind::SavedViews => 20,
             GroupKind::Commands => 20,
             GroupKind::Recent | GroupKind::QuickActions => 10,
         };
@@ -368,6 +434,7 @@ fn group_cap(host: Host, kind: GroupKind, sole_group: bool) -> usize {
             Host::Window => 12,
         },
         GroupKind::CurrentGame => 5,
+        GroupKind::Collections | GroupKind::SavedViews => 10,
         GroupKind::Commands => 6,
         GroupKind::Recent | GroupKind::QuickActions => 6,
     }
@@ -497,5 +564,21 @@ mod tests {
             score_entry(EntryKind::Setting, &setting, &Query::new("portal").unwrap()).unwrap();
         assert_eq!(help_score, 2400);
         assert!(help_score < 4000);
+    }
+
+    #[test]
+    fn cycles_scopes_and_preserves_query_text() {
+        assert_eq!(ScopeFilter::All.cycle(true), ScopeFilter::Settings);
+        assert_eq!(ScopeFilter::Settings.cycle(true), ScopeFilter::Commands);
+        assert_eq!(ScopeFilter::Commands.cycle(true), ScopeFilter::Categories);
+        assert_eq!(ScopeFilter::Categories.cycle(true), ScopeFilter::All);
+        assert_eq!(ScopeFilter::All.cycle(false), ScopeFilter::Categories);
+
+        assert_eq!(rewrite_scope("hades", ScopeFilter::Settings), ",hades");
+        assert_eq!(rewrite_scope(",hades", ScopeFilter::Commands), ">hades");
+        assert_eq!(rewrite_scope("> hades", ScopeFilter::Categories), "#hades");
+        assert_eq!(rewrite_scope("#hades", ScopeFilter::All), "hades");
+        assert_eq!(rewrite_scope("", ScopeFilter::Settings), ",");
+        assert_eq!(rewrite_scope(",", ScopeFilter::All), "");
     }
 }

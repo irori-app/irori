@@ -12,8 +12,6 @@ use std::process::Stdio;
 use anyhow::{Context as _, Result, bail};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Global, Window};
 use irori_core::Runner;
 use irori_core::paths::Paths;
@@ -22,6 +20,7 @@ use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 use crate::accounts::{ACCOUNT_STORES, store_cards};
+use crate::common::notify_error;
 use crate::login::window::{Helper, helper};
 use crate::stores::{store_site, website_url_and_blurb};
 
@@ -94,11 +93,13 @@ pub fn open_store_window(runner: Runner, url: Option<String>, window: &mut Windo
             let _ = cx.update(|window, cx| {
                 cx.global_mut::<StoreWindows>().0.remove(&runner);
                 if let Err(e) = result {
-                    window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t_args(
+                    notify_error(
+                        t_args(
                             "manage.store_window.failed",
                             &[("store", runner.store_name())],
-                        )),
+                        ),
+                        &e,
+                        window,
                         cx,
                     );
                 }

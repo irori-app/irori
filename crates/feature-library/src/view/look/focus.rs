@@ -1,9 +1,9 @@
 //! Focus-specific controls inside the Display studio popover's `Layout` tab:
-//! `Sidebar style` (`Grid` | `List`), cover size/columns/captions in `Grid`,
-//! and `Density`.
+//! compact `Sidebar` (`Grid` | `List`) rail, cover size/columns/captions in
+//! `Grid`, and `Density`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{ActiveTheme as _, v_flex};
 use gpui_kit::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Styled as _, WeakEntity,
@@ -11,6 +11,7 @@ use gpui_kit::{
 use irori_core::settings::{FocusCoverSize, FocusSidebarMode, UiPrefs};
 use irori_ui::i18n::t;
 
+use super::card_preview::focus_size_glyph;
 use super::sections::{caption_control, density_control};
 use super::{Segment, TabLookState, control_label, segmented_bar, surface_card};
 use crate::view::LibraryView;
@@ -21,37 +22,64 @@ pub(super) fn build_focus_layout_controls(
     view: &WeakEntity<LibraryView>,
     cx: &App,
 ) -> Vec<AnyElement> {
+    let theme = cx.theme();
     let sidebar_mode = tab_state.focus_sidebar_mode;
     let focus_size = tab_state.focus_cover_size;
     let focus_columns = ui.library_focus_columns.min(3);
 
+    let covers_view = view.clone();
+    let list_view = view.clone();
+    let is_covers = sidebar_mode == FocusSidebarMode::Covers;
+    let is_list = sidebar_mode == FocusSidebarMode::List;
     let sidebar_selector = v_flex()
         .debug_selector(|| "look-section-focus-sidebar".into())
         .gap_1()
         .child(control_label(t("library.look.focus_sidebar"), cx))
         .child(segmented_bar(
             [
-                (
-                    FocusSidebarMode::Covers,
+                Segment::new(
                     "look-focus-sidebar-covers",
+                    t("library.toolbar.grid"),
+                    is_covers,
+                    move |cx| {
+                        covers_view
+                            .update(cx, |this, cx| {
+                                this.set_focus_sidebar_mode(FocusSidebarMode::Covers, cx)
+                            })
+                            .ok();
+                    },
+                )
+                .with_icon(
                     IconName::LayoutGrid,
-                    "library.toolbar.grid",
+                    if is_covers {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    },
+                    cx,
                 ),
-                (
-                    FocusSidebarMode::List,
+                Segment::new(
                     "look-focus-sidebar-list",
+                    t("library.toolbar.list"),
+                    is_list,
+                    move |cx| {
+                        list_view
+                            .update(cx, |this, cx| {
+                                this.set_focus_sidebar_mode(FocusSidebarMode::List, cx)
+                            })
+                            .ok();
+                    },
+                )
+                .with_icon(
                     IconName::List,
-                    "library.toolbar.list",
+                    if is_list {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    },
+                    cx,
                 ),
-            ]
-            .into_iter()
-            .map(|(value, id, icon, key)| {
-                let view = view.clone();
-                Segment::with_icon(id, icon, t(key), sidebar_mode == value, move |_, cx| {
-                    view.update(cx, |this, cx| this.set_focus_sidebar_mode(value, cx))
-                        .ok();
-                })
-            }),
+            ],
             cx,
         ))
         .into_any_element();
@@ -61,6 +89,7 @@ pub(super) fn build_focus_layout_controls(
         primary_card.extend([
             v_flex()
                 .debug_selector(|| "look-section-focus-size".into())
+                .w_full()
                 .gap_1()
                 .child(control_label(t("library.look.focus_size"), cx))
                 .child(segmented_bar(
@@ -84,16 +113,19 @@ pub(super) fn build_focus_layout_controls(
                     .into_iter()
                     .map(|(value, id, key)| {
                         let view = view.clone();
-                        Segment::new(id, t(key), focus_size == value, move |cx| {
+                        let selected = focus_size == value;
+                        Segment::new(id, t(key), selected, move |cx| {
                             view.update(cx, |this, cx| this.set_focus_cover_size(value, cx))
                                 .ok();
                         })
+                        .with_leading(focus_size_glyph(value, selected, cx))
                     }),
                     cx,
                 ))
                 .into_any_element(),
             v_flex()
                 .debug_selector(|| "look-section-focus-columns".into())
+                .w_full()
                 .gap_1()
                 .child(control_label(t("library.look.focus_columns"), cx))
                 .child(segmented_bar(

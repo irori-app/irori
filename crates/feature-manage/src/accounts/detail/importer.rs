@@ -33,7 +33,7 @@ impl AccountsView {
             .debug_selector(move || import_btn_id.clone())
             .small()
             .primary()
-            .rounded(PILL)
+            .rounded_full()
             .icon(IconName::Download)
             .label(if importing {
                 t("manage.importers.importing")
@@ -46,153 +46,167 @@ impl AccountsView {
                 this.run_importer(launcher, window, cx);
             }));
 
-        let hero =
-            div()
-                .id(ElementId::Name(
-                    format!("importer-detail-hero-{}", launcher.id()).into(),
-                ))
-                .debug_selector(move || format!("importer-detail-{}", launcher.id()))
-                .relative()
-                .overflow_hidden()
-                .w_full()
-                .rounded(rems(1.0))
-                .border_1()
-                .border_color(if probe.detected {
-                    accent.opacity(0.28)
-                } else {
-                    hairline
-                })
-                .bg(theme.group_box)
-                .shadow(irori_ui::surface::elevation_shadow(cx))
-                .p_5()
-                .child(div().absolute().top_0().left_0().right_0().h(rems(0.2)).bg(
-                    if probe.detected {
-                        accent.opacity(0.55)
-                    } else {
-                        hairline
-                    },
-                ))
-                .child(
-                    div()
-                        .absolute()
-                        .right(rems(-1.2))
-                        .top(rems(-1.5))
-                        .text_color(accent.opacity(0.055))
-                        .child(launcher.icon().size(rems(9.5))),
-                )
-                .child(
-                    h_flex()
-                        .relative()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_4()
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w(rems(16.))
-                                .items_center()
-                                .gap_3p5()
-                                .child(
-                                    div()
-                                        .w(rems(3.5))
-                                        .h(rems(3.5))
-                                        .rounded(rems(0.85))
-                                        .bg(if probe.detected {
-                                            accent.opacity(0.14)
-                                        } else {
-                                            theme.background
-                                        })
-                                        .border_1()
-                                        .border_color(if probe.detected {
-                                            accent.opacity(0.32)
-                                        } else {
-                                            hairline
-                                        })
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .child(launcher.icon().size(rems(1.75)).text_color(
-                                            if probe.detected {
-                                                theme.foreground
-                                            } else {
-                                                muted
-                                            },
-                                        )),
-                                )
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_1()
-                                        .child(
-                                            h_flex()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap_2()
-                                                .child(
-                                                    div()
-                                                        .text_xl()
-                                                        .font_bold()
-                                                        .truncate()
-                                                        .child(launcher.display_name()),
-                                                )
-                                                .child(state_pill),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(muted)
-                                                .child(launcher.blurb()),
-                                        ),
-                                ),
-                        )
-                        .child(import_btn),
-                );
+        let accent_icon = legible(
+            accent,
+            &[theme.background, theme.secondary],
+            ICON_CONTRAST,
+            cx,
+        );
+        let hero = h_flex()
+            .id(ElementId::Name(
+                format!("importer-detail-hero-{}", launcher.id()).into(),
+            ))
+            .debug_selector(move || format!("importer-detail-{}", launcher.id()))
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .pb_1()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(rems(14.))
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .w_10()
+                            .h_10()
+                            .rounded_full()
+                            .bg(if probe.detected {
+                                accent.opacity(0.16)
+                            } else {
+                                theme.secondary
+                            })
+                            .border_1()
+                            .border_color(if probe.detected {
+                                accent.opacity(0.45)
+                            } else {
+                                hairline
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .flex_shrink_0()
+                            .child(
+                                launcher
+                                    .icon()
+                                    .size(rems(1.3))
+                                    .text_color(if probe.detected { accent_icon } else { muted }),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_bold()
+                                    .truncate()
+                                    .child(launcher.display_name()),
+                            )
+                            .child(state_pill)
+                            .child(info_tip(
+                                format!("importer-blurb-{}", launcher.id()),
+                                launcher.blurb(),
+                                cx,
+                            )),
+                    ),
+            )
+            .child(import_btn);
 
         let sync_switch_id = format!("importer-autosync-{}", launcher.id());
+        let auto_sync_tip = if launcher.supports_auto_sync() {
+            t("manage.importers.auto_sync_hint")
+        } else {
+            t("manage.importers.auto_sync_unsupported")
+        };
         let auto_sync_card = card(cx)
+            .h_full()
             .p_4()
             .gap_3()
             .child(
                 h_flex()
+                    .w_full()
+                    .min_h(rems(1.6))
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(muted)
+                                    .child(t("manage.importers.auto_sync_title")),
+                            )
+                            .child(info_tip(
+                                format!("importer-autosync-tip-{}", launcher.id()),
+                                auto_sync_tip.clone(),
+                                cx,
+                            )),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_1()
                     .items_center()
                     .justify_between()
                     .gap_3()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(theme.radius)
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(hairline)
                     .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .text_color(muted)
-                            .child(t("manage.importers.auto_sync_title")),
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2p5()
+                            .child(
+                                Icon::new(IconName::RefreshCw)
+                                    .small()
+                                    .text_color(muted)
+                                    .flex_shrink_0(),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(auto_sync_tip),
+                            ),
                     )
                     .when(launcher.supports_auto_sync(), |row| {
                         row.child(
-                            div().debug_selector(move || sync_switch_id.clone()).child(
-                                Switch::new(ElementId::Name(
-                                    format!("importer-autosync-sw-{}", launcher.id()).into(),
-                                ))
-                                .checked(auto_sync)
-                                .disabled(!probe.detected)
-                                .on_click(cx.listener(
-                                    move |this, checked: &bool, _, cx| {
-                                        this.toggle_importer_auto_sync(launcher, *checked, cx);
-                                    },
-                                )),
-                            ),
+                            div()
+                                .flex_shrink_0()
+                                .debug_selector(move || sync_switch_id.clone())
+                                .child(
+                                    Switch::new(ElementId::Name(
+                                        format!("importer-autosync-sw-{}", launcher.id()).into(),
+                                    ))
+                                    .checked(auto_sync)
+                                    .disabled(!probe.detected)
+                                    .on_click(cx.listener(
+                                        move |this, checked: &bool, _, cx| {
+                                            this.toggle_importer_auto_sync(launcher, *checked, cx);
+                                        },
+                                    )),
+                                ),
                         )
-                    }),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(if launcher.supports_auto_sync() {
-                        t("manage.importers.auto_sync_hint")
-                    } else {
-                        t("manage.importers.auto_sync_unsupported")
                     }),
             );
 
@@ -209,9 +223,9 @@ impl AccountsView {
                 Button::new(ElementId::Name(
                     format!("importer-folder-open-{}", launcher.id()).into(),
                 ))
-                .small()
+                .xsmall()
                 .outline()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::FolderOpen)
                 .label(t("manage.accounts.folder.open"))
                 .on_click(move |_, _, cx| cx.reveal_path(&dir))
@@ -219,9 +233,9 @@ impl AccountsView {
         let change_btn_id = format!("importer-folder-change-{}", launcher.id());
         let change_dir_btn = Button::new(ElementId::Name(change_btn_id.clone().into()))
             .debug_selector(move || change_btn_id.clone())
-            .small()
+            .xsmall()
             .outline()
-            .rounded(PILL)
+            .rounded_full()
             .icon(IconName::FolderSearch)
             .label(t("manage.accounts.folder.change"))
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -231,9 +245,9 @@ impl AccountsView {
         let reset_dir_btn = probe.is_custom.then(|| {
             Button::new(ElementId::Name(reset_btn_id.clone().into()))
                 .debug_selector(move || reset_btn_id.clone())
-                .small()
+                .xsmall()
                 .ghost()
-                .rounded(PILL)
+                .rounded_full()
                 .label(t("manage.accounts.folder.reset"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.reset_importer_folder(launcher, window, cx);
@@ -241,10 +255,13 @@ impl AccountsView {
         });
 
         let data_folder_card = card(cx)
+            .h_full()
             .p_4()
             .gap_3()
             .child(
                 h_flex()
+                    .w_full()
+                    .min_h(rems(1.6))
                     .flex_wrap()
                     .items_center()
                     .justify_between()
@@ -268,10 +285,12 @@ impl AccountsView {
             )
             .child(
                 h_flex()
+                    .w_full()
+                    .flex_1()
                     .items_center()
                     .gap_2p5()
-                    .px_3()
-                    .py_2p5()
+                    .px_3p5()
+                    .py_3()
                     .rounded(theme.radius)
                     .bg(theme.background)
                     .border_1()
@@ -304,10 +323,10 @@ impl AccountsView {
                 h_flex()
                     .w_full()
                     .flex_wrap()
-                    .items_start()
+                    .items_stretch()
                     .gap_4()
                     .child(div().flex_1().min_w(rems(19.)).child(auto_sync_card))
-                    .child(div().flex_1().min_w(rems(18.)).child(data_folder_card)),
+                    .child(div().flex_1().min_w(rems(19.)).child(data_folder_card)),
             )
             .into_any_element()
     }

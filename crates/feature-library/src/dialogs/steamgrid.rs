@@ -26,24 +26,12 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::Confirm;
-use gpui_kit::component::input::{Input, InputEvent, InputState, MoveDown};
-use gpui_kit::component::link::Link;
-use gpui_kit::component::list::ListItem;
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, WindowExt as _,
-    h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable as _, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels,
-    Rems, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Subscription, Task, UniformListScrollHandle, Window, canvas, div, rems,
-    uniform_list,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
+    ParentElement as _, Pixels, ScrollStrategy, SharedString, Subscription, Task,
+    UniformListScrollHandle, Window,
 };
 use irori_core::{GameId, Runner};
 use irori_emulation::LaunchBoxStatus;
@@ -54,9 +42,8 @@ use irori_extras::vndb::VndbNovel;
 use irori_extras::web_images::{self, WebShape};
 use irori_extras::wiki::{self, SteamArtMatch};
 use irori_ui::art_picker::{ArtSlot, OnPicked};
-use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{Route, backend, models, navigate};
+use irori_ui::{backend, models};
 
 /// Where SteamGridDB users create an API key.
 const API_KEY_PAGE: &str = "https://www.steamgriddb.com/profile/preferences/api";
@@ -167,12 +154,11 @@ impl ArtSource {
     }
 }
 
-/// Build the search query used by the on-demand Web tab, appending a slot
-/// keyword unless the user already typed one.
-pub fn web_search_query(query: &str, kind: ArtKind) -> String {
+/// Auto-appended Web image style hint when `query` doesn't already name one.
+pub(super) fn web_search_suffix(query: &str, kind: ArtKind) -> Option<&'static str> {
     let q = query.trim();
     if q.is_empty() {
-        return String::new();
+        return None;
     }
     let lower = q.to_ascii_lowercase();
     let has_hint = [
@@ -189,16 +175,28 @@ pub fn web_search_query(query: &str, kind: ArtKind) -> String {
     .iter()
     .any(|word| lower.contains(word));
     if has_hint {
-        return q.to_string();
+        return None;
     }
-    let suffix = match kind {
+    Some(match kind {
         ArtKind::Cover | ArtKind::Square => "game cover",
         ArtKind::Wide => "game header banner",
         ArtKind::Background => "wallpaper",
         ArtKind::Logo => "logo",
         ArtKind::Icon => "game icon",
-    };
-    format!("\"{q}\" {suffix}")
+    })
+}
+
+/// Build the search query used by the on-demand Web tab, appending a slot
+/// keyword unless the user already typed one.
+pub fn web_search_query(query: &str, kind: ArtKind) -> String {
+    let q = query.trim();
+    if q.is_empty() {
+        return String::new();
+    }
+    match web_search_suffix(q, kind) {
+        Some(suffix) => format!("\"{q}\" {suffix}"),
+        None => q.to_string(),
+    }
 }
 
 /// Steam's public CDN images of `m` for `kind`: cover (600×900), wide header
@@ -457,6 +455,9 @@ pub struct ArtPicker {
     web_first: bool,
     source: ArtSource,
     query: Entity<InputState>,
+    sgdb_key_input: Entity<InputState>,
+    saving_key: bool,
+    key_error: Option<SharedString>,
     phase: Phase,
     games: Vec<SgdbGame>,
     /// Steam's matches of `games`, holding CDN artwork URLs.
@@ -653,6 +654,11 @@ impl ArtPicker {
                 .placeholder(t("library.art.placeholder"))
                 .default_value(title.trim().to_string())
         });
+        let sgdb_key_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(t("library.art.no_key.placeholder"))
+        });
         let art = irori_ui::art::art_store(cx);
         let settings = models(cx).settings.clone();
         let subscriptions = vec![
@@ -680,6 +686,18 @@ impl ArtPicker {
                     this.search(cx);
                 }
             }),
+            cx.subscribe_in(
+                &sgdb_key_input,
+                window,
+                |this, _, event, window, cx| match event {
+                    InputEvent::Change => {
+                        this.key_error = None;
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => this.save_sgdb_key(window, cx),
+                    _ => {}
+                },
+            ),
         ];
         let mut this = Self {
             phase: if key.is_some() || source != ArtSource::SteamGridDb {
@@ -695,6 +713,9 @@ impl ArtPicker {
             web_first,
             source,
             query,
+            sgdb_key_input,
+            saving_key: false,
+            key_error: None,
             games: Vec::new(),
             steam_found: Vec::new(),
             linked_steam_app,
@@ -1684,561 +1705,52 @@ impl ArtPicker {
         cx.notify();
     }
 
-    fn render_no_key(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        v_flex()
-            .gap_3()
-            .text_sm()
-            .child(t("library.art.no_key.intro"))
-            .child(
-                v_flex()
-                    .gap_1()
-                    .text_color(muted)
-                    .child(t("library.art.no_key.step_copy"))
-                    .child(
-                        Link::new("sgdb-api-page")
-                            .href(API_KEY_PAGE)
-                            .child(t("library.art.no_key.open_page")),
-                    )
-                    .child(t("library.art.no_key.step_paste")),
-            )
-            .child(
-                h_flex().justify_end().gap_2().child(
-                    Button::new("sgdb-open-settings")
-                        .outline()
-                        .icon(IconName::Settings)
-                        .label(t("library.art.no_key.open_settings"))
-                        .on_click(|_, window, cx| {
-                            window.close_dialog(cx);
-                            navigate(Route::Settings("advanced".into()), cx);
-                        }),
-                ),
-            )
-            .into_any_element()
-    }
-
-    fn render_no_launchbox(&self, cx: &mut Context<Self>) -> AnyElement {
-        v_flex()
-            .gap_3()
-            .text_sm()
-            .child(t("library.art.launchbox.intro"))
-            .child(
-                h_flex().justify_end().child(
-                    Button::new("launchbox-download")
-                        .outline()
-                        .icon(IconName::ArrowDown)
-                        .label(t("library.art.launchbox.download"))
-                        .on_click(cx.listener(|this, _, _, cx| this.download_launchbox(cx))),
-                ),
-            )
-            .into_any_element()
-    }
-
-    fn render_games(&self, cx: &mut Context<Self>) -> AnyElement {
-        let rows = self.games.iter().enumerate().map(|(ix, game)| {
-            let chosen = game.clone();
-            ListItem::new(ElementId::Name(format!("sgdb-game-{ix}").into()))
-                .py_2()
-                .accessibility_label(game.name.clone())
-                .on_click(cx.listener(move |this, _, _, cx| this.load_images(chosen.clone(), cx)))
-                .child(div().text_sm().truncate().child(game.name.clone()))
-        });
-        v_flex()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(t("library.art.choose_game")),
-            )
-            .children(rows)
-            .into_any_element()
-    }
-
-    /// Pills that show one source's pictures, with counts, when several
-    /// sources found some.
-    fn render_source_filter(&self, found: &[Found], cx: &mut Context<Self>) -> Option<AnyElement> {
-        let counts = source_counts(found);
-        if counts.is_empty() {
-            return None;
+    /// Save a SteamGridDB API key pasted inline and immediately run a search.
+    pub(super) fn save_sgdb_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving_key {
+            return;
         }
-        let pill = |id: &'static str, filter: Option<ArtSource>, label: SharedString| {
-            Button::new(id)
-                .xsmall()
-                .ghost()
-                .label(label)
-                .selected(self.filter == filter)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.filter = filter;
-                    this.cursor = None;
-                    cx.notify();
-                }))
-        };
-        let count = |name: SharedString, n: usize| {
-            t_args(
-                "library.art.source_count",
-                &[("source", &name), ("count", &n.to_string())],
-            )
-        };
-        let mut row = h_flex().gap_1().flex_wrap().child(pill(
-            "art-filter-all",
-            None,
-            count(ArtSource::All.name(), found.len()),
-        ));
-        for (source, n) in counts {
-            let id = match source {
-                ArtSource::Steam => "art-filter-steam",
-                ArtSource::Igdb => "art-filter-igdb",
-                ArtSource::LaunchBox => "art-filter-launchbox",
-                ArtSource::Vndb => "art-filter-vndb",
-                ArtSource::Web => "art-filter-web",
-                _ => "art-filter-sgdb",
-            };
-            row = row.child(pill(id, Some(source), count(source.name(), n)));
+        let raw = self.sgdb_key_input.read(cx).value().trim().to_string();
+        if raw.is_empty() {
+            return;
         }
-        Some(row.into_any_element())
-    }
-
-    /// Render a single tile for the virtualized picker rows.
-    fn render_image_tile(
-        &self,
-        ix: usize,
-        f: &Found,
-        any_caption: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (w, h) = self.kind.thumb_rem();
-        let width: Rems = rems(w);
-        let max_caption_chars = ((w * 2.4).round() as usize).max(12);
-        let pixels = physical_width(width, window);
-        let cursor = self.cursor.filter(|_| self.focus.is_focused(window));
-        let theme = cx.theme();
-        let (radius, muted_bg, muted) = (theme.radius, theme.muted, theme.muted_foreground);
-        let ring = theme.ring;
-        let hover_bg = if theme.mode.is_dark() {
-            theme.accent.opacity(0.5)
-        } else {
-            theme.accent
-        };
-        let active_bg = theme.accent;
-        let image = &f.image;
-        let size = self.sizes.get(&image.url).map(|(w, h)| {
-            t_args(
-                "library.art.size",
-                &[("width", &w.to_string()), ("height", &h.to_string())],
-            )
-        });
-        let caption = self.captions.get(&image.url).cloned();
-        let label = match &caption {
-            Some(c) => t_args(
-                "library.art.image_label_captioned",
-                &[("number", &(ix + 1).to_string()), ("caption", c)],
-            ),
-            None => t_args(
-                "library.art.image_label",
-                &[("number", &(ix + 1).to_string())],
-            ),
-        };
-        // Logos and icons keep their transparency and are shown whole.
-        let keep_alpha = matches!(self.kind, ArtKind::Logo | ArtKind::Icon);
-        let thumb = art_img(&image.thumb, pixels, keep_alpha, cx);
-        let url = image.url.clone();
-        // Avoid nested `overflow_hidden()` inside the scrolled grid: GPUI's
-        // `cover_bounds` expands an empty intersected content mask at a
-        // fractional y coordinate to a 1px strip, leaking off-screen rows
-        // below the dialog. `Img` already clips `ObjectFit::Cover` and
-        // applies `rounded(radius)` directly.
-        let frame = div()
-            .w(width)
-            .h(rems(h))
-            .rounded(radius)
-            .bg(muted_bg)
-            .map(|el| match thumb {
-                Some(img) => el.child(img.size_full().rounded(radius).object_fit(if keep_alpha {
-                    ObjectFit::Contain
-                } else {
-                    ObjectFit::Cover
-                })),
-                None => el.child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .text_color(muted)
-                        .child(Icon::new(IconName::Image)),
-                ),
+        self.saving_key = true;
+        self.key_error = None;
+        cx.notify();
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { b.set_steamgrid_api_key(Some(raw)).await });
+        self._task = Some(cx.spawn_in(window, async move |this, cx| {
+            let res = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.saving_key = false;
+                match res {
+                    Ok(()) => {
+                        this.sgdb_key_input.update(cx, |input, cx| {
+                            input.set_value(SharedString::default(), window, cx);
+                        });
+                        this.key = backend(cx).cached_steamgrid_api_key();
+                        if this.key.is_some() {
+                            this.phase = Phase::Idle;
+                            if !this.query.read(cx).value().trim().is_empty() {
+                                this.search(cx);
+                                return;
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        this.key_error = Some(format!("{e:#}").into());
+                    }
+                }
+                cx.notify();
             });
-        let tile = gpui_kit::base::Button::new(ElementId::Name(format!("sgdb-image-{ix}").into()))
-            .cursor_pointer()
-            .rounded(radius)
-            .p_1()
-            .hover(move |s| s.bg(hover_bg))
-            .active(move |s| s.bg(active_bg))
-            .accessibility_label(label)
-            .child(
-                v_flex()
-                    .w(width)
-                    .gap_0p5()
-                    .child(frame)
-                    .when(any_caption, |el| {
-                        el.child(
-                            div()
-                                .h(rems(1.))
-                                .min_w_0()
-                                .text_xs()
-                                .text_color(muted)
-                                .whitespace_nowrap()
-                                .children(caption.map(|c| ellipsize_caption(c, max_caption_chars))),
-                        )
-                    })
-                    // The line keeps its height before the size is known,
-                    // so the grid doesn't shift when it arrives.
-                    .child(
-                        div()
-                            .h(rems(1.))
-                            .text_xs()
-                            .text_color(muted)
-                            .whitespace_nowrap()
-                            .children(size),
-                    ),
-            )
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(ArtPickerEvent::Picked(url.clone()))));
-        div()
-            .rounded(radius)
-            .border_2()
-            .border_color(if cursor == Some(ix) {
-                ring
-            } else {
-                gpui_kit::transparent_black()
-            })
-            .child(tile)
-            .into_any_element()
+        }));
     }
 }
 
-/// Cap a tile caption in characters so it fits under a thumbnail without
-/// needing a nested `overflow_hidden()` mask inside the scrolled picker.
-fn ellipsize_caption(text: SharedString, max_chars: usize) -> SharedString {
-    if max_chars == 0 || text.chars().count() <= max_chars {
-        return text;
-    }
-    let mut out: String = text.chars().take(max_chars.saturating_sub(1)).collect();
-    while out.ends_with(' ') {
-        out.pop();
-    }
-    out.push('…');
-    out.into()
-}
-
-impl Render for ArtPicker {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let has_key = self.key.is_some() || !matches!(self.phase, Phase::NoKey);
-        let source = self.source;
-        let offered = self.offered();
-        let busy = matches!(
-            self.phase,
-            Phase::Searching | Phase::Loading(_) | Phase::Downloading
-        );
-        let can_go_back =
-            matches!(self.phase, Phase::Images(..) | Phase::Loading(_)) && self.games.len() > 1;
-
-        // Pictures fill the scrolled area as its own children; their caption
-        // and source pills stay above it.
-        let mut header = None;
-        let content: AnyElement = match &self.phase {
-            Phase::Images(name, found) => {
-                let found = found.clone();
-                header = Some(
-                    v_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t_args("library.art.choose_image", &[("name", name)])),
-                        )
-                        .children(self.render_source_filter(&found, cx))
-                        .into_any_element(),
-                );
-                let width = self.results_width.clone();
-                let cols = self.columns(window);
-                let visible_count = shown(&found, self.filter).count();
-                let row_count = visible_count.div_ceil(cols);
-                let any_caption = !self.captions.is_empty();
-                let (_, tile_h) = self.kind.thumb_rem();
-                let row_h_est = tile_h + if any_caption { 3.5 } else { 2.5 };
-                let list_h = ((row_count.max(1) as f32) * row_h_est).min(24.0);
-                let list = uniform_list(
-                    "art-picker-results",
-                    row_count,
-                    cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
-                        let Phase::Images(_, found) = &this.phase else {
-                            return Vec::new();
-                        };
-                        let visible: Vec<Found> = shown(found, this.filter).cloned().collect();
-                        range
-                            .map(|row_ix| {
-                                let start = row_ix * cols;
-                                let end = (start + cols).min(visible.len());
-                                let tiles: Vec<AnyElement> = (start..end)
-                                    .map(|ix| {
-                                        this.render_image_tile(
-                                            ix,
-                                            &visible[ix],
-                                            any_caption,
-                                            window,
-                                            cx,
-                                        )
-                                    })
-                                    .collect();
-                                h_flex()
-                                    .w_full()
-                                    .gap_1()
-                                    .pb_1()
-                                    .children(tiles)
-                                    .into_any_element()
-                            })
-                            .collect()
-                    }),
-                )
-                .size_full()
-                .track_scroll(&self.results);
-                div()
-                    .relative()
-                    .w_full()
-                    .h(rems(list_h))
-                    // Measures the area's width, for the arrows' rows.
-                    .child(
-                        canvas(
-                            move |bounds, window, _| {
-                                if width.replace(bounds.size.width) != bounds.size.width {
-                                    window.refresh();
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                    )
-                    .child(list)
-                    .into_any_element()
-            }
-            Phase::NoKey => self.render_no_key(cx),
-            Phase::NoLaunchBox => self.render_no_launchbox(cx),
-            Phase::Idle => div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("library.art.idle"))
-                .into_any_element(),
-            Phase::Searching | Phase::Loading(_) | Phase::Downloading => h_flex()
-                .gap_2()
-                .py_4()
-                .justify_center()
-                .text_sm()
-                .text_color(muted)
-                .child(Spinner::new())
-                .child(match &self.phase {
-                    Phase::Loading(name) => t_args("library.art.loading", &[("name", name)]),
-                    Phase::Downloading => t("library.art.launchbox.downloading"),
-                    _ => t("library.art.searching"),
-                })
-                .into_any_element(),
-            Phase::Games => self.render_games(cx),
-            Phase::Message(text) => {
-                let text = text.clone();
-                if source == ArtSource::Web {
-                    let web_q = web_search_query(&self.query.read(cx).value(), self.kind);
-                    let href = web_images::browser_search_url(&web_q);
-                    v_flex()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(text)
-                        .child(
-                            Link::new("web-art-open-browser")
-                                .href(href)
-                                .child(t("library.art.open_in_browser")),
-                        )
-                        .into_any_element()
-                } else {
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(text)
-                        .into_any_element()
-                }
-            }
-        };
-        let content = match header {
-            Some(_) => content,
-            None => div()
-                .id("art-picker-results")
-                .max_h(rems(24.))
-                .overflow_y_scroll()
-                .child(content)
-                .into_any_element(),
-        };
-
-        v_flex()
-            .image_cache(self.images.clone())
-            .id("art-picker")
-            .key_context(ART_PICKER_CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &crate::ArtPickerUp, window, cx| {
-                this.move_cursor(Step::Up, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ArtPickerDown, window, cx| {
-                this.move_cursor(Step::Down, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ArtPickerLeft, window, cx| {
-                this.move_cursor(Step::Left, window, cx)
-            }))
-            .on_action(cx.listener(|this, _: &crate::ArtPickerRight, window, cx| {
-                this.move_cursor(Step::Right, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &crate::UseArt, window, cx| this.use_cursor(window, cx)),
-            )
-            // Keep Dialog's default `Confirm` (`enter`) from closing any host
-            // dialog while the picker is open (standalone, Edit details,
-            // Add/Edit app, or Add folder).
-            .on_action(cx.listener(|_, _: &Confirm, _, _| {}))
-            .on_action(
-                cx.listener(|this, _: &crate::SearchArt, window, cx| this.focus_search(window, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::PrevArtSource, _, cx| this.cycle_source(false, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &crate::NextArtSource, _, cx| this.cycle_source(true, cx)),
-            )
-            // The search field keeps Down for itself, a single line or not;
-            // from there Down goes to the pictures.
-            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
-                if this.query.focus_handle(cx).is_focused(window) && this.shown_count() > 0 {
-                    cx.stop_propagation();
-                    this.move_cursor(Step::Down, window, cx);
-                }
-            }))
-            .gap_3()
-            .when(offered.len() > 1, |el| {
-                let mut row = h_flex().gap_1();
-                for option in offered {
-                    let id = match option {
-                        ArtSource::All => "art-source-all",
-                        ArtSource::Steam => "art-source-steam",
-                        ArtSource::SteamGridDb => "art-source-sgdb",
-                        ArtSource::Igdb => "art-source-igdb",
-                        ArtSource::LaunchBox => "art-source-launchbox",
-                        ArtSource::Vndb => "art-source-vndb",
-                        ArtSource::Web => "art-source-web",
-                    };
-                    row = row.child(
-                        Button::new(id)
-                            .debug_selector(move || id.into())
-                            .ghost()
-                            .small()
-                            .label(option.name())
-                            .selected(source == option)
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.set_source(option, cx)),
-                            ),
-                    );
-                }
-                el.child(row)
-            })
-            .when(has_key, |el| {
-                el.child(
-                    h_flex()
-                        .gap_2()
-                        .when(can_go_back, |el| {
-                            el.child(
-                                Button::new("sgdb-back")
-                                    .ghost()
-                                    .icon(IconName::ArrowLeft)
-                                    .tooltip(t("library.art.back_to_games"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.back(cx))),
-                            )
-                        })
-                        .child(div().flex_1().min_w_0().child(
-                            Input::new(&self.query).prefix(Icon::new(IconName::Search).small()),
-                        ))
-                        .child(
-                            Button::new("sgdb-search")
-                                .outline()
-                                .label(t("library.art.search"))
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.search(cx))),
-                        ),
-                )
-            })
-            .children(header)
-            .child(content)
-            .child(
-                h_flex()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .flex_wrap()
-                            .text_xs()
-                            .text_color(muted)
-                            .min_w_0()
-                            .when(has_key, |el| el.child(self.attribution()))
-                            .when(source == ArtSource::Web, |el| {
-                                let web_q =
-                                    web_search_query(&self.query.read(cx).value(), self.kind);
-                                el.child(
-                                    Link::new("web-art-footer-browser")
-                                        .href(web_images::browser_search_url(&web_q))
-                                        .child(t("library.art.open_in_browser")),
-                                )
-                            }),
-                    )
-                    .child(
-                        Button::new("sgdb-cancel")
-                            .ghost()
-                            .label(t("library.art.back_to_form"))
-                            .on_click(
-                                cx.listener(|_, _, _, cx| cx.emit(ArtPickerEvent::Cancelled)),
-                            ),
-                    ),
-            )
-    }
-}
-
-impl ArtPicker {
-    /// Where the pictures come from, for the line under them.
-    fn attribution(&self) -> SharedString {
-        match self.source {
-            ArtSource::Steam => t("library.art.attribution_steam"),
-            ArtSource::SteamGridDb => t("library.art.attribution"),
-            ArtSource::Igdb => t("library.art.attribution_igdb"),
-            ArtSource::LaunchBox => t("library.art.attribution_launchbox"),
-            ArtSource::Vndb => t("library.art.attribution_vndb"),
-            ArtSource::Web => t("library.art.attribution_web"),
-            ArtSource::All => {
-                let searchable = self.searchable();
-                if searchable == [ArtSource::SteamGridDb, ArtSource::Igdb] {
-                    t("library.art.attribution_both")
-                } else {
-                    // Source names are never translated; only the sentence is.
-                    let names: Vec<SharedString> =
-                        searchable.into_iter().map(ArtSource::name).collect();
-                    t_args(
-                        "library.art.attribution_sources",
-                        &[("sources", &names.join(", "))],
-                    )
-                }
-            }
-        }
-    }
-}
+mod parts;
+mod render;
+#[cfg(test)]
+use parts::ellipsize_caption;
 
 /// Open the picker in a dialog of its own (a game's settings, through
 /// `irori_ui::art_picker`); `on_picked` gets the chosen image.

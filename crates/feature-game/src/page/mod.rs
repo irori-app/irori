@@ -162,32 +162,17 @@ pub(crate) fn caption(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(SharedString::from(text.to_uppercase()))
 }
 
-/// A hairline-bordered translucent panel card matching the page backdrop,
-/// with a subtle top specular sheen for crisp glass separation.
+/// A flat hairline-bordered tonal panel matching the page backdrop, reserving
+/// elevation shadows for floating sheets and menus.
 pub(super) fn panel(bg: Hsla, cx: &App) -> Div {
-    let sheen = if cx.theme().mode.is_dark() {
-        gpui_kit::white().opacity(0.07)
-    } else {
-        gpui_kit::white().opacity(0.45)
-    };
     v_flex()
         .relative()
         .overflow_hidden()
         .w_full()
-        .rounded(gpui_kit::rems(0.85))
+        .rounded(cx.theme().radius_lg)
         .bg(bg)
         .border_1()
         .border_color(irori_ui::surface::hairline_color(cx))
-        .shadow(irori_ui::surface::elevation_shadow(cx))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(gpui_kit::px(1.))
-                .bg(sheen),
-        )
 }
 
 /// The heading of a section of the page ("Screenshots", "Details"), in
@@ -230,6 +215,7 @@ pub struct GamePage {
     news: Load<Option<irori_services::GameNewsResult>>,
     news_filter: Option<irori_services::NewsKind>,
     news_expanded: HashSet<String>,
+    news_show_all: bool,
     news_video: Entity<irori_ui::rich_text::NewsVideoHost>,
     achievement_filter: AchievementFilter,
     achievement_sort: achievements::AchievementSort,
@@ -294,6 +280,7 @@ pub struct GamePage {
     /// Where the primary action ends in the scrolled content, measured each
     /// frame; past it the sticky bar shows.
     header_height: Rc<Cell<Pixels>>,
+    tabs_top: Rc<Cell<Pixels>>,
     /// Width of the page, measured each frame; layouts that adapt to the
     /// window (header, screenshot grid) read it.
     page_width: Rc<Cell<Pixels>>,
@@ -446,6 +433,7 @@ impl GamePage {
             news: Load::Idle,
             news_filter: None,
             news_expanded: HashSet::new(),
+            news_show_all: false,
             news_video,
             achievement_filter: AchievementFilter::All,
             achievement_sort: achievements::AchievementSort::default(),
@@ -482,6 +470,7 @@ impl GamePage {
             bundled_dismissed: false,
             scroll: ScrollHandle::new(),
             header_height: Rc::new(Cell::new(px(0.))),
+            tabs_top: Rc::new(Cell::new(px(0.))),
             page_width: Rc::new(Cell::new(px(0.))),
             more_anchor_bottom: Rc::new(Cell::new(None)),
             about_height: Rc::new(Cell::new(None)),
@@ -965,7 +954,10 @@ impl GamePage {
         let mut bar = h_flex().id("game-controller-hints").absolute().bottom_0();
         bar = bar.debug_selector(|| "game-controller-hints".into());
         bar = bar.left_0().right_0().px_8().py_2().gap_4().flex_wrap();
-        bar = bar.bg(th.sidebar).border_t_1().border_color(th.border);
+        bar = bar
+            .bg(th.sidebar)
+            .border_t_1()
+            .border_color(irori_ui::surface::hairline_color(cx));
         for (key, lbl, acc) in items {
             let mut k = div().px_1p5().py_0p5().rounded(th.radius).bg(th.secondary);
             k = k.border_1().border_color(acc).text_xs().font_bold();

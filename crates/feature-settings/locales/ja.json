@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "PNG、JPEG、WebP、ICO、または Windows の .exe ファイルを選んでください。",
   "settings.art.source.program": "ゲームのプログラムから",
   "settings.art.use_default": "デフォルトを使用",
-  "settings.art.use_exe_icon": "実行ファイルのアイコンを使用"
+  "settings.art.use_exe_icon": "実行ファイルのアイコンを使用",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "自動 · {limiter}",
+  "settings.setup.saves": "セーブ"
 }

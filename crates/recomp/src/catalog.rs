@@ -532,6 +532,29 @@ impl Catalog {
         out
     }
 
+    /// Upcoming (`soon: true`) game projects from the catalog, excluding
+    /// non-game tools. Returned in catalog order as single-entry groups so the
+    /// Recomp storefront can display them in its Coming soon tab.
+    pub fn coming_soon_entries(&self) -> Vec<GroupedEntry> {
+        self.apps
+            .iter()
+            .filter(|app| {
+                !app.id.is_empty()
+                    && app.soon
+                    && !app
+                        .boot
+                        .as_ref()
+                        .is_some_and(|b| matches!(b.kind, BootKind::NotAGame))
+            })
+            .map(|app| GroupedEntry {
+                group_name: app.name.clone(),
+                why: None,
+                primary: Arc::clone(app),
+                alternatives: Vec::new(),
+            })
+            .collect()
+    }
+
     /// Find an entry by id (case-sensitive match).
     pub fn find(&self, id: &str) -> Option<&CatalogEntry> {
         self.apps.iter().find(|a| a.id == id).map(Arc::as_ref)

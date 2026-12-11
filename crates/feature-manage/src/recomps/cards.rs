@@ -2,14 +2,13 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::component::tag::Tag;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
 };
@@ -17,10 +16,13 @@ use irori_core::{GameId, Runner};
 use irori_recomp_api::CatalogEntry;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, hairline_strong};
 
-use crate::common::card;
+use crate::common::{card, wrapped_tooltip};
 
-use super::actions::{action_button, build_card_menu, runtime_dot_label, status_indicator};
+use super::actions::{
+    action_button, build_card_menu, neutral_pill, runtime_dot_label, status_indicator,
+};
 use super::detail::{open_detail_dialog, truncate_ellipsis};
 use super::query::{GroupState, StoreSnapshot};
 use super::{CardStatus, DisplayGroup, compat_tag, format_stars, trigger_one_click_install};
@@ -82,6 +84,7 @@ fn cover_box(
         let theme = cx.theme();
         (theme.muted, theme.radius)
     };
+    let hairline = hairline_color(cx);
     let url = entry
         .cover
         .as_deref()
@@ -94,6 +97,8 @@ fn cover_box(
         .rounded(radius)
         .overflow_hidden()
         .bg(muted_bg)
+        .border_1()
+        .border_color(hairline)
         .child(render_art_or_monogram(
             url,
             &entry.name,
@@ -137,18 +142,43 @@ fn card_tags_row(
 ) -> AnyElement {
     h_flex()
         .flex_wrap()
+        .items_center()
         .gap_1()
-        .when_some(origin_label, |row, orig| {
-            row.child(Tag::secondary().xsmall().child(orig))
-        })
+        .when_some(origin_label, |row, orig| row.child(neutral_pill(orig, cx)))
         .when_some(compat_tag(entry, cx), |row, tag| row.child(tag))
         .when(alt_count > 0, |row| {
-            row.child(Tag::secondary().xsmall().child(t_args(
-                "manage.recomps.badge.more_versions",
-                &[("count", &alt_count.to_string())],
-            )))
+            row.child(neutral_pill(
+                t_args(
+                    "manage.recomps.badge.more_versions",
+                    &[("count", &alt_count.to_string())],
+                ),
+                cx,
+            ))
         })
         .into_any_element()
+}
+
+fn card_context_menu(
+    group: &DisplayGroup,
+    origin_label: &Option<String>,
+    state: GroupState<'_>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let menu_group = group.clone();
+    let menu_origin = origin_label.clone();
+    let menu_entry = state.active_entry.clone();
+    let menu_status = state.status;
+    let menu_pending = state.pending_setup;
+    move |menu, _, cx| {
+        build_card_menu(
+            menu,
+            menu_group.clone(),
+            menu_origin.clone(),
+            menu_entry.clone(),
+            menu_status,
+            menu_pending,
+            cx,
+        )
+    }
 }
 
 /// Spotlight card used in the Popular / Featured strip.
@@ -161,10 +191,11 @@ pub(crate) fn render_featured_card(
 ) -> AnyElement {
     let entry = &group.primary;
     let state = snap.resolve_group(group);
-    let (muted, primary, border) = {
+    let (muted, primary) = {
         let theme = cx.theme();
-        (theme.muted_foreground, theme.primary, theme.border)
+        (theme.muted_foreground, theme.primary)
     };
+    let hairline = hairline_color(cx);
     let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let alt_count = group.alternatives.len();
     let blurb = entry
@@ -172,11 +203,7 @@ pub(crate) fn render_featured_card(
         .map(|s| SharedString::from(truncate_ellipsis(s, 150).0));
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
-    let menu_group = group.clone();
-    let menu_origin = origin_label.clone();
-    let menu_entry = state.active_entry.clone();
-    let menu_status = state.status;
-    let menu_pending = state.pending_setup;
+    let menu_fn = card_context_menu(group, &origin_label, state);
     let feat_sel = format!("recomp-feat-{}", entry.id);
 
     card(cx)
@@ -185,7 +212,7 @@ pub(crate) fn render_featured_card(
         .p_3p5()
         .gap_3()
         .cursor_pointer()
-        .hover(move |s| s.border_color(primary))
+        .hover(move |s| s.border_color(primary.opacity(0.55)))
         .on_click(move |_, window, cx| {
             open_detail_dialog(detail_group.clone(), detail_origin.clone(), window, cx);
         })
@@ -224,7 +251,7 @@ pub(crate) fn render_featured_card(
             h_flex()
                 .pt_2()
                 .border_t_1()
-                .border_color(border)
+                .border_color(hairline)
                 .items_center()
                 .gap_2()
                 .child(status_indicator(entry, state, cx))
@@ -234,23 +261,34 @@ pub(crate) fn render_featured_card(
                 .child(div().flex_1())
                 .child(action_button(state, "feat", false)),
         )
-        .context_menu(move |menu, _, cx| {
-            build_card_menu(
-                menu,
-                menu_group.clone(),
-                menu_origin.clone(),
-                menu_entry.clone(),
-                menu_status,
-                menu_pending,
-                cx,
-            )
-        })
+        .context_menu(menu_fn)
         .into_any_element()
 }
 
 fn cover_overlay_button(state: GroupState<'_>) -> AnyElement {
     let entry = state.active_entry;
     let btn_id = ElementId::Name(format!("poster-act-{}", entry.id).into());
+    if entry.soon {
+        let url = entry
+            .repo_url()
+            .or_else(|| entry.about.as_ref().and_then(|a| a.url.clone()));
+        return Button::new(btn_id)
+            .outline()
+            .w_full()
+            .px_4()
+            .rounded_full()
+            .shadow_md()
+            .icon(IconName::ExternalLink)
+            .label(t("manage.recomps.action.repository"))
+            .disabled(url.is_none())
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                if let Some(u) = url.as_deref().and_then(irori_ui::web_url) {
+                    cx.open_url(&u);
+                }
+            })
+            .into_any_element();
+    }
     match state.status {
         CardStatus::Installed => {
             let gid = GameId::new(Runner::Recomp, entry.id.clone());
@@ -315,21 +353,22 @@ pub(crate) fn render_poster_card(
 ) -> AnyElement {
     let entry = &group.primary;
     let state = snap.resolve_group(group);
-    let (bg, fg, muted, muted_bg, border, primary, success, warning, radius_lg) = {
+    let (bg, fg, muted, muted_bg, primary, success, warning, radius_lg) = {
         let theme = cx.theme();
         (
             theme.background,
             theme.foreground,
             theme.muted_foreground,
             theme.muted,
-            theme.border,
             theme.primary,
             theme.success,
             theme.warning,
             theme.radius_lg,
         )
     };
-    let scrim = bg.opacity(0.82);
+    let border = hairline_color(cx);
+    let scrim_border = hairline_strong(cx);
+    let scrim = bg.opacity(0.84);
     let top_scrim = linear_gradient(
         180.,
         linear_color_stop(bg.opacity(0.65), 0.),
@@ -352,14 +391,12 @@ pub(crate) fn render_poster_card(
     let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
-    let menu_group = group.clone();
-    let menu_origin = origin_label.clone();
-    let menu_entry = state.active_entry.clone();
-    let menu_status = state.status;
-    let menu_pending = state.pending_setup;
+    let menu_fn = card_context_menu(group, &origin_label, state);
     let card_selector = format!("recomp-card-{}", entry.id);
 
-    let meta_left = if pending_setup {
+    let meta_left = if entry.soon {
+        meta_dot_label(warning, warning, t("manage.recomps.badge.coming_soon"))
+    } else if pending_setup {
         meta_dot_label(warning, warning, t("manage.recomps.badge.setup_needed"))
     } else if let Some((native, label)) = runtime {
         meta_dot_label(if native { success } else { warning }, muted, label)
@@ -387,7 +424,7 @@ pub(crate) fn render_poster_card(
                 .bg(muted_bg)
                 .border_1()
                 .border_color(if is_hovered {
-                    primary.opacity(0.85)
+                    primary.opacity(0.65)
                 } else {
                     border
                 })
@@ -419,6 +456,8 @@ pub(crate) fn render_poster_card(
                             .py_0p5()
                             .rounded_full()
                             .bg(scrim)
+                            .border_1()
+                            .border_color(scrim_border)
                             .text_xs()
                             .font_medium()
                             .text_color(fg)
@@ -433,27 +472,60 @@ pub(crate) fn render_poster_card(
                         .right_2()
                         .items_center()
                         .gap_1()
-                        .when(state.status == CardStatus::Installed, |row| {
-                            let badge_icon = if pending_setup {
-                                Icon::new(IconName::TriangleAlert)
-                                    .xsmall()
+                        .when(entry.soon, |row| {
+                            row.child(
+                                div()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(scrim)
+                                    .border_1()
+                                    .border_color(warning.opacity(0.45))
+                                    .text_xs()
+                                    .font_semibold()
                                     .text_color(warning)
-                            } else {
-                                Icon::new(IconName::Check).xsmall().text_color(success)
-                            };
-                            row.child(div().p_1().rounded_full().bg(scrim).child(badge_icon))
+                                    .child(t("manage.recomps.badge.coming_soon")),
+                            )
                         })
                         .when(
-                            state.status == CardStatus::Available && state.rom_ready,
+                            !entry.soon && state.status == CardStatus::Installed,
                             |row| {
+                                let (icon, color) = if pending_setup {
+                                    (IconName::TriangleAlert, warning)
+                                } else {
+                                    (IconName::Check, success)
+                                };
                                 row.child(
                                     div()
-                                        .w(rems(0.55))
-                                        .h(rems(0.55))
+                                        .p_1()
                                         .rounded_full()
-                                        .bg(success)
+                                        .bg(scrim)
                                         .border_1()
-                                        .border_color(scrim),
+                                        .border_color(color.opacity(0.45))
+                                        .child(Icon::new(icon).xsmall().text_color(color)),
+                                )
+                            },
+                        )
+                        .when(
+                            !entry.soon && state.status == CardStatus::Available && state.rom_ready,
+                            |row| {
+                                let rom_tip = t("manage.recomps.badge.rom_ready");
+                                row.child(
+                                    div()
+                                        .id(ElementId::Name(format!("rom-ok-{}", entry.id).into()))
+                                        .p_1()
+                                        .rounded_full()
+                                        .bg(scrim)
+                                        .border_1()
+                                        .border_color(success.opacity(0.45))
+                                        .tooltip(move |w, cx| {
+                                            wrapped_tooltip(rom_tip.clone(), w, cx)
+                                        })
+                                        .child(
+                                            Icon::new(IconName::HardDrive)
+                                                .xsmall()
+                                                .text_color(success),
+                                        ),
                                 )
                             },
                         )
@@ -464,6 +536,8 @@ pub(crate) fn render_poster_card(
                                     .py_0p5()
                                     .rounded_full()
                                     .bg(scrim)
+                                    .border_1()
+                                    .border_color(scrim_border)
                                     .text_xs()
                                     .font_medium()
                                     .text_color(fg)
@@ -501,6 +575,7 @@ pub(crate) fn render_poster_card(
                 .child(
                     div()
                         .w_full()
+                        .h(rems(2.5))
                         .text_sm()
                         .font_semibold()
                         .line_clamp(2)
@@ -518,17 +593,7 @@ pub(crate) fn render_poster_card(
                         }),
                 ),
         )
-        .context_menu(move |menu, _, cx| {
-            build_card_menu(
-                menu,
-                menu_group.clone(),
-                menu_origin.clone(),
-                menu_entry.clone(),
-                menu_status,
-                menu_pending,
-                cx,
-            )
-        })
+        .context_menu(menu_fn)
         .into_any_element()
 }
 
@@ -551,6 +616,7 @@ pub(crate) fn render_wide_card(
             theme.radius,
         )
     };
+    let hairline = hairline_color(cx);
     let art_url = entry
         .hero
         .as_deref()
@@ -563,20 +629,18 @@ pub(crate) fn render_wide_card(
         .map(|s| SharedString::from(truncate_ellipsis(s, 130).0));
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
-    let menu_group = group.clone();
-    let menu_origin = origin_label.clone();
-    let menu_entry = state.active_entry.clone();
-    let menu_status = state.status;
-    let menu_pending = state.pending_setup;
+    let menu_fn = card_context_menu(group, &origin_label, state);
     let card_selector = format!("recomp-card-{}", entry.id);
 
     card(cx)
         .id(ElementId::Name(card_selector.clone().into()))
         .debug_selector(move || card_selector.clone())
+        .h(rems(19.5))
+        .overflow_hidden()
         .p_3p5()
         .gap_2p5()
         .cursor_pointer()
-        .hover(move |s| s.border_color(primary))
+        .hover(move |s| s.border_color(primary.opacity(0.55)))
         .on_click(move |_, window, cx| {
             open_detail_dialog(detail_group.clone(), detail_origin.clone(), window, cx);
         })
@@ -587,6 +651,8 @@ pub(crate) fn render_wide_card(
                 .rounded(radius)
                 .overflow_hidden()
                 .bg(muted_bg)
+                .border_1()
+                .border_color(hairline)
                 .child(render_art_or_monogram(
                     art_url,
                     &entry.name,
@@ -616,6 +682,9 @@ pub(crate) fn render_wide_card(
         )
         .child(
             h_flex()
+                .pt_2()
+                .border_t_1()
+                .border_color(hairline)
                 .items_center()
                 .gap_2()
                 .child(status_indicator(entry, state, cx))
@@ -625,17 +694,7 @@ pub(crate) fn render_wide_card(
                 .child(div().flex_1())
                 .child(action_button(state, "grid", false)),
         )
-        .context_menu(move |menu, _, cx| {
-            build_card_menu(
-                menu,
-                menu_group.clone(),
-                menu_origin.clone(),
-                menu_entry.clone(),
-                menu_status,
-                menu_pending,
-                cx,
-            )
-        })
+        .context_menu(menu_fn)
         .into_any_element()
 }
 
@@ -649,16 +708,16 @@ pub(crate) fn render_list_row(
 ) -> AnyElement {
     let entry = &group.primary;
     let state = snap.resolve_group(group);
-    let (muted, border, card_bg, primary, radius) = {
+    let (muted, card_bg, primary, radius_lg) = {
         let theme = cx.theme();
         (
             theme.muted_foreground,
-            theme.border,
-            theme.group_box,
+            theme.secondary,
             theme.primary,
-            theme.radius,
+            theme.radius_lg,
         )
     };
+    let hairline = hairline_color(cx);
     let stars = entry.stars.filter(|&s| s > 0).map(format_stars);
     let alt_count = group.alternatives.len();
     let blurb = entry
@@ -666,25 +725,23 @@ pub(crate) fn render_list_row(
         .map(|s| SharedString::from(truncate_ellipsis(s, 120).0));
     let detail_group = group.clone();
     let detail_origin = origin_label.clone();
-    let menu_group = group.clone();
-    let menu_origin = origin_label.clone();
-    let menu_entry = state.active_entry.clone();
-    let menu_status = state.status;
-    let menu_pending = state.pending_setup;
+    let menu_fn = card_context_menu(group, &origin_label, state);
 
     h_flex()
         .id(ElementId::Name(format!("recomp-row-{}", entry.id).into()))
         .w_full()
-        .px_3()
+        .h(rems(5.6))
+        .overflow_hidden()
+        .px_3p5()
         .py_2p5()
         .gap_3()
         .items_center()
-        .rounded(radius)
+        .rounded(radius_lg)
         .border_1()
-        .border_color(border)
+        .border_color(hairline)
         .bg(card_bg)
         .cursor_pointer()
-        .hover(move |s| s.border_color(primary))
+        .hover(move |s| s.border_color(primary.opacity(0.55)))
         .on_click(move |_, window, cx| {
             open_detail_dialog(detail_group.clone(), detail_origin.clone(), window, cx);
         })
@@ -717,16 +774,6 @@ pub(crate) fn render_list_row(
             row.child(div().text_xs().text_color(muted).child(s))
         })
         .child(action_button(state, "list", false))
-        .context_menu(move |menu, _, cx| {
-            build_card_menu(
-                menu,
-                menu_group.clone(),
-                menu_origin.clone(),
-                menu_entry.clone(),
-                menu_status,
-                menu_pending,
-                cx,
-            )
-        })
+        .context_menu(menu_fn)
         .into_any_element()
 }

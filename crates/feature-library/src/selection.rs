@@ -125,7 +125,6 @@ impl Selection {
     }
 
     /// Unpick everything but stay in selection mode.
-    #[cfg(test)]
     pub fn clear(&mut self) {
         self.picked.clear();
         self.anchor = None;

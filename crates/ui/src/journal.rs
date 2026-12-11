@@ -35,6 +35,7 @@ use crate::art::{LruImageCache, art_store};
 use crate::components::{art_img, clip_mark, is_clip, physical_width};
 use crate::i18n::{t, t_args};
 use crate::style::KeyboardFocusable as _;
+use crate::surface::{hairline_color, icon_halo};
 use crate::{backend, models};
 
 /// Width of a screenshot in the picker, in rem.
@@ -300,23 +301,91 @@ fn picture(path: &str, width_rem: f32, window: &Window, cx: &mut App) -> gpui_ki
         })
 }
 
+/// Tonal capsule shell around an unstyled [`Input`] (`appearance(false)`) with
+/// a leading icon and focus/error border feedback.
+fn capsule_input_box(
+    state: &Entity<InputState>,
+    icon: IconName,
+    invalid: bool,
+    aria_label: Option<SharedString>,
+    window: &Window,
+    cx: &App,
+) -> gpui_kit::Div {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if invalid {
+        theme.danger.opacity(0.85)
+    } else if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
+    };
+    let icon_color = if invalid {
+        theme.danger
+    } else if focused {
+        theme.primary
+    } else {
+        theme.muted_foreground
+    };
+    let mut input = Input::new(state).appearance(false).small();
+    if let Some(label) = aria_label {
+        input = input.aria_label(label);
+    }
+    h_flex()
+        .w_full()
+        .h(rems(2.15))
+        .px_3()
+        .gap_2()
+        .items_center()
+        .rounded_full()
+        .bg(theme.secondary.opacity(0.45))
+        .border_1()
+        .border_color(border)
+        .child(Icon::new(icon).xsmall().text_color(icon_color))
+        .child(div().flex_1().min_w_0().child(input))
+}
+
+/// Tonal inset surface around an unstyled [`Textarea`] (`appearance(false)`).
+fn inset_textarea_box(state: &Entity<TextareaState>, window: &Window, cx: &App) -> gpui_kit::Div {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
+    };
+    div()
+        .w_full()
+        .px_3()
+        .py_2()
+        .rounded(theme.radius_lg)
+        .bg(theme.secondary.opacity(0.45))
+        .border_1()
+        .border_color(border)
+        .child(Textarea::new(state).appearance(false))
+}
+
 impl Render for JournalEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted, border, primary, primary_fg, danger) = (
-            theme.muted_foreground,
-            theme.border,
-            theme.primary,
-            theme.primary_foreground,
-            theme.danger,
-        );
+        let hairline = hairline_color(cx);
+        let (muted, secondary, radius_lg, primary, primary_fg, danger) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.secondary,
+                theme.radius_lg,
+                theme.primary,
+                theme.primary_foreground,
+                theme.danger,
+            )
+        };
         let shots = match &self.shots {
             None => div()
                 .py_2()
                 .child(Spinner::new().small())
                 .into_any_element(),
             Some(list) if list.is_empty() => div()
-                .text_sm()
+                .text_xs()
                 .text_color(muted)
                 .child(t("ui.journal.no_screenshots"))
                 .into_any_element(),
@@ -331,7 +400,7 @@ impl Render for JournalEditor {
                         .keyboard_focusable(cx)
                         .cursor_pointer()
                         .border_2()
-                        .border_color(if selected { primary } else { border })
+                        .border_color(if selected { primary } else { hairline })
                         .when(selected, |d| {
                             d.child(
                                 div()
@@ -354,10 +423,23 @@ impl Render for JournalEditor {
             .capture
             .clone()
             .map(|path| picture(&path, CAPTURE_REM, window, cx));
+        let linked_badge = (!self.linked.is_empty()).then(|| {
+            div()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(primary.opacity(0.16))
+                .border_1()
+                .border_color(primary.opacity(0.4))
+                .text_xs()
+                .font_semibold()
+                .text_color(primary)
+                .child(format!("{}/{}", self.linked.len(), MAX_LINKED_SCREENSHOTS))
+        });
         v_flex()
             .image_cache(self.images.clone())
             .id("journal-editor")
-            .gap_4()
+            .gap_3p5()
             .when_some(capture, |c, capture| {
                 c.child(
                     v_flex().gap_1().child(capture).child(
@@ -374,44 +456,82 @@ impl Render for JournalEditor {
                     .items_start()
                     .child(
                         v_flex()
-                            .w(rems(7.))
+                            .w(rems(7.25))
                             .flex_shrink_0()
                             .gap_1()
-                            .child(Input::new(&self.time).aria_label(t("ui.journal.time")))
+                            .child(capsule_input_box(
+                                &self.time,
+                                IconName::Clock,
+                                self.bad_time,
+                                Some(t("ui.journal.time")),
+                                window,
+                                cx,
+                            ))
                             .when(self.bad_time, |c| {
                                 c.child(
                                     div()
+                                        .pl_2()
                                         .text_xs()
                                         .text_color(danger)
                                         .child(t("ui.journal.bad_time")),
                                 )
                             }),
                     )
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.title))),
+                    .child(div().flex_1().min_w_0().child(capsule_input_box(
+                        &self.title,
+                        IconName::NotebookPen,
+                        false,
+                        None,
+                        window,
+                        cx,
+                    ))),
             )
-            .child(Textarea::new(&self.text))
+            .child(inset_textarea_box(&self.text, window, cx))
             .child(
                 v_flex()
-                    .gap_2()
+                    .w_full()
+                    .p_3()
+                    .gap_2p5()
+                    .rounded(radius_lg)
+                    .bg(secondary.opacity(0.32))
+                    .border_1()
+                    .border_color(hairline)
                     .child(
                         h_flex()
-                            .gap_2()
+                            .w_full()
                             .items_center()
-                            .text_sm()
-                            .font_semibold()
-                            .child(Icon::new(IconName::Images).small())
-                            .child(t("ui.journal.screenshots")),
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(icon_halo(IconName::Images, primary, rems(1.55), cx))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_semibold()
+                                            .child(t("ui.journal.screenshots")),
+                                    ),
+                            )
+                            .children(linked_badge),
                     )
                     .child(shots),
             )
             .child(
                 h_flex()
+                    .pt_2p5()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .items_center()
                     .justify_between()
                     .gap_2()
                     .child(div().when(self.existed, |d| {
                         d.child(
                             Button::new("journal-delete")
                                 .ghost()
+                                .small()
+                                .rounded_full()
                                 .icon(IconName::Trash)
                                 .label(t("ui.journal.delete"))
                                 .on_click(
@@ -421,16 +541,22 @@ impl Render for JournalEditor {
                     }))
                     .child(
                         h_flex()
+                            .items_center()
                             .gap_2()
                             .child(
                                 Button::new("journal-cancel")
-                                    .ghost()
+                                    .outline()
+                                    .small()
+                                    .rounded_full()
                                     .label(t("ui.journal.cancel"))
                                     .on_click(|_, window, cx| window.close_dialog(cx)),
                             )
                             .child(
                                 Button::new("journal-save")
                                     .primary()
+                                    .small()
+                                    .rounded_full()
+                                    .icon(IconName::Check)
                                     .label(t("ui.journal.save"))
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.save(window, cx)),
@@ -474,41 +600,63 @@ pub fn open_editor(
 /// The "Where I left off" editor: one short note per game.
 struct LeftOffEditor {
     id: GameId,
+    had_note: bool,
     text: Entity<TextareaState>,
 }
 
 impl Render for LeftOffEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hairline = hairline_color(cx);
+        let clear = self.had_note.then(|| {
+            Button::new("left-off-clear")
+                .ghost()
+                .small()
+                .rounded_full()
+                .icon(IconName::Trash)
+                .label(t("ui.journal.delete"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    window.close_dialog(cx);
+                    set_left_off(this.id.clone(), String::new(), window, cx);
+                }))
+        });
         v_flex()
             .id("left-off-editor")
-            .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("ui.left_off.help")),
-            )
-            .child(Textarea::new(&self.text))
+            .gap_3p5()
+            .child(inset_textarea_box(&self.text, window, cx))
             .child(
                 h_flex()
-                    .justify_end()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(hairline)
+                    .items_center()
+                    .justify_between()
                     .gap_2()
+                    .child(h_flex().children(clear))
                     .child(
-                        Button::new("left-off-cancel")
-                            .ghost()
-                            .label(t("ui.journal.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("left-off-save")
-                            .primary()
-                            .label(t("ui.journal.save"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let text = this.text.read(cx).value().to_string();
-                                window.close_dialog(cx);
-                                set_left_off(this.id.clone(), text, window, cx);
-                            })),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("left-off-cancel")
+                                    .outline()
+                                    .small()
+                                    .rounded_full()
+                                    .label(t("ui.journal.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("left-off-save")
+                                    .primary()
+                                    .small()
+                                    .rounded_full()
+                                    .icon(IconName::Check)
+                                    .label(t("ui.journal.save"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let text = this.text.read(cx).value().to_string();
+                                        window.close_dialog(cx);
+                                        set_left_off(this.id.clone(), text, window, cx);
+                                    })),
+                            ),
                     ),
             )
     }
@@ -524,15 +672,16 @@ pub fn open_left_off_editor(id: GameId, title: &str, window: &mut Window, cx: &m
         .get(&id.key())
         .map(|l| l.text.clone())
         .unwrap_or_default();
+    let had_note = !current.trim().is_empty();
     let text = cx.new(|cx| {
         TextareaState::new(window, cx)
-            .auto_grow(3, 6)
+            .auto_grow(6, 12)
             .placeholder(t("ui.left_off.placeholder"))
             .default_value(current)
     });
-    let view = cx.new(|_| LeftOffEditor { id, text });
+    let view = cx.new(|_| LeftOffEditor { id, had_note, text });
     let label = t_args("ui.left_off.title", &[("title", title)]);
-    let width = window.rem_size() * 32.;
+    let width = window.rem_size() * 38.;
     let focus = Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {
         if focus.replace(false) {

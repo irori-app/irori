@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     App, AppContext as _, ParentElement as _, SharedString, Styled as _, WeakEntity, Window,
 };
@@ -1070,7 +1069,16 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
         .into_iter()
         .zip(targets)
         .filter(|(_, target)| !viewer_mode || viewer::allowed_in_viewer_mode(target))
-        .map(|(entry, target)| Row::command(entry, target))
+        .map(|(entry, target)| {
+            let mut row = Row::command(entry, target);
+            if let PaletteTarget::Category(ref cat) = row.target
+                && let Some(meta) = categories.iter().find(|c| c.category == *cat)
+            {
+                row.badge_count = (meta.count > 0).then_some(meta.count);
+                row.accent_color = meta.colour.clone().map(Into::into);
+            }
+            row
+        })
         .collect();
     rows.extend(settings::rows(cx));
     rows
@@ -1163,7 +1171,12 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         // After the palette's own dialog has closed.
         PaletteTarget::EditPickedMetadata => window.defer(cx, irori_library::edit_picked_metadata),
         PaletteTarget::EditMetadata(id) => window.defer(cx, move |window, cx| {
-            irori_library::open_metadata_dialog(vec![id], window, cx)
+            irori_library::open_edit_game_dialog_tab(
+                &id,
+                irori_library::EditTab::Details,
+                window,
+                cx,
+            )
         }),
         PaletteTarget::LinkPickedToSteam => irori_library::link_picked_to_steam(window, cx),
         PaletteTarget::BackUpSaves(id) => irori_ui::save_backups::back_up_now(&id, window, cx),
@@ -1262,7 +1275,7 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
             irori_ui::navigate(Route::Library, cx);
             // After the palette's own dialog has closed.
             window.defer(cx, |window, cx| {
-                irori_library::open_smart_category_editor(None, None, window, cx)
+                irori_library::open_collection_dialog(None, window, cx)
             });
         }
         PaletteTarget::LibraryView(layout) => {
@@ -1308,12 +1321,11 @@ fn report(
     window
         .spawn(cx, async move |cx| {
             let result = task.await;
-            let _ = cx.update(|window, cx| {
-                let note = match result {
-                    Ok(()) => Notification::success(t(done)),
-                    Err(e) => Notification::error(format!("{e:#}")).title(t(failed)),
-                };
-                window.push_notification(note, cx);
+            let _ = cx.update(|window, cx| match result {
+                Ok(()) => irori_ui::toast::Toast::success(t(done)).push(window, cx),
+                Err(e) => irori_ui::toast::Toast::error(format!("{e:#}"))
+                    .title(t(failed))
+                    .push(window, cx),
             });
         })
         .detach();

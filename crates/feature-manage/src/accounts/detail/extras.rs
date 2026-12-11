@@ -10,23 +10,14 @@ impl AccountsView {
         runner: Runner,
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Vec<AnyElement> {
         match runner {
-            Runner::Legendary => {
-                let (eos, egl) = (self.eos_overlay.clone()?, self.egl_sync.clone()?);
-                Some(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_stretch()
-                        .gap_4()
-                        .child(div().flex_1().min_w(rems(20.)).child(eos))
-                        .child(div().flex_1().min_w(rems(20.)).child(egl))
-                        .into_any_element(),
-                )
-            }
-            Runner::Gog => Some(self.render_gog_settings_card(app, cx)),
-            _ => None,
+            Runner::Legendary => match (self.eos_overlay.clone(), self.egl_sync.clone()) {
+                (Some(eos), Some(egl)) => vec![eos.into_any_element(), egl.into_any_element()],
+                _ => Vec::new(),
+            },
+            Runner::Gog => vec![self.render_gog_settings_card(app, cx)],
+            _ => Vec::new(),
         }
     }
 
@@ -35,36 +26,46 @@ impl AccountsView {
         app: &irori_core::AppSettings,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
         let comet_on = app.comet_support;
         let presence_on = !app.disable_gog_presence;
         card(cx)
             .id("store-gog-settings")
             .debug_selector(|| "store-gog-settings".into())
-            .overflow_hidden()
+            .h_full()
             .p_4()
             .gap_3()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("manage.gog.section_title")),
+                h_flex().w_full().min_h(rems(1.6)).items_center().child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(t("manage.gog.section_title")),
+                ),
             )
             .child(
-                h_flex()
+                v_flex()
                     .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                    .flex_1()
+                    .overflow_hidden()
+                    .rounded(theme.radius)
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_color(cx))
+                    .bg(theme.background)
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w(rems(14.))
-                            .gap_0p5()
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .px_3p5()
+                            .py_3()
                             .child(
                                 h_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .items_center()
                                     .gap_1p5()
                                     .child(
@@ -79,37 +80,28 @@ impl AccountsView {
                                         cx,
                                     )),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.gog.comet.help")),
-                            ),
+                            .child(Switch::new("gog-comet-switch").checked(comet_on).on_click(
+                                |checked: &bool, _, cx| {
+                                    let on = *checked;
+                                    backend_op(cx, move |b| {
+                                        b.settings.update_app(|s| s.comet_support = on);
+                                    });
+                                },
+                            )),
                     )
-                    .child(Switch::new("gog-comet-switch").checked(comet_on).on_click(
-                        |checked: &bool, _, cx| {
-                            let on = *checked;
-                            backend_op(cx, move |b| {
-                                b.settings.update_app(|s| s.comet_support = on);
-                            });
-                        },
-                    )),
-            )
-            .child(irori_ui::surface::hairline(cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
+                    .child(irori_ui::surface::hairline(cx))
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w(rems(14.))
-                            .gap_0p5()
+                        h_flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .px_3p5()
+                            .py_3()
                             .child(
                                 h_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .items_center()
                                     .gap_1p5()
                                     .child(
@@ -125,21 +117,16 @@ impl AccountsView {
                                     )),
                             )
                             .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(t("manage.gog.presence.help")),
+                                Switch::new("gog-presence-switch")
+                                    .checked(presence_on)
+                                    .on_click(|checked: &bool, _, cx| {
+                                        let disable = !*checked;
+                                        backend_op(cx, move |b| {
+                                            b.settings
+                                                .update_app(|s| s.disable_gog_presence = disable);
+                                        });
+                                    }),
                             ),
-                    )
-                    .child(
-                        Switch::new("gog-presence-switch")
-                            .checked(presence_on)
-                            .on_click(|checked: &bool, _, cx| {
-                                let disable = !*checked;
-                                backend_op(cx, move |b| {
-                                    b.settings.update_app(|s| s.disable_gog_presence = disable);
-                                });
-                            }),
                     ),
             )
             .into_any_element()

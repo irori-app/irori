@@ -1,10 +1,8 @@
 //! Offline files and finished download history sections for [`DownloadsView`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -15,6 +13,8 @@ use irori_core::util::unix_now;
 use irori_services::{DownloadState, FileState};
 use irori_ui::components::{GameCover, SectionTitle, StoreBadge};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hover_wash};
 use irori_ui::{Route, backend, models, navigate};
 
 use super::{DownloadsView, HistoryFilter, list_card, queue};
@@ -35,7 +35,7 @@ impl DownloadsView {
         let any_finished = files.iter().any(|f| !f.is_active());
         let rows = files.iter().rev().enumerate().map(|(ix, f)| {
             let theme = cx.theme();
-            let border = theme.border;
+            let border = hairline_color(cx);
             let key = f.key.clone();
             let game = library.get(&f.game).cloned();
             let name = f.name.clone().unwrap_or_else(|| f.file.name.clone());
@@ -97,6 +97,7 @@ impl DownloadsView {
                         Button::new(ElementId::Name(format!("file-cancel-{key}").into()))
                             .ghost()
                             .small()
+                            .rounded_full()
                             .label(t("manage.downloads.files.cancel"))
                             .on_click(move |_, _, cx| backend(cx).cancel_extra(&cancel_key)),
                     )
@@ -105,6 +106,7 @@ impl DownloadsView {
                     Button::new(ElementId::Name(format!("file-show-{key}").into()))
                         .ghost()
                         .small()
+                        .rounded_full()
                         .label(t("manage.downloads.files.show"))
                         .on_click(move |_, _, cx| cx.reveal_path(&path))
                 }))
@@ -112,6 +114,7 @@ impl DownloadsView {
                     Button::new(ElementId::Name(format!("file-retry-{key}").into()))
                         .ghost()
                         .small()
+                        .rounded_full()
                         .label(t("manage.downloads.history.retry"))
                         .on_click(move |_, _, cx| {
                             backend(cx).download_extra(game.clone(), file.clone(), folder.clone())
@@ -121,17 +124,17 @@ impl DownloadsView {
         Some(
             v_flex()
                 .gap_2()
-                .child(SectionTitle::new(t("manage.downloads.files.title")).when(
-                    any_finished,
-                    |s| {
+                .child(super::section_header(
+                    SectionTitle::new(t("manage.downloads.files.title")).when(any_finished, |s| {
                         s.trailing(
                             Button::new("clear-files")
                                 .ghost()
                                 .small()
+                                .rounded_full()
                                 .label(t("manage.downloads.files.clear"))
                                 .on_click(|_, _, cx| backend(cx).clear_finished_extras()),
                         )
-                    },
+                    }),
                 ))
                 .child(list_card(cx).children(rows))
                 .into_any_element(),
@@ -180,27 +183,70 @@ impl DownloadsView {
                 Entry::Web(item) => self.render_completed_web_row(item, ix, now, cx),
             })
             .collect();
-        let filters = ButtonGroup::new("history-filter")
-            .small()
-            .outline()
+        let (rail_bg, pill_active_bg, pill_active_border, pill_active_fg, pill_muted, pill_hover) = {
+            let theme = cx.theme();
+            let active_fg = legible(
+                theme.primary,
+                &[theme.background, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            );
+            (
+                theme.secondary.opacity(0.45),
+                theme.primary.opacity(0.18),
+                theme.primary.opacity(0.45),
+                active_fg,
+                theme.muted_foreground,
+                hover_wash(cx),
+            )
+        };
+        let rail_border = hairline_color(cx);
+        let filters = h_flex()
+            .id("history-filter")
+            .items_center()
+            .gap_0p5()
+            .p_0p5()
+            .rounded_full()
+            .bg(rail_bg)
+            .border_1()
+            .border_color(rail_border)
             .children(HistoryFilter::ALL.iter().enumerate().map(|(ix, f)| {
-                Button::new(ElementId::Name(format!("history-filter-{ix}").into()))
-                    .label(f.label())
-                    .selected(*f == filter)
-            }))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                if let Some(f) = clicked.first().and_then(|ix| HistoryFilter::ALL.get(*ix)) {
-                    this.set_history_filter(*f, cx);
-                }
+                let selected = *f == filter;
+                let target = *f;
+                div()
+                    .id(ElementId::Name(format!("history-filter-{ix}").into()))
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .text_xs()
+                    .font_medium()
+                    .cursor_pointer()
+                    .when(selected, |d| {
+                        d.bg(pill_active_bg)
+                            .border_1()
+                            .border_color(pill_active_border)
+                            .text_color(pill_active_fg)
+                    })
+                    .when(!selected, |d| {
+                        d.border_1()
+                            .border_color(gpui_kit::transparent_black())
+                            .text_color(pill_muted)
+                            .hover(move |s| s.bg(pill_hover))
+                    })
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.set_history_filter(target, cx)),
+                    )
+                    .child(f.label())
             }));
         v_flex()
             .gap_2()
-            .child(
+            .child(super::section_header(
                 SectionTitle::new(t("manage.downloads.history.title")).trailing(
-                    h_flex().gap_2().child(filters).child(
+                    h_flex().items_center().gap_2().child(filters).child(
                         Button::new("clear-history")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .label(t("manage.downloads.history.clear"))
                             .on_click(move |_, _, cx| {
                                 backend_op(cx, move |b| {
@@ -214,7 +260,7 @@ impl DownloadsView {
                             }),
                     ),
                 ),
-            )
+            ))
             .child(if total == 0 {
                 list_card(cx).child(
                     div()
@@ -233,6 +279,7 @@ impl DownloadsView {
                         Button::new("history-more")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .label(t_args(
                                 "manage.downloads.history.show_more",
                                 &[("count", &(total - self.history_shown).to_string())],
@@ -259,7 +306,7 @@ impl DownloadsView {
         let playable =
             row.is_playable() && !status.is_some_and(|k| k.is_busy() && k != StatusKind::Launching);
         let theme = cx.theme();
-        let border = theme.border;
+        let border = hairline_color(cx);
         let id = row.item.id.clone();
         let key = format!("{}-{}", id.key(), row.item.finished_at.unwrap_or(0));
         let (icon, color, pill_bg, state) = match row.item.state {
@@ -388,6 +435,7 @@ impl DownloadsView {
                             Button::new("retry")
                                 .small()
                                 .outline()
+                                .rounded_full()
                                 .icon(IconName::RotateCcw)
                                 .label(t("manage.downloads.history.retry"))
                                 .on_click(
@@ -400,6 +448,7 @@ impl DownloadsView {
                             Button::new("play")
                                 .small()
                                 .primary()
+                                .rounded_full()
                                 .icon(IconName::Play)
                                 .label(t("manage.downloads.history.play"))
                                 .loading(launching)
@@ -415,6 +464,7 @@ impl DownloadsView {
                             Button::new("open")
                                 .small()
                                 .ghost()
+                                .rounded_full()
                                 .icon(IconName::ExternalLink)
                                 .tooltip(t("manage.downloads.game_page"))
                                 .accessibility_label(t("manage.downloads.game_page"))
@@ -427,6 +477,7 @@ impl DownloadsView {
                         Button::new("forget")
                             .ghost()
                             .small()
+                            .rounded_full()
                             .icon(IconName::X)
                             .tooltip(t("manage.downloads.history.remove"))
                             .on_click(move |_, _, cx| {

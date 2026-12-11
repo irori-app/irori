@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, App, ClickEvent, ClipboardItem, Hsla, IntoElement, ParentElement as _,
@@ -45,12 +45,24 @@ pub(super) fn focus_tracks(
         .into_any_element()
 }
 
-/// A card's header: its label, and any buttons or pills at the end.
+/// A card's header: an optional semantic icon halo, its label, and any buttons or pills at the end.
 pub(super) fn card_header(
     label: impl Into<SharedString>,
+    icon: Option<(IconName, Hsla)>,
     trailing: impl IntoIterator<Item = AnyElement>,
     muted: Hsla,
 ) -> AnyElement {
+    let lead = icon.map(|(name, color)| {
+        div()
+            .size(rems(1.4))
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(color.opacity(0.15))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Icon::new(name).xsmall().text_color(color))
+    });
     h_flex()
         .w_full()
         .h(rems(CARD_HEADER_REM))
@@ -59,13 +71,20 @@ pub(super) fn card_header(
         .justify_between()
         .gap_1p5()
         .child(
-            div()
+            h_flex()
                 .min_w_0()
-                .truncate()
-                .text_xs()
-                .font_semibold()
-                .text_color(muted)
-                .child(label.into()),
+                .items_center()
+                .gap_2()
+                .children(lead)
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(label.into()),
+                ),
         )
         .child(
             h_flex()
@@ -130,7 +149,7 @@ pub(super) fn path_pill(
         .rounded_full()
         .flex_1()
         .min_w_0()
-        .icon(icon)
+        .icon(Icon::new(icon).xsmall().text_color(theme.primary))
         .label(shorten_install_path(path))
         .tooltip(tip)
         .on_click(on_click);

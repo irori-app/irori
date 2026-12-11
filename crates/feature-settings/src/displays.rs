@@ -235,7 +235,10 @@ pub(crate) fn hint(
             HdrSummary::Unsupported => Some(("settings.display.hint_hdr_unsupported", vec![])),
             HdrSummary::Unknown => None,
         },
-        "gamescope.upscaleWidth" | "gamescope.upscaleHeight" | "gamescope.fpsLimiter" => {
+        "gamescope.upscaleWidth"
+        | "gamescope.upscaleHeight"
+        | "gamescope.fpsLimiter"
+        | "DXVKFpsCap" => {
             let main = report.main()?;
             let mode = main.current?;
             let display = main.label();

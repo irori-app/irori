@@ -3,17 +3,16 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
+    AnyElement, App, AppContext as _, Context, ElementId, IntoElement, ObjectFit,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Subscription, Window, div, rems,
 };
@@ -22,8 +21,14 @@ use irori_recomp_api::CatalogEntry;
 use irori_ui::art::art_store;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, icon_halo, surface_inset};
 use irori_ui::{Route, navigate, web_url};
 
+use crate::common::{info_tip, segmented_pill, segmented_track};
+
+use super::actions::{badge_pill, neutral_pill};
+use super::folders::open_recomp_folders_dialog;
 use super::query::entry_rating;
 use super::{
     CardStatus, DisplayGroup, card_status, compat_tag, format_stars, is_recomp_installed,
@@ -190,18 +195,20 @@ fn build_facts_line(entry: &CatalogEntry) -> Option<SharedString> {
 
 impl Render for RecompDetailDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (fg, muted, muted_bg, border, primary, success, radius) = {
+        let (fg, muted, muted_bg, primary, info, success, warning, radius_lg) = {
             let theme = cx.theme();
             (
                 theme.foreground,
                 theme.muted_foreground,
                 theme.muted,
-                theme.border,
                 theme.primary,
+                theme.info,
                 theme.success,
-                theme.radius,
+                theme.warning,
+                theme.radius_lg,
             )
         };
+        let hairline = hairline_color(cx);
         let entry = self.current().clone();
         let status = card_status(&entry.id, cx);
         let has_alternatives = !self.group.alternatives.is_empty();
@@ -240,31 +247,53 @@ impl Render for RecompDetailDialog {
                 })
         };
         let repo_url = entry.repo_url().and_then(|u| web_url(&u));
-        let stars_label = entry.stars.filter(|&s| s > 0).map(format_stars);
-        let downloads_label = entry.downloads.filter(|&d| d > 0).map(|d| {
-            t_args(
-                "manage.recomps.detail.downloads",
-                &[("count", &format_downloads(d))],
-            )
-        });
-        let rating_label = entry_rating(&entry).map(|score| {
-            t_args(
-                "manage.recomps.badge.igdb",
-                &[("score", &score.to_string())],
-            )
-        });
-        let steam_deck = entry.supports_steam_deck();
-        let version_label = entry
+        let mut meta_pills: Vec<AnyElement> = Vec::new();
+        if let Some(orig) = self.origin_label.as_ref() {
+            meta_pills.push(neutral_pill(orig.clone(), cx));
+        }
+        if let Some(tag) = compat_tag(&entry, cx) {
+            meta_pills.push(tag);
+        }
+        if entry.supports_steam_deck() {
+            meta_pills.push(badge_pill(
+                info,
+                Some(IconName::Gamepad2),
+                t("manage.recomps.badge.steam_deck"),
+                cx,
+            ));
+        }
+        if let Some(score) = entry_rating(&entry) {
+            meta_pills.push(neutral_pill(
+                t_args(
+                    "manage.recomps.badge.igdb",
+                    &[("score", &score.to_string())],
+                ),
+                cx,
+            ));
+        }
+        if let Some(ver) = entry
             .version
             .as_deref()
             .or(entry.tag.as_deref())
             .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned);
-        let license_label = entry
-            .license
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_owned);
+        {
+            meta_pills.push(neutral_pill(ver.to_owned(), cx));
+        }
+        if let Some(s) = entry.stars.filter(|&s| s > 0) {
+            meta_pills.push(neutral_pill(format_stars(s), cx));
+        }
+        if let Some(d) = entry.downloads.filter(|&d| d > 0) {
+            meta_pills.push(neutral_pill(
+                t_args(
+                    "manage.recomps.detail.downloads",
+                    &[("count", &format_downloads(d))],
+                ),
+                cx,
+            ));
+        }
+        if let Some(lic) = entry.license.as_deref().filter(|s| !s.trim().is_empty()) {
+            meta_pills.push(neutral_pill(lic.to_owned(), cx));
+        }
         let facts_line = build_facts_line(&entry);
         let adds_line = entry
             .adds
@@ -322,13 +351,210 @@ impl Render for RecompDetailDialog {
         let id_play = id.clone();
         let id_page = id.clone();
         let installed = is_recomp_installed(&entry.id, cx);
+        let install_dir = installed
+            .then(|| recomp_store(cx).and_then(|s| s.install_dir(&entry.id)))
+            .flatten();
         let setup_pending = installed
             && recomp_store(cx)
                 .map(|s| s.pending_setup_apps().contains(entry.id.as_str()))
                 .unwrap_or(false);
 
+        let (req_icon, req_tone, req_title, req_subtitle, req_tip, show_rom_folders) =
+            if setup_pending {
+                (
+                    IconName::TriangleAlert,
+                    warning,
+                    t("manage.recomps.badge.setup_needed"),
+                    needs_text.clone().map(SharedString::from),
+                    t("manage.recomps.detail.setup_pending"),
+                    true,
+                )
+            } else if let Some(req) = needs_text {
+                let mut tip =
+                    t_args("manage.recomps.detail.needs_body", &[("needs", &req)]).to_string();
+                if let Some(note) = note_text.as_deref() {
+                    tip.push('\n');
+                    tip.push_str(note);
+                }
+                (
+                    IconName::HardDrive,
+                    warning,
+                    t("manage.recomps.detail.needs_title"),
+                    Some(SharedString::from(req)),
+                    SharedString::from(tip),
+                    true,
+                )
+            } else {
+                let mut tip = t("manage.recomps.detail.standalone_body").to_string();
+                if let Some(note) = note_text.as_deref() {
+                    tip.push('\n');
+                    tip.push_str(note);
+                }
+                (
+                    IconName::CircleCheck,
+                    success,
+                    t("manage.recomps.detail.standalone_title"),
+                    None,
+                    SharedString::from(tip),
+                    false,
+                )
+            };
+        let req_title_fg = legible(
+            req_tone,
+            &[cx.theme().background, cx.theme().secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
+
+        let variants_section = has_alternatives.then(|| {
+            v_flex()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(muted)
+                                .child(t("manage.recomps.detail.versions_heading")),
+                        )
+                        .when_some(variant_note, |row, note| {
+                            row.child(info_tip("recomp-detail-variant-note", note, cx))
+                        }),
+                )
+                .child(
+                    segmented_track(cx)
+                        .flex_wrap()
+                        .children(variants.into_iter().map(
+                            |(ix, name, stars, recommended, var_installed)| {
+                                let active = ix == self.selected_ix;
+                                let label = match (recommended, stars.filter(|&s| s > 0)) {
+                                    (true, Some(s)) => t_args(
+                                        "manage.recomps.detail.variant_rec_stars",
+                                        &[("name", &name), ("stars", &format_stars(s))],
+                                    ),
+                                    (true, None) => t_args(
+                                        "manage.recomps.detail.variant_rec",
+                                        &[("name", &name)],
+                                    ),
+                                    (false, Some(s)) => {
+                                        SharedString::from(format!("{name} ({})", format_stars(s)))
+                                    }
+                                    (false, None) => SharedString::from(name),
+                                };
+                                segmented_pill(
+                                    ElementId::Name(format!("recomp-var-{ix}").into()),
+                                    active,
+                                    primary,
+                                    cx,
+                                )
+                                .when(var_installed, |pill| {
+                                    pill.child(
+                                        Icon::new(IconName::Check).xsmall().text_color(success),
+                                    )
+                                })
+                                .child(label)
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.selected_ix = ix;
+                                        this.expanded_desc = false;
+                                        this.expanded_features = false;
+                                        cx.notify();
+                                    },
+                                ))
+                            },
+                        )),
+                )
+        });
+
+        let features_section = (!visible_features.is_empty()).then(|| {
+            v_flex()
+                .gap_1p5()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(t("manage.recomps.detail.features_heading")),
+                )
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_1p5()
+                        .children(visible_features.into_iter().map(|f| neutral_pill(f, cx)))
+                        .when(hidden_features > 0, |row| {
+                            let label = if self.expanded_features {
+                                t("manage.recomps.detail.show_less")
+                            } else {
+                                t_args(
+                                    "manage.recomps.detail.features_more",
+                                    &[("count", &hidden_features.to_string())],
+                                )
+                            };
+                            row.child(
+                                Button::new("recomp-detail-toggle-features")
+                                    .ghost()
+                                    .xsmall()
+                                    .rounded_full()
+                                    .label(label)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.expanded_features = !this.expanded_features;
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                )
+        });
+
+        let req_strip = surface_inset(cx).px_3().py_2p5().child(
+            h_flex()
+                .items_center()
+                .gap_2p5()
+                .child(icon_halo(req_icon, req_tone, rems(1.75), cx))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(req_title_fg)
+                                        .child(req_title),
+                                )
+                                .child(info_tip("recomp-detail-req", req_tip, cx)),
+                        )
+                        .when_some(req_subtitle, |inner, sub| {
+                            inner.child(div().text_xs().text_color(muted).truncate().child(sub))
+                        }),
+                )
+                .when(show_rom_folders, |row| {
+                    row.child(
+                        Button::new("recomp-detail-rom-folders")
+                            .outline()
+                            .xsmall()
+                            .rounded_full()
+                            .icon(IconName::FolderOpen)
+                            .label(t("manage.recomps.action.rom_folders"))
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                                open_recomp_folders_dialog(window, cx);
+                            }),
+                    )
+                }),
+        );
+
         let rem = window.rem_size();
-        let max_body_h = (window.viewport_size().height - rem * 14.).clamp(rem * 20., rem * 42.);
+        let max_body_h =
+            (irori_ui::style::visible_size(window).height - rem * 14.).clamp(rem * 20., rem * 42.);
 
         v_flex()
             .image_cache(self.images.clone())
@@ -353,11 +579,11 @@ impl Render for RecompDetailDialog {
                                             .w(art_w)
                                             .h(rems(10.5))
                                             .flex_shrink_0()
-                                            .rounded(radius)
+                                            .rounded(radius_lg)
                                             .overflow_hidden()
                                             .bg(muted_bg)
                                             .border_1()
-                                            .border_color(border)
+                                            .border_color(hairline)
                                             .child(match art {
                                                 Some(img) => img
                                                     .size_full()
@@ -391,51 +617,9 @@ impl Render for RecompDetailDialog {
                                             .child(
                                                 h_flex()
                                                     .flex_wrap()
+                                                    .items_center()
                                                     .gap_1p5()
-                                                    .when_some(
-                                                        self.origin_label.clone(),
-                                                        |row, orig| {
-                                                            row.child(
-                                                                Tag::secondary()
-                                                                    .xsmall()
-                                                                    .child(orig),
-                                                            )
-                                                        },
-                                                    )
-                                                    .when_some(
-                                                        compat_tag(&entry, cx),
-                                                        |row, tag| row.child(tag),
-                                                    )
-                                                    .when(steam_deck, |row| {
-                                                        row.child(Tag::info().xsmall().child(t(
-                                                            "manage.recomps.badge.steam_deck",
-                                                        )))
-                                                    })
-                                                    .when_some(rating_label, |row, rating| {
-                                                        row.child(
-                                                            Tag::secondary().xsmall().child(rating),
-                                                        )
-                                                    })
-                                                    .when_some(version_label, |row, ver| {
-                                                        row.child(
-                                                            Tag::secondary().xsmall().child(ver),
-                                                        )
-                                                    })
-                                                    .when_some(stars_label, |row, stars| {
-                                                        row.child(
-                                                            Tag::secondary().xsmall().child(stars),
-                                                        )
-                                                    })
-                                                    .when_some(downloads_label, |row, dl| {
-                                                        row.child(
-                                                            Tag::secondary().xsmall().child(dl),
-                                                        )
-                                                    })
-                                                    .when_some(license_label, |row, lic| {
-                                                        row.child(
-                                                            Tag::secondary().xsmall().child(lic),
-                                                        )
-                                                    }),
+                                                    .children(meta_pills),
                                             )
                                             .when_some(facts_line, |col, facts| {
                                                 col.child(
@@ -474,6 +658,7 @@ impl Render for RecompDetailDialog {
                                                                     )
                                                                     .ghost()
                                                                     .xsmall()
+                                                                    .rounded_full()
                                                                     .label(label)
                                                                     .on_click(cx.listener(
                                                                         |this, _, _, cx| {
@@ -494,178 +679,45 @@ impl Render for RecompDetailDialog {
                                                         .text_color(muted)
                                                         .child(summary),
                                                 )
-                                            })
-                                            .when_some(repo_url, |col, url| {
-                                                col.child(
-                                                    h_flex().child(
-                                                        Button::new("recomp-detail-repo")
-                                                            .ghost()
-                                                            .xsmall()
-                                                            .icon(IconName::ExternalLink)
-                                                            .label(t(
-                                                                "manage.recomps.detail.source_repo",
-                                                            ))
-                                                            .on_click(move |_, _, cx| {
-                                                                cx.open_url(&url)
-                                                            }),
-                                                    ),
-                                                )
                                             }),
                                     ),
                             )
-                            // Port features and high-signal tags from catalog metadata.
-                            .when(!visible_features.is_empty(), |col| {
-                                col.child(
-                                    v_flex()
-                                        .gap_1p5()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .text_color(muted)
-                                                .child(t("manage.recomps.detail.features_heading")),
-                                        )
-                                        .child(
-                                            h_flex()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap_1p5()
-                                                .children(visible_features.into_iter().map(
-                                                    |feat| Tag::secondary().xsmall().child(feat),
-                                                ))
-                                                .when(hidden_features > 0, |row| {
-                                                    let label = if self.expanded_features {
-                                                        t("manage.recomps.detail.show_less")
-                                                    } else {
-                                                        t_args(
-                                                            "manage.recomps.detail.features_more",
-                                                            &[(
-                                                                "count",
-                                                                &hidden_features.to_string(),
-                                                            )],
-                                                        )
-                                                    };
-                                                    row.child(
-                                                        Button::new(
-                                                            "recomp-detail-toggle-features",
-                                                        )
-                                                        .ghost()
-                                                        .xsmall()
-                                                        .label(label)
-                                                        .on_click(cx.listener(|this, _, _, cx| {
-                                                            this.expanded_features =
-                                                                !this.expanded_features;
-                                                            cx.notify();
-                                                        })),
-                                                    )
-                                                }),
-                                        ),
-                                )
-                            })
-                            // Alternative ports selector when a game has competing recompilations.
-                            .when(has_alternatives, |col| {
-                                col.child(
-                            v_flex()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t("manage.recomps.detail.versions_heading")),
-                                )
-                                .child(h_flex().flex_wrap().gap_2().children(
-                                    variants.into_iter().map(
-                                        |(ix, name, stars, recommended, var_installed)| {
-                                            let active = ix == self.selected_ix;
-                                            let label =
-                                                match (recommended, stars.filter(|&s| s > 0)) {
-                                                    (true, Some(s)) => t_args(
-                                                        "manage.recomps.detail.variant_rec_stars",
-                                                        &[
-                                                            ("name", &name),
-                                                            ("stars", &format_stars(s)),
-                                                        ],
-                                                    ),
-                                                    (true, None) => t_args(
-                                                        "manage.recomps.detail.variant_rec",
-                                                        &[("name", &name)],
-                                                    ),
-                                                    (false, Some(s)) => SharedString::from(
-                                                        format!("{name} ({})", format_stars(s)),
-                                                    ),
-                                                    (false, None) => SharedString::from(name),
-                                                };
-                                            h_flex()
-                                                .id(ElementId::Name(
-                                                    format!("recomp-var-{ix}").into(),
-                                                ))
-                                                .items_center()
-                                                .gap_1p5()
-                                                .cursor_pointer()
-                                                .px_3()
-                                                .py_1p5()
-                                                .rounded(radius)
-                                                .border_1()
-                                                .border_color(if active { primary } else { border })
-                                                .text_xs()
-                                                .font_medium()
-                                                .when(var_installed, |pill| {
-                                                    pill.child(
-                                                        Icon::new(IconName::Check)
-                                                            .xsmall()
-                                                            .text_color(success),
-                                                    )
-                                                })
-                                                .child(label)
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.selected_ix = ix;
-                                                    this.expanded_desc = false;
-                                                    this.expanded_features = false;
-                                                    cx.notify();
-                                                }))
-                                        },
-                                    ),
-                                ))
-                                .when_some(variant_note, |inner, note| {
-                                    inner.child(div().text_xs().text_color(muted).child(note))
-                                }),
-                        )
-                            })
-                            // Plain-language BYOD requirement box.
-                            .child(if setup_pending {
-                                Alert::warning(
-                                    "recomp-setup-pending-alert",
-                                    t("manage.recomps.detail.setup_pending"),
-                                )
-                                .title(t("manage.recomps.badge.setup_needed"))
-                            } else {
-                                match needs_text {
-                                    Some(req) => Alert::warning(
-                                        "recomp-needs-alert",
-                                        t_args(
-                                            "manage.recomps.detail.needs_body",
-                                            &[("needs", &req)],
-                                        ),
-                                    )
-                                    .title(t("manage.recomps.detail.needs_title")),
-                                    None => Alert::info(
-                                        "recomp-standalone-alert",
-                                        t("manage.recomps.detail.standalone_body"),
-                                    )
-                                    .title(t("manage.recomps.detail.standalone_title")),
-                                }
-                            })
-                            .when_some(note_text, |col, note| {
-                                col.child(div().text_xs().text_color(muted).child(note))
-                            }),
+                            .children(variants_section)
+                            .children(features_section)
+                            .child(req_strip),
                     ),
             )
             .child(
                 DialogFooter::new()
+                    .when_some(repo_url, |f, url| {
+                        f.child(
+                            Button::new("recomp-detail-repo")
+                                .outline()
+                                .small()
+                                .rounded_full()
+                                .icon(IconName::ExternalLink)
+                                .label(t("manage.recomps.detail.source_repo"))
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                        )
+                    })
+                    .when_some(install_dir, |f, dir| {
+                        f.child(
+                            Button::new("recomp-detail-folder")
+                                .outline()
+                                .small()
+                                .rounded_full()
+                                .icon(IconName::FolderOpen)
+                                .label(t("manage.recomps.menu.open_folder"))
+                                .on_click(move |_, _, cx| cx.reveal_path(&dir)),
+                        )
+                    })
                     .when(!installed, |f| {
                         f.child(
                             Button::new("recomp-detail-options")
                                 .outline()
+                                .small()
+                                .rounded_full()
+                                .icon(IconName::SlidersHorizontal)
                                 .label(t("manage.recomps.detail.install_options"))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
@@ -677,6 +729,9 @@ impl Render for RecompDetailDialog {
                         f.child(
                             Button::new("recomp-detail-open-page")
                                 .outline()
+                                .small()
+                                .rounded_full()
+                                .icon(IconName::Gamepad2)
                                 .label(t("manage.recomps.detail.open_page"))
                                 .on_click(move |_, window, cx| {
                                     window.close_dialog(cx);
@@ -687,6 +742,8 @@ impl Render for RecompDetailDialog {
                     .child(match status {
                         CardStatus::Installed => Button::new("recomp-detail-play")
                             .primary()
+                            .small()
+                            .rounded_full()
                             .icon(IconName::Play)
                             .label(t("manage.recomps.action.play"))
                             .on_click(move |_, window, cx| {
@@ -695,9 +752,15 @@ impl Render for RecompDetailDialog {
                             }),
                         CardStatus::Busy => Button::new("recomp-detail-busy")
                             .outline()
+                            .small()
+                            .rounded_full()
+                            .disabled(true)
+                            .loading(true)
                             .label(t("manage.recomps.action.installing")),
                         CardStatus::Available => Button::new("recomp-detail-install")
                             .primary()
+                            .small()
+                            .rounded_full()
                             .icon(IconName::Download)
                             .label(t("manage.recomps.action.install"))
                             .on_click(move |_, window, cx| {

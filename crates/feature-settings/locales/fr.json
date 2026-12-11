@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "Choisissez un fichier PNG, JPEG, WebP, ICO ou .exe Windows.",
   "settings.art.source.program": "Du programme du jeu",
   "settings.art.use_default": "Par défaut",
-  "settings.art.use_exe_icon": "Utiliser l’icône de l’exécutable"
+  "settings.art.use_exe_icon": "Utiliser l’icône de l’exécutable",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Auto · {limiter}",
+  "settings.setup.saves": "Sauvegardes"
 }

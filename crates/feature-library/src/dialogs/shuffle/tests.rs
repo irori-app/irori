@@ -12,15 +12,48 @@ fn delays_decelerate_and_stay_bounded() {
 }
 
 #[test]
-fn reel_index_stays_in_bounds_and_varies() {
-    assert_eq!(reel_index(0, 0, 1), 0);
-    let mut prev = 0;
-    for step in 0..20 {
-        let next = reel_index(step, prev, 7);
-        assert!(next < 7);
-        assert_ne!(next, prev);
-        prev = next;
+fn build_reel_samples_across_collection_varies_by_seed_and_skips_winner() {
+    let make_pool = |n: usize| -> Vec<Arc<GameInfo>> {
+        (0..n)
+            .map(|i| {
+                Arc::new(GameInfo {
+                    runner: Some(Runner::Steam),
+                    app_name: format!("app-{i}"),
+                    title: format!("Game {i}"),
+                    ..Default::default()
+                })
+            })
+            .collect()
+    };
+
+    // Large collection: every frame is distinct, spans past the start, skips winner,
+    // and different seeds yield different sequences.
+    let pool = make_pool(200);
+    let winner = &pool[42];
+    let reel_a = build_reel(&pool, winner, SHUFFLE_STEPS + 1, 11);
+    let reel_b = build_reel(&pool, winner, SHUFFLE_STEPS + 1, 999_983);
+    assert_eq!(reel_a.len(), SHUFFLE_STEPS + 1);
+    assert_eq!(reel_b.len(), SHUFFLE_STEPS + 1);
+    assert!(!reel_a.contains(&42));
+    assert_eq!(
+        reel_a.iter().copied().collect::<HashSet<_>>().len(),
+        SHUFFLE_STEPS + 1
+    );
+    assert_ne!(reel_a, reel_b);
+    assert!(reel_a.iter().any(|&ix| ix >= 50));
+
+    // Small collection: chains random permutations without consecutive repeats.
+    let small = make_pool(5);
+    let small_reel = build_reel(&small, &small[0], 20, 77);
+    assert_eq!(small_reel.len(), 20);
+    assert!(!small_reel.contains(&0));
+    for pair in small_reel.windows(2) {
+        assert_ne!(pair[0], pair[1]);
     }
+
+    // Single-game pool safely stays at index 0.
+    let one = make_pool(1);
+    assert_eq!(build_reel(&one, &one[0], 4, 1), vec![0, 0, 0, 0]);
 }
 
 #[test]

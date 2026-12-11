@@ -45,7 +45,6 @@ use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, backend, models, navigate};
 
-use crate::common::card;
 use crate::{DOWNLOADS_CONTEXT, format};
 pub(crate) use queue::{Estimates, HistoryFilter, QueuePresentation, Step};
 use speed::{SPEED_SAMPLES, SpeedHistory};
@@ -55,11 +54,21 @@ use speed::{SPEED_SAMPLES, SpeedHistory};
 pub(super) fn list_card(cx: &App) -> gpui_kit::Div {
     let theme = cx.theme();
     v_flex()
-        .rounded(rems(0.75))
+        .rounded(theme.radius_lg)
         .border_1()
         .border_color(irori_ui::surface::hairline_color(cx))
-        .bg(theme.group_box)
+        .bg(theme.secondary)
         .overflow_hidden()
+}
+
+/// Uniform-height wrapper for Downloads section headers so side-by-side Bento
+/// columns (`HTTP`/`TORRENTS` beside `HISTORY`) start their cards on the same baseline.
+pub(super) fn section_header(title: irori_ui::components::SectionTitle) -> gpui_kit::Div {
+    h_flex()
+        .w_full()
+        .min_h(rems(1.75))
+        .items_center()
+        .child(title)
 }
 
 /// The unified downloads and updates view: active transfer hero card,
@@ -400,6 +409,7 @@ impl DownloadsView {
         checked_at: Option<u64>,
         checking: bool,
         app_update: &AppUpdateStatus,
+        is_completely_idle: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (queue, web) = {
@@ -410,20 +420,25 @@ impl DownloadsView {
         let all_paused = self.all_active_paused(&web);
         let power_btn = when_done::power_menu_button(&queue, &web, cx);
 
-        let mut primary_actions: Vec<AnyElement> = vec![
-            Button::new("downloads-add")
-                .debug_selector(|| "downloads-add".into())
-                .small()
-                .outline()
-                .icon(IconName::Plus)
-                .label(t("manage.downloads.add.button"))
-                .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
-                .into_any_element(),
-        ];
+        let mut primary_actions: Vec<AnyElement> = Vec::new();
+        if !is_completely_idle {
+            primary_actions.push(
+                Button::new("downloads-add")
+                    .debug_selector(|| "downloads-add".into())
+                    .small()
+                    .outline()
+                    .rounded_full()
+                    .icon(IconName::Plus)
+                    .label(t("manage.downloads.add.button"))
+                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx))
+                    .into_any_element(),
+            );
+        }
         if self.pending_updates > 0 {
             primary_actions.push(
                 Button::new("update-all")
                     .small()
+                    .rounded_full()
                     .when(!all_paused, |b| b.primary())
                     .label(t_args(
                         "manage.downloads.update_all",
@@ -438,6 +453,7 @@ impl DownloadsView {
             primary_actions.push(
                 Button::new("toggle-pause")
                     .small()
+                    .rounded_full()
                     .when(all_paused, |b| b.primary())
                     .when(!all_paused, |b| b.outline())
                     .icon(if all_paused {
@@ -462,6 +478,7 @@ impl DownloadsView {
         let check_btn = Button::new("updates-check")
             .small()
             .ghost()
+            .rounded_full()
             .icon(IconName::RefreshCw)
             .loading(checking)
             .on_click(cx.listener(|this, _, window, cx| this.check_now(window, cx)));
@@ -478,6 +495,7 @@ impl DownloadsView {
                 .debug_selector(|| "downloads-settings".into())
                 .small()
                 .ghost()
+                .rounded_full()
                 .icon(IconName::Settings)
                 .tooltip(t("manage.downloads.settings"))
                 .accessibility_label(t("manage.downloads.settings"))
@@ -486,8 +504,8 @@ impl DownloadsView {
         );
 
         let has_primary = !primary_actions.is_empty();
+        let border = irori_ui::surface::hairline_color(cx);
         let theme = cx.theme();
-        let border = theme.border;
         let muted = theme.muted_foreground;
         let status_dot = if active || self.running_components > 0 || self.pending_updates > 0 {
             theme.primary
@@ -538,60 +556,8 @@ impl DownloadsView {
             )
     }
 
-    /// Compact horizontal idle card shown above History/Files when nothing is
-    /// downloading and no updates are pending, keeping the warm hearth mark and
-    /// configured drive space pills visible post-download.
-    fn render_idle_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        card(cx)
-            .id("downloads-idle-banner")
-            .debug_selector(|| "downloads-idle-banner".into())
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_4()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .p_2p5()
-                                    .rounded_full()
-                                    .bg(theme.primary.opacity(0.10))
-                                    .border_1()
-                                    .border_color(theme.primary.opacity(0.18))
-                                    .flex_shrink_0()
-                                    .child(BrandMark::new(rems(2.5))),
-                            )
-                            .child(
-                                v_flex()
-                                    .min_w_0()
-                                    .gap_0p5()
-                                    .child(
-                                        div()
-                                            .text_base()
-                                            .font_semibold()
-                                            .child(t("manage.downloads.empty.title")),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .text_color(theme.muted_foreground)
-                                            .child(t("manage.downloads.empty.description")),
-                                    ),
-                            ),
-                    )
-                    .children(space::render_compact_idle_pills(&self.install_disks, cx)),
-            )
-    }
-
-    /// Cozy idle empty state with the static Irori bonfire mark (~72 px, 0%
-    /// idle CPU), warm subtle halo, OS-neutral copy and configured drive pills.
+    /// Cozy idle empty state with the static Irori bonfire mark, 1-line title,
+    /// primary `+ Add download` CTA, and configured drive pills.
     fn render_empty(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         v_flex()
@@ -603,12 +569,12 @@ impl DownloadsView {
             .p_8()
             .child(
                 div()
-                    .p_5()
+                    .p_4()
                     .rounded_full()
                     .bg(theme.primary.opacity(0.10))
                     .border_1()
                     .border_color(theme.primary.opacity(0.18))
-                    .child(BrandMark::new(rems(4.5))),
+                    .child(BrandMark::new(rems(6.25))),
             )
             .child(
                 div()
@@ -617,12 +583,13 @@ impl DownloadsView {
                     .child(t("manage.downloads.empty.title")),
             )
             .child(
-                div()
-                    .max_w_96()
-                    .text_sm()
-                    .text_center()
-                    .text_color(theme.muted_foreground)
-                    .child(t("manage.downloads.empty.description")),
+                Button::new("downloads-empty-add")
+                    .primary()
+                    .small()
+                    .rounded_full()
+                    .icon(IconName::Download)
+                    .label(t("manage.downloads.add.button"))
+                    .on_click(|_, window, cx| open_add_download_dialog(None, window, cx)),
             )
             .children(space::render_idle_pills(&self.install_disks, cx))
     }
@@ -699,7 +666,20 @@ impl Render for DownloadsView {
                 )
                 .into_any_element()
         } else {
-            let has_history = !self.queue.history.is_empty() || has_web_finished;
+            let lower = sections::arrange_lower_sections(
+                [
+                    web_active,
+                    (!self.queue.waiting.is_empty())
+                        .then(|| self.render_queue(cx).into_any_element()),
+                    game_updates,
+                    component_updates,
+                    files,
+                ],
+                (!self.queue.history.is_empty() || has_web_finished)
+                    .then(|| self.render_history(cx).into_any_element()),
+                self.viewport_width.get(),
+                window,
+            );
             let sections = v_flex()
                 .gap_6()
                 .when(!alerts.is_empty(), |d| {
@@ -709,14 +689,7 @@ impl Render for DownloadsView {
                 .children(irori)
                 .children(current)
                 .children(telemetry)
-                .children(web_active)
-                .when(!self.queue.waiting.is_empty(), |this| {
-                    this.child(self.render_queue(cx))
-                })
-                .children(game_updates)
-                .children(component_updates)
-                .children(files)
-                .when(has_history, |this| this.child(self.render_history(cx)));
+                .children(lower);
             div()
                 .id("downloads-body")
                 .flex_1()
@@ -762,7 +735,13 @@ impl Render for DownloadsView {
                     .pt_3()
                     .pb_3()
                     .gap_3()
-                    .child(self.render_header(checked_at, checking, &app_status, cx))
+                    .child(self.render_header(
+                        checked_at,
+                        checking,
+                        &app_status,
+                        is_completely_idle,
+                        cx,
+                    ))
                     .children(countdown.map(|c| when_done::countdown_banner(&c, cx))),
             )
             .child(body)

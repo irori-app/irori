@@ -15,9 +15,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _,
-    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point,
-    px, rems,
+    Animation, AnimationExt as _, AnyElement, Context, Focusable as _, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Pixels, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, ease_out_quint, point, px,
+    rems,
 };
 use irori_core::Runner;
 use irori_services::StoreFilter;
@@ -34,105 +35,128 @@ use crate::{grid, views};
 pub(super) const TOOLBAR_REM: f32 = 5.5;
 
 impl LibraryView {
-    /// Whether Focus mode currently hosts search and filters inside its left
-    /// sidebar header instead of the full-width toolbar row.
-    pub(super) fn focus_sidebar_owns_narrowing(&self) -> bool {
-        self.layout == irori_core::settings::LibraryLayout::Focus && !self.frame.games.is_empty()
+    /// Expand the search field (if collapsed) and move keyboard focus into it.
+    pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_open = true;
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+        cx.notify();
     }
 
-    /// The view tabs (when enabled) stacked above the slimmed toolbar. In Focus
-    /// mode with an expanded sidebar, search and filters live inside the left
-    /// sidebar header and display controls move onto the trailing end of the
-    /// top tabs strip so the game pane starts immediately below.
+    /// Type to search: a printable key the grid or list doesn't use itself
+    /// expands and focuses the search field and adds its character to the query.
+    pub(super) fn type_to_search(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.grid_focus.is_focused(window) {
+            return;
+        }
+        let Some(text) = super::typed_search_text(&event.keystroke) else {
+            return;
+        };
+        cx.stop_propagation();
+        self.search_open = true;
+        self.search.update(cx, |s, cx| {
+            let query = s.value();
+            s.set_value(query, window, cx);
+            s.focus(window, cx);
+            s.insert(text, window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Unified single-line top bar shared identically across `Browse` and
+    /// `Focus` modes:
+    /// - Left: collection tabs + unified `Edit tabs` (`✎`) + icon-only Filters
+    /// - Right: compact search + Shuffle (`🎲`) + unified `View ▾` trigger
+    ///
+    /// Active filter chips appear below only when filters are active.
     pub(super) fn render_toolbar_block(
         &mut self,
         filter: &ViewFilter,
         trailing: Option<AnyElement>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.focus_sidebar_owns_narrowing() {
-            let display = self.render_display_controls(cx);
-            let combined_trailing = h_flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap_2()
-                .child(display)
-                .children(trailing)
-                .into_any_element();
-            let tabs = self.render_view_tabs(filter, Some(combined_trailing), cx);
-            let emulated_bar = self.render_emulated_systems_bar(filter, cx);
-            let fallback_display = tabs.is_none().then(|| {
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_end()
-                    .gap_2()
-                    .child(self.render_display_controls(cx))
-            });
-            return v_flex()
-                .w_full()
-                .gap_2()
-                .children(tabs)
-                .children(fallback_display)
-                .children(emulated_bar)
-                .into_any_element();
-        }
-        let tabs = self.render_view_tabs(filter, trailing, cx);
-        let emulated_bar = self.render_emulated_systems_bar(filter, cx);
-        let toolbar = self.render_toolbar(filter, cx);
-        let score_banner = self.render_score_fetch_banner(filter, cx);
-        v_flex()
-            .w_full()
-            .gap_2()
-            .children(tabs)
-            .children(emulated_bar)
-            .child(toolbar)
-            .children(score_banner)
-            .into_any_element()
-    }
-
-    /// Compact search + Filters popover + removable active filter chips rendered
-    /// inside the Focus left sidebar header.
-    pub(super) fn render_focus_narrowing(
-        &mut self,
-        filter: &ViewFilter,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        self.render_narrowing_inner(filter, true, cx)
-    }
-
-    /// The toolbar's controls: narrowing controls first (filter input, sort,
-    /// filters trigger, inline removable active filter chips), discovery and
-    /// display controls at the end (surprise me, divider, layout switch,
-    /// Display popover).
-    pub(super) fn render_toolbar(
-        &mut self,
-        filter: &ViewFilter,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let narrowing = self.render_narrowing_inner(filter, false, cx);
+        let parts = self.build_narrowing_parts(filter, window, cx);
         let display = self.render_display_controls(cx);
+        let divider = irori_ui::surface::hairline_color(cx);
 
-        h_flex()
-            .w_full()
-            .gap_2()
+        let left_extras = h_flex()
+            .flex_shrink_0()
             .items_center()
-            .flex_wrap()
+            .gap_1p5()
+            .child(div().w(px(1.)).h(rems(0.95)).mx_0p5().bg(divider))
+            .child(parts.filters_trigger)
+            .children(parts.account_switcher)
+            .into_any_element();
+
+        let right_controls = h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1p5()
             .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
             .on_key_down(cx.listener(|this, e, window, cx| {
                 this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
             }))
-            .child(narrowing)
+            .child(parts.search_box)
             .child(display)
+            .children(trailing)
+            .into_any_element();
+
+        let top_bar =
+            match self.render_view_tabs(filter, Some(left_extras), Some(right_controls), cx) {
+                Some(tabs_row) => tabs_row,
+                None => {
+                    let fallback_parts = self.build_narrowing_parts(filter, window, cx);
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .flex_wrap()
+                        .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
+                        .on_key_down(cx.listener(|this, e, window, cx| {
+                            this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
+                        }))
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(fallback_parts.filters_trigger)
+                                .children(fallback_parts.account_switcher),
+                        )
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(fallback_parts.search_box)
+                                .child(self.render_display_controls(cx)),
+                        )
+                        .into_any_element()
+                }
+            };
+
+        let emulated_bar = self.render_emulated_systems_bar(filter, cx);
+        let score_banner = self.render_score_fetch_banner(filter, cx);
+        v_flex()
+            .w_full()
+            .gap_2()
+            .child(top_bar)
+            .children(emulated_bar)
+            .children(parts.chips_row)
+            .children(score_banner)
             .into_any_element()
     }
 
-    fn render_narrowing_inner(
+    fn build_narrowing_parts(
         &mut self,
         filter: &ViewFilter,
-        compact_sidebar: bool,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> NarrowingParts {
         let user = models(cx).library.read(cx).user.clone();
         let smart_ids = views::smart_collection_ids(&user);
         let active_tab = chips::active_tab_for(filter, self.active_tab.as_ref(), &smart_ids);
@@ -353,41 +377,93 @@ impl LibraryView {
                 }))
         });
 
-        let search_tooltip = compact_sidebar
-            .then(|| super::search_placeholder_for(active_tab.as_ref(), false, &user));
-        let search_box = div()
-            .id("library-search")
-            .flex_1()
-            .min_w(rems(if compact_sidebar { 6. } else { 12. }))
-            .when(!compact_sidebar, |el| el.max_w(rems(22.)))
-            .when_some(search_tooltip, |el, tip| {
-                el.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-            })
-            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
-                if !this.any_popover_open() {
-                    this.step_band(super::gamepad_nav::Band::Toolbar, false, window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
-                if !this.any_popover_open() {
-                    this.step_band(super::gamepad_nav::Band::Toolbar, true, window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
-                    this.escape_search(window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(
-                Input::new(&self.search)
-                    .small()
-                    .rounded_full()
-                    .prefix(Icon::new(IconName::Search).small())
-                    .cleanable(true),
-            );
+        let search_tooltip = super::search_placeholder_for(active_tab.as_ref(), false, &user);
+        let search_expanded = self.search_open || !filter.query.is_empty();
+        let search_focused = self.search.focus_handle(cx).is_focused(window);
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let muted = theme.muted_foreground;
+        let secondary = theme.secondary;
+        let search_box = if search_expanded {
+            h_flex()
+                .id("library-search")
+                .debug_selector(|| "library-search".into())
+                .h(rems(1.75))
+                .px_2p5()
+                .gap_1p5()
+                .items_center()
+                .rounded_full()
+                .bg(secondary)
+                .border_1()
+                .border_color(if search_focused {
+                    primary.opacity(0.65)
+                } else {
+                    hairline
+                })
+                .overflow_hidden()
+                .flex_shrink_0()
+                .tooltip(move |window, cx| Tooltip::new(search_tooltip.clone()).build(window, cx))
+                .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
+                    if !this.any_popover_open() {
+                        this.step_band(super::gamepad_nav::Band::Toolbar, false, window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                    if !this.any_popover_open() {
+                        this.step_band(super::gamepad_nav::Band::Toolbar, true, window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.key == "escape" {
+                        this.escape_search(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(
+                    Icon::new(IconName::Search)
+                        .xsmall()
+                        .text_color(muted)
+                        .flex_shrink_0(),
+                )
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Input::new(&self.search)
+                            .appearance(false)
+                            .small()
+                            .cleanable(true),
+                    ),
+                )
+                .with_animation(
+                    "library-search-expand",
+                    Animation::new(irori_ui::motion::QUICK).with_easing(ease_out_quint()),
+                    |el, t| el.w(rems(2.2 + 11.3 * t)).opacity(0.6 + 0.4 * t),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .flex_shrink_0()
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    if matches!(e.keystroke.key.as_str(), "enter" | "space")
+                        && !e.keystroke.modifiers.modified()
+                    {
+                        this.focus_search(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(
+                    Button::new("library-search-trigger")
+                        .debug_selector(|| "library-search-trigger".into())
+                        .small()
+                        .outline()
+                        .rounded_full()
+                        .icon(IconName::Search)
+                        .accessibility_label(search_tooltip.clone())
+                        .tooltip(search_tooltip)
+                        .on_click(cx.listener(|this, _, window, cx| this.focus_search(window, cx))),
+                )
+                .into_any_element()
+        };
 
         let filters_trigger = div()
             .relative()
@@ -423,52 +499,26 @@ impl LibraryView {
                             .when(active > 0, |b| b.label(active.to_string())),
                     )
                     .content(move |_, _, _| panel.clone()),
-            );
+            )
+            .into_any_element();
 
-        if compact_sidebar {
-            let has_extras = account_switcher.is_some() || !chip_elements.is_empty();
-            return v_flex()
+        let chips_row = (!chip_elements.is_empty()).then(|| {
+            h_flex()
                 .w_full()
+                .items_center()
+                .flex_wrap()
                 .gap_1p5()
-                .track_focus(self.nav_focus.band(super::gamepad_nav::Band::Toolbar))
-                .on_key_down(cx.listener(|this, e, window, cx| {
-                    this.on_band_key_down(super::gamepad_nav::Band::Toolbar, e, window, cx);
-                }))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .gap_1p5()
-                        .child(search_box)
-                        .child(filters_trigger),
-                )
-                .when(has_extras, |el| {
-                    el.child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .flex_wrap()
-                            .gap_1()
-                            .children(account_switcher)
-                            .children(chip_elements)
-                            .children(clear_chips),
-                    )
-                })
-                .into_any_element();
-        }
+                .children(chip_elements)
+                .children(clear_chips)
+                .into_any_element()
+        });
 
-        h_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .items_center()
-            .flex_wrap()
-            .child(search_box)
-            .child(filters_trigger)
-            .children(account_switcher)
-            .children(chip_elements)
-            .children(clear_chips)
-            .into_any_element()
+        NarrowingParts {
+            filters_trigger,
+            account_switcher: account_switcher.map(IntoElement::into_any_element),
+            search_box,
+            chips_row,
+        }
     }
 
     /// The tabs + toolbar block over the list, under the top row until that
@@ -503,7 +553,7 @@ impl LibraryView {
         self.toolbar.offset = offset;
         self.toolbar.sticky_actions = sticky_actions;
         let trailing = sticky_actions.then(|| self.render_header_actions(cx));
-        let toolbar = self.render_toolbar_block(filter, trailing, cx);
+        let toolbar = self.render_toolbar_block(filter, trailing, window, cx);
         let view = cx.entity().downgrade();
         // Its height sizes the list's empty item, and a scroll the list
         // applied while laying out (a key moving the selection) moves it.
@@ -608,6 +658,13 @@ impl LibraryView {
     }
 }
 
+struct NarrowingParts {
+    filters_trigger: AnyElement,
+    account_switcher: Option<AnyElement>,
+    search_box: AnyElement,
+    chips_row: Option<AnyElement>,
+}
+
 /// Measured toolbar over the list.
 #[derive(Debug, Default)]
 pub(super) struct ListToolbar {
@@ -620,48 +677,7 @@ pub(super) struct ListToolbar {
     pub sticky_actions: bool,
 }
 
-/// Downward scroll distance from the list's top, clamped to the same bounds
-/// `VirtualList` enforces during prepaint.
-pub(super) fn clamped_scroll_offset(
-    raw_scroll_y: Pixels,
-    content_height: Pixels,
-    viewport_height: Pixels,
-) -> Pixels {
-    let offset = (-raw_scroll_y).max(px(0.));
-    if viewport_height > px(0.) {
-        let max_offset = (content_height - viewport_height).max(px(0.));
-        offset.min(max_offset)
-    } else {
-        offset
-    }
-}
-
-/// Top coordinate and stuck state of the floating list toolbar for a top row
-/// of height `row` at clamped downward scroll `offset`.
-pub(super) fn toolbar_placement(row: Pixels, offset: Pixels) -> (Pixels, bool) {
-    let clamped_offset = offset.max(px(0.));
-    let y = (row - clamped_offset).clamp(px(0.), row.max(px(0.)));
-    (y, clamped_offset > row)
-}
-
-/// The scroll offset that shows an item at `top` of `height`, moving
-/// `offset` as little as possible, with the viewport's first `inset` covered.
-pub(super) fn nearest_offset(
-    top: Pixels,
-    height: Pixels,
-    offset: Pixels,
-    viewport: Pixels,
-    inset: Pixels,
-) -> Pixels {
-    if top < offset + inset {
-        (top - inset).max(px(0.))
-    } else if top + height > offset + viewport {
-        // Taller than the room: its top stays in view.
-        (top + height - viewport).min(top - inset).max(px(0.))
-    } else {
-        offset
-    }
-}
+pub(super) use super::helpers::{clamped_scroll_offset, nearest_offset, toolbar_placement};
 
 #[cfg(test)]
 mod tests {

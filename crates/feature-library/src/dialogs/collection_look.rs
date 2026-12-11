@@ -16,8 +16,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, RenderOnce, SharedString,
+    Anchor, AnyElement, App, AppContext as _, Context, Entity, Focusable as _, Hsla,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, RenderOnce, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
     transparent_black,
 };
@@ -87,7 +87,7 @@ impl RenderOnce for CustomColourTrigger {
         let border = if self.selected || self.custom_colour.is_some() {
             theme.primary
         } else {
-            theme.border
+            irori_ui::surface::hairline_color(cx)
         };
         let muted = theme.muted_foreground;
         let tip = self.tooltip;
@@ -148,18 +148,17 @@ impl RenderOnce for MoreIconsTrigger {
         let border = if self.selected {
             theme.primary
         } else {
-            theme.border
+            irori_ui::surface::hairline_color(cx)
         };
         let idle_bg = theme.secondary.opacity(0.32);
         let hover_bg = theme.secondary.opacity(0.75);
-        let radius = theme.radius;
         let tip = self.tooltip;
 
         div()
             .id("collection-icon-more")
             .debug_selector(|| "collection-icon-more".into())
             .size(rems(1.8))
-            .rounded(radius)
+            .rounded_full()
             .border_1()
             .border_color(border)
             .bg(if self.selected { hover_bg } else { idle_bg })
@@ -254,39 +253,6 @@ fn icon_tooltip(slug: &str) -> SharedString {
         }
     }
     out.into()
-}
-
-/// Frosted obsidian glass shell matching Display, Filters, and Edit tabs popovers.
-fn glass_popover_frame(content: impl IntoElement, cx: &App) -> AnyElement {
-    let theme = cx.theme();
-    let is_dark = theme.mode.is_dark();
-    let glass_bg = theme.popover.opacity(if is_dark { 0.95 } else { 0.98 });
-    let specular = if is_dark {
-        gpui_kit::white().opacity(0.08)
-    } else {
-        gpui_kit::white().opacity(0.6)
-    };
-    v_flex()
-        .relative()
-        .overflow_hidden()
-        .p_3()
-        .rounded(rems(0.9))
-        .bg(glass_bg)
-        .text_color(theme.popover_foreground)
-        .border_1()
-        .border_color(irori_ui::surface::hairline_strong(cx))
-        .shadow(irori_ui::surface::elevation_shadow(cx))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(gpui_kit::px(1.))
-                .bg(specular),
-        )
-        .child(content)
-        .into_any_element()
 }
 
 /// Searchable popover displaying all 64 curated collection icons with category filters.
@@ -599,7 +565,9 @@ pub(crate) fn render_colour_picker<V: 'static>(
                         .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
                             on_popover_toggle(this, *open, window, cx);
                         }))
-                        .content(move |_, _, cx| glass_popover_frame(color_wheel.clone(), cx)),
+                        .content(move |_, _, cx| {
+                            irori_ui::surface::popover_frame(color_wheel.clone(), cx)
+                        }),
                 ),
         )
         .into_any_element()
@@ -623,10 +591,9 @@ pub(crate) fn render_icon_picker<V: 'static>(
     let active_fg = legible(tint, &[theme.background], TEXT_CONTRAST, cx);
     let muted = theme.muted_foreground;
     let fg = theme.foreground;
-    let border = theme.border;
+    let border = irori_ui::surface::hairline_color(cx);
     let idle_bg = theme.secondary.opacity(0.32);
     let hover_bg = theme.secondary.opacity(0.75);
-    let radius = theme.radius;
     let active_slug = icon.unwrap_or("sparkles");
 
     // Keep the quick bar on a single tidy row; if the active icon came from the
@@ -664,7 +631,7 @@ pub(crate) fn render_icon_picker<V: 'static>(
                         .id(SharedString::from(format!("collection-icon-{id_slug}")))
                         .debug_selector(move || format!("collection-icon-{dbg_slug}"))
                         .size(rems(1.8))
-                        .rounded(radius)
+                        .rounded_full()
                         .border_1()
                         .cursor_pointer()
                         .keyboard_focusable(cx)
@@ -697,8 +664,46 @@ pub(crate) fn render_icon_picker<V: 'static>(
                         .on_open_change(cx.listener(move |this, open: &bool, window, cx| {
                             on_popover_toggle(this, *open, window, cx);
                         }))
-                        .content(move |_, _, cx| glass_popover_frame(icon_popover.clone(), cx)),
+                        .content(move |_, _, cx| {
+                            irori_ui::surface::popover_frame(icon_popover.clone(), cx)
+                        }),
                 ),
         )
+        .into_any_element()
+}
+
+/// Clean tonal capsule input (`appearance(false)`) with hairline border that
+/// shifts smoothly to accent on focus without clipped rectangular rings.
+pub(crate) fn capsule_input(
+    state: &Entity<InputState>,
+    prefix: Option<AnyElement>,
+    small: bool,
+    cleanable: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        irori_ui::surface::hairline_color(cx)
+    };
+    let mut input = Input::new(state).appearance(false).cleanable(cleanable);
+    if small {
+        input = input.small();
+    }
+    h_flex()
+        .w_full()
+        .h(if small { rems(1.9) } else { rems(2.35) })
+        .px_3()
+        .gap_2()
+        .items_center()
+        .rounded_full()
+        .bg(theme.secondary.opacity(0.5))
+        .border_1()
+        .border_color(border)
+        .children(prefix)
+        .child(div().flex_1().min_w_0().child(input))
         .into_any_element()
 }

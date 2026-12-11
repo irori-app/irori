@@ -414,11 +414,28 @@ Categories=Game;
 Keywords=epic;gog;amazon;zoom;launcher;wine;proton;heroic;
 MimeType=x-scheme-handler/irori;application/x-msdownload;application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msi;application/x-bat;text/x-ms-regedit;
 StartupWMClass=irori
-Actions=BigPicture;
+SingleMainWindow=true
+Actions=QuickLaunch;BigPicture;Downloads;Settings;
+
+[Desktop Action QuickLaunch]
+Name=Quick Launcher
+Icon=system-search
+Exec="$exec_path" --quick-launch
 
 [Desktop Action BigPicture]
 Name=Big Picture
+Icon=input-gaming
 Exec="$exec_path" --big-picture
+
+[Desktop Action Downloads]
+Name=Downloads
+Icon=folder-download
+Exec="$exec_path" irori://downloads
+
+[Desktop Action Settings]
+Name=Settings
+Icon=preferences-system
+Exec="$exec_path" irori://settings
 EOF
     if have_cmd update-desktop-database; then
         update-desktop-database "$apps_dir" >/dev/null 2>&1 || true

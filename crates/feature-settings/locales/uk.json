@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "Виберіть файл PNG, JPEG, WebP, ICO або Windows .exe.",
   "settings.art.source.program": "З програми гри",
   "settings.art.use_default": "За замовчуванням",
-  "settings.art.use_exe_icon": "Використати значок виконуваного файлу"
+  "settings.art.use_exe_icon": "Використати значок виконуваного файлу",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Авто · {limiter}",
+  "settings.setup.saves": "Збереження"
 }

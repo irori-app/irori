@@ -714,6 +714,35 @@ mod ui {
                 .all(|r| r.game.is_none())),
             "`#` scope must never return game rows"
         );
+
+        // Empty `,` Settings scope excludes top-level sidebar pages (Library, Big Picture, etc.).
+        dialog.update(cx, |v, cx| v.set_query(",", cx));
+        assert!(
+            cx.read(|cx| dialog.read(cx).shown_rows().iter().all(|r| matches!(
+                r.target,
+                PaletteTarget::OpenSetting(_) | PaletteTarget::Route(irori_ui::Route::Settings(_))
+            ))),
+            "`,` scope must only list Settings sections, sub-tabs, and fields"
+        );
+
+        // Empty `>` Commands scope prioritizes Quick actions above the remaining commands.
+        dialog.update(cx, |v, cx| v.set_query(">", cx));
+        assert_eq!(
+            group_kinds(&dialog, cx).first(),
+            Some(&GroupKind::QuickActions),
+            "`>` empty scope should lead with Quick actions"
+        );
+
+        // Empty `#` Views scope uses Collections / Saved views groups instead of Commands.
+        dialog.update(cx, |v, cx| v.set_query("#", cx));
+        let view_groups = group_kinds(&dialog, cx);
+        assert!(!view_groups.is_empty());
+        assert!(
+            view_groups
+                .iter()
+                .all(|k| matches!(k, GroupKind::Collections | GroupKind::SavedViews)),
+            "`#` scope must group into Collections and Saved views: {view_groups:?}"
+        );
     }
 
     /// Whether two rows do the same thing, for the targets this test uses.

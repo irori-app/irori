@@ -18,12 +18,12 @@ use irori_core::{GameId, GameStatus, InstallProgress, StatusKind};
 use irori_services::{DownloadKind, DownloadState};
 use irori_ui::art::ambient;
 use irori_ui::components::{
-    ArtBackdrop, BackdropInk, GameCover, ProgressSummary, SectionTitle, StoreBadge,
+    ArtBackdrop, BackdropInk, BrandMark, GameCover, ProgressSummary, SectionTitle, StoreBadge,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models, navigate};
 
-use super::{DownloadsView, Step, list_card, queue};
+use super::{DownloadsView, Step, list_card, queue, space};
 use crate::common::{backend_op, card};
 use crate::format;
 
@@ -332,6 +332,7 @@ impl DownloadsView {
                                                             Button::new("hero-toggle-pause")
                                                                 .outline()
                                                                 .small()
+                                                                .rounded_full()
                                                                 .icon(IconName::Pause)
                                                                 .tooltip(t(
                                                                     "manage.downloads.pause",
@@ -346,6 +347,7 @@ impl DownloadsView {
                                                             Button::new("cancel-current")
                                                                 .outline()
                                                                 .small()
+                                                                .rounded_full()
                                                                 .icon(IconName::X)
                                                                 .tooltip(t(
                                                                     "manage.downloads.cancel",
@@ -366,6 +368,7 @@ impl DownloadsView {
                                                         Button::new("open-current")
                                                             .ghost()
                                                             .small()
+                                                            .rounded_full()
                                                             .icon(IconName::ExternalLink)
                                                             .tooltip(t(
                                                                 "manage.downloads.game_page",
@@ -401,6 +404,7 @@ impl DownloadsView {
                                                 .child(
                                                     Button::new("hero-toggle-pause")
                                                         .primary()
+                                                        .rounded_full()
                                                         .icon(IconName::Play)
                                                         .label(t("manage.downloads.resume"))
                                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -410,6 +414,7 @@ impl DownloadsView {
                                                 .child(
                                                     Button::new("cancel-current")
                                                         .outline()
+                                                        .rounded_full()
                                                         .icon(IconName::X)
                                                         .label(t("manage.downloads.cancel"))
                                                         .on_click(cx.listener(
@@ -490,7 +495,7 @@ impl DownloadsView {
         let now = unix_now();
         let rows = self.queue.waiting.iter().enumerate().map(|(ix, row)| {
             let theme = cx.theme();
-            let border = theme.border;
+            let border = irori_ui::surface::hairline_color(cx);
             let id = row.item.id.clone();
             let key = id.key();
             let starts = self
@@ -605,6 +610,7 @@ impl DownloadsView {
                             Button::new("download-now")
                                 .ghost()
                                 .small()
+                                .rounded_full()
                                 .icon(IconName::Play)
                                 .tooltip(t("manage.downloads.queue.download_now"))
                                 .accessibility_label(t("manage.downloads.queue.download_now"))
@@ -617,6 +623,7 @@ impl DownloadsView {
                             Button::new("move-up")
                                 .ghost()
                                 .small()
+                                .rounded_full()
                                 .icon(IconName::ArrowUp)
                                 .tooltip(t("manage.downloads.queue.move_up"))
                                 .disabled(row.is_first)
@@ -628,6 +635,7 @@ impl DownloadsView {
                             Button::new("move-down")
                                 .ghost()
                                 .small()
+                                .rounded_full()
                                 .icon(IconName::ArrowDown)
                                 .tooltip(t("manage.downloads.queue.move_down"))
                                 .disabled(row.is_last)
@@ -639,6 +647,7 @@ impl DownloadsView {
                             Button::new("remove")
                                 .ghost()
                                 .small()
+                                .rounded_full()
                                 .icon(IconName::X)
                                 .tooltip(t("manage.downloads.queue.remove"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -649,12 +658,95 @@ impl DownloadsView {
         });
         v_flex()
             .gap_2()
-            .child(SectionTitle::new(t_args(
+            .child(super::section_header(SectionTitle::new(t_args(
                 "manage.downloads.queue.title",
                 &[("count", &self.queue.waiting.len().to_string())],
-            )))
+            ))))
             .child(list_card(cx).children(rows))
     }
+
+    /// Compact horizontal idle card shown above History/Files when nothing is
+    /// downloading and no updates are pending, keeping the warm hearth mark and
+    /// configured drive space pills visible post-download.
+    pub(super) fn render_idle_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        card(cx)
+            .id("downloads-idle-banner")
+            .debug_selector(|| "downloads-idle-banner".into())
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_4()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .p_2()
+                                    .rounded_full()
+                                    .bg(theme.primary.opacity(0.10))
+                                    .border_1()
+                                    .border_color(theme.primary.opacity(0.18))
+                                    .flex_shrink_0()
+                                    .child(BrandMark::new(rems(3.25))),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_base()
+                                    .font_semibold()
+                                    .child(t("manage.downloads.empty.title")),
+                            ),
+                    )
+                    .children(space::render_compact_idle_pills(&self.install_disks, cx)),
+            )
+    }
+}
+
+/// Width threshold (in rems) above which secondary Downloads sections split
+/// into a 2-column Bento layout so list rows stay scannable on ultrawide monitors.
+const ULTRAWIDE_BENTO_REM: f32 = 92.0;
+
+/// Arrange lower Downloads sections into either a single vertical column or a
+/// balanced 2-column Bento grid on ultrawide viewports when both active/pending
+/// work and completed history exist.
+pub(super) fn arrange_lower_sections(
+    pending: impl IntoIterator<Item = Option<AnyElement>>,
+    history: Option<AnyElement>,
+    viewport_width: gpui_kit::Pixels,
+    window: &Window,
+) -> Vec<AnyElement> {
+    let pending: Vec<AnyElement> = pending.into_iter().flatten().collect();
+    let vw = if viewport_width > gpui_kit::px(0.) {
+        viewport_width
+    } else {
+        irori_ui::style::visible_size(window).width
+    };
+    let is_ultrawide = vw > gpui_kit::px(0.) && (vw / window.rem_size()) >= ULTRAWIDE_BENTO_REM;
+    if is_ultrawide
+        && !pending.is_empty()
+        && let Some(hist) = history
+    {
+        return vec![
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap_6()
+                .child(v_flex().flex_1().min_w(rems(30.)).gap_6().children(pending))
+                .child(v_flex().flex_1().min_w(rems(30.)).gap_6().child(hist))
+                .into_any_element(),
+        ];
+    }
+    let mut out = pending;
+    if let Some(hist) = history {
+        out.push(hist);
+    }
+    out
 }
 
 /// Drag payload and preview of a queued download.

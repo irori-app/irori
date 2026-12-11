@@ -3,18 +3,20 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AppContext as _, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div,
+    AppContext as _, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::{backend, run};
 
-use super::{ModStoreSection, nexus_window};
+use crate::common::{capsule_input, info_tip, notify_success};
+
+use super::{ModStoreSection, nexus_window, ui};
 
 const NEXUS_KEY_PAGE: &str = "https://www.nexusmods.com/settings/api-keys";
 
@@ -28,15 +30,20 @@ impl ModStoreSection {
         let section = cx.entity().downgrade();
         let current_user = self.nexus_user.clone();
         let width = window.rem_size() * 32.;
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let theme = cx.theme();
+            let hairline = hairline_color(cx);
             let input_for_save = key_input.clone();
             let sec_for_keys = section.clone();
             let sec_for_save = section.clone();
             let sec_for_disc = section.clone();
 
             if let Some(u) = current_user.clone() {
-                let tier = if u.is_premium { "Premium" } else { "Free" };
+                let tier_badge = if u.is_premium {
+                    ui::tonal_badge("Premium", theme.primary, None, cx)
+                } else {
+                    ui::neutral_badge("Free", None, false, cx)
+                };
                 let account_note = if u.is_premium {
                     t("manage.mod_store.nexus.premium_account_note")
                 } else {
@@ -50,56 +57,46 @@ impl ModStoreSection {
                             .w_full()
                             .gap_4()
                             .child(
-                                v_flex()
+                                h_flex()
                                     .w_full()
-                                    .gap_2()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
                                     .p_4()
                                     .rounded(theme.radius_lg)
                                     .bg(theme.secondary)
                                     .border_1()
-                                    .border_color(theme.border)
+                                    .border_color(hairline)
                                     .child(
                                         h_flex()
+                                            .flex_1()
+                                            .min_w_0()
                                             .items_center()
-                                            .gap_2()
-                                            .child(
-                                                Icon::new(IconName::Check)
-                                                    .small()
-                                                    .text_color(theme.success),
-                                            )
+                                            .gap_2p5()
+                                            .child(icon_halo(
+                                                IconName::Check,
+                                                theme.success,
+                                                rems(1.9),
+                                                cx,
+                                            ))
                                             .child(
                                                 div()
                                                     .text_sm()
                                                     .font_semibold()
+                                                    .truncate()
                                                     .text_color(theme.foreground)
                                                     .child(u.name.clone()),
                                             )
-                                            .child(
-                                                div()
-                                                    .px_2()
-                                                    .py_0p5()
-                                                    .rounded_full()
-                                                    .bg(theme.background.opacity(0.6))
-                                                    .border_1()
-                                                    .border_color(theme.border)
-                                                    .text_xs()
-                                                    .text_color(theme.muted_foreground)
-                                                    .child(tier),
-                                            ),
+                                            .child(tier_badge),
                                     )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(account_note),
-                                    ),
+                                    .child(info_tip("nexus-account-note", account_note, cx)),
                             )
                             .child(
                                 DialogFooter::new()
                                     .child(
                                         Button::new("mod-store-nexus-switch")
                                             .outline()
-                                            .rounded(gpui_kit::px(999.0))
+                                            .rounded_full()
                                             .label(t("manage.mod_store.nexus.switch_account"))
                                             .on_click(move |_, window, cx| {
                                                 if !nexus_window::open_nexus_key_capture(
@@ -117,7 +114,7 @@ impl ModStoreSection {
                                         Button::new("mod-store-nexus-disconnect")
                                             .danger()
                                             .outline()
-                                            .rounded(gpui_kit::px(999.0))
+                                            .rounded_full()
                                             .label(t("manage.mod_store.nexus.disconnect"))
                                             .on_click(move |_, window, cx| {
                                                 let b = backend(cx).clone();
@@ -144,7 +141,7 @@ impl ModStoreSection {
                                     .child(
                                         Button::new("mod-store-nexus-done")
                                             .primary()
-                                            .rounded(gpui_kit::px(999.0))
+                                            .rounded_full()
                                             .label(t("manage.mod_store.nexus.done"))
                                             .on_click(|_, window, cx| window.close_dialog(cx)),
                                     ),
@@ -152,6 +149,11 @@ impl ModStoreSection {
                             .into_any_element(),
                     );
             }
+
+            let key_icon = Icon::new(IconName::KeyRound)
+                .xsmall()
+                .text_color(theme.muted_foreground)
+                .into_any_element();
 
             dialog
                 .title(t("manage.mod_store.nexus.dialog_title"))
@@ -161,47 +163,50 @@ impl ModStoreSection {
                         .w_full()
                         .gap_4()
                         .child(
-                            v_flex()
+                            h_flex()
                                 .w_full()
-                                .gap_2()
-                                .p_4()
+                                .items_center()
+                                .gap_2p5()
+                                .p_3p5()
                                 .rounded(theme.radius_lg)
                                 .bg(theme.secondary)
                                 .border_1()
-                                .border_color(theme.border)
+                                .border_color(hairline)
                                 .child(
-                                    Button::new("mod-store-nexus-auto-connect")
-                                        .primary()
-                                        .w_full()
-                                        .rounded(gpui_kit::px(999.0))
-                                        .icon(IconName::Link)
-                                        .label(t("manage.mod_store.nexus.auto_connect"))
-                                        .on_click(move |_, window, cx| {
-                                            if !nexus_window::open_nexus_key_capture(
-                                                NEXUS_KEY_PAGE.to_string(),
-                                                sec_for_keys.clone(),
-                                                window,
-                                                cx,
-                                            ) && let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE)
-                                            {
-                                                cx.open_url(&u);
-                                            }
-                                        }),
+                                    div().flex_1().min_w_0().child(
+                                        Button::new("mod-store-nexus-auto-connect")
+                                            .primary()
+                                            .w_full()
+                                            .rounded_full()
+                                            .icon(IconName::Link)
+                                            .label(t("manage.mod_store.nexus.auto_connect"))
+                                            .on_click(move |_, window, cx| {
+                                                if !nexus_window::open_nexus_key_capture(
+                                                    NEXUS_KEY_PAGE.to_string(),
+                                                    sec_for_keys.clone(),
+                                                    window,
+                                                    cx,
+                                                ) && let Some(u) = irori_ui::web_url(NEXUS_KEY_PAGE)
+                                                {
+                                                    cx.open_url(&u);
+                                                }
+                                            }),
+                                    ),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(t("manage.mod_store.nexus.auto_connect_hint")),
-                                ),
+                                .child(info_tip(
+                                    "nexus-auto-connect",
+                                    t("manage.mod_store.nexus.auto_connect_hint"),
+                                    cx,
+                                )),
                         )
                         .child(
                             v_flex()
                                 .w_full()
-                                .gap_1p5()
+                                .gap_2()
                                 .child(
                                     div()
                                         .text_xs()
+                                        .font_medium()
                                         .text_color(theme.muted_foreground)
                                         .child(t("manage.mod_store.nexus.manual_divider")),
                                 )
@@ -210,12 +215,19 @@ impl ModStoreSection {
                                         .w_full()
                                         .items_center()
                                         .gap_2()
-                                        .child(div().flex_1().child(Input::new(&key_input).small()))
+                                        .child(div().flex_1().min_w_0().child(capsule_input(
+                                            &key_input,
+                                            Some(key_icon),
+                                            true,
+                                            true,
+                                            window,
+                                            cx,
+                                        )))
                                         .child(
                                             Button::new("mod-store-nexus-save")
                                                 .outline()
                                                 .small()
-                                                .rounded(gpui_kit::px(999.0))
+                                                .rounded_full()
                                                 .label(t("manage.mod_store.nexus.connect"))
                                                 .on_click(move |_, window, cx| {
                                                     let key = input_for_save
@@ -239,17 +251,15 @@ impl ModStoreSection {
                                                             let _ = cx.update(|w, cx| match res {
                                                                 Ok(user) => {
                                                                     w.close_dialog(cx);
-                                                                    w.push_notification(
-                                                                        Notification::success(
-                                                                            t_args(
-                                                                                "manage.mod_store.nexus.saved",
-                                                                                &[(
-                                                                                    "user",
-                                                                                    user.name
-                                                                                        .as_str(),
-                                                                                )],
-                                                                            ),
+                                                                    notify_success(
+                                                                        t_args(
+                                                                            "manage.mod_store.nexus.saved",
+                                                                            &[(
+                                                                                "user",
+                                                                                user.name.as_str(),
+                                                                            )],
                                                                         ),
+                                                                        w,
                                                                         cx,
                                                                     );
                                                                     let _ =
@@ -262,12 +272,7 @@ impl ModStoreSection {
                                                                         });
                                                                 }
                                                                 Err(e) => {
-                                                                    w.push_notification(
-                                                                        Notification::error(
-                                                                            format!("{e:#}"),
-                                                                        ),
-                                                                        cx,
-                                                                    );
+                                                                    ui::push_error_toast(&e, w, cx);
                                                                 }
                                                             });
                                                         })

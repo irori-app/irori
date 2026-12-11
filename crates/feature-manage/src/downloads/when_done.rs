@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::{
     AnyElement, App, Global, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, Window, div,
@@ -214,28 +214,37 @@ pub(crate) fn power_menu_button(
 
 /// The countdown with its Cancel, while one runs.
 pub(crate) fn countdown_banner(countdown: &PowerCountdown, cx: &App) -> AnyElement {
-    let theme = cx.theme();
+    let warning = cx.theme().warning;
     h_flex()
         .id("power-countdown")
-        .gap_3()
-        .px_4()
-        .py_3()
-        .rounded(theme.radius_lg)
+        .items_center()
+        .gap_2p5()
+        .px_3()
+        .py_2()
+        .rounded(gpui_kit::rems(0.75))
+        .bg(warning.opacity(0.12))
         .border_1()
-        .border_color(theme.warning)
-        .child(Icon::new(IconName::Power).small().text_color(theme.warning))
+        .border_color(warning.opacity(0.35))
+        .child(irori_ui::surface::icon_halo(
+            IconName::Power,
+            warning,
+            gpui_kit::rems(1.55),
+            cx,
+        ))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_medium()
+                .text_xs()
+                .font_semibold()
                 .child(countdown_text(countdown, Instant::now())),
         )
         .child(
             Button::new("power-countdown-cancel")
-                .small()
+                .xsmall()
                 .primary()
+                .rounded_full()
                 .label(t("manage.downloads.when_done.cancel"))
                 .on_click(|_, _, cx| keep_on(cx)),
         )

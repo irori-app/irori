@@ -8,7 +8,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _,
     Window, div,
@@ -48,23 +48,49 @@ impl LibraryView {
         }
         if let Some(found) = self.found_sources.clone() {
             let actions = h_flex()
-                .gap_2()
+                .gap_1p5()
                 .flex_wrap()
+                .items_center()
+                .justify_center()
                 .child(
-                    Button::new("empty-refresh")
-                        .icon(IconName::RefreshCw)
-                        .label(t("library.header.refresh"))
-                        .on_click(|_, _, cx| irori_ui::models::refresh_library(false, cx)),
+                    Button::new("empty-add")
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::Plus)
+                        .label(t("library.header.add_game"))
+                        .on_click(|_, window, cx| {
+                            dialogs::sideload::open_add_game_dialog(window, cx)
+                        }),
                 )
-                .child(add_game())
                 .child(
                     Button::new("empty-folder")
-                        .outline()
+                        .ghost()
+                        .small()
+                        .rounded_full()
                         .icon(IconName::FolderPlus)
                         .label(t("library.folder.title"))
                         .on_click(|_, window, cx| {
                             dialogs::folder::open_add_folder_dialog(window, cx)
                         }),
+                )
+                .child(
+                    Button::new("empty-refresh")
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::RefreshCw)
+                        .label(t("library.header.refresh"))
+                        .on_click(|_, _, cx| irori_ui::models::refresh_library(false, cx)),
+                )
+                .child(
+                    Button::new("empty-stores")
+                        .ghost()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::Store)
+                        .label(t("library.empty.log_in"))
+                        .on_click(|_, _, cx| navigate(Route::Stores, cx)),
                 );
             return div()
                 .relative()

@@ -120,20 +120,25 @@ impl RenderOnce for CapsuleTabs {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let hairline = crate::surface::hairline_color(cx);
-        let (track, border, active, active_fg, fg, muted_fg, hover, badge_bg) = (
+        let (track, border, active, active_border, fg, muted_fg, hover, badge_bg) = (
             if self.translucent {
                 theme.background.opacity(0.6)
             } else {
                 theme.secondary
             },
             hairline,
-            theme.foreground,
-            theme.background,
+            theme
+                .primary
+                .opacity(if theme.mode.is_dark() { 0.18 } else { 0.12 }),
+            theme.primary.opacity(0.55),
             theme.foreground,
             theme.muted_foreground,
             crate::surface::hover_wash(cx),
             theme.background.opacity(0.75),
         );
+        let active_badge_bg = theme
+            .primary
+            .opacity(if theme.mode.is_dark() { 0.24 } else { 0.16 });
         let id = self.id;
         let selected_ix = self.selected;
         let on_click = self.on_click;
@@ -170,11 +175,16 @@ impl RenderOnce for CapsuleTabs {
                         .text_sm()
                         .font_medium()
                         .cursor_pointer()
+                        .border_1()
                         .map(|d| {
                             if selected {
-                                d.bg(active).text_color(active_fg)
+                                d.bg(active)
+                                    .border_color(active_border)
+                                    .text_color(fg)
+                                    .font_semibold()
                             } else {
-                                d.text_color(fg.opacity(0.88))
+                                d.border_color(gpui_kit::transparent_black())
+                                    .text_color(muted_fg)
                                     .hover(move |s| s.bg(hover).text_color(fg))
                             }
                         })
@@ -189,7 +199,7 @@ impl RenderOnce for CapsuleTabs {
                                     .text_xs()
                                     .map(|b| {
                                         if selected {
-                                            b.bg(active_fg.opacity(0.16)).text_color(active_fg)
+                                            b.bg(active_badge_bg).text_color(fg)
                                         } else {
                                             b.bg(badge_bg)
                                                 .border_1()

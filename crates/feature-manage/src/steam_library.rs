@@ -13,20 +13,23 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, rems,
+    AnyElement, App, AppContext as _, Entity, Global, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
 use irori_steam::{
     ClientLibraryError, ClientLibraryMode, ClientLibraryState, SteamHiddenGames, SteamStore,
 };
+use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::{backend, models};
+use irori_ui::style::{ICON_CONTRAST, danger_menu_item, legible};
+use irori_ui::surface::{hairline_color, icon_halo};
 
 use crate::common::{info_tip, notify_error, notify_success};
+
+#[path = "steam_library_dialog.rs"]
+mod dialog;
+pub use dialog::open_steam_library_dialog;
 
 struct SteamHandle(Arc<SteamStore>);
 impl Global for SteamHandle {}
@@ -129,306 +132,8 @@ pub fn dismiss_steam_client_library_hint(cx: &mut App) {
     .detach();
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SteamDialogChoice {
-    Once,
-    Keep,
-    InstalledOnly,
-}
-
-#[derive(Clone, Copy)]
-enum BadgeTone {
-    Primary,
-    Success,
-    Muted,
-}
-
-struct SteamLibraryDialog {
-    steam_local_off: bool,
-    selected: SteamDialogChoice,
-}
-
-impl SteamLibraryDialog {
-    fn select(&mut self, choice: SteamDialogChoice, cx: &mut Context<Self>) {
-        if self.selected != choice {
-            self.selected = choice;
-            cx.notify();
-        }
-    }
-
-    fn confirm(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let choice = self.selected;
-        window.close_dialog(cx);
-        match choice {
-            SteamDialogChoice::Once => start(ClientLibraryMode::Once, false, window, cx),
-            SteamDialogChoice::Keep => start(ClientLibraryMode::Keep, false, window, cx),
-            SteamDialogChoice::InstalledOnly => {
-                crate::accounts::connect_steam_one_click(window, cx)
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn render_option_card(
-        &self,
-        choice: SteamDialogChoice,
-        selector: &'static str,
-        icon: IconName,
-        title: SharedString,
-        badge: SharedString,
-        badge_tone: BadgeTone,
-        description: SharedString,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let (primary, primary_fg, success, border, muted, bg, secondary, radius) = (
-            theme.primary,
-            theme.primary_foreground,
-            theme.success,
-            theme.border,
-            theme.muted_foreground,
-            theme.background,
-            theme.secondary,
-            theme.radius,
-        );
-        let active = self.selected == choice;
-        let (badge_bg, badge_fg, badge_border) = match badge_tone {
-            BadgeTone::Primary => (primary.opacity(0.15), primary, None),
-            BadgeTone::Success => (success.opacity(0.15), success, None),
-            BadgeTone::Muted => (secondary, muted, Some(border)),
-        };
-        h_flex()
-            .id(selector)
-            .debug_selector(move || selector.into())
-            .keyboard_focusable(cx)
-            .cursor_pointer()
-            .w_full()
-            .items_start()
-            .gap_3()
-            .p_3p5()
-            .rounded(radius)
-            .border_1()
-            .border_color(if active { primary } else { border })
-            .bg(if active { secondary } else { bg })
-            .on_click(cx.listener(move |this, _, _, cx| this.select(choice, cx)))
-            .child(
-                div()
-                    .mt_0p5()
-                    .p_2()
-                    .rounded(radius)
-                    .bg(if active {
-                        primary.opacity(0.15)
-                    } else {
-                        secondary
-                    })
-                    .flex_shrink_0()
-                    .child(Icon::new(icon).small().text_color(if active {
-                        primary
-                    } else {
-                        muted
-                    })),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_sm().font_semibold().child(title))
-                            .child(
-                                div()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(badge_bg)
-                                    .when_some(badge_border, |el, b| el.border_1().border_color(b))
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(badge_fg)
-                                    .child(badge),
-                            ),
-                    )
-                    .child(div().text_xs().text_color(muted).child(description)),
-            )
-            .child(
-                div()
-                    .mt_1()
-                    .w_4()
-                    .h_4()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if active { primary } else { border })
-                    .flex_shrink_0()
-                    .when(active, |el| {
-                        el.bg(primary)
-                            .child(Icon::new(IconName::Check).xsmall().text_color(primary_fg))
-                    }),
-            )
-            .into_any_element()
-    }
-}
-
-impl Render for SteamLibraryDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted, border, warning, radius) = (
-            theme.muted_foreground,
-            theme.border,
-            theme.warning,
-            theme.radius,
-        );
-        let subtitle = if self.steam_local_off {
-            t("manage.steam_library.dialog.subtitle_connect")
-        } else {
-            t("manage.steam_library.dialog.subtitle_read")
-        };
-        let once_card = self.render_option_card(
-            SteamDialogChoice::Once,
-            "steam-library-opt-once",
-            IconName::LibraryBig,
-            t("manage.steam_library.dialog.once"),
-            t("manage.steam_library.dialog.badge_recommended"),
-            BadgeTone::Primary,
-            t("manage.steam_library.dialog.once_help"),
-            cx,
-        );
-        let keep_card = self.render_option_card(
-            SteamDialogChoice::Keep,
-            "steam-library-opt-keep",
-            IconName::RefreshCw,
-            t("manage.steam_library.dialog.keep"),
-            t("manage.steam_library.dialog.badge_auto"),
-            BadgeTone::Muted,
-            t("manage.steam_library.dialog.keep_help"),
-            cx,
-        );
-        let installed_card = self.steam_local_off.then(|| {
-            self.render_option_card(
-                SteamDialogChoice::InstalledOnly,
-                "steam-library-dialog-installed-only",
-                IconName::HardDrive,
-                t("manage.steam_library.dialog.installed_only"),
-                t("manage.steam_library.dialog.badge_offline"),
-                BadgeTone::Success,
-                t("manage.steam_library.dialog.installed_only_help"),
-                cx,
-            )
-        });
-
-        let warning_text: Option<SharedString> = match self.selected {
-            SteamDialogChoice::Once => Some(t("manage.steam_library.dialog.warning_once")),
-            SteamDialogChoice::Keep => Some(t("manage.steam_library.dialog.warning_keep")),
-            SteamDialogChoice::InstalledOnly => None,
-        };
-        let cta_label = match self.selected {
-            SteamDialogChoice::Once => t("manage.steam_library.dialog.cta_once"),
-            SteamDialogChoice::Keep => t("manage.steam_library.dialog.cta_keep"),
-            SteamDialogChoice::InstalledOnly => t("manage.steam_library.dialog.cta_installed"),
-        };
-
-        v_flex()
-            .gap_4()
-            .child(div().text_xs().text_color(muted).child(subtitle))
-            .child(
-                v_flex()
-                    .gap_2p5()
-                    .child(once_card)
-                    .child(keep_card)
-                    .children(installed_card),
-            )
-            .when_some(warning_text, |col, text| {
-                col.child(
-                    h_flex()
-                        .debug_selector(|| "steam-library-dialog-warning".into())
-                        .items_start()
-                        .gap_2p5()
-                        .p_3()
-                        .rounded(radius)
-                        .border_1()
-                        .border_color(warning.opacity(0.35))
-                        .bg(warning.opacity(0.1))
-                        .child(
-                            div().mt_0p5().flex_shrink_0().child(
-                                Icon::new(IconName::TriangleAlert)
-                                    .small()
-                                    .text_color(warning),
-                            ),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(warning)
-                                        .child(t("manage.steam_library.dialog.warning_title")),
-                                )
-                                .child(div().text_xs().text_color(muted).child(text)),
-                        ),
-                )
-            })
-            .child(
-                h_flex()
-                    .debug_selector(|| "steam-library-dialog-footer".into())
-                    .w_full()
-                    .justify_end()
-                    .gap_2p5()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(
-                        Button::new("steam-library-cancel")
-                            .debug_selector(|| "steam-library-dialog-cancel".into())
-                            .label(t("manage.steam_library.dialog.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("steam-library-confirm")
-                            .debug_selector(|| "steam-library-dialog-confirm".into())
-                            .primary()
-                            .label(cta_label)
-                            .on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
-                    ),
-            )
-    }
-}
-
-/// Explain how reading the Steam client works with selectable option cards and
-/// a single primary action. When local Steam detection is still off, also offer
-/// detecting installed games only (offline, no Steam restart).
-pub fn open_steam_library_dialog(window: &mut Window, cx: &mut App) {
-    crate::i18n::register();
-    if steam_store(cx).is_none() {
-        return;
-    }
-    let steam_local_off = !models(cx).settings.read(cx).app.steam_local;
-    let title = if steam_local_off {
-        t("manage.steam_library.dialog.title_connect")
-    } else {
-        t("manage.steam_library.dialog.title")
-    };
-    let dialog = cx.new(|_| SteamLibraryDialog {
-        steam_local_off,
-        selected: SteamDialogChoice::Once,
-    });
-    let width = window.rem_size() * 34.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(title.clone()).width(width).child(dialog.clone())
-    });
-}
-
 /// Turn reading on in `mode` and read now, restarting Steam when `restart`.
-fn start(mode: ClientLibraryMode, restart: bool, window: &mut Window, cx: &mut App) {
+pub(super) fn start(mode: ClientLibraryMode, restart: bool, window: &mut Window, cx: &mut App) {
     let Some(steam) = steam_store(cx) else {
         return;
     };
@@ -627,10 +332,10 @@ pub(crate) fn status_text(state: &ClientLibraryState, now: u64) -> SharedString 
 pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
-    let border = theme.border;
+    let info_color = theme.info;
+    let border = hairline_color(cx);
     let radius = theme.radius;
     let background = theme.background;
-    let icon_bg = theme.muted.opacity(0.45);
     let now = irori_core::util::unix_now();
     let on = state.mode != ClientLibraryMode::Off;
     let has_read = state.read_at.is_some();
@@ -653,7 +358,7 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
         .debug_selector(|| "steam-library-read".into())
         .small()
         .outline()
-        .rounded(crate::common::PILL)
+        .rounded_full()
         .icon(read_icon)
         .label(read_label)
         .loading(reading)
@@ -674,25 +379,30 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
             .debug_selector(|| "steam-library-more".into())
             .xsmall()
             .ghost()
-            .rounded(crate::common::PILL)
+            .rounded_full()
             .icon(IconName::Ellipsis)
             .tooltip(t("manage.steam_library.more_actions"))
             .disabled(reading)
-            .dropdown_menu(move |mut menu, _, _| {
+            .dropdown_menu(move |mut menu, _, cx| {
+                let theme = cx.theme();
+                let warn_color = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
+                let danger_color = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
                 if show_switch_off {
                     menu = menu.item(
                         PopupMenuItem::new(t("manage.steam_library.switch_off"))
-                            .icon(IconName::PowerOff)
+                            .icon(Icon::new(IconName::PowerOff).text_color(warn_color))
                             .disabled(reading)
                             .on_click(|_, window, cx| switch_off(window, cx)),
                     );
                 }
                 if show_forget {
                     menu = menu.item(
-                        PopupMenuItem::new(t("manage.steam_library.forget"))
-                            .icon(IconName::Trash)
-                            .disabled(reading)
-                            .on_click(|_, window, cx| forget(window, cx)),
+                        danger_menu_item(
+                            t("manage.steam_library.forget"),
+                            Icon::new(IconName::Trash).text_color(danger_color),
+                            reading,
+                        )
+                        .on_click(|_, window, cx| forget(window, cx)),
                     );
                 }
                 menu
@@ -726,20 +436,12 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
                 .min_w(rems(16.))
                 .items_start()
                 .gap_3()
-                .child(
-                    div()
-                        .w_8()
-                        .h_8()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(radius)
-                        .bg(icon_bg)
-                        .border_1()
-                        .border_color(border)
-                        .flex_shrink_0()
-                        .child(Icon::new(IconName::LibraryBig).small().text_color(muted)),
-                )
+                .child(icon_halo(
+                    IconName::LibraryBig,
+                    if on || has_read { info_color } else { muted },
+                    rems(2.0),
+                    cx,
+                ))
                 .child(
                     v_flex()
                         .flex_1()
@@ -778,94 +480,5 @@ pub(crate) fn render_section(state: &ClientLibraryState, reading: bool, cx: &App
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn says_where_reading_stands() {
-        crate::i18n::register();
-        let never = ClientLibraryState::default();
-        assert_eq!(status_text(&never, 0), t("manage.steam_library.hint"));
-        let waiting = ClientLibraryState {
-            mode: ClientLibraryMode::Once,
-            ..Default::default()
-        };
-        assert_eq!(status_text(&waiting, 0), t("manage.steam_library.waiting"));
-        let read = ClientLibraryState {
-            games: 12,
-            read_at: Some(100),
-            ..Default::default()
-        };
-        assert!(status_text(&read, 130).contains("12"));
-        for e in [
-            ClientLibraryError::NotRunning,
-            ClientLibraryError::DebuggingOff { millennium: true },
-            ClientLibraryError::NotSteam { port: 8080 },
-            ClientLibraryError::Starting,
-            ClientLibraryError::Unsupported,
-            ClientLibraryError::SteamSession,
-        ] {
-            assert!(!error_text(&e).starts_with("manage."), "{e:?}");
-        }
-        assert!(error_text(&ClientLibraryError::NotSteam { port: 8080 }).contains("8080"));
-    }
-
-    #[test]
-    fn offers_the_qr_sign_in_when_the_port_is_taken() {
-        assert!(offers_sign_in(&ClientLibraryError::NotSteam { port: 8080 }));
-        // Restarting Steam, waiting or Millennium's settings help there.
-        for e in [
-            ClientLibraryError::NotRunning,
-            ClientLibraryError::DebuggingOff { millennium: false },
-            ClientLibraryError::DebuggingOff { millennium: true },
-            ClientLibraryError::Starting,
-            ClientLibraryError::SteamSession,
-        ] {
-            assert!(!offers_sign_in(&e), "{e:?}");
-        }
-    }
-
-    #[test]
-    fn says_what_it_knows_of_the_games_hidden_in_steam() {
-        crate::i18n::register();
-        let state = |known, signed_in, count| SteamHiddenGames {
-            known,
-            count,
-            signed_in,
-            steam_found: true,
-        };
-        assert_eq!(hidden_games_text(&state(true, false, 0), false), None);
-        assert_eq!(
-            hidden_games_text(&state(true, true, 1), false),
-            Some(t("manage.steam_hidden.count_one"))
-        );
-        assert!(
-            hidden_games_text(&state(true, false, 3), false)
-                .unwrap()
-                .contains('3')
-        );
-        assert_eq!(
-            hidden_games_text(&state(false, true, 0), false),
-            Some(t("manage.steam_hidden.unknown_account"))
-        );
-        assert_eq!(
-            hidden_games_text(&state(false, false, 0), false),
-            Some(t("manage.steam_hidden.unknown_local"))
-        );
-        let elsewhere = SteamHiddenGames {
-            steam_found: false,
-            ..state(false, false, 0)
-        };
-        assert_eq!(
-            hidden_games_text(&elsewhere, false),
-            None,
-            "no Steam, no word"
-        );
-        // Locked behind the PIN: no count, but why Irori can't see them.
-        assert_eq!(hidden_games_text(&state(true, false, 3), true), None);
-        assert_eq!(
-            hidden_games_text(&state(false, false, 0), true),
-            Some(t("manage.steam_hidden.unknown_local"))
-        );
-    }
-}
+#[path = "steam_library_tests.rs"]
+mod tests;

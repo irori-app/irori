@@ -258,20 +258,22 @@ fn frame_limits(
     hud_plan: &hud::launch_env::HudLaunchPlan,
 ) -> (GameSettings, Option<frame_limit::FrameLimit>, MangoUse) {
     let linux = cfg!(target_os = "linux") && !deck_game_mode;
-    let shown = hud_plan.env_set.get("MANGOHUD").is_some_and(|v| v == "1");
+    let shown = hud_plan.env_set.get("MANGOHUD").is_some_and(|v| v == "1") || hud_plan.use_mangoapp;
     let disabled = hud_plan.env_set.contains_key("DISABLE_MANGOHUD");
+    let has_mangohud = linux && !disabled && (shown || find_on_path("mangohud").is_some());
     let cx = frame_limit::LimitContext {
         linux: cfg!(target_os = "linux"),
         gamescope: linux && wrappers::gamescope_enabled(&settings.gamescope),
-        mangohud: linux && !disabled && (shown || find_on_path("mangohud").is_some()),
+        mangohud: has_mangohud,
         wine: platform.needs_wine(),
     };
     let limit = frame_limit::resolve(settings, cx);
     let limits = linux && limit.is_some_and(|l| l.limiter == frame_limit::Limiter::MangoHud);
+    let vsync_override = has_mangohud && settings.vsync != irori_core::HudVsync::Default;
     let mango = MangoUse {
-        loads: linux && (shown || limits),
+        loads: linux && (shown || limits || vsync_override),
         shown: linux && shown,
-        limit_only: limits && !shown,
+        limit_only: (limits || vsync_override) && !shown,
     };
     (frame_limit::apply(settings, limit), limit, mango)
 }
@@ -292,9 +294,19 @@ async fn mangohud_env(
     let limits = limit.is_none() || ours.is_some();
     let hidden = settings.mangohud_hidden || !shown;
     let (id, mut moved, host) = (id.clone(), vars.clone(), host.clone());
-    // A small file read and written: off the async workers all the same.
+    let (method, vsync) = (settings.fps_limit_method, settings.vsync);
     let done = irori_core::task::spawn_blocking(move || {
-        mangohud::prepare(&id, &mut moved, &host, hidden, ours.map(|l| l.fps), limits);
+        mangohud::prepare_with_timing(
+            &id,
+            &mut moved,
+            &host,
+            hidden,
+            ours.map(|l| l.fps),
+            limits,
+            !shown,
+            method,
+            vsync,
+        );
         moved
     })
     .await;
@@ -399,54 +411,14 @@ pub async fn prepare_hud_plan_for_paths(
 
     if backend == irori_core::HudBackend::MangoHud
         && !deck_game_mode
-        && matches!(resolved, irori_core::ResolvedHud::MangoHudProfile(_))
+        && let irori_core::ResolvedHud::MangoHudProfile(ref profile) = resolved
     {
-        let linux_env =
-            irori_core::task::spawn_blocking(hud::hardware_linux::detect_linux_hud_env_effective)
-                .await
-                .unwrap_or_else(|_| hud::hardware_linux::detect_linux_hud_env_effective());
-        mangohud_bin_path = linux_env.mangohud_bin_path;
-
-        if let irori_core::ResolvedHud::MangoHudProfile(ref profile) = resolved {
-            let dir = paths.mangohud_dir();
-            let conf_name = if settings.game_hud.mode == irori_core::GameHudMode::Custom
-                && let Some(id) = game_id
-            {
-                format!("{}_{}", id.runner.id(), id.app_name)
-            } else {
-                "global".to_string()
-            };
-            let file = paths.mangohud_config_file(&conf_name);
-            let presets_path = paths.mangohud_presets_file(&conf_name);
-            let ctx = hud::mangohud_conf::ConfRenderContext {
-                detected_gpu_label: hud::hardware_linux::default_gpu_short_label(
-                    &profile.gpu_selection,
-                    &linux_env.gpus,
-                ),
-                detected_cpu_label: linux_env.cpu_label.clone(),
-                gpu_vendor: hud::hardware_linux::default_gpu_vendor(
-                    &profile.gpu_selection,
-                    &linux_env.gpus,
-                ),
-                cpu_vendor: linux_env.cpu_vendor,
-                pci_dev: hud::hardware_linux::resolve_pci_dev(
-                    &profile.gpu_selection,
-                    &linux_env.gpus,
-                ),
-                theme_colors: app.hud.cached_theme_colors.clone(),
-            };
-            let rendered_presets = hud::mangohud_conf::render_mangohud_presets(profile);
-            let rendered = hud::mangohud_conf::render_mangohud_conf(profile, &ctx);
-            if write {
-                // Write presets before config so MangoHud's IN_MODIFY reload
-                // on the config file sees the fresh preset definitions at once.
-                hud::write_config_live(&presets_path, &rendered_presets).await?;
-                hud::write_config_live(&file, &rendered).await?;
-            }
-            config_file = Some(file);
-            presets_file = Some(presets_path);
-            mangohud_dir = Some(dir);
-        }
+        let (bin, file, presets_path, dir) =
+            hud::prepare_mangohud_files(paths, app, settings, game_id, profile, write).await?;
+        mangohud_bin_path = bin;
+        config_file = Some(file);
+        presets_file = Some(presets_path);
+        mangohud_dir = Some(dir);
     }
 
     Ok(hud::launch_env::build_hud_launch_plan(

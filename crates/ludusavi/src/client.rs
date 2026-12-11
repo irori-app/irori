@@ -22,6 +22,8 @@ use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::preview::{os, shared};
+
 /// Flathub ID of Ludusavi.
 pub const FLATPAK_ID: &str = "com.github.mtkennerly.ludusavi";
 
@@ -54,10 +56,10 @@ pub struct Ludusavi {
 /// A folder Ludusavi reads or writes, which the Ludusavi Flatpak is given
 /// access to for the command.
 #[derive(Debug, Clone, Copy)]
-struct Shared<'a> {
-    path: &'a Path,
+pub(crate) struct Shared<'a> {
+    pub(crate) path: &'a Path,
     /// Create the folder when it doesn't exist (the backup folder).
-    create: bool,
+    pub(crate) create: bool,
 }
 
 impl Ludusavi {
@@ -143,7 +145,7 @@ impl Ludusavi {
     /// Run with `args` and return the JSON it printed. Ludusavi exits with
     /// an error for unknown titles and failed files but still reports them,
     /// so only a run without JSON counts as a failure.
-    async fn call(
+    pub(crate) async fn call(
         &self,
         args: Vec<OsString>,
         shared: &[Shared<'_>],
@@ -361,16 +363,6 @@ pub struct Retention {
     pub differential: Option<u8>,
 }
 
-/// The folders a command reads or writes besides Ludusavi's own.
-fn shared<'a>(wine_prefix: Option<&'a Path>, folder: Option<&'a Path>) -> Vec<Shared<'a>> {
-    let prefix = wine_prefix.map(|path| Shared {
-        path,
-        create: false,
-    });
-    let folder = folder.map(|path| Shared { path, create: true });
-    prefix.into_iter().chain(folder).collect()
-}
-
 /// `--filesystem=<path>` for `flatpak run`. A path holding `:` would be read
 /// as an access mode, so it isn't shared; nor is one that isn't UTF-8.
 fn filesystem_option(shared: &Shared) -> Option<String> {
@@ -380,10 +372,6 @@ fn filesystem_option(shared: &Shared) -> Option<String> {
     } else {
         format!("--filesystem={path}")
     })
-}
-
-fn os(args: &[&str]) -> Vec<OsString> {
-    args.iter().map(OsString::from).collect()
 }
 
 fn last_line(text: &str) -> Option<String> {

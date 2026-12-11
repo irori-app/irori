@@ -266,14 +266,16 @@ impl Backend {
             "None of the selected files are recognized redistributable installers"
         );
 
-        let (_status_guard, cancel) = self.statuses.redist_guard(id);
         let notify = Arc::new(Notify::new());
         self.preparing.lock().insert(id.clone(), notify.clone());
+        // Declared before `_status_guard` so `_status_guard` drops first and
+        // clears `statuses.is_busy(id)` before `notify_waiters()` wakes `launch`.
         let _wait_guard = PrepareWaitGuard {
             backend: self.clone(),
             id: id.clone(),
             notify,
         };
+        let (_status_guard, cancel) = self.statuses.redist_guard(id);
 
         let app = self.settings.app();
         let mut settings = self.settings.game(id);
@@ -453,14 +455,16 @@ impl Backend {
             return Ok(PrepareReport::default());
         }
 
-        let (_status_guard, cancel) = self.statuses.redist_guard(id);
         let notify = Arc::new(Notify::new());
         self.preparing.lock().insert(id.clone(), notify.clone());
+        // Declared before `_status_guard` so `_status_guard` drops first and
+        // clears `statuses.is_busy(id)` before `notify_waiters()` wakes `launch`.
         let _wait_guard = PrepareWaitGuard {
             backend: self.clone(),
             id: id.clone(),
             notify,
         };
+        let (_status_guard, cancel) = self.statuses.redist_guard(id);
 
         if !launch_step(&cancel, async {
             Ok(store.is_available(&id.app_name).await)

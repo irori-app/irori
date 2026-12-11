@@ -22,12 +22,9 @@ use std::sync::Arc;
 use chrono::{Datelike as _, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
+    ActiveTheme as _, Sizable as _, StyledExt as _, VirtualListScrollHandle, h_flex, v_flex,
     v_virtual_list,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -37,6 +34,7 @@ use gpui_kit::{
     Styled, Window, div, px, rems, size,
 };
 use irori_services::JournalEntry;
+use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{backend, models};
@@ -525,13 +523,11 @@ impl GamePage {
             // Every game has a journal, played or not.
             .when(!self.timeline.data.is_loading(), |row| {
                 row.child(
-                    TabBar::new("timeline-mode")
-                        .segmented()
-                        .xsmall()
+                    CapsuleTabs::new("timeline-mode")
                         .selected_index(selected)
-                        .child(Tab::new().label(t("game.timeline.view_days")))
-                        .child(Tab::new().label(t("game.timeline.view_sessions")))
-                        .child(Tab::new().label(t("game.timeline.view_journal")))
+                        .child(CapsuleTab::new(t("game.timeline.view_days")))
+                        .child(CapsuleTab::new(t("game.timeline.view_sessions")))
+                        .child(CapsuleTab::new(t("game.timeline.view_journal")))
                         .on_click(cx.listener(move |this, ix: &usize, _, cx| {
                             if let Some(mode) = modes.get(*ix) {
                                 this.timeline.mode = *mode;
@@ -542,41 +538,7 @@ impl GamePage {
             });
         let journal_tools = (self.timeline.mode == TimelineMode::Journal
             && !self.timeline.data.is_loading())
-        .then(|| {
-            h_flex()
-                .w_full()
-                .gap_3()
-                .flex_wrap()
-                .items_center()
-                .child(
-                    div().w(rems(14.)).min_w_0().child(
-                        Input::new(&self.journal_query)
-                            .small()
-                            .prefix(Icon::new(IconName::Search).small())
-                            .cleanable(true),
-                    ),
-                )
-                .child(
-                    Checkbox::new("journal-notes-only")
-                        .label(t("game.journal.notes_only"))
-                        .checked(self.timeline.filter.notes_only)
-                        .on_change(cx.listener(|this, on: &bool, _, cx| {
-                            this.timeline.filter.notes_only = *on;
-                            cx.notify();
-                        })),
-                )
-                .child(div().flex_1())
-                .child(
-                    Button::new("journal-new-note")
-                        .small()
-                        .outline()
-                        .icon(IconName::Plus)
-                        .label(t("game.journal.new_note"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_note(Local::now().date_naive(), None, window, cx)
-                        })),
-                )
-        });
+        .then(|| self.render_journal_toolbar(window, cx));
         self.timeline.filter.query = self.journal_query.read(cx).value().to_string();
         let body = if !show_list {
             if self.timeline.data.is_loading() {
@@ -586,7 +548,10 @@ impl GamePage {
                 msg = msg
                     .text_color(ink.panel_muted)
                     .child(t("game.timeline.empty"));
-                let mut btn = Button::new("timeline-empty-journal").outline().xsmall();
+                let mut btn = Button::new("timeline-empty-journal")
+                    .outline()
+                    .xsmall()
+                    .rounded_full();
                 btn = btn
                     .icon(IconName::Plus)
                     .label(t("game.timeline.write_journal_note"));
@@ -639,6 +604,7 @@ impl GamePage {
                 .into_any_element()
         };
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
         v_flex()
             .w_full()
             .gap_3()
@@ -646,7 +612,7 @@ impl GamePage {
             .rounded(theme.radius_lg)
             .bg(ink.panel)
             .border_1()
-            .border_color(theme.border)
+            .border_color(hairline)
             .child(header)
             .children(journal_tools)
             .child(body)

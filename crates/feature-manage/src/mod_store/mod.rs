@@ -5,32 +5,29 @@
 mod catalog;
 mod config;
 mod fomod;
+mod game_rail;
 mod installed;
 mod nexus_connect;
 mod nexus_window;
 mod scope;
+mod ui;
 mod workshop;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::IndexPath;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{EditorState, InputEvent, InputState};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, SharedString, Styled as _,
-    StyledImage as _, Subscription, Task, UniformListScrollHandle, Window, div, linear_color_stop,
-    linear_gradient, rems,
+    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task,
+    UniformListScrollHandle, Window, div,
 };
 use irori_core::{Event, GameId, GameInfo};
 use irori_services::{
@@ -39,10 +36,12 @@ use irori_services::{
     StoreModSort, StoreModSource, StoreModUpdateInfo, StoreNexusUser,
 };
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
-use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::toast::Toast;
 use irori_ui::{backend, models, run};
 use scope::GameScope;
+
+use crate::common::notify_success;
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -62,28 +61,13 @@ pub(super) enum CatalogLoad {
     Failed(SharedString),
 }
 
-#[derive(Debug, Clone)]
-struct GameChoice {
-    id: GameId,
-    title: SharedString,
-}
-
-impl SelectItem for GameChoice {
-    type Value = GameId;
-
-    fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    fn value(&self) -> &Self::Value {
-        &self.id
-    }
-}
-
 pub(crate) struct ModStoreSection {
     scope: GameScope,
     games: Vec<Arc<GameInfo>>,
-    game_select: Entity<SelectState<SearchableVec<GameChoice>>>,
+    game_mod_counts: HashMap<GameId, usize>,
+    sorted_rail_games: Rc<Vec<(Arc<GameInfo>, usize)>>,
+    game_filter: String,
+    game_filter_input: Entity<InputState>,
     selected_game: Option<GameId>,
     sub_view: ModStoreSubView,
     provider: StoreModProviderKind,
@@ -115,8 +99,15 @@ pub(crate) struct ModStoreSection {
     config_entry_inputs: HashMap<(String, String), Entity<InputState>>,
     config_entry_subs: Vec<Subscription>,
     catalog_scroll: UniformListScrollHandle,
+    rail_scroll: UniformListScrollHandle,
     images: Entity<LruImageCache>,
+    rail_images: Entity<LruImageCache>,
     workshop: Entity<workshop::WorkshopTab>,
+    mod_counts_gen: u64,
+    catalog_gen: u64,
+    installed_gen: u64,
+    pub(super) configs_gen: u64,
+    user_picked_game: bool,
     _search_debounce: Option<Task<()>>,
     _events: Task<()>,
     _subs: Vec<Subscription>,
@@ -132,6 +123,8 @@ impl ModStoreSection {
         let search_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("manage.mod_store.search_placeholder"))
         });
+        let game_filter_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t("manage.mod_store.filter_games")));
         let new_profile_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("manage.mod_store.profile_name_placeholder"))
         });
@@ -151,30 +144,31 @@ impl ModStoreSection {
             }
             None => (GameScope::InstalledOnly, backend(cx).moddable_games(true)),
         };
-        let mod_counts = backend(cx).installed_mod_counts(&games);
-        let choices = Self::build_game_choices(&games, &mod_counts);
-        let selected_game = initial_game.or_else(|| choices.first().map(|c| c.id.clone()));
-        let initial_ix = selected_game
-            .as_ref()
-            .and_then(|id| choices.iter().position(|c| &c.id == id))
-            .map(|r| IndexPath::default().row(r));
-        let game_select = cx.new(|cx| {
-            SelectState::new(SearchableVec::new(choices), initial_ix, window, cx).searchable(true)
+        let user_picked_game = initial_game.is_some();
+        let selected_game = initial_game.or_else(|| {
+            let mut sorted: Vec<&Arc<GameInfo>> = games.iter().collect();
+            irori_core::util::sort_by(&mut sorted, |a, b| {
+                b.is_installed
+                    .cmp(&a.is_installed)
+                    .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            });
+            sorted.first().map(|g| g.id())
         });
 
         let m = models(cx).clone();
         let art = art_store(cx);
         let subs = vec![
             cx.observe(&art, |_, _, cx| cx.notify()),
-            cx.subscribe_in(
-                &game_select,
-                window,
-                |this, _, e: &SelectEvent<SearchableVec<GameChoice>>, w, cx| {
-                    if let SelectEvent::Confirm(Some(gid)) = e {
-                        this.select_game(gid.clone(), w, cx);
+            cx.subscribe(&game_filter_input, |this, state, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    let q = state.read(cx).value().to_string();
+                    if q != this.game_filter {
+                        this.game_filter = q;
+                        this.rebuild_rail_games();
+                        cx.notify();
                     }
-                },
-            ),
+                }
+            }),
             cx.subscribe_in(
                 &search_input,
                 window,
@@ -230,12 +224,16 @@ impl ModStoreSection {
                 match rx.recv().await {
                     Ok(Event::ModsChanged(changed)) => {
                         let _ = this.update_in(cx, |this, w, cx| {
-                            this.sync_game_select(w, cx);
+                            this.sync_game_mod_counts(w, cx);
                             if this.selected_game.as_ref() == Some(&changed) {
                                 this.waiting_nxm = None;
                                 this.nexus_download_progress = None;
                                 this.load_installed(w, cx);
-                                this.load_configs(w, cx);
+                                if this.sub_view == ModStoreSubView::Config {
+                                    this.load_configs(w, cx);
+                                } else {
+                                    this.clear_config_state();
+                                }
                             }
                         });
                     }
@@ -251,7 +249,10 @@ impl ModStoreSection {
         let mut this = Self {
             scope: initial_scope,
             games,
-            game_select,
+            game_mod_counts: HashMap::new(),
+            sorted_rail_games: Rc::new(Vec::new()),
+            game_filter: String::new(),
+            game_filter_input,
             selected_game,
             sub_view: ModStoreSubView::Catalog,
             provider: StoreModProviderKind::All,
@@ -282,16 +283,24 @@ impl ModStoreSection {
             config_entry_inputs: HashMap::new(),
             config_entry_subs: Vec::new(),
             catalog_scroll: UniformListScrollHandle::new(),
+            rail_scroll: UniformListScrollHandle::new(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
+            rail_images: LruImageCache::with_budget(24, 3 * 1024 * 1024, cx),
             workshop,
+            mod_counts_gen: 0,
+            catalog_gen: 0,
+            installed_gen: 0,
+            configs_gen: 0,
+            user_picked_game,
             _search_debounce: None,
             _events: events,
             _subs: subs,
         };
+        this.rebuild_rail_games();
         this.load_nexus_user(window, cx);
+        this.sync_game_mod_counts(window, cx);
         if this.selected_game.is_some() {
             this.load_installed(window, cx);
-            this.load_configs(window, cx);
             this.load_catalog(1, false, window, cx);
         }
         this
@@ -300,52 +309,31 @@ impl ModStoreSection {
     pub(crate) fn clear_image_cache(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.images
             .update(cx, |images, cx| images.clear(Some(window), cx));
-    }
-
-    fn build_game_choices(
-        games: &[Arc<GameInfo>],
-        mod_counts: &HashMap<GameId, usize>,
-    ) -> Vec<GameChoice> {
-        let mut sorted: Vec<&Arc<GameInfo>> = games.iter().collect();
-        irori_core::util::sort_by(&mut sorted, |a, b| {
-            let ca = mod_counts.get(&a.id()).copied().unwrap_or(0);
-            let cb = mod_counts.get(&b.id()).copied().unwrap_or(0);
-            cb.cmp(&ca)
-                .then_with(|| b.is_installed.cmp(&a.is_installed))
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-        });
-        sorted
-            .into_iter()
-            .map(|g| {
-                let id = g.id();
-                let title = match mod_counts.get(&id).copied().unwrap_or(0) {
-                    0 => SharedString::from(g.title.clone()),
-                    1 => SharedString::from(format!("{} (1 mod)", g.title)),
-                    n => SharedString::from(format!("{} ({n} mods)", g.title)),
-                };
-                GameChoice { id, title }
-            })
-            .collect()
-    }
-
-    fn sync_game_select(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let mod_counts = backend(cx).installed_mod_counts(&self.games);
-        let choices = Self::build_game_choices(&self.games, &mod_counts);
-        let selected_ix = self
-            .selected_game
-            .as_ref()
-            .and_then(|id| choices.iter().position(|c| &c.id == id))
-            .map(|r| IndexPath::default().row(r));
-        self.game_select.update(cx, |s, cx| {
-            s.set_items(SearchableVec::new(choices), window, cx);
-            s.set_selected_index(selected_ix, window, cx);
-        });
+        self.rail_images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
+        self.workshop.update(cx, |w, cx| w.clear_cache(cx));
+        self.clear_config_state();
     }
 
     pub(crate) fn select_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_game_internal(id, true, window, cx);
+    }
+
+    fn select_game_internal(
+        &mut self,
+        id: GameId,
+        explicit: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if explicit {
+            self.user_picked_game = true;
+        }
         if !self.games.iter().any(|g| g.id() == id) {
             self.scope = GameScope::AllGames;
             self.games = backend(cx).moddable_games(false);
+            self.rebuild_rail_games();
+            self.sync_game_mod_counts(window, cx);
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {
             return;
@@ -363,15 +351,22 @@ impl ModStoreSection {
                 cx,
             )
         });
-        self.sync_game_select(window, cx);
+        self.images
+            .update(cx, |images, cx| images.clear(Some(window), cx));
         self.updates.clear();
         self.expanded_conflict_mod = None;
         self.expanded_mod_files.clear();
-        self.selected_config = None;
-        self.config_doc = None;
+        self.clear_config_state();
         self.load_installed(window, cx);
-        self.load_configs(window, cx);
-        self.load_catalog(1, false, window, cx);
+        if self.sub_view == ModStoreSubView::Config {
+            self.load_configs(window, cx);
+        }
+        if self.sub_view == ModStoreSubView::Catalog {
+            self.load_catalog(1, false, window, cx);
+        } else {
+            self.catalog_gen = self.catalog_gen.wrapping_add(1);
+            self.catalog = CatalogLoad::Idle;
+        }
         cx.notify();
     }
 
@@ -435,6 +430,8 @@ impl ModStoreSection {
             cx.notify();
             return;
         };
+        self.catalog_gen = self.catalog_gen.wrapping_add(1);
+        let generation = self.catalog_gen;
         if append {
             self.loading_more = true;
         } else {
@@ -452,6 +449,9 @@ impl ModStoreSection {
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
             let _ = this.update_in(cx, |this, _, cx| {
+                if this.catalog_gen != generation {
+                    return;
+                }
                 this.loading_more = false;
                 match res {
                     Ok(mut next) => {
@@ -531,6 +531,8 @@ impl ModStoreSection {
     }
 
     pub(super) fn load_installed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.installed_gen = self.installed_gen.wrapping_add(1);
+        let generation = self.installed_gen;
         let Some(id) = self.selected_game.clone() else {
             self.mods_view = None;
             return;
@@ -540,6 +542,9 @@ impl ModStoreSection {
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(view) = task.await {
                 let _ = this.update_in(cx, |this, _, cx| {
+                    if this.installed_gen != generation {
+                        return;
+                    }
                     this.mods_view = Some(view);
                     this.sync_catalog_installed_state();
                     cx.notify();
@@ -594,7 +599,7 @@ impl ModStoreSection {
                                 ],
                             )
                         };
-                        window.push_notification(Notification::success(summary), cx);
+                        notify_success(summary, window, cx);
                         this.load_installed(window, cx);
                     }
                     Ok(StoreInstallOutcome::WaitingForNxm { url, mod_name }) => {
@@ -633,7 +638,7 @@ impl ModStoreSection {
                         cx.notify();
                     }
                     Err(e) => {
-                        window.push_notification(Notification::error(format!("{e:#}")), cx);
+                        ui::push_error_toast(&e, window, cx);
                         cx.notify();
                     }
                 }
@@ -646,7 +651,7 @@ impl ModStoreSection {
         let name = undo.entry.name.clone();
         let b = backend(cx).clone();
         let undo_for_click = undo.clone();
-        let note = Notification::info(t_args(
+        Toast::info(t_args(
             "manage.mod_store.removed_notice",
             &[("name", name.as_str())],
         ))
@@ -656,6 +661,8 @@ impl ModStoreSection {
             Button::new("mod-undo-remove")
                 .primary()
                 .xsmall()
+                .rounded_full()
+                .icon(IconName::Undo2)
                 .label(t("manage.mod_store.undo"))
                 .on_click(move |_, window, cx| {
                     let b = b.clone();
@@ -665,349 +672,118 @@ impl ModStoreSection {
                         .spawn(cx, async move |cx| {
                             let res = task.await;
                             let _ = cx.update(|w, cx| match res {
-                                Ok(()) => {
-                                    w.push_notification(
-                                        Notification::success(t("manage.mod_store.restored")),
-                                        cx,
-                                    );
-                                }
-                                Err(e) => {
-                                    w.push_notification(Notification::error(format!("{e:#}")), cx);
-                                }
+                                Ok(()) => notify_success(t("manage.mod_store.restored"), w, cx),
+                                Err(e) => ui::push_error_toast(&e, w, cx),
                             });
                         })
                         .detach();
                 })
-        });
-        window.push_notification(note, cx);
+        })
+        .push(window, cx);
     }
 
-    fn render_top_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let selected_info = self
-            .selected_game
-            .as_ref()
-            .and_then(|id| self.games.iter().find(|g| g.id() == *id))
-            .cloned();
-        let selected_cover = selected_info.as_ref().and_then(|g| {
-            let url = g
-                .art_cover
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or_else(|| g.art_square.as_deref().filter(|s| !s.is_empty()))?;
-            art_img(url, physical_width(rems(2.5), window), false, cx)
-        });
-        let selected_backdrop = selected_info
-            .as_ref()
-            .filter(|g| g.is_installed)
-            .and_then(|g| {
-                let url = g
-                    .art_background
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| g.art_wide.as_deref().filter(|s| !s.is_empty()))
-                    .or_else(|| g.art_cover.as_deref().filter(|s| !s.is_empty()))?;
-                art_img(url, physical_width(rems(42.0), window).min(720), false, cx)
-            });
-
-        let installed_count = self.mods_view.as_ref().map_or(0, |v| v.list.mods.len());
-        let nexus_btn_label = match &self.nexus_user {
-            Some(u) => t_args("manage.mod_store.nexus.badge", &[("user", u.name.as_str())]),
-            None => t("manage.mod_store.nexus.connect_short"),
-        };
-        let has_backdrop = selected_backdrop.is_some();
-
-        let show_workshop = self
-            .selected_game
-            .as_ref()
-            .is_some_and(|id| backend(cx).supports_steam_workshop(id, false));
-        let sub_tabs = workshop::render_sub_tabs(
-            self.sub_view,
-            installed_count,
-            show_workshop,
-            has_backdrop,
-            cx,
-        );
-
-        let scope_toggle = self.render_scope_toggle(has_backdrop, cx);
-
-        let theme = cx.theme();
-        let scrim = theme.secondary;
-        div()
-            .relative()
-            .flex_shrink_0()
-            .w_full()
-            .rounded(theme.radius_lg)
-            .overflow_hidden()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .when_some(selected_backdrop, |banner, bg_img| {
-                banner
-                    .child(
-                        div().absolute().inset_0().child(
-                            bg_img
-                                .size_full()
-                                .object_fit(ObjectFit::Cover)
-                                .opacity(0.42),
-                        ),
-                    )
-                    .child(div().absolute().inset_0().bg(linear_gradient(
-                        90.,
-                        linear_color_stop(scrim.opacity(0.82), 0.0),
-                        linear_color_stop(scrim.opacity(0.45), 0.5),
-                    )))
-                    .child(div().absolute().inset_0().bg(linear_gradient(
-                        270.,
-                        linear_color_stop(scrim.opacity(0.80), 0.0),
-                        linear_color_stop(scrim.opacity(0.0), 0.45),
-                    )))
-            })
-            .child(
-                h_flex()
-                    .relative()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .px_4()
-                    .py_3p5()
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .w(rems(2.3))
-                                    .h(rems(3.0))
-                                    .flex_shrink_0()
-                                    .rounded(theme.radius)
-                                    .overflow_hidden()
-                                    .bg(theme.muted)
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .child(match selected_cover {
-                                        Some(img) => img
-                                            .size_full()
-                                            .object_fit(ObjectFit::Cover)
-                                            .into_any_element(),
-                                        None => div()
-                                            .size_full()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .text_color(theme.muted_foreground)
-                                            .child(Icon::new(IconName::Gamepad2).small())
-                                            .into_any_element(),
-                                    }),
-                            )
-                            .when(!self.games.is_empty(), |row| {
-                                row.child(
-                                    div().w(rems(22.0)).child(
-                                        Select::new(&self.game_select).small().placeholder(t(
-                                            "manage.mod_store.select_game_placeholder",
-                                        )),
-                                    ),
-                                )
-                            })
-                            .child(scope_toggle),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2p5()
-                            .child(sub_tabs)
-                            .child(
-                                Button::new("mod-store-connect-nexus")
-                                    .small()
-                                    .outline()
-                                    .rounded(gpui_kit::px(999.0))
-                                    .icon(if self.nexus_user.is_some() {
-                                        IconName::Check
-                                    } else {
-                                        IconName::Link
-                                    })
-                                    .label(nexus_btn_label)
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.open_nexus_connect_dialog(w, cx);
-                                    })),
-                            ),
-                    ),
-            )
-            .into_any_element()
+    pub(super) fn selected_game_title(&self) -> Option<SharedString> {
+        let id = self.selected_game.as_ref()?;
+        self.games
+            .iter()
+            .find(|g| g.id() == *id)
+            .map(|g| SharedString::from(g.title.clone()))
     }
 }
 
 impl Render for ModStoreSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let running = self.is_selected_running(cx);
-        let mut root = v_flex()
+        let rail = self.render_game_rail(window, cx);
+        let mut right = v_flex().flex_1().min_w_0().h_full().min_h_0().gap_3();
+
+        if running {
+            right = right.child(ui::status_banner(
+                "mod-store-running-lock",
+                IconName::TriangleAlert,
+                cx.theme().warning,
+                t("manage.mod_store.running_lock"),
+                None,
+                cx,
+            ));
+        }
+
+        if let Some(prog) = &self.nexus_download_progress {
+            right = right.child(ui::nexus_download_banner(prog, cx));
+        } else if let Some((mod_name, _)) = &self.waiting_nxm {
+            let dismiss_tip = t("manage.mod_store.cancel");
+            let dismiss_btn = Button::new("mod-store-dismiss-nxm")
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::X)
+                .tooltip(dismiss_tip.clone())
+                .accessibility_label(dismiss_tip)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.waiting_nxm = None;
+                    cx.notify();
+                }))
+                .into_any_element();
+            right = right.child(ui::status_banner(
+                "mod-store-waiting-nxm",
+                IconName::Loader,
+                cx.theme().primary,
+                t_args(
+                    "manage.mod_store.waiting_nxm",
+                    &[("name", mod_name.as_str())],
+                ),
+                Some(dismiss_btn),
+                cx,
+            ));
+        }
+
+        let body: AnyElement = if self.selected_game.is_none() {
+            let empty_msg = match &self.scope {
+                GameScope::Collection(_) => t("manage.mod_store.no_games_in_collection"),
+                _ => t("manage.mod_store.no_games"),
+            };
+            div()
+                .p_6()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(empty_msg)
+                .into_any_element()
+        } else {
+            match self.sub_view {
+                ModStoreSubView::Catalog => self.render_catalog(window, cx),
+                ModStoreSubView::Installed => self.render_installed(window, cx),
+                ModStoreSubView::Config => div()
+                    .id("mod-store-config-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scrollbar()
+                    .child(self.render_config_editor(window, cx))
+                    .into_any_element(),
+                ModStoreSubView::Workshop => div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(self.workshop.clone())
+                    .into_any_element(),
+            }
+        };
+
+        h_flex()
             .image_cache(self.images.clone())
             .id("mod-store-root")
             .size_full()
             .min_h_0()
-            .gap_3()
+            .items_stretch()
+            .gap_3p5()
             .on_drop(cx.listener(Self::on_paths_dropped))
             .drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style
                     .bg(cx.theme().drop_target)
                     .rounded(cx.theme().radius_lg)
             })
-            .child(self.render_top_bar(window, cx));
-
-        if running {
-            root = root.child(Alert::warning(
-                "mod-store-running-lock",
-                t("manage.mod_store.running_lock"),
-            ));
-        }
-
-        if let Some(prog) = &self.nexus_download_progress {
-            let pct = prog.percent.min(100);
-            let mb = |b: u64| format!("{:.1} MB", b as f64 / (1024.0 * 1024.0));
-            let detail = if prog.total > 0 {
-                format!("{pct}% · {} / {}", mb(prog.received), mb(prog.total))
-            } else if prog.received > 0 {
-                mb(prog.received)
-            } else {
-                format!("{pct}%")
-            };
-            let fill = (pct.max(4) as f32) / 100.0;
-            root = root.child(
-                v_flex()
-                    .w_full()
-                    .gap_2()
-                    .px_3p5()
-                    .py_2p5()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().secondary)
-                    .border_1()
-                    .border_color(cx.theme().primary.opacity(0.45))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_xs()
-                                    .child(Icon::new(IconName::Download).xsmall())
-                                    .child(div().truncate().child(t_args(
-                                        "manage.mod_store.nexus.downloading_in_app",
-                                        &[("name", prog.name.as_str())],
-                                    ))),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_xs()
-                                    .font_family(cx.theme().mono_font_family.clone())
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(detail),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .h(rems(0.3))
-                            .rounded_full()
-                            .bg(cx.theme().muted)
-                            .overflow_hidden()
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(gpui_kit::relative(fill))
-                                    .bg(cx.theme().primary),
-                            ),
-                    ),
-            );
-        } else if let Some((mod_name, _)) = &self.waiting_nxm {
-            root = root.child(
-                h_flex()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .px_3()
-                    .py_2()
-                    .rounded(cx.theme().radius)
-                    .bg(cx.theme().primary.opacity(0.12))
-                    .border_1()
-                    .border_color(cx.theme().primary.opacity(0.4))
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .text_xs()
-                            .child(Icon::new(IconName::Loader).xsmall())
-                            .child(t_args(
-                                "manage.mod_store.waiting_nxm",
-                                &[("name", mod_name.as_str())],
-                            )),
-                    )
-                    .child(
-                        Button::new("mod-store-dismiss-nxm")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::X)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.waiting_nxm = None;
-                                cx.notify();
-                            })),
-                    ),
-            );
-        }
-
-        if self.selected_game.is_none() {
-            let empty_msg = match &self.scope {
-                GameScope::Collection(_) => t("manage.mod_store.no_games_in_collection"),
-                _ => t("manage.mod_store.no_games"),
-            };
-            return root
-                .child(
-                    div()
-                        .p_6()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(empty_msg),
-                )
-                .into_any_element();
-        }
-
-        let body = match self.sub_view {
-            ModStoreSubView::Catalog => self.render_catalog(window, cx),
-            ModStoreSubView::Installed => div()
-                .id("mod-store-installed-scroll")
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_y_scrollbar()
-                .child(self.render_installed(window, cx))
-                .into_any_element(),
-            ModStoreSubView::Config => div()
-                .id("mod-store-config-scroll")
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_y_scrollbar()
-                .child(self.render_config_editor(window, cx))
-                .into_any_element(),
-            ModStoreSubView::Workshop => div()
-                .id("mod-store-workshop-scroll")
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .overflow_y_scrollbar()
-                .child(self.workshop.clone())
-                .into_any_element(),
-        };
-        root.child(body).into_any_element()
+            .child(rail)
+            .child(right.child(body))
+            .into_any_element()
     }
 }

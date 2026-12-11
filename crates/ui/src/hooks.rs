@@ -157,6 +157,8 @@ pub struct Hooks {
     pub install: Option<GameFn>,
     /// Open the unified Diagnostics sheet for one game (the game feature).
     pub open_diagnostics: Option<GameFn>,
+    /// Run first-launch/prefix preparation for an installed Windows game.
+    pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
     /// Navigate directly to `Stores > Steam` (for example from a Windows-only
@@ -469,6 +471,16 @@ pub fn open_diagnostics(id: GameId, window: &mut Window, cx: &mut App) {
         .and_then(|h| h.open_diagnostics.clone())
     {
         open(id, window, cx);
+    }
+}
+
+/// Run first-launch / prefix preparation for `id`, when the game feature hook is installed.
+pub fn prepare_game(id: GameId, window: &mut Window, cx: &mut App) {
+    if let Some(run) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.prepare_game.clone())
+    {
+        run(id, window, cx);
     }
 }
 

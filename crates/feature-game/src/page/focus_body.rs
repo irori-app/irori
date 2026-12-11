@@ -5,6 +5,7 @@
 //! content, play history and related games; the inspector beside it holds
 //! Details, Installation & setup and News.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -15,14 +16,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, ClickEvent, Context, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, rems,
+    StyledImage as _, Window, canvas, div, point, px, rems,
 };
 use irori_core::GameInfo;
 use irori_core::util::unix_now;
 use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::t;
 use irori_ui::style::KeyboardFocusable as _;
-use irori_ui::{backend, models};
+use irori_ui::{Route, backend, models, navigate};
 
 use super::kpi::{hltb_kpi_body, hltb_status_text};
 use super::{GamePage, InfoTab};
@@ -49,6 +50,24 @@ const CARD_HEADER_REM: f32 = 1.5;
 pub(super) const CAPSULE_ROW_REM: f32 = 1.75;
 
 impl GamePage {
+    /// Select `tab` and scroll the full Game Page smoothly to the tabs card
+    /// (leaving breathing room below the sticky header bar).
+    pub(super) fn jump_to_tab(
+        &mut self,
+        tab: InfoTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_tab(tab, window, cx);
+        let top = self.tabs_top.get();
+        if top > px(0.) {
+            let target_y = (top - px(64.)).max(px(0.));
+            self.scroll.set_offset(point(px(0.), -target_y));
+            self.sticky = self.sticky_wanted();
+            cx.notify();
+        }
+    }
+
     /// The body beneath the Hero banner, on the page and in Focus mode alike.
     pub(super) fn render_focus_body(
         &mut self,
@@ -66,9 +85,10 @@ impl GamePage {
         // Twice the cards' columns: the gutters still meet the card edges,
         // and the thumbnails stay small.
         let shot_cols = card_cols * 2;
+        let is_focus = self.panel == Some(super::GamePanel::Focus);
         let left_off = self.render_left_off_callout(game, cx);
         let screenshots = self.render_focus_screenshots_strip(shot_cols, window, cx);
-        let timeline = self.render_timeline(window, cx);
+        let timeline = (!is_focus).then(|| self.render_timeline(window, cx));
         let related = self.render_related(game, window, cx);
         let details = self.render_details_panel(game, cx);
         let focus_news = self.render_focus_news_card(window, cx);
@@ -76,6 +96,54 @@ impl GamePage {
         let possible = self.render_possible_copies(cx);
         let install_setup =
             (!game.runner().is_read_only()).then(|| self.render_install_setup_card(game, cx));
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let tabs_card = (!is_focus).then_some(tabs).flatten().map(|(bar, content)| {
+            let (tabs_top, scroll) = (Rc::clone(&self.tabs_top), self.scroll.clone());
+            let marker = canvas(
+                move |b, _, _| tabs_top.set(b.top() - scroll.bounds().top() - scroll.offset().y),
+                |_, _, _, _| {},
+            )
+            .w_full()
+            .h(px(0.));
+            super::panel(self.ink.panel, cx)
+                .id("game-tabs-card")
+                .p_4()
+                .gap_4()
+                .child(marker)
+                .child(
+                    div()
+                        .w_full()
+                        .pb_3()
+                        .border_b_1()
+                        .border_color(hairline)
+                        .child(bar),
+                )
+                .child(content)
+        });
+        let focus_cta = is_focus.then(|| {
+            let btn = super::hero::open_page_button(&self.id).small();
+            h_flex()
+                .id("focus-open-full-cta")
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .flex_wrap()
+                .px_4()
+                .py_3()
+                .rounded(cx.theme().radius_lg)
+                .bg(self.ink.panel)
+                .border_1()
+                .border_color(hairline)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(self.ink.panel_muted)
+                        .child(t("game.focus.open_full_hint")),
+                )
+                .child(btn)
+        });
 
         // Two columns that each flow on their own, so play history and
         // related games follow the tab content however tall the inspector is.
@@ -83,23 +151,35 @@ impl GamePage {
         let main = v_flex()
             .w_full()
             .gap_5()
-            .child(about)
+            .children(left_off)
             .child(bento)
+            .child(about)
             .children(screenshots)
-            .child(v_flex().w_full().gap_4().children(left_off).children(
-                tabs.map(|(bar, content)| v_flex().w_full().gap_3p5().child(bar).child(content)),
-            ))
-            .child(timeline)
-            .children(related);
-        let inspector = v_flex()
-            .w_full()
-            .gap_4()
-            .child(details)
-            .children(install_setup)
-            .children(focus_news)
-            .children(copies)
-            .children(possible)
-            .children(self.overlay.clone());
+            .children(timeline)
+            .children(related)
+            .children(tabs_card)
+            .children(focus_cta);
+        let inspector = if game.is_installed {
+            v_flex()
+                .w_full()
+                .gap_4()
+                .children(install_setup)
+                .child(details)
+                .children(focus_news)
+                .children(copies)
+                .children(possible)
+                .children(self.overlay.clone())
+        } else {
+            v_flex()
+                .w_full()
+                .gap_4()
+                .child(details)
+                .children(install_setup)
+                .children(focus_news)
+                .children(copies)
+                .children(possible)
+                .children(self.overlay.clone())
+        };
         let columns = focus_tracks(
             two_col,
             side_w,
@@ -133,12 +213,13 @@ impl GamePage {
         side_w: f32,
         cx: &mut Context<Self>,
     ) -> (AnyElement, usize) {
+        let show_ach = self.achievements.ready().is_some_and(|a| !a.is_empty());
         let show_hltb = DetailRow::HowLongToBeat.shown_in(&crate::detail_rows::hidden(cx));
-        let count = 2 + usize::from(show_hltb);
+        let count = 1 + usize::from(show_ach) + usize::from(show_hltb);
         let cols = if two_col {
             count
         } else if page_rem >= BENTO_TWO_COL_REM {
-            2
+            count.min(2)
         } else {
             1
         };
@@ -149,11 +230,11 @@ impl GamePage {
         let hltb_w = if cols == 2 && count % 2 == 1 {
             content_w
         } else {
-            (content_w - TRACK_GAP_REM * (cols as f32 - 1.)) / cols as f32
+            (content_w - TRACK_GAP_REM * (cols as f32 - 1.)) / cols.max(1) as f32
         };
         let cards: Vec<AnyElement> = [
             Some(self.render_bento_playtime(cx)),
-            Some(self.render_bento_achievements(cx)),
+            show_ach.then(|| self.render_bento_achievements(cx)),
             show_hltb.then(|| self.render_bento_hltb(game, hltb_w, cx)),
         ]
         .into_iter()
@@ -234,9 +315,15 @@ impl GamePage {
                 tx,
                 cx,
             ));
+        let primary = cx.theme().primary;
         card(
             super::panel(self.ink.panel, cx),
-            card_header(t("game.info.playtime"), [edit.into_any_element()], pm),
+            card_header(
+                t("game.info.playtime"),
+                Some((IconName::Clock, primary)),
+                [edit.into_any_element()],
+                pm,
+            ),
             card_value(playtime_label(mins, played), tx, cx),
             capsules.into_any_element(),
         )
@@ -348,9 +435,15 @@ impl GamePage {
             .h(rems(CAPSULE_ROW_REM))
             .items_center()
             .children(footer);
+        let warning = cx.theme().warning;
         let card = card(
             super::panel(self.ink.panel, cx),
-            card_header(t("game.header.achievements"), [pct_pill], pm),
+            card_header(
+                t("game.header.achievements"),
+                Some((IconName::Trophy, warning)),
+                [pct_pill],
+                pm,
+            ),
             center,
             footer.into_any_element(),
         )
@@ -358,13 +451,19 @@ impl GamePage {
         .debug_selector(|| "focus-bento-achievements".into());
 
         if list.is_some() {
+            let in_focus = self.panel == Some(super::GamePanel::Focus);
+            let game_id = self.id.clone();
             card.role(Role::Button)
                 .aria_label(t("game.header.achievements"))
                 .keyboard_focusable(cx)
                 .cursor_pointer()
                 .hover(move |s| s.bg(hbg))
-                .on_click(cx.listener(|this, _, w, cx| {
-                    this.select_tab(InfoTab::Achievements, w, cx);
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    if in_focus {
+                        navigate(Route::Game(game_id.clone()), cx);
+                    } else {
+                        this.jump_to_tab(InfoTab::Achievements, w, cx);
+                    }
                 }))
                 .into_any_element()
         } else {
@@ -521,9 +620,41 @@ impl GamePage {
                 )
         });
 
+        let unplayed_target = h_ref.and_then(|h| {
+            h.main
+                .filter(|&v| v > 0.)
+                .map(|v| (v, "game.details.hltb_main"))
+                .or_else(|| {
+                    h.main_extra
+                        .filter(|&v| v > 0.)
+                        .map(|v| (v, "game.details.hltb_extra"))
+                })
+                .or_else(|| {
+                    h.completionist
+                        .filter(|&v| v > 0.)
+                        .map(|v| (v, "game.details.hltb_complete"))
+                })
+        });
         let value = match (&body, status) {
             (Some(_), Some(status)) => card_value(status, tx, cx),
-            (Some(_), None) => card_value("—", pm, cx),
+            (Some(_), None) => match unplayed_target {
+                Some((hrs, key)) => h_flex()
+                    .w_full()
+                    .items_baseline()
+                    .gap_2()
+                    .child(card_value(super::compat::hours(Some(hrs)), tx, cx))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(pm)
+                            .child(t(key)),
+                    )
+                    .into_any_element(),
+                None => card_value("—", pm, cx),
+            },
             (None, _) if compat_ready => div()
                 .text_sm()
                 .text_color(pm)
@@ -531,11 +662,13 @@ impl GamePage {
                 .into_any_element(),
             (None, _) => card_value("—", pm, cx),
         };
+        let info_color = cx.theme().info;
         let footer = body.unwrap_or_else(|| div().into_any_element());
         card(
             super::panel(self.ink.panel, cx),
             card_header(
                 "HowLongToBeat",
+                Some((IconName::Hourglass, info_color)),
                 edit_btn.map(IntoElement::into_any_element),
                 pm,
             ),

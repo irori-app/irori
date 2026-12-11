@@ -2,7 +2,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _, h_flex, v_flex,
 };
@@ -13,7 +12,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
     rems,
 };
-use irori_core::{GameId, NoticeLevel, Runner, StatusKind};
+use irori_core::{GameId, Runner, StatusKind};
 use irori_ui::glass::{self, Glass};
 use irori_ui::i18n::t;
 use irori_ui::models::{self, models};
@@ -379,6 +378,7 @@ impl AppShell {
         let note = last_crash_notification(
             path,
             std::rc::Rc::new(irori_settings::open_crash_report_sheet),
+            cx,
         );
         window.push_notification(note, cx);
     }
@@ -391,89 +391,7 @@ impl AppShell {
     ) {
         let pending = notices.update(cx, |n, _| n.drain());
         for n in pending {
-            let (title, message) = irori_ui::system_notify::notice_text(&n);
-            let mut note = match n.level {
-                NoticeLevel::Info => Notification::info(title.clone()),
-                NoticeLevel::Success => Notification::success(title.clone()),
-                NoticeLevel::Warning => Notification::warning(title.clone()),
-                NoticeLevel::Error => Notification::error(title.clone()),
-            };
-            if let Some(msg) = message {
-                note = note.title(title).message(msg);
-            }
-            if let Some(route) = irori_ui::system_notify::notice_route(&n) {
-                note = note.on_click(move |_, _, cx| nav::navigate(route.clone(), cx));
-            }
-            if n.github_token_action {
-                note = note.action(|_, _, cx| {
-                    Button::new("notice-github-add-token")
-                        .small()
-                        .ghost()
-                        .label(t("shell.notice.add_github_token"))
-                        .on_click(cx.listener(|note, _, window, cx| {
-                            cx.stop_propagation();
-                            nav::navigate(Route::Settings("field:githubApiToken".into()), cx);
-                            note.dismiss(window, cx);
-                        }))
-                });
-            }
-            if !cfg!(windows) && has_wine_rollback_shortcut(&n) {
-                note = note.action(|_, _, cx| {
-                    Button::new("component-rollback-shortcut")
-                        .small()
-                        .ghost()
-                        .label(t("shell.notice.manage_rollback"))
-                        .on_click(cx.listener(|note, _, window, cx| {
-                            cx.stop_propagation();
-                            nav::navigate(Route::WineManager, cx);
-                            note.dismiss(window, cx);
-                        }))
-                });
-            } else if n.title_key == Some("shell.notice.installed")
-                && let Some(game_id) = n.game.clone()
-                && game_id.runner.manages_installs()
-                && game_id.runner != irori_core::Runner::Emulation
-                && irori_ui::backend(cx).game(&game_id).is_some_and(|g| {
-                    g.installed_platform() == Some(irori_core::InstallPlatform::Windows)
-                })
-            {
-                note = note
-                    .id::<irori_game::ops::GamePrepareNotice>()
-                    .action(move |_, _, cx| {
-                        let id = game_id.clone();
-                        Button::new("installed-prepare-shortcut")
-                            .small()
-                            .ghost()
-                            .label(t("shell.notice.prepare"))
-                            .on_click(cx.listener(move |note, _, window, cx| {
-                                cx.stop_propagation();
-                                irori_game::ops::prepare_game(&id, window, cx).detach();
-                                note.dismiss(window, cx);
-                            }))
-                    });
-            }
-            if is_logins_locked(&n) {
-                note = apply_logins_locked_action(note);
-            }
-            if is_power_countdown(&n) {
-                // Stays until the countdown ends or is cancelled, with the
-                // way to cancel it right there.
-                note = note
-                    .id::<PowerCountdownNote>()
-                    .autohide(false)
-                    .on_click(|_, _, cx| nav::navigate(Route::Downloads, cx))
-                    .action(|_, _, cx| {
-                        Button::new("power-countdown-keep-on")
-                            .small()
-                            .primary()
-                            .label(t("shell.notice.keep_on"))
-                            .on_click(cx.listener(|note, _, window, cx| {
-                                cx.stop_propagation();
-                                irori_manage::keep_on(cx);
-                                note.dismiss(window, cx);
-                            }))
-                    });
-            }
+            let note = build_notice_toast(&n, cx);
             window.push_notification(note, cx);
         }
     }
@@ -1108,7 +1026,7 @@ struct ViewerModeBlockedNote;
 /// Notify the user that Viewer mode blocked a launch or install action, with a
 /// one-click button to exit Viewer mode immediately.
 pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
-    let note = Notification::info(t("shell.viewer_mode.blocked_body"))
+    irori_ui::toast::Toast::info(t("shell.viewer_mode.blocked_body"))
         .id::<ViewerModeBlockedNote>()
         .title(t("shell.viewer_mode.blocked_title"))
         .action(|_, _, _| {
@@ -1122,8 +1040,8 @@ pub fn notify_viewer_mode_blocked(window: &mut Window, cx: &mut App) {
                     irori_ui::models::set_viewer_mode(false, cx);
                     window.remove_notification::<ViewerModeBlockedNote>(cx);
                 })
-        });
-    window.push_notification(note, cx);
+        })
+        .push(window, cx);
 }
 
 /// If Viewer mode is active, notify the user with a one-click exit button and
@@ -1179,10 +1097,9 @@ pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
                     ) {
                         return;
                     }
-                    window.push_notification(
-                        Notification::error(format!("{e:#}")).title(t("shell.launch_failed")),
-                        cx,
-                    );
+                    irori_ui::toast::Toast::error(format!("{e:#}"))
+                        .title(t("shell.launch_failed"))
+                        .push(window, cx);
                 });
             }
         })
@@ -1226,11 +1143,14 @@ fn route_once_loaded(current: &Route, wants_onboarding: bool) -> Option<Route> {
 }
 
 mod keyring_notice;
-use keyring_notice::{apply_logins_locked_action, is_logins_locked};
+#[cfg(test)]
+use irori_core::NoticeLevel;
+#[cfg(test)]
+use keyring_notice::is_logins_locked;
 mod notices;
-use notices::{
-    PowerCountdownNote, has_wine_rollback_shortcut, is_power_countdown, last_crash_notification,
-};
+use notices::{PowerCountdownNote, build_notice_toast, last_crash_notification};
+#[cfg(test)]
+use notices::{has_wine_rollback_shortcut, is_power_countdown};
 
 #[cfg(test)]
 mod start_tests;
@@ -2253,6 +2173,7 @@ pub(crate) mod title_bar_tests {
                 std::rc::Rc::new(move |_, _, _| {
                     opens_action.fetch_add(1, Ordering::SeqCst);
                 }),
+                cx,
             );
             window.push_notification(note, cx);
             window.refresh();
@@ -2289,6 +2210,7 @@ pub(crate) mod title_bar_tests {
                 std::rc::Rc::new(move |_, _, _| {
                     opens_body.fetch_add(1, Ordering::SeqCst);
                 }),
+                cx,
             );
             window.push_notification(note, cx);
             window.refresh();

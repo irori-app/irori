@@ -13,6 +13,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::skeleton::Skeleton;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -26,9 +27,9 @@ use irori_core::{ExtraInfo, GameInfo, InstallPlatform, Runner};
 use irori_extras::wiki::WikiInfo;
 use irori_services::audio::sfx::{ShuffleSfx, stop_shuffle_sfx};
 use irori_ui::art::LruImageCache;
-use irori_ui::components::{ArtBackdrop, GameCover};
+use irori_ui::components::{ArtBackdrop, GameCover, StoreLogo, art_image, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{TEXT_CONTRAST, legible, reduce_motion};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible, reduce_motion};
 use irori_ui::{Route, backend, models, navigate};
 
 use super::dialog_width;
@@ -39,11 +40,12 @@ mod synopsis;
 use synopsis::MAX_SYNOPSIS_CHARS;
 pub(crate) use synopsis::clean_synopsis;
 
-const SHUFFLE_STEPS: usize = 14;
-const INITIAL_DELAY_MS: f64 = 55.0;
-const DELAY_GROWTH: f64 = 1.16;
-const MAX_DELAY_MS: u64 = 320;
+const SHUFFLE_STEPS: usize = 30;
+const INITIAL_DELAY_MS: f64 = 28.0;
+const DELAY_GROWTH: f64 = 1.078;
+const MAX_DELAY_MS: u64 = 240;
 const MAX_TAG_PILLS: usize = 5;
+const SHUFFLE_COVER_WIDTH_REM: f32 = 11.5;
 
 /// Ten tag/genre-aware thematic kicker i18n keys (checked in specificity order
 /// so niche genres like Souls-like, Horror, Co-op or Retro are not drowned out
@@ -252,16 +254,62 @@ pub(crate) fn shuffle_delays_ms(steps: usize) -> Vec<u64> {
     out
 }
 
-/// Deterministic reel candidate index for `step`, advancing through `len`
-/// covers without repeating the previous index when `len > 1`.
-pub(crate) fn reel_index(step: usize, prev: usize, len: usize) -> usize {
-    if len <= 1 {
-        return 0;
+/// Fast SplitMix64 step for unbiased reel shuffling.
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// Build a randomized reel of `count` indices sampled uniformly across the
+/// entire `pool` (excluding `winner` while other games exist so the winner is
+/// never spoiled mid-spin). When the pool is large enough, every frame is
+/// unique; for tiny pools, fresh permutations are chained with no back-to-back
+/// duplicates.
+pub(crate) fn build_reel(
+    pool: &[Arc<GameInfo>],
+    winner: &GameInfo,
+    count: usize,
+    seed: u64,
+) -> Vec<usize> {
+    if pool.is_empty() || count == 0 {
+        return Vec::new();
     }
-    // Coprime-friendly jump keeps covers visually varied across small pools.
-    let stride = if len > 3 { 3 } else { 1 };
-    let next = (prev + stride + (step % len)) % len;
-    if next == prev { (next + 1) % len } else { next }
+    let winner_id = winner.id();
+    let mut eligible: Vec<usize> = pool
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.id() != winner_id)
+        .map(|(ix, _)| ix)
+        .collect();
+    if eligible.is_empty() {
+        return vec![0; count];
+    }
+    let mut rng = seed;
+    let n = eligible.len();
+    if n >= count {
+        for i in 0..count {
+            let j = i + (splitmix64(&mut rng) as usize % (n - i));
+            eligible.swap(i, j);
+        }
+        eligible.truncate(count);
+        return eligible;
+    }
+    let mut out = Vec::with_capacity(count);
+    while out.len() < count {
+        for i in 0..n {
+            let j = i + (splitmix64(&mut rng) as usize % (n - i));
+            eligible.swap(i, j);
+        }
+        if n > 1 && out.last() == eligible.first() {
+            eligible.swap(0, 1);
+        }
+        let take = (count - out.len()).min(n);
+        out.extend_from_slice(&eligible[..take]);
+    }
+    out
 }
 
 /// Return all thematic kicker keys matching `game`'s tags, genres, or emulated
@@ -438,6 +486,39 @@ fn wiki_hltb_hours(wiki: &WikiInfo) -> Option<u32> {
     }
 }
 
+fn wiki_hltb_tooltip(wiki: &WikiInfo) -> Option<SharedString> {
+    let hltb = wiki.howlongtobeat.as_ref()?;
+    let mut parts: Vec<String> = Vec::new();
+    if hltb.main_story > 0 {
+        parts.push(
+            t_args(
+                "library.shuffle.hltb_main",
+                &[("hours", &hltb.main_story.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    if hltb.main_extra > 0 {
+        parts.push(
+            t_args(
+                "library.shuffle.hltb_extra",
+                &[("hours", &hltb.main_extra.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    if hltb.completionist > 0 {
+        parts.push(
+            t_args(
+                "library.shuffle.hltb_complete",
+                &[("hours", &hltb.completionist.to_string())],
+            )
+            .to_string(),
+        );
+    }
+    (!parts.is_empty()).then(|| SharedString::from(parts.join(" · ")))
+}
+
 fn wiki_year(wiki: &WikiInfo) -> Option<String> {
     if let Some(y) = wiki
         .howlongtobeat
@@ -481,15 +562,20 @@ impl Drop for ShuffleDialog {
 }
 
 impl ShuffleDialog {
-    fn new(pool: Vec<Arc<GameInfo>>, winner: Arc<GameInfo>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        pool: Vec<Arc<GameInfo>>,
+        winner: Arc<GameInfo>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let winner = models(cx).library.read(cx).snapshot.materialize(&winner);
-        let images = LruImageCache::new(24, cx);
+        let images = LruImageCache::new(40, cx);
         let muted = !models(cx).settings.read(cx).app.ui.shuffle_sounds;
         let seed = (irori_core::util::unix_now() as usize)
             .wrapping_add(winner.title.len())
             .wrapping_add(pool.len());
         let mut this = Self {
-            shown: pool.first().cloned().unwrap_or_else(|| winner.clone()),
+            shown: winner.clone(),
             pool,
             winner,
             landed: false,
@@ -507,7 +593,7 @@ impl ShuffleDialog {
             _wiki_task: None,
             _compat_task: None,
         };
-        this.start_spin(cx);
+        this.start_spin(window, cx);
         this
     }
 
@@ -525,7 +611,7 @@ impl ShuffleDialog {
         cx.notify();
     }
 
-    fn start_spin(&mut self, cx: &mut Context<Self>) {
+    fn start_spin(&mut self, window: &Window, cx: &mut Context<Self>) {
         // Cancel any previous winner's background lookups immediately.
         self.extra = None;
         self.wiki = None;
@@ -557,18 +643,29 @@ impl ShuffleDialog {
         }
         self.landed = false;
         let delays = shuffle_delays_ms(SHUFFLE_STEPS);
+        let seed = crate::random::roll().wrapping_add(self.spin_count as u64);
+        let reel = build_reel(&self.pool, &self.winner, delays.len() + 1, seed);
+        if let Some(first) = reel.first().and_then(|&ix| self.pool.get(ix)) {
+            self.shown = first.clone();
+        }
+        // Pre-warm only this spin's sampled covers and the winner in ArtStore
+        // so rapid reel frames render crisp covers without blank flashes.
+        let cover_px = physical_width(rems(SHUFFLE_COVER_WIDTH_REM), window);
+        for url in reel
+            .iter()
+            .filter_map(|&ix| self.pool.get(ix).and_then(|g| g.cover_art()))
+            .chain(self.winner.cover_art())
+        {
+            let _ = art_image(url, cover_px, false, cx);
+        }
         let total_steps = delays.len().max(1) as f32;
         self._spin = Some(cx.spawn(async move |this, cx| {
-            let mut prev = 0usize;
-            for (step, ms) in delays.into_iter().enumerate() {
+            for (step, (ms, ix)) in delays.into_iter().zip(reel.into_iter().skip(1)).enumerate() {
                 cx.background_executor()
                     .timer(Duration::from_millis(ms))
                     .await;
                 let keep_going = this
                     .update(cx, |this, cx| {
-                        let len = this.pool.len();
-                        let ix = reel_index(step, prev, len);
-                        prev = ix;
                         if let Some(game) = this.pool.get(ix) {
                             this.shown = game.clone();
                             if !this.muted {
@@ -694,14 +791,14 @@ impl ShuffleDialog {
         }));
     }
 
-    fn reshuffle(&mut self, cx: &mut Context<Self>) {
+    fn reshuffle(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some((pool, winner)) = crate::random::pick_for_shuffle(cx) else {
             return;
         };
         self.pool = pool;
         self.winner = models(cx).library.read(cx).snapshot.materialize(&winner);
         self.spin_count = self.spin_count.wrapping_add(1);
-        self.start_spin(cx);
+        self.start_spin(window, cx);
     }
 
     fn trigger_primary(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -740,7 +837,7 @@ impl ShuffleDialog {
         match event.keystroke.key.as_str() {
             "space" => {
                 cx.stop_propagation();
-                self.reshuffle(cx);
+                self.reshuffle(window, cx);
             }
             "enter" if self.landed => {
                 cx.stop_propagation();
@@ -782,7 +879,6 @@ impl Render for ShuffleDialog {
         let fg = theme.foreground;
         let muted = theme.muted_foreground;
         let primary = theme.primary;
-        let border = theme.border;
         let secondary = theme.secondary;
         let radius = theme.radius_lg;
         let active_fg = legible(primary, &[theme.background], TEXT_CONTRAST, cx);
@@ -865,14 +961,20 @@ impl Render for ShuffleDialog {
             }
         });
         let hltb_hours = wiki.and_then(wiki_hltb_hours);
+        let hltb_tip = wiki.and_then(wiki_hltb_tooltip);
+        let loading_hltb = hltb_hours.is_none() && self._wiki_task.is_some();
         let playtime_text = crate::format::playtime(minutes);
         let compat_pill = self
             .compat
             .map(|badge| render_cover_pill(badge, secondary.opacity(0.85), cx));
         let has_stats = score.is_some()
             || hltb_hours.is_some()
+            || loading_hltb
             || playtime_text.is_some()
             || compat_pill.is_some();
+        let hltb_color = legible(theme.info, &[theme.background], ICON_CONTRAST, cx);
+        let playtime_color = legible(theme.chart_5, &[theme.background], ICON_CONTRAST, cx);
+        let store_logo = StoreLogo::of_runner(winner.runner());
 
         let mut tag_pills = collect_tag_pills(&winner, extra);
         if tag_pills.len() < MAX_TAG_PILLS
@@ -932,15 +1034,20 @@ impl Render for ShuffleDialog {
                         .text_xl()
                         .font_extrabold()
                         .text_color(fg)
+                        .text_ellipsis()
                         .line_clamp(2)
                         .child(winner.title.clone()),
                 )
                 .child(
-                    div()
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
                         .text_xs()
                         .text_color(muted)
-                        .truncate()
-                        .child(meta_line),
+                        .when_some(store_logo, |row, logo| {
+                            row.child(logo.icon().size(px(13.)).text_color(fg.opacity(0.82)))
+                        })
+                        .child(div().min_w_0().truncate().child(meta_line)),
                 )
                 .when(has_stats, |el| {
                     el.child(
@@ -957,18 +1064,45 @@ impl Render for ShuffleDialog {
                                 ))
                             })
                             .when_some(hltb_hours, |row, hours| {
-                                row.child(stat_pill(
-                                    IconName::Timer,
-                                    muted,
-                                    t_args(
-                                        "library.shuffle.hltb",
-                                        &[("hours", &hours.to_string())],
-                                    ),
-                                    cx,
-                                ))
+                                let label = t_args(
+                                    "library.shuffle.hltb",
+                                    &[("hours", &hours.to_string())],
+                                );
+                                let tip = hltb_tip.clone();
+                                row.child(
+                                    h_flex()
+                                        .id("shuffle-hltb-pill")
+                                        .debug_selector(|| "shuffle-hltb-pill".into())
+                                        .gap_1()
+                                        .px_2p5()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .bg(theme.info.opacity(0.14))
+                                        .border_1()
+                                        .border_color(theme.info.opacity(0.45))
+                                        .items_center()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(fg)
+                                        .child(
+                                            Icon::new(IconName::Timer)
+                                                .xsmall()
+                                                .text_color(hltb_color),
+                                        )
+                                        .child(label)
+                                        .when_some(tip, |el, text| {
+                                            el.tooltip(move |window, cx| {
+                                                Tooltip::new(text.clone()).build(window, cx)
+                                            })
+                                        }),
+                                )
+                            })
+                            .when(loading_hltb, |row| {
+                                row.child(Skeleton::new().h_5().w(rems(4.8)).rounded_full())
                             })
                             .when_some(playtime_text, |row, pt| {
-                                row.child(stat_pill(IconName::Clock, muted, pt.into(), cx))
+                                row.child(stat_pill(IconName::Clock, playtime_color, pt.into(), cx))
                             })
                             .children(compat_pill),
                     )
@@ -980,12 +1114,12 @@ impl Render for ShuffleDialog {
                             .gap_1p5()
                             .children(tag_pills.into_iter().map(|tag| {
                                 div()
-                                    .px_2()
+                                    .px_2p5()
                                     .py_0p5()
-                                    .rounded_md()
-                                    .bg(secondary.opacity(0.6))
+                                    .rounded_full()
+                                    .bg(secondary.opacity(0.58))
                                     .border_1()
-                                    .border_color(border.opacity(0.55))
+                                    .border_color(irori_ui::surface::hairline_color(cx))
                                     .text_xs()
                                     .text_color(muted)
                                     .child(tag)
@@ -999,7 +1133,8 @@ impl Render for ShuffleDialog {
                             .pt_0p5()
                             .text_sm()
                             .text_color(fg.opacity(0.88))
-                            .line_clamp(4)
+                            .text_ellipsis()
+                            .line_clamp(3)
                             .child(text),
                     )
                 })
@@ -1035,6 +1170,7 @@ impl Render for ShuffleDialog {
                         .text_xl()
                         .font_extrabold()
                         .text_color(muted)
+                        .text_ellipsis()
                         .line_clamp(2)
                         .child(self.shown.title.clone()),
                 )
@@ -1068,35 +1204,44 @@ impl Render for ShuffleDialog {
                     .tooltip(t("library.shuffle.again_hint"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.focus.focus(window, cx);
-                        this.reshuffle(cx);
+                        this.reshuffle(window, cx);
                     })),
             )
             .child(h_flex().items_center().gap_2().when(landed, |el| {
-                let fav_btn = Button::new("shuffle-favourite")
-                    .ghost()
-                    .rounded_full()
-                    .icon(if fav {
-                        Icon::new(IconName::StarFill).text_color(fav_color)
-                    } else {
-                        Icon::new(IconName::Star)
-                    })
-                    .tooltip(if fav {
-                        t("library.command.remove_favourite")
-                    } else {
-                        t("library.command.add_favourite")
-                    })
-                    .on_click(move |_, _, cx| {
-                        let b = backend(cx);
-                        let id = fav_id.clone();
-                        let next = !fav;
-                        irori_ui::state::run_infallible(cx, async move {
-                            b.userdata.set_favourite(&id, next);
+                let fav_btn = {
+                    let btn = Button::new("shuffle-favourite")
+                        .rounded_full()
+                        .icon(if fav {
+                            Icon::new(IconName::StarFill).text_color(fav_color)
+                        } else {
+                            Icon::new(IconName::Star)
                         })
-                        .detach();
-                    });
+                        .tooltip(if fav {
+                            t("library.command.remove_favourite")
+                        } else {
+                            t("library.command.add_favourite")
+                        })
+                        .on_click(move |_, _, cx| {
+                            let b = backend(cx);
+                            let id = fav_id.clone();
+                            let next = !fav;
+                            irori_ui::state::run_infallible(cx, async move {
+                                b.userdata.set_favourite(&id, next);
+                            })
+                            .detach();
+                        });
+                    if fav {
+                        btn.outline()
+                            .bg(theme.warning.opacity(0.16))
+                            .border_color(theme.warning.opacity(0.55))
+                    } else {
+                        btn.outline()
+                    }
+                };
                 let open_btn = Button::new("shuffle-open")
                     .debug_selector(|| "shuffle-open".into())
                     .rounded_full()
+                    .icon(IconName::ExternalLink)
                     .label(t("library.command.open_page"))
                     .on_click(move |_, window, cx| {
                         window.close_dialog(cx);
@@ -1205,7 +1350,7 @@ impl Render for ShuffleDialog {
                                     })
                                     .child(
                                         GameCover::new(self.shown.clone())
-                                            .width(rems(11.5))
+                                            .width(rems(SHUFFLE_COVER_WIDTH_REM))
                                             .radius(radius),
                                     ),
                             )
@@ -1216,15 +1361,21 @@ impl Render for ShuffleDialog {
             .child(
                 h_flex()
                     .absolute()
-                    .top_2p5()
-                    .right_2p5()
+                    .top_3()
+                    .right_3()
                     .items_center()
-                    .gap_1()
+                    .gap_0p5()
+                    .p_0p5()
+                    .rounded_full()
+                    .bg(secondary.opacity(0.72))
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_strong(cx))
                     .child(
                         Button::new("shuffle-mute")
                             .debug_selector(|| "shuffle-mute".into())
                             .ghost()
                             .xsmall()
+                            .rounded_full()
                             .icon(if self.muted {
                                 IconName::VolumeX
                             } else {
@@ -1242,6 +1393,7 @@ impl Render for ShuffleDialog {
                             .debug_selector(|| "shuffle-close".into())
                             .ghost()
                             .xsmall()
+                            .rounded_full()
                             .icon(IconName::X)
                             .tooltip(t("library.shuffle.close"))
                             .on_click(|_, window, cx| {
@@ -1263,7 +1415,7 @@ pub fn open_shuffle_dialog(window: &mut Window, cx: &mut App) {
         );
         return;
     };
-    let view = cx.new(|cx| ShuffleDialog::new(pool, winner, cx));
+    let view = cx.new(|cx| ShuffleDialog::new(pool, winner, window, cx));
     let width = dialog_width(window, 38.);
     let focus = std::cell::Cell::new(true);
     window.open_dialog(cx, move |dialog, window, cx| {

@@ -80,7 +80,7 @@ pub fn initial_state(user: &str, hidden: bool, limit: Option<u32>, limits: bool)
     for line in user.lines() {
         match key_of(line) {
             Some("no_display") => state.visible = false,
-            Some("fps_limit") if limit.is_none() => {
+            Some("fps_limit") if limits && limit.is_none() => {
                 // MangoHud takes a list of limits and starts with the first.
                 state.fps_limit = line
                     .split_once('=')
@@ -389,6 +389,84 @@ pub fn sync_session_base(
     Ok(true)
 }
 
+/// Like [`prepare`], and when `inject_timing` is true (HUD hidden/off), also
+/// injects `fps_limit_method` and `vsync`/`gl_vsync` overrides into the
+/// generated session file.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_with_timing(
+    id: &GameId,
+    vars: &mut EnvMap,
+    host: &HostEnv,
+    hidden: bool,
+    limit: Option<u32>,
+    limits: bool,
+    inject_timing: bool,
+    method: irori_core::FpsLimitMethod,
+    vsync: irori_core::HudVsync,
+) -> (MangoState, bool) {
+    let (state, writable) = prepare(id, vars, host, hidden, limit, limits);
+    if writable && inject_timing {
+        let path = session_path(id);
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let updated = apply_timing_overrides(&text, method, vsync);
+            if updated != text {
+                let _ = std::fs::write(&path, updated);
+            }
+        }
+    }
+    (state, writable)
+}
+
+/// Inject or replace `fps_limit_method`, `vsync` and `gl_vsync` lines in a
+/// MangoHud session config body (before the `# irori` marker) when MangoHud is
+/// loaded hidden for frame-rate limiting or VSync overrides without an active
+/// managed HUD profile.
+pub fn apply_timing_overrides(
+    conf: &str,
+    method: irori_core::FpsLimitMethod,
+    vsync: irori_core::HudVsync,
+) -> String {
+    let want_method = method != irori_core::FpsLimitMethod::default();
+    let want_vsync = vsync.as_mangohud_values();
+    if !want_method && want_vsync.is_none() {
+        return conf.to_string();
+    }
+    let (base, tail) = match conf.split_once(&format!("\n{MARKER}\n")) {
+        Some((b, t)) => (b, Some(t)),
+        None => (conf, None),
+    };
+    let mut out = String::with_capacity(conf.len() + 64);
+    for line in base.lines() {
+        let key = key_of(line);
+        if want_method && key == Some("fps_limit_method") {
+            continue;
+        }
+        if want_vsync.is_some() && matches!(key, Some("vsync" | "gl_vsync")) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if want_method {
+        out.push_str(&format!(
+            "fps_limit_method={}\n",
+            method.as_mangohud_value()
+        ));
+    }
+    if let Some((vk, gl)) = want_vsync {
+        out.push_str(&format!("vsync={vk}\ngl_vsync={gl}\n"));
+    }
+    if let Some(t) = tail {
+        out.push_str(MARKER);
+        out.push('\n');
+        out.push_str(t);
+        if !t.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// Forget the session's file once the game exited.
 pub fn remove_session(id: &GameId) {
     let path = session_path(id);
@@ -442,9 +520,13 @@ mod tests {
         // A file that isn't Irori's says nothing.
         assert_eq!(parse_state(USER), None);
         assert!(!initial_state("no_display\n", false, None, true).visible);
-        // gamescope or DXVK limits the session: the file says so.
-        let other = initial_state("", false, None, false);
-        let file = session_config("", other);
+        // gamescope or DXVK limits the session: any fps_limit in user/base
+        // config is stripped so two limiters never run simultaneously.
+        let other = initial_state(USER, false, None, false);
+        assert_eq!(other.fps_limit, None);
+        assert!(!other.limits);
+        let file = session_config(USER, other);
+        assert!(!file.contains("fps_limit="));
         assert_eq!(parse_state(&file), Some(other));
         assert!(!parse_state(&file).unwrap().limits);
     }
@@ -502,5 +584,25 @@ mod tests {
         assert_eq!(parse_source(&after_overlay), Some("global"));
         assert_eq!(parse_state(&after_overlay), Some(hidden));
         assert!(after_overlay.contains("preset=3,4,1,2"));
+    }
+
+    #[test]
+    fn timing_overrides_inject_vsync_and_pacing_before_marker() {
+        for method in [
+            irori_core::FpsLimitMethod::Early,
+            irori_core::FpsLimitMethod::Late,
+        ] {
+            let applied = apply_timing_overrides(
+                "# Written by Irori\nposition=top-left\n# irori\nno_display\n",
+                method,
+                irori_core::HudVsync::Mailbox,
+            );
+            assert!(applied.contains("vsync=2\ngl_vsync=0\n"));
+            assert!(applied.contains("# irori\nno_display\n"));
+            assert_eq!(
+                applied.contains("fps_limit_method=early"),
+                method == irori_core::FpsLimitMethod::Early
+            );
+        }
     }
 }

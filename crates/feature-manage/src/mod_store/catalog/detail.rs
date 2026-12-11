@@ -5,20 +5,22 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, IntoElement as _, ObjectFit, ParentElement as _, SharedString,
-    Styled as _, StyledImage as _, Window, div, rems,
+    Styled as _, StyledImage as _, Window, div, linear_color_stop, linear_gradient, rems,
 };
 use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, surface_inset};
 
-use super::super::{ModStoreSection, nexus_window};
+use crate::common::info_tip;
+
+use super::super::{ModStoreSection, nexus_window, ui};
 
 impl ModStoreSection {
     pub(super) fn open_detail_dialog(
@@ -41,6 +43,7 @@ impl ModStoreSection {
                 .as_deref()
                 .and_then(|u| art_img(u, physical_width(rems(34.0), w), false, cx));
             let theme = cx.theme();
+            let hairline = hairline_color(cx);
             let card_dl = item.clone();
             let sec_dl = section.clone();
             let page_url = item.page_url.clone();
@@ -54,6 +57,10 @@ impl ModStoreSection {
             let like_stat = t_args(
                 "manage.mod_store.sheet.likes",
                 &[("count", &format_compact_count(item.likes))],
+            );
+            let by_author = t_args(
+                "manage.mod_store.by_author",
+                &[("author", item.author.as_str())],
             );
 
             let mut footer = DialogFooter::new();
@@ -79,7 +86,7 @@ impl ModStoreSection {
                 footer = footer.child(
                     Button::new("mod-dialog-open-web")
                         .outline()
-                        .rounded(gpui_kit::px(999.0))
+                        .rounded_full()
                         .icon(IconName::ExternalLink)
                         .label(t("manage.mod_store.open_page"))
                         .on_click(move |_, w, cx| {
@@ -120,7 +127,7 @@ impl ModStoreSection {
                     footer = footer.child(
                         Button::new("mod-dialog-update")
                             .primary()
-                            .rounded(gpui_kit::px(999.0))
+                            .rounded_full()
                             .icon(IconName::Download)
                             .label(t("manage.mod_store.update"))
                             .disabled(running)
@@ -136,7 +143,7 @@ impl ModStoreSection {
                     Button::new("mod-dialog-remove")
                         .danger()
                         .outline()
-                        .rounded(gpui_kit::px(999.0))
+                        .rounded_full()
                         .icon(IconName::Trash)
                         .label(t("manage.mod_store.remove"))
                         .disabled(running)
@@ -151,7 +158,7 @@ impl ModStoreSection {
                 footer = footer.child(
                     Button::new("mod-dialog-download")
                         .primary()
-                        .rounded(gpui_kit::px(999.0))
+                        .rounded_full()
                         .icon(IconName::Download)
                         .label(if is_free_nexus {
                             t("manage.mod_store.get_on_nexus")
@@ -175,16 +182,14 @@ impl ModStoreSection {
             };
             let long_summary = item.summary.len() > 260;
             let desc_box: AnyElement = {
-                let base = div()
-                    .w_full()
-                    .p_3p5()
-                    .rounded(theme.radius)
-                    .bg(theme.secondary)
-                    .border_1()
-                    .border_color(theme.border)
-                    .text_sm()
-                    .text_color(theme.foreground)
-                    .child(summary_text);
+                let base = surface_inset(cx).w_full().p_3p5().child(
+                    div()
+                        .max_w(rems(34.0))
+                        .text_sm()
+                        .line_height(rems(1.35))
+                        .text_color(theme.foreground)
+                        .child(summary_text),
+                );
                 if long_summary {
                     base.max_h(rems(12.0))
                         .overflow_y_scrollbar()
@@ -194,99 +199,92 @@ impl ModStoreSection {
                 }
             };
 
+            let bg = theme.background;
+            let hero = div()
+                .relative()
+                .flex_shrink_0()
+                .w_full()
+                .h(rems(13.5))
+                .rounded(theme.radius_lg)
+                .overflow_hidden()
+                .bg(theme.muted)
+                .border_1()
+                .border_color(hairline)
+                .child(match art {
+                    Some(img) => img
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element(),
+                    None => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.muted_foreground)
+                        .child(Icon::new(IconName::Puzzle).large())
+                        .into_any_element(),
+                })
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(bg.opacity(0.0), 0.50),
+                    linear_color_stop(bg.opacity(0.68), 1.0),
+                )))
+                .child(
+                    h_flex()
+                        .absolute()
+                        .top_2p5()
+                        .left_2p5()
+                        .right_2p5()
+                        .items_center()
+                        .justify_between()
+                        .gap_1p5()
+                        .child(ui::neutral_badge(item.provider.label(), None, false, cx))
+                        .when(item.installed_mod_id.is_some(), |row| {
+                            row.child(ui::tonal_badge(
+                                t("manage.mod_store.installed_badge"),
+                                theme.success,
+                                Some(IconName::Check),
+                                cx,
+                            ))
+                        }),
+                );
+
             dialog.title(title.clone()).width(width).child(
                 v_flex()
                     .image_cache(images.clone())
                     .w_full()
                     .gap_3p5()
-                    .child(
-                        div()
-                            .relative()
-                            .flex_shrink_0()
-                            .w_full()
-                            .h(rems(14.5))
-                            .rounded(theme.radius_lg)
-                            .overflow_hidden()
-                            .bg(theme.muted)
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(match art {
-                                Some(img) => img
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .into_any_element(),
-                                None => div()
-                                    .size_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(theme.muted_foreground)
-                                    .child(Icon::new(IconName::Puzzle).large())
-                                    .into_any_element(),
-                            }),
-                    )
+                    .child(hero)
                     .child(
                         h_flex()
                             .flex_wrap()
                             .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                h_flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(Tag::secondary().xsmall().child(item.provider.label()))
-                                    .when_some(item.version.clone(), |row, v| {
-                                        row.child(Tag::secondary().xsmall().outline().child(v))
-                                    })
-                                    .when(item.installed_mod_id.is_some(), |row| {
-                                        row.child(
-                                            Tag::success()
-                                                .xsmall()
-                                                .child(t("manage.mod_store.installed_badge")),
-                                        )
-                                    })
-                                    .child(
-                                        div().text_xs().text_color(theme.muted_foreground).child(
-                                            t_args(
-                                                "manage.mod_store.by_author",
-                                                &[("author", item.author.as_str())],
-                                            ),
-                                        ),
-                                    ),
-                            )
-                            .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_3()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(Icon::new(IconName::Download).xsmall())
-                                            .child(dl_stat),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .child(Icon::new(IconName::Star).xsmall())
-                                            .child(like_stat),
-                                    ),
-                            ),
+                            .gap_1p5()
+                            .when_some(item.version.clone(), |row, v| {
+                                row.child(ui::neutral_badge(v, None, true, cx))
+                            })
+                            .child(ui::tonal_badge(by_author, theme.info, None, cx))
+                            .child(ui::tonal_badge(
+                                dl_stat,
+                                theme.success,
+                                Some(IconName::Download),
+                                cx,
+                            ))
+                            .child(ui::neutral_badge(
+                                like_stat,
+                                Some(IconName::Star),
+                                false,
+                                cx,
+                            ))
+                            .when(is_free_nexus && item.installed_mod_id.is_none(), |row| {
+                                row.child(info_tip(
+                                    "mod-detail-free-nexus",
+                                    t("manage.mod_store.nexus.free_hint"),
+                                    cx,
+                                ))
+                            }),
                     )
                     .child(desc_box)
-                    .when(is_free_nexus && item.installed_mod_id.is_none(), |col| {
-                        col.child(
-                            div()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(t("manage.mod_store.nexus.free_hint")),
-                        )
-                    })
                     .child(footer),
             )
         });

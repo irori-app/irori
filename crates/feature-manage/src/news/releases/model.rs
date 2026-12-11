@@ -8,8 +8,9 @@ use gpui_kit::SharedString;
 use irori_core::GameId;
 use irori_services::{ReleasesSnapshot, StoreReleaseItem};
 
-/// Platform filter pills on the Releases sub-tab.
+/// Platform filter enum for Releases filtering (UI dropdown removed; kept for data model & tests).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(crate) enum PlatformFilter {
     #[default]
     All,
@@ -93,6 +94,20 @@ pub(crate) struct ReleasesState {
 }
 
 impl ReleasesState {
+    /// Drop cached release items and derived calendar rows when leaving `Releases`.
+    pub(crate) fn clear_cached_state(&mut self) {
+        self.load_gen = self.load_gen.wrapping_add(1);
+        self.snapshot = ReleasesSnapshot::default();
+        self.snapshot_gen = 0;
+        self.combined = Vec::new();
+        self.top_genres = Vec::new();
+        self.derived = ReleasesDerived::default();
+        self.loaded = false;
+        self.initial_loading = false;
+        self.refreshing = false;
+        self.error = None;
+    }
+
     /// Replace the snapshot and rebuild precomputed combined items and top
     /// genres only when the payload actually changed.
     pub(crate) fn apply_snapshot(&mut self, snap: ReleasesSnapshot) {

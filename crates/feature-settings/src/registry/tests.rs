@@ -93,7 +93,7 @@ fn search_matches_labels_keywords_and_tags() {
     // Every token must match.
     let fps = paths("gamescope fps");
     assert_eq!(
-        fps.contains(&"gamescope.fpsLimiter"),
+        fps.contains(&"gamescope.fpsLimiterNoFocus"),
         cfg!(target_os = "linux")
     );
     // On Linux the frame limit goes through gamescope too, which its
@@ -519,7 +519,15 @@ fn performance_hud_and_legacy_overlay_visibility() {
     assert!(!legacy_mango_hidden.supported_on_host());
 
     let show_fps = find("showFps").expect("showFps");
-    assert_eq!(show_fps.supported_on_host(), cfg!(target_os = "linux"));
+    assert!(!show_fps.supported_on_host());
+
+    for legacy_gamescope in ["gamescope.enableLimiter", "gamescope.fpsLimiter"] {
+        let field = find(legacy_gamescope).expect(legacy_gamescope);
+        assert!(!field.supported_on_host());
+    }
+
+    let vsync = find("iroriVsync").expect("iroriVsync");
+    assert_eq!(vsync.supported_on_host(), cfg!(target_os = "linux"));
 
     let optiscaler = find("panel.optiscaler").expect("panel.optiscaler");
     assert_eq!(optiscaler.section, FieldSection::Performance);

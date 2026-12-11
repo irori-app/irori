@@ -206,7 +206,7 @@ impl GamePage {
     ) -> Vec<AnyElement> {
         let th = cx.theme();
         let (ok, warn, bad, mfg) = (th.success, th.warning, th.danger, th.muted_foreground);
-        let (bdr, rad, hov) = (th.border, th.radius, th.secondary_hover);
+        let (bdr, hov) = (th.border, th.secondary_hover);
         let (ink, can_jump) = (self.ink, self.has_compat());
         let hc = self.hero_compat();
         let link = |url: Option<&str>| {
@@ -295,7 +295,7 @@ impl GamePage {
         for (id, lbl, b, fg, lead, action) in specs {
             let mut el = h_flex().id(id).items_center().gap_1p5();
             el = el.debug_selector(move || id.into());
-            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
+            el = el.px_2p5().py_0p5().rounded_full().bg(ink.panel);
             el = el.border_1().border_color(b).text_xs().font_semibold();
             el = el.text_color(fg).children(lead).child(lbl.clone());
             if let Some(url) = action {
@@ -304,7 +304,7 @@ impl GamePage {
                 el = match url {
                     Some(u) => el.on_click(move |_, _, cx| cx.open_url(&u)),
                     None => el.on_click(cx.listener(|this, _, w, cx| {
-                        this.select_tab(InfoTab::Compatibility, w, cx);
+                        this.jump_to_tab(InfoTab::Compatibility, w, cx);
                     })),
                 };
             }
@@ -335,7 +335,7 @@ impl GamePage {
                     .gap_1p5()
                     .px_2p5()
                     .py_0p5()
-                    .rounded(rad)
+                    .rounded_full()
                     .bg(ink.panel)
                     .border_1()
                     .border_color(warn.opacity(0.45))
@@ -363,7 +363,7 @@ impl GamePage {
                 .items_center()
                 .gap_1p5();
             el = el.debug_selector(|| "hero-badge-last-crash".into());
-            el = el.px_2p5().py_0p5().rounded(rad).bg(ink.panel);
+            el = el.px_2p5().py_0p5().rounded_full().bg(ink.panel);
             el = el
                 .border_1()
                 .border_color(bad.opacity(0.5))

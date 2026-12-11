@@ -3,21 +3,20 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, relative,
+    StatefulInteractiveElement as _, Styled as _, div, relative, rems,
 };
 use irori_core::settings::same_folder;
 use irori_core::util::format_bytes;
 use irori_services::InstallDriveProbe;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
 
 use super::OnboardingView;
-use crate::common::backend_op;
+use crate::common::{PILL, backend_op};
 
 /// One clickable drive option in the Install Folder step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,15 +102,20 @@ impl OnboardingView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let (primary, primary_fg, border, muted, bg, secondary, radius) = (
+        let border = irori_ui::surface::hairline_color(cx);
+        let (primary, primary_fg, muted, secondary, radius, mono) = (
             theme.primary,
             theme.primary_foreground,
-            theme.border,
             theme.muted_foreground,
-            theme.background,
             theme.secondary,
             theme.radius,
+            theme.mono_font_family.clone(),
         );
+        let inset_bg = theme
+            .muted
+            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
+        let accent_text = legible(primary, &[secondary], TEXT_CONTRAST, cx);
+        let accent_icon = legible(primary, &[secondary], ICON_CONTRAST, cx);
         let selected = same_folder(&self.install_path, &drive.path);
         let path = drive.path.clone();
         let free_text = match (drive.free, drive.total) {
@@ -138,19 +142,45 @@ impl OnboardingView {
             .p_3p5()
             .rounded(radius)
             .border_1()
-            .border_color(if selected { primary } else { border })
-            .bg(if selected { secondary } else { bg })
+            .border_color(if selected {
+                primary.opacity(0.55)
+            } else {
+                border
+            })
+            .bg(if selected {
+                primary.opacity(0.08)
+            } else {
+                inset_bg
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.select_drive(path.clone(), cx)))
             .child(
                 h_flex()
-                    .gap_2p5()
-                    .items_start()
+                    .gap_3()
+                    .items_center()
                     .child(
-                        div().pt_0p5().child(
-                            Icon::new(IconName::HardDrive)
-                                .small()
-                                .text_color(if selected { primary } else { muted }),
-                        ),
+                        div()
+                            .size(rems(2.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .flex_shrink_0()
+                            .bg(if selected {
+                                primary.opacity(0.14)
+                            } else {
+                                theme.muted
+                            })
+                            .border_1()
+                            .border_color(if selected {
+                                primary.opacity(0.32)
+                            } else {
+                                border
+                            })
+                            .child(
+                                Icon::new(IconName::HardDrive)
+                                    .small()
+                                    .text_color(if selected { accent_icon } else { muted }),
+                            ),
                     )
                     .child(
                         v_flex()
@@ -160,7 +190,7 @@ impl OnboardingView {
                             .child(
                                 h_flex()
                                     .flex_wrap()
-                                    .gap_2()
+                                    .gap_1p5()
                                     .items_center()
                                     .child(
                                         div()
@@ -176,22 +206,33 @@ impl OnboardingView {
                                                 .py_0p5()
                                                 .rounded_full()
                                                 .bg(primary.opacity(0.15))
+                                                .border_1()
+                                                .border_color(primary.opacity(0.35))
                                                 .text_xs()
-                                                .font_medium()
-                                                .text_color(primary)
+                                                .font_semibold()
+                                                .text_color(accent_text)
                                                 .child(t("manage.onboarding.folder.recommended")),
                                         )
                                     })
                                     .when(drive.is_default, |d| {
                                         d.child(
-                                            Tag::secondary()
-                                                .xsmall()
+                                            div()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(theme.muted)
+                                                .border_1()
+                                                .border_color(border)
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(muted)
                                                 .child(t("manage.onboarding.folder.default_tag")),
                                         )
                                     }),
                             )
                             .child(
                                 div()
+                                    .font_family(mono)
                                     .text_xs()
                                     .text_color(muted)
                                     .truncate()
@@ -202,9 +243,9 @@ impl OnboardingView {
                         h_flex()
                             .flex_shrink_0()
                             .items_center()
-                            .gap_2()
+                            .gap_2p5()
                             .when_some(free_text, |d, text| {
-                                d.child(div().text_xs().font_medium().child(text))
+                                d.child(div().text_xs().font_semibold().child(text))
                             })
                             .child(
                                 div()
@@ -268,24 +309,23 @@ impl OnboardingView {
             .map(|(ix, d)| self.render_drive_card(ix, d, recommended_ix == Some(ix), cx))
             .collect();
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let inset_bg = theme
+            .muted
+            .opacity(if theme.mode.is_dark() { 0.45 } else { 0.60 });
         let custom_selected = !matches_drive || self.drives.is_empty();
+        let custom_icon = if custom_selected {
+            legible(theme.primary, &[theme.secondary], ICON_CONTRAST, cx)
+        } else {
+            theme.muted_foreground
+        };
         v_flex()
-            .gap_3p5()
+            .gap_3()
             .child(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_semibold()
-                            .child(t("manage.onboarding.folder.title")),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(t("manage.onboarding.folder.description")),
-                    ),
+                div()
+                    .text_lg()
+                    .font_bold()
+                    .child(t("manage.onboarding.folder.title")),
             )
             .when(!drives.is_empty(), |this| {
                 this.child(v_flex().gap_2p5().children(drives))
@@ -293,34 +333,54 @@ impl OnboardingView {
             .child(
                 h_flex()
                     .gap_3()
-                    .p_3()
+                    .px_3p5()
+                    .py_2p5()
                     .items_center()
                     .rounded(theme.radius)
                     .border_1()
                     .border_color(if custom_selected {
-                        theme.primary
+                        theme.primary.opacity(0.55)
                     } else {
-                        theme.border
+                        hairline
                     })
                     .bg(if custom_selected {
-                        theme.secondary
+                        theme.primary.opacity(0.08)
                     } else {
-                        theme.background
+                        inset_bg
                     })
                     .child(
-                        Icon::new(IconName::FolderOpen)
-                            .small()
-                            .text_color(if custom_selected {
-                                theme.primary
+                        div()
+                            .size(rems(2.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .flex_shrink_0()
+                            .bg(if custom_selected {
+                                theme.primary.opacity(0.14)
                             } else {
-                                theme.muted_foreground
-                            }),
+                                theme.muted
+                            })
+                            .border_1()
+                            .border_color(if custom_selected {
+                                theme.primary.opacity(0.32)
+                            } else {
+                                hairline
+                            })
+                            .child(
+                                Icon::new(IconName::FolderOpen)
+                                    .small()
+                                    .text_color(custom_icon),
+                            ),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .text_xs()
+                            .when(custom_selected, |d| {
+                                d.font_family(theme.mono_font_family.clone()).font_medium()
+                            })
                             .text_color(if custom_selected {
                                 theme.foreground
                             } else {
@@ -336,17 +396,13 @@ impl OnboardingView {
                     .child(
                         Button::new("choose-folder")
                             .small()
-                            .label(t("manage.onboarding.folder.choose"))
+                            .outline()
+                            .rounded(PILL)
+                            .label(t("manage.onboarding.folder.browse"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.choose_folder(window, cx)),
                             ),
                     ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(t("manage.onboarding.folder.scope_note")),
             )
             .into_any_element()
     }

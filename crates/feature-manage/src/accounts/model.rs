@@ -178,7 +178,7 @@ pub(super) fn render_storefront_buttons(
             .debug_selector(move || selector.clone())
             .small()
             .outline()
-            .rounded(crate::common::PILL)
+            .rounded_full()
             .icon(IconName::Store)
             .label(t("manage.stores.open_store"))
             .on_click(move |_, _, cx| open_store(cx))
@@ -198,43 +198,44 @@ pub(super) enum StatusTone {
 /// Low-glare status pill with a leading indicator dot, using theme tokens only.
 pub(super) fn status_pill(label: SharedString, tone: StatusTone, cx: &App) -> Div {
     let theme = cx.theme();
+    let surfaces = [theme.background, theme.secondary];
     let (dot, fg, bg, border) = match tone {
         StatusTone::Connected => (
             theme.success,
-            theme.success,
-            theme.success.opacity(0.12),
-            theme.success.opacity(0.24),
+            irori_ui::style::legible(theme.success, &surfaces, irori_ui::style::TEXT_CONTRAST, cx),
+            theme.success.opacity(0.16),
+            theme.success.opacity(0.45),
         ),
         StatusTone::Local => (
             theme.info,
-            theme.info,
-            theme.info.opacity(0.12),
-            theme.info.opacity(0.24),
+            irori_ui::style::legible(theme.info, &surfaces, irori_ui::style::TEXT_CONTRAST, cx),
+            theme.info.opacity(0.16),
+            theme.info.opacity(0.45),
         ),
         StatusTone::Warning => (
             theme.warning,
-            theme.warning,
-            theme.warning.opacity(0.14),
-            theme.warning.opacity(0.28),
+            irori_ui::style::legible(theme.warning, &surfaces, irori_ui::style::TEXT_CONTRAST, cx),
+            theme.warning.opacity(0.16),
+            theme.warning.opacity(0.45),
         ),
         StatusTone::Muted => (
             theme.muted_foreground,
             theme.muted_foreground,
             theme.muted.opacity(0.55),
-            theme.border,
+            irori_ui::surface::hairline_color(cx),
         ),
     };
     h_flex()
         .items_center()
         .gap_1p5()
-        .px_2()
+        .px_2p5()
         .py_0p5()
         .rounded_full()
         .bg(bg)
         .border_1()
         .border_color(border)
         .text_xs()
-        .font_medium()
+        .font_semibold()
         .text_color(fg)
         .flex_shrink_0()
         .child(div().w_1p5().h_1p5().rounded_full().bg(dot))

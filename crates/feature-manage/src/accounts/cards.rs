@@ -14,8 +14,9 @@ use gpui_kit::{
 };
 use irori_core::{Runner, StoreAccount};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, danger_menu_item, legible};
 
-use crate::common::{PILL, backend_op, plain_tooltip};
+use crate::common::{backend_op, plain_tooltip};
 use crate::login::open_account_login_dialog;
 
 use super::AccountsView;
@@ -36,7 +37,7 @@ impl AccountsView {
                         .debug_selector(move || btn_id.clone())
                         .small()
                         .ghost()
-                        .rounded(PILL)
+                        .rounded_full()
                         .icon(IconName::PowerOff)
                         .label(t("manage.accounts.turn_off"))
                         .on_click(move |_, _, cx| {
@@ -88,7 +89,7 @@ impl AccountsView {
             let slot = account.slot.clone();
             Button::new(id)
                 .small()
-                .rounded(PILL)
+                .rounded_full()
                 .when(primary, |b| b.primary())
                 .when(!primary, |b| b.outline())
                 .icon(IconName::LogIn)
@@ -107,18 +108,21 @@ impl AccountsView {
             Button::new(menu_id)
                 .xsmall()
                 .ghost()
-                .rounded(PILL)
+                .rounded_full()
                 .icon(IconName::Ellipsis)
                 .tooltip(t("manage.accounts.account_actions"))
                 .loading(logging_out)
                 .disabled(logging_out)
-                .dropdown_menu(move |menu, _, _| {
+                .dropdown_menu(move |menu, _, cx| {
+                    let theme = cx.theme();
+                    let star_color = legible(theme.warning, &[theme.popover], ICON_CONTRAST, cx);
+                    let danger_color = legible(theme.danger, &[theme.popover], ICON_CONTRAST, cx);
                     let view_default = view.clone();
                     let account_id = account.account_id.clone();
                     let menu = if show_set_default {
                         menu.item(
                             PopupMenuItem::new(t("manage.accounts.set_default"))
-                                .icon(IconName::Star)
+                                .icon(Icon::new(IconName::Star).text_color(star_color))
                                 .on_click(move |_, _, cx| {
                                     let _ = view_default.update(cx, |this, cx| {
                                         this.set_store_default_account(
@@ -135,20 +139,16 @@ impl AccountsView {
                     let view = view.clone();
                     let account = account.clone();
                     menu.item(
-                        PopupMenuItem::new(t("manage.accounts.logout"))
-                            .icon(IconName::LogOut)
-                            .disabled(logging_out)
-                            .on_click(move |_, window, cx| {
-                                let _ = view.update(cx, |this, cx| {
-                                    this.confirm_logout(
-                                        runner,
-                                        account.clone(),
-                                        several,
-                                        window,
-                                        cx,
-                                    )
-                                });
-                            }),
+                        danger_menu_item(
+                            t("manage.accounts.logout"),
+                            Icon::new(IconName::LogOut).text_color(danger_color),
+                            logging_out,
+                        )
+                        .on_click(move |_, window, cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                this.confirm_logout(runner, account.clone(), several, window, cx)
+                            });
+                        }),
                     )
                 })
         };
@@ -175,7 +175,7 @@ impl AccountsView {
                             .debug_selector(move || selector.clone())
                             .small()
                             .outline()
-                            .rounded(PILL)
+                            .rounded_full()
                             .icon(IconName::Star)
                             .label(t("manage.accounts.set_default"))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -196,7 +196,7 @@ impl AccountsView {
                             Button::new("xbox-offline-play")
                                 .small()
                                 .ghost()
-                                .rounded(PILL)
+                                .rounded_full()
                                 .icon(IconName::HardDrive)
                                 .label(t("manage.xbox.offline.button"))
                                 .on_click(|_, window, cx| {
@@ -207,11 +207,11 @@ impl AccountsView {
                 )
                 .child(
                     Button::new("refresh")
-                        .small()
+                        .xsmall()
                         .ghost()
-                        .rounded(PILL)
+                        .rounded_full()
                         .icon(IconName::RefreshCw)
-                        .label(t("manage.accounts.sync"))
+                        .accessibility_label(t("manage.accounts.sync"))
                         .tooltip(t("manage.accounts.refresh"))
                         .loading(refreshing)
                         .disabled(!self.online || refreshing)
@@ -226,31 +226,20 @@ impl AccountsView {
                 .items_center()
                 .child(login("login", t("manage.accounts.login"), false))
         };
-        let avatar_bg = if warn {
-            theme.warning.opacity(0.14)
-        } else if is_default && several {
-            theme.primary.opacity(0.14)
-        } else {
-            theme.muted.opacity(0.55)
-        };
-        let avatar_border = if warn {
-            theme.warning.opacity(0.32)
-        } else if is_default && several {
-            theme.primary.opacity(0.34)
-        } else {
-            theme.border
-        };
+        let primary_fg = legible(theme.primary, &[theme.secondary], TEXT_CONTRAST, cx);
+        let success_fg = legible(theme.success, &[theme.secondary], TEXT_CONTRAST, cx);
+        let warning_fg = legible(theme.warning, &[theme.secondary], TEXT_CONTRAST, cx);
         let default_badge = (several && is_default && account.signed_in).then(|| {
             div()
-                .px_1p5()
+                .px_2()
                 .py_0p5()
                 .rounded_full()
-                .bg(theme.primary.opacity(0.14))
+                .bg(theme.primary.opacity(0.16))
                 .border_1()
-                .border_color(theme.primary.opacity(0.28))
+                .border_color(theme.primary.opacity(0.45))
                 .text_xs()
-                .font_medium()
-                .text_color(theme.primary)
+                .font_semibold()
+                .text_color(primary_fg)
                 .child(t("manage.accounts.default_badge"))
         });
         let auto_switch_indicator = steam_auto_switch_ready.map(|ready| {
@@ -260,15 +249,15 @@ impl AccountsView {
             if ready {
                 div()
                     .id(tip_id)
-                    .px_1p5()
+                    .px_2()
                     .py_0p5()
                     .rounded_full()
-                    .bg(theme.success.opacity(0.12))
+                    .bg(theme.success.opacity(0.16))
                     .border_1()
-                    .border_color(theme.success.opacity(0.24))
+                    .border_color(theme.success.opacity(0.45))
                     .text_xs()
-                    .font_medium()
-                    .text_color(theme.success)
+                    .font_semibold()
+                    .text_color(success_fg)
                     .child(t("manage.accounts.steam_auto_switch_ready"))
                     .into_any_element()
             } else {
@@ -284,13 +273,13 @@ impl AccountsView {
                     .px_2()
                     .py_0p5()
                     .rounded_full()
-                    .bg(warning.opacity(0.14))
+                    .bg(warning.opacity(0.16))
                     .border_1()
-                    .border_color(warning.opacity(0.32))
+                    .border_color(warning.opacity(0.45))
                     .text_xs()
-                    .font_medium()
-                    .text_color(warning)
-                    .hover(move |s| s.bg(warning.opacity(0.22)))
+                    .font_semibold()
+                    .text_color(warning_fg)
+                    .hover(move |s| s.bg(warning.opacity(0.24)))
                     .tooltip(|window, cx| {
                         plain_tooltip(t("manage.accounts.steam_auto_switch_setup"), window, cx)
                     })
@@ -311,7 +300,7 @@ impl AccountsView {
                     .child(
                         Icon::new(IconName::TriangleAlert)
                             .xsmall()
-                            .text_color(warning),
+                            .text_color(warning_fg),
                     )
                     .child(t("manage.accounts.steam_auto_switch_action"))
                     .into_any_element()
@@ -321,38 +310,11 @@ impl AccountsView {
         h_flex()
             .id(ElementId::Name(id.clone().into()))
             .debug_selector(move || id.clone())
-            .gap_2p5()
-            .px_3()
-            .py_2p5()
-            .rounded(theme.radius)
-            .bg(theme.background)
-            .border_1()
-            .border_color(if warn {
-                theme.warning
-            } else {
-                irori_ui::surface::hairline_color(cx)
-            })
+            .gap_3()
+            .px_3p5()
+            .py_3()
+            .when(warn, |row| row.bg(theme.warning.opacity(0.08)))
             .items_center()
-            .child(
-                div()
-                    .w_8()
-                    .h_8()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(avatar_bg)
-                    .border_1()
-                    .border_color(avatar_border)
-                    .flex_shrink_0()
-                    .child(Icon::new(IconName::CircleUser).small().text_color(if warn {
-                        theme.warning
-                    } else if is_default && several {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground
-                    })),
-            )
             .child(
                 v_flex()
                     .flex_1()

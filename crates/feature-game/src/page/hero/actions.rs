@@ -3,9 +3,11 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _};
+use gpui_kit::{
+    AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, div, px, rems,
+};
 use irori_services::LaunchParams;
 use irori_ui::i18n::t;
 
@@ -32,27 +34,34 @@ impl GamePage {
         is_browser: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let play = self.render_play_pill(stacked, false, cx);
+        let has_menu = self.offers_play_menu(cx);
+        let play = self.render_play_pill(stacked, false, has_menu, cx);
+        if !has_menu {
+            return play;
+        }
         let page = cx.entity();
         let options = if self.launch_options.len() > 1 {
             self.launch_options.clone()
         } else {
             Vec::new()
         };
-        if !self.offers_play_menu(cx) {
-            return play;
-        }
         let current = self.selected_option.clone();
         let emulated = self.id.runner == irori_core::Runner::Emulation;
         let can_sandbox = irori_runtime::sandbox::applies_to(self.id.runner) && !is_browser;
         let configured_sandbox = self.sandbox;
         let show_prepare = self.needs_prepare;
         let id = self.id.clone();
+        let (fill, ink) = {
+            let t = cx.theme();
+            (t.primary, t.primary_foreground)
+        };
         let more = Button::new("play-with")
-            .outline()
-            .rounded(PILL)
-            .large()
-            .icon(IconName::ChevronDown)
+            .primary()
+            .rounded_r_full()
+            .rounded_l(px(0.))
+            .h(rems(2.75))
+            .px_3()
+            .icon(Icon::new(IconName::ChevronDown).small().text_color(ink))
             .accessibility_label(t("game.hero.play_with"))
             .tooltip(t("game.hero.play_with"))
             .dropdown_menu(move |mut menu, _, cx| {
@@ -129,8 +138,11 @@ impl GamePage {
         h_flex()
             .when(stacked, |r| r.w_full())
             .items_center()
-            .gap_2()
+            .rounded_full()
+            .bg(fill)
+            .shadow_md()
             .child(play)
+            .child(div().w(px(1.)).h(rems(1.35)).bg(ink.opacity(0.24)))
             .child(more)
             .into_any_element()
     }
@@ -140,7 +152,8 @@ impl GamePage {
 pub(in crate::page) fn open_page_button(id: &irori_core::GameId) -> Button {
     let id = id.clone();
     Button::new("game-open-page")
-        .ghost()
+        .outline()
+        .rounded(PILL)
         .icon(IconName::Maximize2)
         .label(t("game.panel.open_page"))
         .on_click(move |_, _, cx| irori_ui::navigate(irori_ui::Route::Game(id.clone()), cx))

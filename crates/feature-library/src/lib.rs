@@ -55,7 +55,7 @@ pub use commands::{GameCommand, GameState};
 pub use dialogs::categories::{export_categories, import_categories, open_categories_dialog};
 pub use dialogs::collection::open_collection_dialog;
 pub use dialogs::duplicates::open_duplicates_dialog;
-pub use dialogs::edit_game::open_edit_game_dialog;
+pub use dialogs::edit_game::{EditTab, open_edit_game_dialog, open_edit_game_dialog_tab};
 pub use dialogs::fields::open_fields_dialog;
 pub use dialogs::folder::open_add_folder_dialog;
 pub use dialogs::lutris::open_lutris_installer;

@@ -53,6 +53,7 @@ pub enum GameSection {
     Wine,
     Launch,
     Performance,
+    Gamescope,
     Gpu,
     PerformanceHud,
     Optiscaler,
@@ -68,11 +69,12 @@ pub enum GameSection {
 }
 
 impl GameSection {
-    pub const ALL: [GameSection; 16] = [
+    pub const ALL: [GameSection; 17] = [
         GameSection::Changed,
         GameSection::Wine,
         GameSection::Launch,
         GameSection::Performance,
+        GameSection::Gamescope,
         GameSection::Gpu,
         GameSection::PerformanceHud,
         GameSection::Optiscaler,
@@ -94,6 +96,7 @@ impl GameSection {
             GameSection::Wine => "wine",
             GameSection::Launch => "launch",
             GameSection::Performance => "performance",
+            GameSection::Gamescope => "gamescope",
             GameSection::Gpu => "gpu",
             GameSection::PerformanceHud => "hud",
             GameSection::Optiscaler => "optiscaler",
@@ -116,6 +119,7 @@ impl GameSection {
             "wine" | "proton" => GameSection::Wine,
             "launch" | "advanced" | "actions" => GameSection::Launch,
             "performance" | "other" => GameSection::Performance,
+            "gamescope" => GameSection::Gamescope,
             "gpu" | "graphics" => GameSection::Gpu,
             "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => GameSection::PerformanceHud,
             "optiscaler" | "upscaling" => GameSection::Optiscaler,
@@ -140,6 +144,7 @@ impl GameSection {
             GameSection::Wine => "settings.game.section.wine",
             GameSection::Launch => "settings.game.section.launch",
             GameSection::Performance => "settings.game.section.performance",
+            GameSection::Gamescope => "settings.game.section.gamescope",
             GameSection::Gpu => "settings.game.section.gpu",
             GameSection::PerformanceHud => "settings.page.performance_hud",
             GameSection::Optiscaler => "settings.game.section.upscaling",
@@ -163,6 +168,9 @@ impl GameSection {
     fn search_keywords(self) -> &'static str {
         match self {
             GameSection::Changed => "changed overrides modified custom reset default",
+            GameSection::Gamescope => {
+                "gamescope compositor resolution upscale fsr nis integer stretch hdr borderless fullscreen cursor"
+            }
             GameSection::PerformanceHud => {
                 "hud mangohud metal overlay fps frametime stats vsync in-game stats"
             }
@@ -190,6 +198,7 @@ impl GameSection {
             GameSection::Wine => IconName::Wine,
             GameSection::Launch => IconName::Rocket,
             GameSection::Performance => IconName::Gauge,
+            GameSection::Gamescope => IconName::Monitor,
             GameSection::Gpu => IconName::Gpu,
             GameSection::PerformanceHud => IconName::Activity,
             GameSection::Optiscaler => IconName::Scaling,
@@ -209,6 +218,7 @@ impl GameSection {
         match self {
             GameSection::Wine => Some(FieldSection::Wine),
             GameSection::PerformanceHud
+            | GameSection::Gamescope
             | GameSection::Optiscaler
             | GameSection::Replay
             | GameSection::Performance => Some(FieldSection::Performance),
@@ -223,6 +233,7 @@ impl GameSection {
     fn field_subtab(self) -> Option<&'static str> {
         match self {
             GameSection::PerformanceHud => Some("hud"),
+            GameSection::Gamescope => Some("gamescope"),
             GameSection::Optiscaler => Some("optiscaler"),
             GameSection::Replay => Some("replay"),
             GameSection::Performance => Some("performance"),
@@ -497,7 +508,7 @@ impl GameSettingsView {
             f.section == FieldSection::Performance
                 && f.supported_on_host()
                 && (!is_steam || f.applies_to_steam())
-                && crate::layout::subtab_of(f) == Some(subtab)
+                && crate::layout::game_subtab_of(f) == Some(subtab)
         })
     }
 
@@ -522,6 +533,7 @@ impl GameSettingsView {
             .game(&self.id)
             .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
         let has_hud = self.has_subtab_fields("hud");
+        let has_gamescope = self.has_subtab_fields("gamescope");
         let has_replay = self.has_subtab_fields("replay");
         let has_perf = self.has_subtab_fields("performance");
 
@@ -530,6 +542,7 @@ impl GameSettingsView {
                 .into_iter()
                 .filter(|s| match s {
                     GameSection::PerformanceHud => has_hud,
+                    GameSection::Gamescope => has_gamescope,
                     GameSection::Optiscaler => graphics_mods,
                     GameSection::FrameGen => supports_frame_gen,
                     GameSection::Reshade => linux_graphics,
@@ -547,6 +560,7 @@ impl GameSettingsView {
                 GameSection::Changed => true,
                 GameSection::Launch | GameSection::CloudSaves | GameSection::Artwork => true,
                 GameSection::PerformanceHud => has_hud,
+                GameSection::Gamescope => has_gamescope,
                 GameSection::Optiscaler => graphics_mods,
                 GameSection::FrameGen => supports_frame_gen,
                 GameSection::Reshade => linux_graphics,

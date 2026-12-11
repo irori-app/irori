@@ -35,21 +35,23 @@ impl PageHeader {
 
 impl RenderOnce for PageHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let align_center = self.description.is_none();
         h_flex()
             .w_full()
             .gap_4()
+            .when(align_center, |row| row.items_center())
             .justify_between()
             .child(
                 v_flex()
                     .flex_1()
                     .gap_1()
                     .min_w_0()
-                    .child(div().text_3xl().font_extrabold().child(self.title))
+                    .child(div().text_2xl().font_bold().child(self.title))
                     .when_some(self.description, |this, d| {
                         this.child(
                             div()
                                 .text_sm()
-                                .max_w(rems(52.))
+                                .max_w(rems(48.))
                                 .text_color(cx.theme().muted_foreground)
                                 .child(d),
                         )

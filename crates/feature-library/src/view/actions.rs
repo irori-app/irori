@@ -91,9 +91,6 @@ impl LibraryView {
                 dialogs::categories::open_new_category_dialog(id, window, cx)
             }
             GameCommand::Edit => dialogs::edit_game::open_edit_game_dialog(&id, window, cx),
-            GameCommand::EditMetadata => {
-                dialogs::metadata::open_metadata_dialog(vec![id], window, cx)
-            }
             GameCommand::RemoveFromRecent => {
                 irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
                     .detach();
@@ -558,10 +555,12 @@ impl LibraryView {
         }
     }
 
-    /// Escape in the search field clears it; a second Escape leaves it.
+    /// Escape in the search field clears it; a second Escape collapses and leaves it.
     pub(super) fn escape_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.search.read(cx).value().is_empty() {
+            self.search_open = false;
             self.grid_focus.focus(window, cx);
+            cx.notify();
         } else {
             self.search
                 .update(cx, |s, cx| s.set_value(SharedString::default(), window, cx));
@@ -571,10 +570,12 @@ impl LibraryView {
     }
 
     pub(super) fn clear_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_open = false;
         self.search
             .update(cx, |s, cx| s.set_value(SharedString::default(), window, cx));
         self.filters
             .update(cx, |m, cx| m.update(ViewFilter::clear_all, cx));
+        cx.notify();
     }
 
     /// Turn grouping by play status on or off (from game modes too).
@@ -627,7 +628,6 @@ impl LibraryView {
         }
         self.layout = layout;
         self.chosen_layout = layout;
-        self.remember_browse_layout(layout);
         if !self.compat_active() {
             self.cancel_compat();
         }
@@ -688,7 +688,6 @@ impl LibraryView {
             .cloned()
             .unwrap_or_default();
         let next_layout = prefs.layout.unwrap_or(self.ui_prefs.library_layout);
-        self.remember_browse_layout(next_layout);
         if self.layout != next_layout || self.chosen_layout != next_layout {
             self.layout = next_layout;
             self.chosen_layout = next_layout;

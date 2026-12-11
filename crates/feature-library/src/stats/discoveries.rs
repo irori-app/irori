@@ -75,17 +75,6 @@ impl Finding {
             Finding::Beaten { .. } => "beaten",
         }
     }
-
-    /// The game it is about, if one.
-    pub fn game(&self) -> Option<&GameId> {
-        match self {
-            Finding::Comeback { game, .. }
-            | Finding::Marathon { game, .. }
-            | Finding::NewFavourite { game, .. }
-            | Finding::Devotion { game, .. } => Some(game),
-            _ => None,
-        }
-    }
 }
 
 /// A finding with how unusual it is: 1 is worth saying, more is rarer.
@@ -491,6 +480,7 @@ pub fn memories(
 
 /// The findings a user keeps: pinned kinds first (in `pinned` order), the
 /// others by score, hidden kinds left out.
+#[cfg(test)]
 pub fn arranged<'a>(
     findings: &'a [Scored],
     pinned: &[String],

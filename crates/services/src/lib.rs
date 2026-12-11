@@ -52,6 +52,7 @@ pub mod journal;
 mod keyring_unlock;
 mod library;
 pub mod ludusavi;
+mod ludusavi_actions;
 pub mod mangohud;
 pub mod media;
 pub mod mod_store;
@@ -186,7 +187,7 @@ pub use smart_categories::{
 };
 pub use status::StatusRegistry;
 pub use steam_launch_compose::compose_steam_launch_line;
-pub use steam_link::{STEAM_NONE, SteamLink, TitleLinkReport};
+pub use steam_link::{STEAM_NONE, SteamAppMetadata, SteamLink, TitleLinkReport};
 pub use steam_overlay::SteamLaunch;
 pub use storage::{CleanupKind, StorageReport};
 pub use store_facts::{DetailsReport, ScoreFetchProgress, ScoreFetchReport};

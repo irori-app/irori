@@ -1,11 +1,10 @@
 use super::*;
 
 #[test]
-fn onboarding_always_has_four_fixed_steps() {
+fn onboarding_always_has_three_fixed_steps() {
     assert_eq!(
         STEPS,
         [
-            OnboardingStep::Welcome,
             OnboardingStep::Sources,
             OnboardingStep::InstallFolder,
             OnboardingStep::Done,

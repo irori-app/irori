@@ -6,22 +6,19 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyView, App, AppContext as _, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div,
+    AnyView, App, AppContext as _, Context, ElementId, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Window, div,
 };
 use irori_core::settings::{GameSettings, GameSettingsOverrides};
 use irori_core::{GameId, Runner};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{Route, backend, models, navigate};
 
 use crate::registry::{FIELDS, FieldKind, FieldSection, FieldSpec};
 use crate::value::{effective_overrides, get_path};
-use crate::widgets::{muted, panel};
+use crate::widgets::muted;
 
 /// Fields named in a section's line before "and N more".
 const NAMED: usize = 3;
@@ -113,36 +110,31 @@ impl Render for SetupCard {
         let overrides = b.settings.overrides(&self.id);
         let sections = changed_sections(&defaults, &overrides, self.id.runner == Runner::Steam);
         let count: usize = sections.iter().map(|(_, f)| f.len()).sum();
-        let muted_fg = cx.theme().muted_foreground;
-        let rows = sections.iter().enumerate().map(|(ix, (section, fields))| {
-            let route = section_route(*section);
+        let th = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let muted_fg = th.muted_foreground;
+        let chips = sections.iter().enumerate().map(|(ix, (section, fields))| {
+            let route = if *section == FieldSection::Performance
+                && !fields.is_empty()
+                && fields.iter().all(|f| f.group == "settings.group.gamescope")
+            {
+                "gamescope"
+            } else {
+                section_route(*section)
+            };
             let id = self.id.clone();
-            h_flex()
-                .id(ElementId::Name(format!("setup-section-{ix}").into()))
-                .keyboard_focusable(cx)
-                .cursor_pointer()
-                .gap_2()
-                .px_3()
-                .py_1p5()
-                .items_start()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().text_sm().font_medium().child(section.label()))
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted_fg)
-                                .min_w_0()
-                                .child(named(fields)),
-                        ),
-                )
-                .child(
-                    Icon::new(IconName::ChevronRight)
-                        .small()
-                        .text_color(muted_fg),
-                )
+            let detail = named(fields);
+            let label: SharedString = if fields.len() == 1 {
+                t(fields[0].label)
+            } else {
+                format!("{} ({})", section.label(), fields.len()).into()
+            };
+            Button::new(ElementId::Name(format!("setup-section-{ix}").into()))
+                .xsmall()
+                .outline()
+                .rounded_full()
+                .label(label)
+                .tooltip(detail)
                 .on_click(move |_, _, cx| {
                     navigate(Route::GameSettings(id.clone(), route.into()), cx)
                 })
@@ -151,41 +143,77 @@ impl Render for SetupCard {
             let id = self.id.clone();
             Button::new("setup-all")
                 .outline()
-                .xsmall()
-                .icon(IconName::Settings)
+                .small()
+                .rounded_full()
+                .flex_1()
+                .icon(IconName::Settings2)
                 .label(t("settings.setup.all"))
                 .on_click(move |_, _, cx| navigate(Route::GameSettings(id.clone(), "".into()), cx))
+        };
+        let saves = {
+            let id = self.id.clone();
+            Button::new("setup-open-saves")
+                .outline()
+                .small()
+                .rounded_full()
+                .flex_1()
+                .icon(IconName::FolderOpen)
+                .label(t("settings.setup.saves"))
+                .tooltip(t("settings.field.saves_path.label"))
+                .on_click(move |_, window, cx| {
+                    irori_ui::save_backups_menu::open_save_folder(&id, window, cx);
+                })
         };
         let review = (count > 0).then(|| {
             let id = self.id.clone();
             Button::new("setup-changed")
                 .ghost()
                 .xsmall()
+                .rounded_full()
                 .icon(IconName::RotateCcw)
                 .label(t("settings.setup.review"))
                 .on_click(move |_, _, cx| {
                     navigate(Route::GameSettings(id.clone(), "changed".into()), cx)
                 })
         });
-        let summary = match count {
-            0 => t("settings.setup.defaults"),
-            1 => t("settings.setup.changed_one"),
-            n => t_args("settings.setup.changed_other", &[("count", &n.to_string())]),
+        let header = if count == 0 {
+            muted(t("settings.setup.defaults"), cx)
+                .text_xs()
+                .truncate()
+                .into_any_element()
+        } else {
+            v_flex()
+                .w_full()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().text_xs().font_semibold().text_color(muted_fg).child(
+                            if count == 1 {
+                                t("settings.setup.changed_one")
+                            } else {
+                                t_args(
+                                    "settings.setup.changed_other",
+                                    &[("count", &count.to_string())],
+                                )
+                            },
+                        ))
+                        .children(review),
+                )
+                .child(h_flex().w_full().flex_wrap().gap_1p5().children(chips))
+                .into_any_element()
         };
-        let th = cx.theme();
-        let ttl = div().text_sm().font_semibold().truncate();
-        let ttl = ttl.child(t("settings.setup.title"));
-        let info = v_flex().flex_1().min_w_0().child(ttl);
-        let info = info.child(muted(summary, cx).text_xs().truncate());
-        let mut head = h_flex().w_full().items_center().justify_between();
-        head = head.gap_2().child(info).child(all);
-        let mut card = v_flex().w_full().gap_2().p_3().rounded(th.radius_lg);
-        card = card.bg(th.secondary.opacity(0.45)).border_1();
-        card = card.border_color(th.border).child(head);
-        card.when(count > 0, |v| {
-            v.child(panel(cx).children(rows))
-                .children(review.map(|r| h_flex().child(r)))
-        })
+        v_flex()
+            .w_full()
+            .pt_3()
+            .gap_2p5()
+            .border_t_1()
+            .border_color(hairline)
+            .child(header)
+            .child(h_flex().w_full().gap_2().child(all).child(saves))
     }
 }
 

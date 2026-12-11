@@ -8,8 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Disableable as _, WindowExt as _};
+use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::{App, ClipboardItem, Global, Window};
 use irori_services::app_update::release_page;
 use irori_services::{AppUpdateStatus, Release, SelfInstall};
@@ -18,6 +17,7 @@ use irori_ui::app_update::{
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
+use irori_ui::toast::Toast;
 
 /// Which notices this session already showed. Stored as an app-wide GPUI
 /// global rather than on `AppShell` so closing the window to the system tray
@@ -179,23 +179,22 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
         match event {
             Announcement::Updated { version } => {
                 let url = release_page(&version);
-                let note = Notification::success(t_args(
-                    "shell.app_update.updated",
-                    &[("version", &version)],
-                ))
-                .id::<UpdatedNote>()
-                .action(move |_, _, cx| {
-                    let url = url.clone();
-                    Button::new("app-update-notes")
-                        .outline()
-                        .label(t("shell.app_update.release_notes"))
-                        .on_click(cx.listener(move |note, _, window, cx| {
-                            cx.open_url(&url);
-                            note.dismiss(window, cx);
-                        }))
-                })
-                .autohide(true);
-                window.push_notification(note, cx);
+                Toast::success(t_args("shell.app_update.updated", &[("version", &version)]))
+                    .id::<UpdatedNote>()
+                    .action(move |_, _, cx| {
+                        let url = url.clone();
+                        Button::new("app-update-notes")
+                            .small()
+                            .outline()
+                            .label(t("shell.app_update.release_notes"))
+                            .on_click(cx.listener(move |note, _, window, cx| {
+                                cx.stop_propagation();
+                                cx.open_url(&url);
+                                note.dismiss(window, cx);
+                            }))
+                    })
+                    .autohide(true)
+                    .push(window, cx);
             }
             Announcement::Available {
                 release,
@@ -225,69 +224,70 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                 let installing = Arc::new(AtomicBool::new(false));
                 cx.default_global::<Announced>().available_installing = Some(installing.clone());
                 let installing_click = installing.clone();
-                let note =
-                    Notification::info(message)
-                        .title(title)
-                        .id::<AvailableNote>()
-                        .autohide(false)
-                        .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx))
-                        .action(move |_, _, cx| {
-                            let url = url.clone();
-                            let installing_click = installing_click.clone();
-                            let button = Button::new("app-update-get").primary();
-                            match command {
-                                Some(_) if can_run_in_terminal => button
-                                    .label(t("shell.app_update.update_in_terminal"))
+                Toast::info(message)
+                    .title(title)
+                    .id::<AvailableNote>()
+                    .autohide(false)
+                    .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx))
+                    .action(move |_, _, cx| {
+                        let url = url.clone();
+                        let installing_click = installing_click.clone();
+                        let button = Button::new("app-update-get").small().primary();
+                        match command {
+                            Some(_) if can_run_in_terminal => button
+                                .label(t("shell.app_update.update_in_terminal"))
+                                .on_click(cx.listener(move |note, _, window, cx| {
+                                    cx.stop_propagation();
+                                    installing_click.store(true, Ordering::Relaxed);
+                                    run_update_in_terminal(window, cx);
+                                    note.dismiss(window, cx);
+                                })),
+                            Some(command) => button
+                                .label(t("shell.app_update.copy_command"))
+                                .on_click(cx.listener(move |note, _, window, cx| {
+                                    cx.stop_propagation();
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        command.into(),
+                                    ));
+                                    note.dismiss(window, cx);
+                                })),
+                            None if installable => button
+                                .label(t("shell.app_update.install"))
+                                .on_click(cx.listener(move |note, _, window, cx| {
+                                    cx.stop_propagation();
+                                    installing_click.store(true, Ordering::Relaxed);
+                                    install_update(cx);
+                                    irori_ui::navigate(irori_ui::Route::Downloads, cx);
+                                    note.dismiss(window, cx);
+                                })),
+                            None => {
+                                button
+                                    .label(t("shell.app_update.download"))
                                     .on_click(cx.listener(move |note, _, window, cx| {
-                                        cx.stop_propagation();
-                                        installing_click.store(true, Ordering::Relaxed);
-                                        run_update_in_terminal(window, cx);
-                                        note.dismiss(window, cx);
-                                    })),
-                                Some(command) => button
-                                    .label(t("shell.app_update.copy_command"))
-                                    .on_click(cx.listener(move |note, _, window, cx| {
-                                        cx.stop_propagation();
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            command.into(),
-                                        ));
-                                        note.dismiss(window, cx);
-                                    })),
-                                None if installable => button
-                                    .label(t("shell.app_update.install"))
-                                    .on_click(cx.listener(move |note, _, window, cx| {
-                                        cx.stop_propagation();
-                                        installing_click.store(true, Ordering::Relaxed);
-                                        install_update(cx);
-                                        irori_ui::navigate(irori_ui::Route::Downloads, cx);
-                                        note.dismiss(window, cx);
-                                    })),
-                                None => button.label(t("shell.app_update.download")).on_click(
-                                    cx.listener(move |note, _, window, cx| {
                                         cx.stop_propagation();
                                         cx.open_url(&url);
                                         note.dismiss(window, cx);
-                                    }),
-                                ),
+                                    }))
                             }
+                        }
+                    })
+                    .on_close(move |_, cx| {
+                        if installing.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let b = irori_ui::backend(cx);
+                        let version = version.clone();
+                        irori_ui::state::run_infallible(cx, async move {
+                            b.dismiss_app_update(&version)
                         })
-                        .on_close(move |_, cx| {
-                            if installing.load(Ordering::Relaxed) {
-                                return;
-                            }
-                            let b = irori_ui::backend(cx);
-                            let version = version.clone();
-                            irori_ui::state::run_infallible(cx, async move {
-                                b.dismiss_app_update(&version)
-                            })
-                            .detach();
-                        });
-                window.push_notification(note, cx);
+                        .detach();
+                    })
+                    .push(window, cx);
             }
             Announcement::Ready { version } => {
                 let title = t_args("shell.app_update.ready_title", &[("version", &version)]);
                 let message = t("shell.app_update.ready_message");
-                let note = Notification::success(message)
+                Toast::success(message)
                     .title(title)
                     .id::<ReadyNote>()
                     .autohide(false)
@@ -295,6 +295,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     .action(|_, _, cx| {
                         let restarting = models(cx).app_update.read(cx).restarting;
                         Button::new("app-update-restart-note")
+                            .small()
                             .primary()
                             .label(t("shell.app_update.restart"))
                             .loading(restarting)
@@ -303,8 +304,8 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                                 cx.stop_propagation();
                                 restart_into_update(window, cx).detach();
                             }))
-                    });
-                window.push_notification(note, cx);
+                    })
+                    .push(window, cx);
             }
             Announcement::Failed { version, error } => {
                 let title = match version {
@@ -314,13 +315,14 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     ),
                     None => t("shell.app_update.failed_title"),
                 };
-                let note = Notification::error(error)
+                Toast::error(error)
                     .title(title)
                     .id::<FailedNote>()
                     .autohide(false)
                     .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Downloads, cx))
                     .action(|_, _, cx| {
                         Button::new("app-update-retry-note")
+                            .small()
                             .primary()
                             .label(t("shell.app_update.try_again"))
                             .on_click(cx.listener(|note, _, window, cx| {
@@ -328,8 +330,8 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                                 install_update(cx);
                                 note.dismiss(window, cx);
                             }))
-                    });
-                window.push_notification(note, cx);
+                    })
+                    .push(window, cx);
             }
             Announcement::RolledBack { version, current } => {
                 let url = release_page(&version);
@@ -338,7 +340,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     "shell.app_update.rolled_back_message",
                     &[("version", &version), ("current", &current)],
                 );
-                let note = Notification::warning(message)
+                Toast::warning(message)
                     .title(title)
                     .id::<RolledBackNote>()
                     .autohide(false)
@@ -346,6 +348,7 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                     .action(move |_, _, cx| {
                         let url = url.clone();
                         Button::new("app-update-rollback-notes")
+                            .small()
                             .outline()
                             .label(t("shell.app_update.release_notes"))
                             .on_click(cx.listener(move |note, _, window, cx| {
@@ -353,8 +356,8 @@ pub(crate) fn show(window: &mut Window, cx: &mut App) {
                                 cx.open_url(&url);
                                 note.dismiss(window, cx);
                             }))
-                    });
-                window.push_notification(note, cx);
+                    })
+                    .push(window, cx);
             }
         }
     }
