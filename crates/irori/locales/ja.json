@@ -62,6 +62,8 @@
   "shell.tray.recent": "最近プレイしたゲーム",
   "shell.tray.quit": "終了",
   "shell.notice.installed": "{title} をインストールしました",
+  "shell.notice.ready_to_play": "すぐに遊べます",
+  "shell.notice.ready_to_play_size": "{size} · すぐに遊べます",
   "shell.notice.downloads_finished": "ダウンロードが完了しました",
   "shell.notice.sleep_soon": "1 分後にコンピューターがスリープします。",
   "shell.notice.power_off_soon": "1 分後にコンピューターの電源が切れます。",

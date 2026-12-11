@@ -62,6 +62,8 @@
   "shell.tray.recent": "Jucate recent",
   "shell.tray.quit": "Ieșire",
   "shell.notice.installed": "{title} a fost instalat",
+  "shell.notice.ready_to_play": "Gata de joc",
+  "shell.notice.ready_to_play_size": "{size} · Gata de joc",
   "shell.notice.downloads_finished": "Descărcări terminate",
   "shell.notice.sleep_soon": "Computerul intră în repaus peste un minut.",
   "shell.notice.power_off_soon": "Computerul se oprește peste un minut.",

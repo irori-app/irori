@@ -62,6 +62,8 @@
   "shell.tray.recent": "Zuletzt gespielt",
   "shell.tray.quit": "Beenden",
   "shell.notice.installed": "{title} installiert",
+  "shell.notice.ready_to_play": "Spielbereit",
+  "shell.notice.ready_to_play_size": "{size} · Spielbereit",
   "shell.notice.downloads_finished": "Downloads abgeschlossen",
   "shell.notice.sleep_soon": "Der Computer wechselt in einer Minute in den Ruhezustand.",
   "shell.notice.power_off_soon": "Der Computer wird in einer Minute heruntergefahren.",

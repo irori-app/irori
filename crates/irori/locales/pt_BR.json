@@ -63,6 +63,8 @@
   "shell.tray.recent": "Jogados recentemente",
   "shell.tray.quit": "Sair",
   "shell.notice.installed": "{title} instalado",
+  "shell.notice.ready_to_play": "Pronto para jogar",
+  "shell.notice.ready_to_play_size": "{size} · Pronto para jogar",
   "shell.notice.downloads_finished": "Downloads concluídos",
   "shell.notice.sleep_soon": "O computador vai suspender em um minuto.",
   "shell.notice.power_off_soon": "O computador vai desligar em um minuto.",

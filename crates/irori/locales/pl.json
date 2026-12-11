@@ -62,6 +62,8 @@
   "shell.tray.recent": "Ostatnio grane",
   "shell.tray.quit": "Zakończ",
   "shell.notice.installed": "Zainstalowano {title}",
+  "shell.notice.ready_to_play": "Gotowe do gry",
+  "shell.notice.ready_to_play_size": "{size} · Gotowe do gry",
   "shell.notice.downloads_finished": "Pobieranie zakończone",
   "shell.notice.sleep_soon": "Komputer zostanie uśpiony za minutę.",
   "shell.notice.power_off_soon": "Komputer wyłączy się za minutę.",

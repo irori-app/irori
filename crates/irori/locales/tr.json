@@ -62,6 +62,8 @@
   "shell.tray.recent": "Son oynananlar",
   "shell.tray.quit": "Çık",
   "shell.notice.installed": "{title} yüklendi",
+  "shell.notice.ready_to_play": "Oynamaya hazır",
+  "shell.notice.ready_to_play_size": "{size} · Oynamaya hazır",
   "shell.notice.downloads_finished": "İndirmeler tamamlandı",
   "shell.notice.sleep_soon": "Bilgisayar bir dakika içinde uyku moduna geçecek.",
   "shell.notice.power_off_soon": "Bilgisayar bir dakika içinde kapanacak.",
