@@ -2,12 +2,9 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_kit::component::input::Input;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::Select;
-use gpui_kit::component::{
-    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -17,8 +14,12 @@ use irori_core::HostPlatform;
 use irori_recomp_api::CatalogEntry;
 use irori_ui::components::SectionTitle;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, icon_halo};
 
-use crate::common::notify_success;
+use crate::common::{
+    capsule_input, notify_success, segmented_pill, segmented_track, tonal_pill_surface,
+    wrapped_tooltip,
+};
 
 use super::actions::DisplayGroup;
 use super::folders::{add_recomp_sources, open_recomp_folders_dialog};
@@ -37,9 +38,18 @@ fn native_filter_label() -> SharedString {
 }
 
 impl RecompsSection {
-    /// Primary toolbar: search input, sort select, layout switcher, ROM folders
-    /// button (with ready count when ROMs are detected), and catalog refresh.
-    pub(super) fn render_toolbar(&self, ready_count: usize, cx: &mut Context<Self>) -> AnyElement {
+    /// Primary toolbar: capsule search input, sort select, segmented layout
+    /// switcher, capsule ROM folders trigger, and catalog refresh.
+    pub(super) fn render_toolbar(
+        &self,
+        ready_count: usize,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (muted, primary) = {
+            let theme = cx.theme();
+            (theme.muted_foreground, theme.primary)
+        };
         let rom_label = if ready_count > 0 {
             t_args(
                 "manage.recomps.action.rom_folders_ready",
@@ -48,50 +58,59 @@ impl RecompsSection {
         } else {
             t("manage.recomps.action.rom_folders")
         };
+        let reload_tip = t("manage.recomps.action.reload");
+        let search_icon = Icon::new(IconName::Search)
+            .small()
+            .text_color(muted)
+            .into_any_element();
 
         h_flex()
             .flex_wrap()
             .items_center()
             .gap_2p5()
+            .child(div().flex_1().min_w(rems(14.)).child(capsule_input(
+                &self.search_input,
+                Some(search_icon),
+                true,
+                true,
+                window,
+                cx,
+            )))
             .child(
                 div()
-                    .flex_1()
-                    .min_w(rems(14.))
-                    .child(Input::new(&self.search_input).cleanable(true)),
+                    .w(rems(11.5))
+                    .child(Select::new(&self.sort_select).small()),
             )
-            .child(div().w(rems(11.5)).child(Select::new(&self.sort_select)))
             .child(
-                ButtonGroup::new("recomp-layout")
-                    .outline()
-                    .small()
-                    .children(
-                        [
-                            ("recomp-layout-grid", IconName::LayoutGrid, ViewMode::Grid),
-                            ("recomp-layout-wide", IconName::Rows3, ViewMode::Wide),
-                            ("recomp-layout-list", IconName::List, ViewMode::List),
-                        ]
-                        .into_iter()
-                        .map(|(id, icon, mode)| {
-                            let label = mode.label();
-                            let sel = id.to_string();
-                            Button::new(id)
-                                .debug_selector(move || sel.clone())
-                                .icon(icon)
-                                .selected(self.layout == mode)
-                                .tooltip(label.clone())
-                                .accessibility_label(label)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.layout = mode;
-                                    this.persist_prefs(cx);
-                                    cx.notify();
-                                }))
-                        }),
-                    ),
+                segmented_track(cx).id("recomp-layout").children(
+                    [
+                        ("recomp-layout-grid", IconName::LayoutGrid, ViewMode::Grid),
+                        ("recomp-layout-wide", IconName::Rows3, ViewMode::Wide),
+                        ("recomp-layout-list", IconName::List, ViewMode::List),
+                    ]
+                    .into_iter()
+                    .map(|(id, icon, mode)| {
+                        let label = mode.label();
+                        let sel = id.to_string();
+                        let active = self.layout == mode;
+                        segmented_pill(id, active, primary, cx)
+                            .debug_selector(move || sel.clone())
+                            .px_2()
+                            .tooltip(move |w, cx| wrapped_tooltip(label.clone(), w, cx))
+                            .child(Icon::new(icon).small())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.layout = mode;
+                                this.persist_prefs(cx);
+                                cx.notify();
+                            }))
+                    }),
+                ),
             )
             .child(
                 Button::new("recomp-folders-btn")
                     .outline()
                     .small()
+                    .rounded_full()
                     .icon(IconName::FolderOpen)
                     .label(rom_label)
                     .on_click(|_, window, cx| {
@@ -102,9 +121,11 @@ impl RecompsSection {
                 Button::new("recomp-reload")
                     .ghost()
                     .small()
+                    .rounded_full()
                     .icon(IconName::RefreshCw)
                     .loading(self.reloading)
-                    .accessibility_label(t("manage.recomps.action.reload"))
+                    .tooltip(reload_tip.clone())
+                    .accessibility_label(reload_tip)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.fetch_catalog(true, window, cx);
                     })),
@@ -113,29 +134,29 @@ impl RecompsSection {
     }
 
     /// Secondary strip: segmented `All | Consoles | PC` scope, top console
-    /// quick chips, searchable `All platforms` picker, and right-aligned
-    /// `Linux only` toggle (hidden on Windows).
+    /// tonal chips (hiding zero counts), searchable `All platforms` picker,
+    /// and right-aligned `Linux only` toggle (hidden on Windows).
     pub(super) fn render_filter_strip(
         &self,
         active_filters: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (muted, primary, fg, success, radius) = {
+        let (primary, fg, success, warning, mono) = {
             let theme = cx.theme();
             (
-                theme.muted_foreground,
                 theme.primary,
                 theme.foreground,
                 theme.success,
-                theme.radius,
+                theme.warning,
+                theme.mono_font_family.clone(),
             )
         };
-        let border = irori_ui::surface::hairline_color(cx);
+        let border = hairline_color(cx);
         let show_native_toggle = !cfg!(windows);
         let quick_consoles: Vec<(String, String, usize)> = self
             .origin_counts
             .iter()
-            .filter(|(id, _, _)| !id.eq_ignore_ascii_case("pc"))
+            .filter(|(id, _, count)| *count > 0 && !id.eq_ignore_ascii_case("pc"))
             .take(QUICK_ORIGIN_LIMIT)
             .cloned()
             .collect();
@@ -160,42 +181,40 @@ impl RecompsSection {
             .items_center()
             .gap_1p5()
             .child(
-                ButtonGroup::new("recomp-scope")
-                    .outline()
-                    .xsmall()
+                segmented_track(cx)
+                    .id("recomp-scope")
                     .child(
-                        Button::new("recomp-scope-all")
+                        segmented_pill("recomp-scope-all", all_scope_active, primary, cx)
                             .debug_selector(|| "recomp-scope-all".to_string())
-                            .selected(all_scope_active)
-                            .label(t("manage.recomps.scope.all"))
+                            .child(t("manage.recomps.scope.all"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.select_scope_all(window, cx);
                             })),
                     )
                     .child(
-                        Button::new("recomp-scope-consoles")
+                        segmented_pill("recomp-scope-consoles", consoles_scope_active, primary, cx)
                             .debug_selector(|| "recomp-scope-consoles".to_string())
-                            .selected(consoles_scope_active)
-                            .label(t("manage.recomps.scope.consoles"))
+                            .child(Icon::new(IconName::Gamepad2).xsmall())
+                            .child(t("manage.recomps.scope.consoles"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.select_scope_consoles(window, cx);
                             })),
                     )
                     .child(
-                        Button::new("recomp-scope-pc")
+                        segmented_pill("recomp-scope-pc", pc_selected, primary, cx)
                             .debug_selector(|| "recomp-scope-pc".to_string())
-                            .selected(pc_selected)
-                            .label(t("manage.recomps.scope.pc"))
+                            .child(Icon::new(IconName::Monitor).xsmall())
+                            .child(t("manage.recomps.scope.pc"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.select_origin(Some("pc".to_string()), window, cx);
                             })),
                     )
-                    .when(soon_count > 0, |group| {
-                        group.child(
-                            Button::new("recomp-scope-soon")
+                    .when(soon_count > 0, |track| {
+                        track.child(
+                            segmented_pill("recomp-scope-soon", self.coming_soon_only, warning, cx)
                                 .debug_selector(|| "recomp-scope-soon".to_string())
-                                .selected(self.coming_soon_only)
-                                .label(soon_label)
+                                .child(Icon::new(IconName::Clock).xsmall())
+                                .child(soon_label)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.select_scope_coming_soon(window, cx);
                                 })),
@@ -208,20 +227,30 @@ impl RecompsSection {
                         let active = self.selected_origin.as_deref() == Some(id.as_str());
                         let id_click = id.clone();
                         let pill_id = format!("recomp-origin-{id}");
-                        div()
-                            .id(ElementId::Name(pill_id.clone().into()))
-                            .debug_selector(move || pill_id.clone())
-                            .cursor_pointer()
-                            .px_2p5()
-                            .py_1()
-                            .rounded(radius)
-                            .border_1()
-                            .border_color(if active { primary } else { border })
-                            .text_xs()
-                            .font_medium()
-                            .text_color(if active { fg } else { muted })
-                            .child(SharedString::from(format!("{label} ({count})")))
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        let count_bg = if active {
+                            primary.opacity(0.20)
+                        } else {
+                            fg.opacity(0.07)
+                        };
+                        tonal_pill_surface(
+                            ElementId::Name(pill_id.clone().into()),
+                            active,
+                            primary,
+                            cx,
+                        )
+                        .debug_selector(move || pill_id.clone())
+                        .child(label)
+                        .child(
+                            div()
+                                .px_1p5()
+                                .rounded_full()
+                                .bg(count_bg)
+                                .font_family(mono.clone())
+                                .text_xs()
+                                .child(count.to_string()),
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 let next =
                                     if this.selected_origin.as_deref() == Some(id_click.as_str()) {
                                         None
@@ -229,7 +258,8 @@ impl RecompsSection {
                                         Some(id_click.clone())
                                     };
                                 this.select_origin(next, window, cx);
-                            }))
+                            },
+                        ))
                     }))
             })
             .when(self.origin_counts.len() > QUICK_ORIGIN_LIMIT, |row| {
@@ -249,6 +279,7 @@ impl RecompsSection {
                         .debug_selector(|| "recomp-clear-filters-bar".to_string())
                         .ghost()
                         .xsmall()
+                        .rounded_full()
                         .icon(IconName::X)
                         .label(t("manage.recomps.action.clear_filters"))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -259,21 +290,8 @@ impl RecompsSection {
             .when(show_native_toggle, |row| {
                 let active = self.native_only;
                 row.child(
-                    h_flex()
-                        .id("recomp-native-only")
+                    tonal_pill_surface("recomp-native-only", active, success, cx)
                         .debug_selector(|| "recomp-native-only".to_string())
-                        .cursor_pointer()
-                        .items_center()
-                        .gap_1p5()
-                        .px_2p5()
-                        .py_1()
-                        .rounded(radius)
-                        .border_1()
-                        .border_color(if active { success.opacity(0.5) } else { border })
-                        .when(active, |el| el.bg(success.opacity(0.14)))
-                        .text_xs()
-                        .font_medium()
-                        .text_color(if active { success } else { muted })
                         .child(div().w(rems(0.45)).h(rems(0.45)).rounded_full().bg(success))
                         .child(native_filter_label())
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -331,22 +349,15 @@ impl RecompsSection {
                 .py_2()
                 .rounded(radius)
                 .border_1()
-                .border_color(primary.opacity(0.35))
+                .border_color(primary.opacity(0.32))
                 .bg(primary.opacity(0.08))
                 .child(
                     h_flex()
                         .flex_1()
                         .min_w_0()
                         .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .w(rems(0.45))
-                                .h(rems(0.45))
-                                .flex_shrink_0()
-                                .rounded_full()
-                                .bg(primary),
-                        )
+                        .gap_2p5()
+                        .child(icon_halo(IconName::FolderSearch, primary, rems(1.5), cx))
                         .child(div().text_xs().text_color(fg).truncate().child(msg)),
                 )
                 .child(
@@ -358,6 +369,8 @@ impl RecompsSection {
                             Button::new("recomp-banner-link")
                                 .primary()
                                 .xsmall()
+                                .rounded_full()
+                                .icon(IconName::Link)
                                 .label(t("manage.recomps.banner.link_cta"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let linked_count = folders_to_link.len();
@@ -380,6 +393,7 @@ impl RecompsSection {
                                 .ghost()
                                 .xsmall()
                                 .compact()
+                                .rounded_full()
                                 .icon(IconName::X)
                                 .text_color(muted)
                                 .accessibility_label(t("manage.recomps.banner.dismiss"))
@@ -420,6 +434,7 @@ impl RecompsSection {
                         .debug_selector(|| "recomp-featured-toggle".to_string())
                         .ghost()
                         .xsmall()
+                        .rounded_full()
                         .label(toggle_label)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.featured_expanded = !this.featured_expanded;
@@ -586,6 +601,7 @@ pub(super) fn render_catalog_header(total: usize, cx: &App) -> AnyElement {
         Button::new("recomp-catalog-credit")
             .ghost()
             .xsmall()
+            .rounded_full()
             .icon(IconName::ExternalLink)
             .label(t("manage.recomps.catalog_credit"))
             .on_click(|_, _, cx| cx.open_url("https://recomplauncher.com"))

@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -31,12 +30,14 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription, Task, Window, div,
-    px,
+    px, rems,
 };
 use irori_core::settings::RecompStorePrefs;
 use irori_recomp_api::{Catalog, CatalogEntry};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{icon_halo, surface};
 use irori_ui::{backend, models};
 
 use crate::common::{backend_op, card_grid_capped, card_grid_natural_rows, notify_error};
@@ -478,13 +479,35 @@ impl Render for RecompsSection {
                 s.set_placeholder(t("manage.recomps.search_placeholder"), window, cx);
             });
         }
-        let muted = cx.theme().muted_foreground;
+        let (muted, info, danger, radius_lg) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.info,
+                theme.danger,
+                theme.radius_lg,
+            )
+        };
 
         let body: AnyElement = match &self.load {
-            LoadState::Unavailable => {
-                Alert::info("recomps-unavailable", t("manage.recomps.unavailable"))
-                    .into_any_element()
-            }
+            LoadState::Unavailable => surface(cx)
+                .id("recomps-unavailable")
+                .p_3p5()
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_3()
+                        .child(icon_halo(IconName::Info, info, rems(1.75), cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(t("manage.recomps.unavailable")),
+                        ),
+                )
+                .into_any_element(),
             LoadState::Loading => h_flex()
                 .py_10()
                 .justify_center()
@@ -498,21 +521,48 @@ impl Render for RecompsSection {
                         .child(t("manage.recomps.loading")),
                 )
                 .into_any_element(),
-            LoadState::Failed(msg) => v_flex()
-                .gap_3()
-                .child(Alert::error("recomps-load-failed", msg.clone()))
-                .child(
-                    h_flex().child(
+            LoadState::Failed(msg) => {
+                let err_fg = legible(
+                    danger,
+                    &[cx.theme().background, cx.theme().secondary],
+                    TEXT_CONTRAST,
+                    cx,
+                );
+                h_flex()
+                    .id("recomps-load-failed")
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(radius_lg)
+                    .bg(danger.opacity(0.08))
+                    .border_1()
+                    .border_color(danger.opacity(0.32))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2p5()
+                            .child(icon_halo(IconName::CircleAlert, danger, rems(1.75), cx))
+                            .child(div().text_sm().text_color(err_fg).child(msg.clone())),
+                    )
+                    .child(
                         Button::new("recomps-retry")
                             .outline()
+                            .small()
+                            .rounded_full()
                             .icon(IconName::RefreshCw)
                             .label(t("manage.recomps.action.retry"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.fetch_catalog(true, window, cx);
                             })),
-                    ),
-                )
-                .into_any_element(),
+                    )
+                    .into_any_element()
+            }
             LoadState::Ready => {
                 let snap = StoreSnapshot::capture(cx, &self.ready_roms);
                 let ready_uninstalled = self
@@ -583,6 +633,7 @@ impl Render for RecompsSection {
                                     .debug_selector(|| "recomp-clear-filters".to_string())
                                     .outline()
                                     .small()
+                                    .rounded_full()
                                     .icon(IconName::X)
                                     .label(t("manage.recomps.action.clear_filters"))
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -654,7 +705,7 @@ impl Render for RecompsSection {
                 v_flex()
                     .gap_4()
                     .children(discovered_banner)
-                    .child(self.render_toolbar(ready_uninstalled, cx))
+                    .child(self.render_toolbar(ready_uninstalled, window, cx))
                     .child(self.render_filter_strip(active_filters, cx))
                     // Featured / Popular strip (compact 1-row default, excludes installed games).
                     .when(!featured_cards.is_empty(), |col| {
@@ -683,6 +734,9 @@ impl Render for RecompsSection {
                             h_flex().justify_center().pt_2().child(
                                 Button::new("recomp-show-more")
                                     .outline()
+                                    .small()
+                                    .rounded_full()
+                                    .icon(IconName::ChevronDown)
                                     .label(t_args(
                                         "manage.recomps.action.show_more",
                                         &[("remaining", &remaining.to_string())],

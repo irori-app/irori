@@ -4,22 +4,26 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::select::SelectItem;
-use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Global, Hsla, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div,
+    Styled as _, Window, div, rems,
 };
 use irori_core::settings::{RecompLayout, RecompSortPref};
 use irori_core::{GameId, HostPlatform, Runner};
 use irori_recomp::RecompStore;
 use irori_recomp_api::CatalogEntry;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{
+    ICON_CONTRAST, MenuItemTone, TEXT_CONTRAST, danger_menu_item, legible, styled_menu_item,
+};
+use irori_ui::surface::hairline_color;
 use irori_ui::{Route, backend, models, navigate, web_url};
 
 use crate::common::{notify_error, notify_success};
@@ -236,37 +240,100 @@ pub(crate) fn host_playable(entry: &CatalogEntry) -> bool {
     }
 }
 
-/// Host-adaptive compatibility tag with soft tinted contrast that stays legible
-/// on both dark and light themes. Windows stays clean with no badge clutter.
-pub(crate) fn compat_tag(entry: &CatalogEntry, cx: &App) -> Option<Tag> {
+/// Translucent tonal capsule badge with legible foreground ink in both dark and
+/// light themes.
+pub(crate) fn badge_pill(
+    tone: Hsla,
+    icon: Option<IconName>,
+    label: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let fg = legible(
+        tone,
+        &[theme.secondary, theme.background],
+        TEXT_CONTRAST,
+        cx,
+    );
+    h_flex()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(tone.opacity(0.14))
+        .border_1()
+        .border_color(tone.opacity(0.38))
+        .text_xs()
+        .font_medium()
+        .text_color(fg)
+        .when_some(icon, |row, ic| {
+            row.child(Icon::new(ic).size(rems(0.72)).text_color(fg))
+        })
+        .child(label)
+        .into_any_element()
+}
+
+/// Hairline neutral capsule badge for console origin, version, star count, or
+/// feature metadata.
+pub(crate) fn neutral_pill(label: impl Into<SharedString>, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let hairline = hairline_color(cx);
+    div()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(theme.muted.opacity(0.55))
+        .border_1()
+        .border_color(hairline)
+        .text_xs()
+        .font_medium()
+        .text_color(theme.muted_foreground)
+        .child(label.into())
+        .into_any_element()
+}
+
+/// Host-adaptive compatibility capsule with soft tinted contrast that stays
+/// legible on both dark and light themes. Windows stays clean with no clutter.
+pub(crate) fn compat_tag(entry: &CatalogEntry, cx: &App) -> Option<AnyElement> {
     let (success, warning) = {
         let theme = cx.theme();
         (theme.success, theme.warning)
-    };
-    let native_tag = |label: SharedString| {
-        Tag::custom(success.opacity(0.14), success, success.opacity(0.32))
-            .xsmall()
-            .child(label)
-    };
-    let compat_layer_tag = |label: SharedString| {
-        Tag::custom(warning.opacity(0.14), warning, warning.opacity(0.32))
-            .xsmall()
-            .child(label)
     };
     match HostPlatform::current() {
         HostPlatform::Windows => None,
         HostPlatform::Linux => {
             if entry.supports_system("linux") {
-                Some(native_tag(t("manage.recomps.badge.linux_native")))
+                Some(badge_pill(
+                    success,
+                    Some(IconName::Check),
+                    t("manage.recomps.badge.linux_native"),
+                    cx,
+                ))
             } else {
-                Some(compat_layer_tag(t("manage.recomps.badge.windows_proton")))
+                Some(badge_pill(
+                    warning,
+                    Some(IconName::Layers),
+                    t("manage.recomps.badge.windows_proton"),
+                    cx,
+                ))
             }
         }
         HostPlatform::Mac => {
             if entry.supports_system("macos") {
-                Some(native_tag(t("manage.recomps.badge.macos_native")))
+                Some(badge_pill(
+                    success,
+                    Some(IconName::Check),
+                    t("manage.recomps.badge.macos_native"),
+                    cx,
+                ))
             } else {
-                Some(compat_layer_tag(t("manage.recomps.badge.windows_wine")))
+                Some(badge_pill(
+                    warning,
+                    Some(IconName::Layers),
+                    t("manage.recomps.badge.windows_wine"),
+                    cx,
+                ))
             }
         }
     }
@@ -278,12 +345,6 @@ pub(crate) fn format_stars(stars: u64) -> String {
     } else {
         format!("{stars} ★")
     }
-}
-
-pub(crate) fn tinted_tag(color: Hsla, label: SharedString) -> Tag {
-    Tag::custom(color.opacity(0.14), color, color.opacity(0.32))
-        .xsmall()
-        .child(label)
 }
 
 pub(crate) fn runtime_dot_label(entry: &CatalogEntry) -> Option<(bool, SharedString)> {
@@ -328,16 +389,36 @@ pub(crate) fn status_indicator(
         (theme.muted_foreground, theme.success, theme.warning)
     };
     if entry.soon {
-        return tinted_tag(warning, t("manage.recomps.badge.coming_soon")).into_any_element();
+        return badge_pill(
+            warning,
+            Some(IconName::Clock),
+            t("manage.recomps.badge.coming_soon"),
+            cx,
+        );
     }
     if state.status == CardStatus::Installed && state.pending_setup {
-        return tinted_tag(warning, t("manage.recomps.badge.setup_needed")).into_any_element();
+        return badge_pill(
+            warning,
+            Some(IconName::TriangleAlert),
+            t("manage.recomps.badge.setup_needed"),
+            cx,
+        );
     }
     if !entry_needs_copy(entry) {
-        return tinted_tag(success, t("manage.recomps.badge.standalone")).into_any_element();
+        return badge_pill(
+            success,
+            Some(IconName::CircleCheck),
+            t("manage.recomps.badge.standalone"),
+            cx,
+        );
     }
     if state.rom_ready {
-        return tinted_tag(success, t("manage.recomps.badge.rom_ready")).into_any_element();
+        return badge_pill(
+            success,
+            Some(IconName::HardDrive),
+            t("manage.recomps.badge.rom_ready"),
+            cx,
+        );
     }
     div()
         .text_xs()
@@ -360,6 +441,7 @@ pub(crate) fn action_button(
         return Button::new(btn_id)
             .outline()
             .small()
+            .rounded_full()
             .icon(IconName::ExternalLink)
             .label(t("manage.recomps.action.repository"))
             .disabled(url.is_none())
@@ -377,6 +459,7 @@ pub(crate) fn action_button(
             Button::new(btn_id)
                 .primary()
                 .small()
+                .rounded_full()
                 .icon(IconName::Play)
                 .label(t("manage.recomps.action.play"))
                 .on_click(move |_, window, cx| {
@@ -388,13 +471,16 @@ pub(crate) fn action_button(
         CardStatus::Busy => Button::new(btn_id)
             .outline()
             .small()
+            .rounded_full()
             .disabled(true)
+            .loading(true)
             .label(t("manage.recomps.action.installing"))
             .into_any_element(),
         CardStatus::Available => {
             let e = entry.clone();
             let mut btn = Button::new(btn_id)
                 .small()
+                .rounded_full()
                 .icon(IconName::Download)
                 .label(t("manage.recomps.action.install"))
                 .on_click(move |_, window, cx| {
@@ -509,6 +595,15 @@ pub(crate) fn build_card_menu(
     let detail_origin = origin_label.clone();
     let repo_url = active_entry.repo_url().and_then(|u| web_url(&u));
 
+    let theme = cx.theme();
+    let popover_bg = [theme.popover];
+    let tint = |c: Hsla| legible(c, &popover_bg, ICON_CONTRAST, cx);
+    let primary_ic = tint(theme.primary);
+    let info_ic = tint(theme.info);
+    let warning_ic = tint(theme.warning);
+    let danger_ic = tint(theme.danger);
+    let muted_ic = theme.muted_foreground;
+
     match status {
         CardStatus::Installed => {
             let play_id = id.clone();
@@ -518,61 +613,65 @@ pub(crate) fn build_card_menu(
                 t("manage.recomps.action.play")
             };
             let play_icon = if pending_setup {
-                IconName::FolderOpen
+                Icon::new(IconName::FolderOpen).text_color(warning_ic)
             } else {
-                IconName::Play
+                Icon::new(IconName::Play).text_color(primary_ic)
             };
             let page_id = id.clone();
             let uninstall_id = id.clone();
             let install_dir = recomp_store(cx).and_then(|s| s.install_dir(&active_entry.id));
 
             menu = menu
-                .item(PopupMenuItem::new(play_label).icon(play_icon).on_click(
-                    move |_, window, cx| {
-                        irori_ui::hooks::play_game(play_id.clone(), window, cx);
-                    },
-                ))
+                .item(
+                    styled_menu_item(play_label, play_icon, MenuItemTone::Primary, None, false)
+                        .on_click(move |_, window, cx| {
+                            irori_ui::hooks::play_game(play_id.clone(), window, cx);
+                        }),
+                )
                 .item(
                     PopupMenuItem::new(t("manage.recomps.detail.open_page"))
-                        .icon(IconName::Gamepad2)
+                        .icon(Icon::new(IconName::Gamepad2).text_color(info_ic))
                         .on_click(move |_, _, cx| {
                             navigate(Route::Game(page_id.clone()), cx);
                         }),
                 )
                 .item(
-                    PopupMenuItem::new(t("manage.recomps.menu.details")).on_click(
-                        move |_, window, cx| {
+                    PopupMenuItem::new(t("manage.recomps.menu.details"))
+                        .icon(Icon::new(IconName::Info).text_color(muted_ic))
+                        .on_click(move |_, window, cx| {
                             open_detail_dialog(
                                 detail_group.clone(),
                                 detail_origin.clone(),
                                 window,
                                 cx,
                             );
-                        },
-                    ),
+                        }),
                 )
                 .separator();
 
             if let Some(dir) = install_dir {
                 menu = menu.item(
                     PopupMenuItem::new(t("manage.recomps.menu.open_folder"))
-                        .icon(IconName::FolderOpen)
+                        .icon(Icon::new(IconName::FolderOpen).text_color(warning_ic))
                         .on_click(move |_, _, cx| cx.reveal_path(&dir)),
                 );
             }
             if let Some(url) = repo_url {
                 menu = menu.item(
                     PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
-                        .icon(IconName::ExternalLink)
+                        .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 );
             }
             menu = menu.item(
-                PopupMenuItem::new(t("manage.recomps.menu.uninstall"))
-                    .icon(IconName::Trash)
-                    .on_click(move |_, window, cx| {
-                        irori_ui::hooks::uninstall(uninstall_id.clone(), window, cx);
-                    }),
+                danger_menu_item(
+                    t("manage.recomps.menu.uninstall"),
+                    Icon::new(IconName::Trash).text_color(danger_ic),
+                    false,
+                )
+                .on_click(move |_, window, cx| {
+                    irori_ui::hooks::uninstall(uninstall_id.clone(), window, cx);
+                }),
             );
         }
         CardStatus::Available => {
@@ -580,51 +679,56 @@ pub(crate) fn build_card_menu(
             let opts_id = id.clone();
             menu = menu
                 .item(
-                    PopupMenuItem::new(t("manage.recomps.action.install"))
-                        .icon(IconName::Download)
+                    styled_menu_item(
+                        t("manage.recomps.action.install"),
+                        Icon::new(IconName::Download).text_color(primary_ic),
+                        MenuItemTone::Primary,
+                        None,
+                        false,
+                    )
+                    .on_click(move |_, window, cx| {
+                        trigger_one_click_install(entry_install.clone(), window, cx);
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(t("manage.recomps.detail.install_options"))
+                        .icon(Icon::new(IconName::SlidersHorizontal).text_color(muted_ic))
                         .on_click(move |_, window, cx| {
-                            trigger_one_click_install(entry_install.clone(), window, cx);
+                            irori_ui::hooks::install_game(opts_id.clone(), window, cx);
                         }),
                 )
                 .item(
-                    PopupMenuItem::new(t("manage.recomps.detail.install_options")).on_click(
-                        move |_, window, cx| {
-                            irori_ui::hooks::install_game(opts_id.clone(), window, cx);
-                        },
-                    ),
-                )
-                .item(
-                    PopupMenuItem::new(t("manage.recomps.menu.details")).on_click(
-                        move |_, window, cx| {
+                    PopupMenuItem::new(t("manage.recomps.menu.details"))
+                        .icon(Icon::new(IconName::Info).text_color(muted_ic))
+                        .on_click(move |_, window, cx| {
                             open_detail_dialog(
                                 detail_group.clone(),
                                 detail_origin.clone(),
                                 window,
                                 cx,
                             );
-                        },
-                    ),
+                        }),
                 );
             if let Some(url) = repo_url {
                 menu = menu.separator().item(
                     PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
-                        .icon(IconName::ExternalLink)
+                        .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 );
             }
         }
         CardStatus::Busy => {
             menu = menu.item(
-                PopupMenuItem::new(t("manage.recomps.menu.details")).on_click(
-                    move |_, window, cx| {
+                PopupMenuItem::new(t("manage.recomps.menu.details"))
+                    .icon(Icon::new(IconName::Info).text_color(muted_ic))
+                    .on_click(move |_, window, cx| {
                         open_detail_dialog(detail_group.clone(), detail_origin.clone(), window, cx);
-                    },
-                ),
+                    }),
             );
             if let Some(url) = repo_url {
                 menu = menu.separator().item(
                     PopupMenuItem::new(t("manage.recomps.detail.source_repo"))
-                        .icon(IconName::ExternalLink)
+                        .icon(Icon::new(IconName::ExternalLink).text_color(info_ic))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 );
             }

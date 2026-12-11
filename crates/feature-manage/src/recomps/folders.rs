@@ -8,12 +8,12 @@
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -22,8 +22,9 @@ use gpui_kit::{
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
+use irori_ui::surface::{icon_halo, surface, surface_inset};
 
-use crate::common::backend_op;
+use crate::common::{backend_op, info_tip, notify_success};
 
 use super::recomp_store;
 
@@ -45,6 +46,7 @@ struct RecompFoldersDialog {
     rom_folders: Vec<String>,
     recomp_sources: Vec<String>,
     discovered: Vec<PathBuf>,
+    scanning: bool,
     _probe: Option<Task<()>>,
     _sub: Subscription,
 }
@@ -67,25 +69,46 @@ impl RecompFoldersDialog {
             });
             cx.notify();
         });
-        let probe = recomp_store(cx).map(|store| {
-            let task = irori_ui::run(cx, async move {
-                Ok(store.discover_unlinked_rom_folders().await)
-            });
-            cx.spawn_in(window, async move |this, cx| {
-                let found = task.await.unwrap_or_default();
-                let _ = this.update(cx, |this, cx| {
-                    this.discovered = found;
-                    cx.notify();
-                });
-            })
-        });
-        Self {
+        let mut this = Self {
             rom_folders,
             recomp_sources,
             discovered: Vec::new(),
-            _probe: probe,
+            scanning: false,
+            _probe: None,
             _sub: sub,
-        }
+        };
+        this.scan_folders(false, window, cx);
+        this
+    }
+
+    fn scan_folders(&mut self, notify: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(store) = recomp_store(cx) else {
+            return;
+        };
+        self.scanning = true;
+        cx.notify();
+        let task = irori_ui::run(cx, async move {
+            Ok(store.discover_unlinked_rom_folders().await)
+        });
+        self._probe = Some(cx.spawn_in(window, async move |this, cx| {
+            let found = task.await.unwrap_or_default();
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.scanning = false;
+                let count = found.len();
+                this.discovered = found;
+                if notify && count > 0 {
+                    notify_success(
+                        t_args(
+                            "manage.recomps.folders.detected_heading",
+                            &[("count", &count.to_string())],
+                        ),
+                        window,
+                        cx,
+                    );
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn pick_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -142,28 +165,20 @@ pub(crate) fn add_recomp_sources(paths: Vec<PathBuf>, cx: &mut App) {
 
 impl Render for RecompFoldersDialog {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (muted, border, card_bg, bg, primary, radius) = {
+        let (muted, primary, danger, radius_lg) = {
             let theme = cx.theme();
             (
                 theme.muted_foreground,
-                theme.border,
-                theme.group_box,
-                theme.background,
                 theme.primary,
-                theme.radius,
+                theme.danger,
+                theme.radius_lg,
             )
         };
         let discovered_all = self.discovered.clone();
 
         v_flex()
             .w_full()
-            .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("manage.recomps.folders.intro")),
-            )
+            .gap_3p5()
             // Card 0: Auto-detected multi-disk ROM folders ready for 1-click linking.
             .when(!self.discovered.is_empty(), |col| {
                 let count = self.discovered.len();
@@ -172,31 +187,55 @@ impl Render for RecompFoldersDialog {
                         .w_full()
                         .p_3p5()
                         .gap_2p5()
-                        .rounded(radius)
+                        .rounded(radius_lg)
                         .border_1()
-                        .border_color(primary.opacity(0.45))
-                        .bg(primary.opacity(0.06))
+                        .border_color(primary.opacity(0.32))
+                        .bg(primary.opacity(0.08))
                         .child(
                             h_flex()
                                 .w_full()
                                 .items_center()
                                 .justify_between()
-                                .gap_3()
-                                .child(div().flex_1().min_w_0().text_sm().font_semibold().child(
-                                    t_args(
-                                        "manage.recomps.folders.detected_heading",
-                                        &[("count", &count.to_string())],
-                                    ),
-                                ))
+                                .gap_2p5()
+                                .child(
+                                    h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(icon_halo(
+                                            IconName::FolderSearch,
+                                            primary,
+                                            rems(1.55),
+                                            cx,
+                                        ))
+                                        .child(div().text_sm().font_semibold().truncate().child(
+                                            t_args(
+                                                "manage.recomps.folders.detected_heading",
+                                                &[("count", &count.to_string())],
+                                            ),
+                                        )),
+                                )
                                 .when(count > 1, |row| {
                                     let all = discovered_all.clone();
                                     row.child(
                                         Button::new("recomp-link-all-detected")
                                             .primary()
                                             .xsmall()
+                                            .rounded_full()
+                                            .icon(IconName::Link)
                                             .label(t("manage.recomps.folders.link_all"))
-                                            .on_click(move |_, _, cx| {
+                                            .on_click(move |_, window, cx| {
+                                                let n = all.len();
                                                 add_recomp_sources(all.clone(), cx);
+                                                notify_success(
+                                                    t_args(
+                                                        "manage.recomps.banner.linked_ok",
+                                                        &[("count", &n.to_string())],
+                                                    ),
+                                                    window,
+                                                    cx,
+                                                );
                                             }),
                                     )
                                 }),
@@ -208,64 +247,87 @@ impl Render for RecompFoldersDialog {
                                 .overflow_y_scrollbar()
                                 .children(self.discovered.iter().enumerate().map(|(ix, path)| {
                                     let link_path = path.clone();
-                                    h_flex()
-                                        .px_2p5()
-                                        .py_1p5()
-                                        .gap_2()
-                                        .items_center()
-                                        .rounded(radius)
-                                        .border_1()
-                                        .border_color(border)
-                                        .bg(bg)
-                                        .child(
-                                            div().flex_1().min_w_0().text_xs().truncate().child(
-                                                SharedString::from(path.display().to_string()),
+                                    surface_inset(cx).px_2p5().py_1p5().child(
+                                        h_flex()
+                                            .gap_2()
+                                            .items_center()
+                                            .child(
+                                                Icon::new(IconName::Folder)
+                                                    .xsmall()
+                                                    .text_color(muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_xs()
+                                                    .truncate()
+                                                    .child(SharedString::from(
+                                                        path.display().to_string(),
+                                                    )),
+                                            )
+                                            .child(
+                                                Button::new(ElementId::Name(
+                                                    format!("recomp-link-det-{ix}").into(),
+                                                ))
+                                                .outline()
+                                                .xsmall()
+                                                .rounded_full()
+                                                .icon(IconName::Link)
+                                                .label(t("manage.recomps.folders.link_one"))
+                                                .on_click(move |_, window, cx| {
+                                                    add_recomp_source(link_path.clone(), cx);
+                                                    notify_success(
+                                                        t_args(
+                                                            "manage.recomps.banner.linked_ok",
+                                                            &[("count", "1")],
+                                                        ),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }),
                                             ),
-                                        )
-                                        .child(
-                                            Button::new(ElementId::Name(
-                                                format!("recomp-link-det-{ix}").into(),
-                                            ))
-                                            .outline()
-                                            .xsmall()
-                                            .label(t("manage.recomps.folders.link_one"))
-                                            .on_click(move |_, _, cx| {
-                                                add_recomp_source(link_path.clone(), cx);
-                                            }),
-                                        )
+                                    )
                                 })),
                         ),
                 )
             })
             // Card 1: Emulator folders (reused automatically).
             .child(
-                v_flex()
-                    .w_full()
+                surface(cx)
                     .p_3p5()
                     .gap_2p5()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
-                    .bg(card_bg)
                     .child(
                         h_flex()
                             .w_full()
                             .items_center()
                             .justify_between()
-                            .gap_3()
+                            .gap_2()
                             .child(
-                                div()
+                                h_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .child(t("manage.recomps.folders.shared_heading")),
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_semibold()
+                                            .truncate()
+                                            .child(t("manage.recomps.folders.shared_heading")),
+                                    )
+                                    .child(info_tip(
+                                        "recomp-folders-shared-help",
+                                        t("manage.recomps.folders.shared_help"),
+                                        cx,
+                                    )),
                             )
                             .child(
                                 div().flex_shrink_0().child(
                                     Button::new("recomp-manage-emu-roms")
                                         .outline()
                                         .xsmall()
+                                        .rounded_full()
                                         .icon(IconName::FolderOpen)
                                         .label(t("manage.recomps.folders.manage_emulators"))
                                         .on_click(|_, window, cx| {
@@ -275,16 +337,11 @@ impl Render for RecompFoldersDialog {
                                 ),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.recomps.folders.shared_help")),
-                    )
                     .child(if self.rom_folders.is_empty() {
                         div()
                             .text_xs()
                             .text_color(muted)
+                            .truncate()
                             .child(t("manage.recomps.folders.shared_empty"))
                             .into_any_element()
                     } else {
@@ -293,56 +350,62 @@ impl Render for RecompFoldersDialog {
                             .max_h(rems(7.5))
                             .overflow_y_scrollbar()
                             .children(self.rom_folders.iter().map(|folder| {
-                                h_flex()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .gap_2()
-                                    .items_center()
-                                    .rounded(radius)
-                                    .border_1()
-                                    .border_color(border)
-                                    .bg(bg)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_xs()
-                                            .truncate()
-                                            .child(SharedString::from(folder.clone())),
-                                    )
+                                surface_inset(cx).px_2p5().py_1p5().child(
+                                    h_flex()
+                                        .gap_2()
+                                        .items_center()
+                                        .child(
+                                            Icon::new(IconName::Folder).xsmall().text_color(muted),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_xs()
+                                                .truncate()
+                                                .child(SharedString::from(folder.clone())),
+                                        ),
+                                )
                             }))
                             .into_any_element()
                     }),
             )
             // Card 2: Extra folders searched only by PC ports (`iroriRecompSources`).
             .child(
-                v_flex()
-                    .w_full()
+                surface(cx)
                     .p_3p5()
                     .gap_2p5()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
-                    .bg(card_bg)
                     .child(
                         h_flex()
                             .w_full()
                             .items_center()
                             .justify_between()
-                            .gap_3()
+                            .gap_2()
                             .child(
-                                div()
+                                h_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .text_sm()
-                                    .font_semibold()
-                                    .child(t("manage.recomps.folders.extra_heading")),
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_semibold()
+                                            .truncate()
+                                            .child(t("manage.recomps.folders.extra_heading")),
+                                    )
+                                    .child(info_tip(
+                                        "recomp-folders-extra-help",
+                                        t("manage.recomps.folders.extra_help"),
+                                        cx,
+                                    )),
                             )
                             .child(
                                 div().flex_shrink_0().child(
                                     Button::new("recomp-add-source-folder")
                                         .outline()
                                         .xsmall()
+                                        .rounded_full()
                                         .icon(IconName::FolderPlus)
                                         .label(t("manage.recomps.folders.add"))
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -351,16 +414,11 @@ impl Render for RecompFoldersDialog {
                                 ),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.recomps.folders.extra_help")),
-                    )
                     .child(if self.recomp_sources.is_empty() {
                         div()
                             .text_xs()
                             .text_color(muted)
+                            .truncate()
                             .child(t("manage.recomps.folders.extra_empty"))
                             .into_any_element()
                     } else {
@@ -370,53 +428,74 @@ impl Render for RecompFoldersDialog {
                             .overflow_y_scrollbar()
                             .children(self.recomp_sources.iter().enumerate().map(|(ix, folder)| {
                                 let to_remove = folder.clone();
-                                h_flex()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .gap_2()
-                                    .items_center()
-                                    .rounded(radius)
-                                    .border_1()
-                                    .border_color(border)
-                                    .bg(bg)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_xs()
-                                            .truncate()
-                                            .child(SharedString::from(folder.clone())),
-                                    )
-                                    .child(
-                                        Button::new(ElementId::Name(
-                                            format!("recomp-rm-src-{ix}").into(),
-                                        ))
-                                        .ghost()
-                                        .xsmall()
-                                        .compact()
-                                        .icon(IconName::Trash)
-                                        .accessibility_label(t("manage.recomps.folders.remove"))
-                                        .on_click(
-                                            cx.listener(move |this, _, _, cx| {
+                                let rm_label = t("manage.recomps.folders.remove");
+                                surface_inset(cx).px_2p5().py_1p5().child(
+                                    h_flex()
+                                        .gap_2()
+                                        .items_center()
+                                        .child(
+                                            Icon::new(IconName::Folder).xsmall().text_color(muted),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_xs()
+                                                .truncate()
+                                                .child(SharedString::from(folder.clone())),
+                                        )
+                                        .child(
+                                            Button::new(ElementId::Name(
+                                                format!("recomp-rm-src-{ix}").into(),
+                                            ))
+                                            .ghost()
+                                            .xsmall()
+                                            .compact()
+                                            .rounded_full()
+                                            .icon(Icon::new(IconName::Trash).text_color(danger))
+                                            .tooltip(rm_label.clone())
+                                            .accessibility_label(rm_label)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.remove_source(to_remove.clone(), cx);
-                                            }),
+                                            })),
                                         ),
-                                    )
+                                )
                             }))
                             .into_any_element()
                     }),
             )
-            .child(Alert::info(
-                "recomp-one-off-note",
-                t("manage.recomps.folders.one_off_note"),
-            ))
             .child(
-                DialogFooter::new().child(
-                    Button::new("recomp-folders-done")
-                        .primary()
-                        .label(t("manage.recomps.folders.done"))
-                        .on_click(|_, window, cx| window.close_dialog(cx)),
-                ),
+                DialogFooter::new()
+                    .child(info_tip(
+                        "recomp-folders-intro",
+                        SharedString::from(format!(
+                            "{}\n{}",
+                            t("manage.recomps.folders.intro"),
+                            t("manage.recomps.folders.one_off_note")
+                        )),
+                        cx,
+                    ))
+                    .child(
+                        Button::new("recomp-folders-rescan")
+                            .outline()
+                            .small()
+                            .rounded_full()
+                            .icon(IconName::RefreshCw)
+                            .loading(self.scanning)
+                            .disabled(self.scanning)
+                            .label(t("manage.accounts.rescan"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.scan_folders(true, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("recomp-folders-done")
+                            .primary()
+                            .small()
+                            .rounded_full()
+                            .label(t("manage.recomps.folders.done"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
             )
     }
 }
