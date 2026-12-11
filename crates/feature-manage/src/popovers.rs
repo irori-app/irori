@@ -41,13 +41,19 @@ pub(crate) fn popover_trigger_pill(
         TEXT_CONTRAST,
         cx,
     );
-    let mut btn = Button::new(id)
-        .small()
-        .rounded_full()
-        .icon(icon)
-        .dropdown_caret(true);
+    let mut btn = Button::new(id).small().rounded_full();
     if let Some(lbl) = label {
-        btn = btn.label(lbl);
+        btn = btn.icon(icon).label(lbl).dropdown_caret(true);
+    } else {
+        // Avoid gpui_kit's fixed-square icon-only sizing when pairing an icon
+        // with a dropdown caret so the chevron never clips on the right edge.
+        btn = btn.px_2p5().child(
+            h_flex()
+                .items_center()
+                .gap_1()
+                .child(Icon::new(icon).small())
+                .child(Icon::new(IconName::ChevronDown).xsmall()),
+        );
     }
     if active {
         btn.custom(

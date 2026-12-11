@@ -15,6 +15,7 @@ mod workshop;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -64,6 +65,7 @@ pub(crate) struct ModStoreSection {
     scope: GameScope,
     games: Vec<Arc<GameInfo>>,
     game_mod_counts: HashMap<GameId, usize>,
+    sorted_rail_games: Rc<Vec<(Arc<GameInfo>, usize)>>,
     game_filter: String,
     game_filter_input: Entity<InputState>,
     selected_game: Option<GameId>,
@@ -162,6 +164,7 @@ impl ModStoreSection {
                     let q = state.read(cx).value().to_string();
                     if q != this.game_filter {
                         this.game_filter = q;
+                        this.rebuild_rail_games();
                         cx.notify();
                     }
                 }
@@ -247,6 +250,7 @@ impl ModStoreSection {
             scope: initial_scope,
             games,
             game_mod_counts: HashMap::new(),
+            sorted_rail_games: Rc::new(Vec::new()),
             game_filter: String::new(),
             game_filter_input,
             selected_game,
@@ -292,6 +296,7 @@ impl ModStoreSection {
             _events: events,
             _subs: subs,
         };
+        this.rebuild_rail_games();
         this.load_nexus_user(window, cx);
         this.sync_game_mod_counts(window, cx);
         if this.selected_game.is_some() {
@@ -327,6 +332,7 @@ impl ModStoreSection {
         if !self.games.iter().any(|g| g.id() == id) {
             self.scope = GameScope::AllGames;
             self.games = backend(cx).moddable_games(false);
+            self.rebuild_rail_games();
             self.sync_game_mod_counts(window, cx);
         }
         if self.selected_game.as_ref() == Some(&id) && !matches!(self.catalog, CatalogLoad::Idle) {

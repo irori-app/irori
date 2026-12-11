@@ -68,6 +68,7 @@ impl ModStoreSection {
 
     pub(super) fn refresh_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.games = self.games_for_scope(cx);
+        self.rebuild_rail_games();
         if self
             .selected_game
             .as_ref()

@@ -7,6 +7,7 @@
 //!   pinned first, hiding `0` mod-count badges, with scope selector and quick
 //!   game search.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -182,10 +183,10 @@ impl ModStoreSection {
                         return;
                     }
                     this.game_mod_counts = counts;
+                    this.rebuild_rail_games();
                     if !this.user_picked_game
-                        && let Some((top_game, top_count)) =
-                            this.sorted_filtered_games().first().copied()
-                        && top_count > 0
+                        && let Some((top_game, top_count)) = this.sorted_rail_games.first()
+                        && *top_count > 0
                         && this.selected_game.as_ref() != Some(&top_game.id())
                     {
                         let top_id = top_game.id();
@@ -243,25 +244,30 @@ impl ModStoreSection {
         cx.notify();
     }
 
-    /// Games sorted with modded titles first, then installed, then A-Z, filtered
-    /// by the rail search query.
-    pub(super) fn sorted_filtered_games(&self) -> Vec<(&Arc<GameInfo>, usize)> {
+    /// Rebuild the cached modded-first, A-Z sorted rail list once per input
+    /// change (precomputing lowercase keys so scrolling and hover frames do
+    /// zero sorting and zero per-frame allocations even on 1,500+ games).
+    pub(super) fn rebuild_rail_games(&mut self) {
         let q = self.game_filter.trim().to_lowercase();
-        let mut rows: Vec<(&Arc<GameInfo>, usize)> = self
+        let mut keyed: Vec<(Arc<GameInfo>, usize, String)> = self
             .games
             .iter()
-            .filter(|g| q.is_empty() || g.title.to_lowercase().contains(&q))
-            .map(|g| {
+            .filter_map(|g| {
+                let lower = g.title.to_lowercase();
+                if !q.is_empty() && !lower.contains(&q) {
+                    return None;
+                }
                 let count = self.game_mod_counts.get(&g.id()).copied().unwrap_or(0);
-                (g, count)
+                Some((Arc::clone(g), count, lower))
             })
             .collect();
-        irori_core::util::sort_by(&mut rows, |(a, ca), (b, cb)| {
+        irori_core::util::sort_by(&mut keyed, |(a, ca, la), (b, cb, lb)| {
             cb.cmp(ca)
                 .then_with(|| b.is_installed.cmp(&a.is_installed))
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| la.cmp(lb))
         });
-        rows
+        let rows: Vec<(Arc<GameInfo>, usize)> = keyed.into_iter().map(|(g, c, _)| (g, c)).collect();
+        self.sorted_rail_games = Rc::new(rows);
     }
 
     /// Compact Left Game Rail showing the scope selector, quick search, and
@@ -300,11 +306,7 @@ impl ModStoreSection {
         );
 
         let thumb_w = physical_width(rems(2.0), window);
-        let rows: Vec<(Arc<GameInfo>, usize)> = self
-            .sorted_filtered_games()
-            .into_iter()
-            .map(|(g, c)| (Arc::clone(g), c))
-            .collect();
+        let rows = Rc::clone(&self.sorted_rail_games);
         let row_count = rows.len();
 
         let list = uniform_list(
