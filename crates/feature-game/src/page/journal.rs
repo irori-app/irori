@@ -12,16 +12,21 @@ use std::collections::BTreeMap;
 
 use chrono::{Datelike as _, Local, NaiveDate};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::Input;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, rems,
+    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    div, rems,
 };
 use irori_services::JournalEntry;
 use irori_ui::components::{art_img, clip_mark, is_clip, physical_width};
 use irori_ui::i18n::t;
 use irori_ui::journal::{shot_url, time_label};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hover_wash};
 
 use super::GamePage;
 use super::timeline::{Timeline, TimelineRow, duration};
@@ -137,6 +142,121 @@ pub(crate) fn rows(
 }
 
 impl GamePage {
+    /// Tactile capsule toolbar above the Journal timeline: search capsule,
+    /// `Only days with notes` toggle pill, and primary `+ New note` pill.
+    pub(super) fn render_journal_toolbar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let hairline = hairline_color(cx);
+        let hover = hover_wash(cx);
+        let focused = self.journal_query.focus_handle(cx).is_focused(window);
+        let notes_only = self.timeline.filter.notes_only;
+        let (search_bg, search_border, primary, secondary, muted, active_fg) = {
+            let theme = cx.theme();
+            let fg = legible(
+                theme.primary,
+                &[theme.background, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            );
+            (
+                theme.secondary.opacity(0.45),
+                if focused {
+                    theme.primary.opacity(0.65)
+                } else {
+                    hairline
+                },
+                theme.primary,
+                theme.secondary,
+                theme.muted_foreground,
+                fg,
+            )
+        };
+        let search_capsule = h_flex()
+            .w(rems(15.))
+            .min_w_0()
+            .h(rems(2.0))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .rounded_full()
+            .bg(search_bg)
+            .border_1()
+            .border_color(search_border)
+            .child(Icon::new(IconName::Search).xsmall().text_color(if focused {
+                primary
+            } else {
+                muted
+            }))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.journal_query)
+                        .appearance(false)
+                        .small()
+                        .cleanable(true),
+                ),
+            );
+        let filter_pill = h_flex()
+            .id("journal-notes-only")
+            .h(rems(2.0))
+            .px_3()
+            .gap_1p5()
+            .items_center()
+            .rounded_full()
+            .cursor_pointer()
+            .text_xs()
+            .font_medium()
+            .border_1()
+            .when(notes_only, |d| {
+                d.bg(primary.opacity(0.16))
+                    .border_color(primary.opacity(0.45))
+                    .text_color(active_fg)
+            })
+            .when(!notes_only, |d| {
+                d.bg(secondary.opacity(0.35))
+                    .border_color(hairline)
+                    .text_color(muted)
+                    .hover(move |s| s.bg(hover))
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.timeline.filter.notes_only = !this.timeline.filter.notes_only;
+                cx.notify();
+            }))
+            .child(
+                Icon::new(if notes_only {
+                    IconName::Check
+                } else {
+                    IconName::NotebookPen
+                })
+                .xsmall()
+                .text_color(if notes_only { active_fg } else { muted }),
+            )
+            .child(t("game.journal.notes_only"));
+
+        h_flex()
+            .w_full()
+            .gap_2p5()
+            .flex_wrap()
+            .items_center()
+            .child(search_capsule)
+            .child(filter_pill)
+            .child(div().flex_1())
+            .child(
+                Button::new("journal-new-note")
+                    .small()
+                    .primary()
+                    .rounded_full()
+                    .icon(IconName::Plus)
+                    .label(t("game.journal.new_note"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_note(Local::now().date_naive(), None, window, cx)
+                    })),
+            )
+            .into_any_element()
+    }
+
     /// Open the note of the journal row `ix`, or a new note of its day.
     pub(super) fn open_journal_row(
         &mut self,

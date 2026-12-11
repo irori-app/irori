@@ -188,6 +188,12 @@ fn part_of(label: &str) -> Option<PartKind> {
 
 /// The `label: value` lines of a requirement text; a row whose text has
 /// none is the row's own title and text.
+pub fn structured_fields<'a>(title: &'a str, text: &'a str) -> Vec<(&'a str, &'a str)> {
+    fields(title, text)
+}
+
+/// The `label: value` lines of a requirement text; a row whose text has
+/// none is the row's own title and text.
 fn fields<'a>(title: &'a str, text: &'a str) -> Vec<(&'a str, &'a str)> {
     let lines: Vec<(&str, &str)> = text
         .lines()
@@ -283,6 +289,7 @@ const GPUS: &[(&str, u32)] = &[
     ("rtx 5070", 300),
     ("rtx 5060 ti", 250),
     ("rtx 5060", 230),
+    ("rtx 5050", 180),
     ("rtx 4090", 385),
     ("rtx 4080 super", 350),
     ("rtx 4080", 345),
@@ -323,7 +330,11 @@ const GPUS: &[(&str, u32)] = &[
     ("gtx 1050 ti", 63),
     ("gtx 1050", 49),
     ("gt 1030", 25),
+    ("titan rtx", 220),
+    ("titan xp", 185),
     ("titan x", 135),
+    ("rtx a5000", 240),
+    ("rtx a4000", 180),
     ("gtx 980 ti", 135),
     ("gtx 980", 110),
     ("gtx 970", 96),
@@ -354,13 +365,16 @@ const GPUS: &[(&str, u32)] = &[
     ("gt 640", 12),
     // AMD.
     ("rx 9070 xt", 310),
+    ("rx 9070 gre", 275),
     ("rx 9070", 290),
     ("rx 9060 xt", 220),
+    ("rx 9060", 185),
     ("rx 7900 xtx", 310),
     ("rx 7900 xt", 285),
     ("rx 7900 gre", 260),
     ("rx 7800 xt", 250),
     ("rx 7700 xt", 220),
+    ("rx 7650 gre", 168),
     ("rx 7600 xt", 170),
     ("rx 7600", 165),
     ("rx 6950 xt", 275),
@@ -368,6 +382,7 @@ const GPUS: &[(&str, u32)] = &[
     ("rx 6800 xt", 250),
     ("rx 6800", 220),
     ("rx 6750 xt", 198),
+    ("rx 6750 gre", 180),
     ("rx 6700 xt", 190),
     ("rx 6700", 175),
     ("rx 6650 xt", 165),
@@ -418,18 +433,25 @@ const GPUS: &[(&str, u32)] = &[
     ("hd 6850", 22),
     ("hd 5870", 25),
     ("hd 5850", 21),
+    ("radeon 8060s", 175),
+    ("radeon 8050s", 145),
     ("radeon 890m", 85),
     ("radeon 880m", 75),
     ("radeon 780m", 65),
     ("radeon 760m", 50),
     ("radeon 680m", 58),
     ("radeon 660m", 38),
+    ("custom gpu 0405", 52),
+    ("van gogh", 52),
     // Intel.
     ("arc b580", 160),
     ("arc b570", 145),
     ("arc a770", 150),
     ("arc a750", 140),
     ("arc a580", 110),
+    ("arc 140t", 88),
+    ("arc 140v", 85),
+    ("arc 130v", 72),
     ("arc a380", 60),
     ("arc a310", 40),
     ("iris xe", 28),
@@ -446,6 +468,32 @@ const GPUS: &[(&str, u32)] = &[
     ("hd 4000", 5),
 ];
 
+/// Whether `name` refers to a software/CPU fallback renderer rather than a GPU.
+pub fn is_software_gpu(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "llvmpipe",
+        "lavapipe",
+        "swiftshader",
+        "microsoft basic render",
+        "software rasterizer",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+}
+
+/// Strip noisy Vulkan/Mesa driver tags (`(RADV GFX1201)`, `(ANV ...)`, etc.)
+/// for cleaner display while preserving the GPU marketing model name.
+pub fn clean_gpu_name(raw: &str) -> String {
+    static DRIVER_SUFFIX: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"\s*\((?:RADV|ANV|NVK|LLVM|Mesa|Intel open-source|AMD open-source)[^)]*\)\s*$")
+            .expect("regex")
+    });
+    let trimmed = raw.trim();
+    let stripped = DRIVER_SUFFIX.replace(trimmed, "");
+    stripped.trim().to_string()
+}
+
 /// Lowercase words of a name, with a model number cut from the family
 /// letters it is written against (`GTX1060` → `gtx 1060`, `1060Ti` →
 /// `1060 ti`, while `i5`, `R9`, `A770` and `780M` stay whole) and the word
@@ -453,7 +501,7 @@ const GPUS: &[(&str, u32)] = &[
 fn words(name: &str) -> String {
     let lower = name
         .to_lowercase()
-        .replace(['(', ')', '[', ']', '®', '™', '-', '_', ','], " ");
+        .replace(['(', ')', '[', ']', '®', '™', '-', '_', ',', '/'], " ");
     let mut out: Vec<String> = Vec::new();
     for token in lower.split_whitespace() {
         if token == "graphics" {
@@ -495,17 +543,61 @@ fn names_model(name: &str, entry: &str) -> bool {
     name.contains(&format!(" {entry} "))
 }
 
-/// The rough speed of the graphics card `name` names; `None` for one the
-/// table doesn't know.
-pub fn gpu_score(name: &str) -> Option<u32> {
-    let name = words(name);
-    // Laptop chips are slower than the desktop card of the same name.
-    let mobile = ["laptop", "mobile", "max q", "max-q"]
-        .iter()
-        .any(|w| name.contains(w));
+fn single_gpu_score(raw: &str, mobile: bool) -> Option<u32> {
+    let name = words(raw);
     GPUS.iter()
         .find(|(entry, _)| names_model(&name, entry))
         .map(|(_, score)| if mobile { score * 4 / 5 } else { *score })
+}
+
+/// Extract the leading GPU family prefix (`rx`, `rtx`, `gtx`, `arc`, `radeon`,
+/// `hd`, `uhd`, `r9`, `r7`) from a slash-separated PCI multi-model string so
+/// trailing SKU suffixes like `9070 XT` or `9070 GRE` inherit their family.
+fn gpu_family_prefix(first_segment: &str) -> Option<&'static str> {
+    let w = words(first_segment);
+    ["rtx", "gtx", "rx", "arc", "radeon", "uhd", "hd", "r9", "r7"]
+        .into_iter()
+        .find(|fam| names_model(&w, fam))
+}
+
+/// The rough speed of the graphics card `name` names; `None` for one the
+/// table doesn't know.
+pub fn gpu_score(name: &str) -> Option<u32> {
+    if is_software_gpu(name) {
+        return None;
+    }
+    let normalized = words(name);
+    // Laptop chips are slower than the desktop card of the same name.
+    let mobile = ["laptop", "mobile", "max q", "max-q"]
+        .iter()
+        .any(|w| normalized.contains(w));
+    // Linux `lspci` often groups multiple SKUs sharing a PCI device ID under
+    // slashes (`Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]`). Score every named
+    // SKU conservatively (taking the floor) so we never overclaim a faster card.
+    if name.contains('/') {
+        let mut segments = name.split('/');
+        let first = segments.next().unwrap_or_default();
+        let family = gpu_family_prefix(first);
+        let mut scores: Vec<u32> = Vec::new();
+        if let Some(s) = single_gpu_score(first, mobile) {
+            scores.push(s);
+        }
+        for seg in segments {
+            let trimmed = seg.trim_matches(|c: char| matches!(c, ' ' | '[' | ']' | '(' | ')'));
+            if let Some(s) = single_gpu_score(trimmed, mobile) {
+                scores.push(s);
+            } else if let Some(fam) = family {
+                let expanded = format!("{fam} {trimmed}");
+                if let Some(s) = single_gpu_score(&expanded, mobile) {
+                    scores.push(s);
+                }
+            }
+        }
+        if let Some(min_score) = scores.into_iter().min() {
+            return Some(min_score);
+        }
+    }
+    single_gpu_score(name, mobile)
 }
 
 /// The rough speed of a processor (higher is faster): Intel Core and AMD
@@ -513,7 +605,11 @@ pub fn gpu_score(name: &str) -> Option<u32> {
 /// can't place (Apple's, other makers').
 pub fn cpu_score(name: &str) -> Option<u32> {
     static CORE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\bi([3579])\s*(\d{4,5})").expect("regex"));
-    static ULTRA: Lazy<Regex> = Lazy::new(|| Regex::new(r"\bcore ultra ([579])\b").expect("regex"));
+    static ULTRA: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"\bcore\s+(?:tm\s+)?ultra\s+([579])(?:\s+(\d)(\d{2}))?").expect("regex")
+    });
+    static CORE_SERIES: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"\bcore\s+(?:tm\s+)?([357])\s+(\d{3})\b").expect("regex"));
     static RYZEN: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"\bryzen\s*(?:ai\s*)?([3579])\s*(?:pro\s*)?(\d)(\d{2,3})").expect("regex")
     });
@@ -524,9 +620,15 @@ pub fn cpu_score(name: &str) -> Option<u32> {
         7 => 14,
         _ => 18,
     };
+    let x3d_bonus = if name.contains("x3d") { 12 } else { 0 };
     if let Some(c) = ULTRA.captures(&name) {
         let tier: u32 = c[1].parse().ok()?;
-        return Some(140 + tier_value(tier));
+        let base = match c.get(2).map(|m| m.as_str()) {
+            Some("2") => 150,
+            Some("3") => 160,
+            _ => 140,
+        };
+        return Some(base + tier_value(tier));
     }
     if let Some(c) = CORE.captures(&name) {
         let tier: u32 = c[1].parse().ok()?;
@@ -537,6 +639,10 @@ pub fn cpu_score(name: &str) -> Option<u32> {
             number[..1].parse().ok()?
         };
         return Some(generation * 10 + tier_value(tier));
+    }
+    if let Some(c) = CORE_SERIES.captures(&name) {
+        let tier: u32 = c[1].parse().ok()?;
+        return Some(130 + tier_value(tier));
     }
     if let Some(c) = RYZEN.captures(&name) {
         let tier: u32 = c[1].parse().ok()?;
@@ -550,9 +656,19 @@ pub fn cpu_score(name: &str) -> Option<u32> {
             "9" => 14,
             _ => return None,
         };
-        return Some(generation * 10 + tier_value(tier));
+        return Some(generation * 10 + tier_value(tier) + x3d_bonus);
     }
-    let old = [
+    let named = [
+        ("ryzen ai max", 155),
+        ("ryzen ai 9", 148),
+        ("ryzen ai 7", 142),
+        ("ryzen ai 5", 136),
+        ("ryzen z2 extreme", 140),
+        ("ryzen z2", 125),
+        ("ryzen z1 extreme", 128),
+        ("ryzen z1", 115),
+        ("custom apu 0405", 92),
+        ("custom apu 0932", 95),
         ("fx ", 30),
         ("phenom", 15),
         ("athlon", 10),
@@ -561,7 +677,8 @@ pub fn cpu_score(name: &str) -> Option<u32> {
         ("pentium", 12),
         ("celeron", 5),
     ];
-    old.iter()
+    named
+        .iter()
         .find(|(w, _)| format!("{name} ").contains(w))
         .map(|(_, s)| *s)
 }
@@ -596,7 +713,22 @@ pub fn check(rows: &[Requirement], pc: &ThisPc) -> Option<PcCheck> {
         return None;
     }
     let gib = |mib: u64| format!("{} GB", (mib + 512) / 1024);
-    let best_gpu = pc.gpus.iter().filter_map(|g| gpu_score(g)).max();
+    let best_gpu_entry = pc
+        .gpus
+        .iter()
+        .filter(|g| !is_software_gpu(g))
+        .filter_map(|g| gpu_score(g).map(|s| (s, g)))
+        .max_by_key(|(s, _)| *s);
+    let best_gpu = best_gpu_entry.map(|(s, _)| s);
+    let display_gpu = best_gpu_entry
+        .map(|(_, g)| clean_gpu_name(g))
+        .or_else(|| {
+            pc.gpus
+                .iter()
+                .find(|g| !is_software_gpu(g))
+                .map(|g| clean_gpu_name(g))
+        })
+        .or_else(|| pc.gpus.first().map(|g| clean_gpu_name(g)));
     let parts: Vec<PartCheck> = needs
         .into_iter()
         .map(|(kind, minimum, recommended)| {
@@ -619,7 +751,7 @@ pub fn check(rows: &[Requirement], pc: &ThisPc) -> Option<PcCheck> {
                     )
                 }
                 PartKind::Graphics => (
-                    pc.gpus.first().cloned(),
+                    display_gpu.clone(),
                     fit(best_gpu, minimum.as_deref(), gpu_score),
                     fit(best_gpu, recommended.as_deref(), gpu_score),
                 ),
@@ -680,152 +812,5 @@ fn verdict(parts: &[PartCheck]) -> Verdict {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn steam_row(min: &str, rec: &str) -> Requirement {
-        Requirement {
-            title: "Windows".into(),
-            minimum: min.into(),
-            recommended: rec.into(),
-        }
-    }
-
-    fn pc(memory_gib: u64, cpu: &str, gpu: &str) -> ThisPc {
-        ThisPc {
-            // What a machine sold with this much reports.
-            memory_bytes: memory_gib * 1024 * 1024 * 1024 - 300 * 1024 * 1024,
-            cpu: cpu.into(),
-            cpu_threads: 12,
-            gpus: vec![gpu.into()],
-        }
-    }
-
-    #[test]
-    fn reads_memory_amounts_in_any_language() {
-        assert_eq!(memory_mib("8 GB RAM"), Some(8192));
-        assert_eq!(memory_mib("16GB"), Some(16384));
-        assert_eq!(memory_mib("4096 MB RAM"), Some(4096));
-        assert_eq!(memory_mib("8 Go de mémoire vive"), Some(8192));
-        assert_eq!(memory_mib("8 ГБ ОЗУ"), Some(8192));
-        assert_eq!(memory_mib("1,5 GB"), Some(1536));
-        assert_eq!(memory_mib("lots"), None);
-    }
-
-    #[test]
-    fn model_numbers_stand_apart_from_family_letters() {
-        assert_eq!(words("GTX1060 6GB"), "gtx 1060 6 gb");
-        assert_eq!(words("RTX 4060Ti"), "rtx 4060 ti");
-        assert_eq!(
-            words("Intel(R) Core(TM) i5-4460"),
-            "intel r core tm i5 4460"
-        );
-        assert_eq!(words("Radeon 780M"), "radeon 780m");
-        assert_eq!(words("Intel UHD Graphics 620"), "intel uhd 620");
-        assert_eq!(gpu_score("Intel UHD Graphics 620"), Some(9));
-    }
-
-    #[test]
-    fn ranks_cards_and_processors_roughly() {
-        assert!(gpu_score("NVIDIA GeForce GTX 960").unwrap() < gpu_score("GTX1070").unwrap());
-        assert_eq!(gpu_score("GA104 [GeForce RTX 3070]"), Some(223));
-        assert!(gpu_score("RTX 4060 Ti").unwrap() > gpu_score("RTX 4060").unwrap());
-        assert!(gpu_score("GeForce RTX 3070 Laptop GPU").unwrap() < 223);
-        assert_eq!(gpu_score("Navi 22 [Radeon RX 6700 XT]"), Some(190));
-        assert_eq!(gpu_score("Apple M2"), None);
-        assert_eq!(gpu_score("DirectX 11 compatible card"), None);
-        assert!(
-            cpu_score("Intel Core i5-4460").unwrap()
-                < cpu_score("Intel(R) Core(TM) i7-8700K CPU").unwrap()
-        );
-        assert!(
-            cpu_score("AMD Ryzen 5 1600").unwrap()
-                < cpu_score("AMD Ryzen 7 5800X3D 8-Core").unwrap()
-        );
-        assert!(cpu_score("Intel Core i9-13900K").unwrap() > cpu_score("Ryzen 5 3600").unwrap());
-        assert!(cpu_score("AMD FX-8350").unwrap() < cpu_score("i5-4460").unwrap());
-        assert_eq!(cpu_score("Apple M2 Pro"), None);
-    }
-
-    #[test]
-    fn compares_a_steam_page_with_this_computer() {
-        let rows = [
-            steam_row(
-                "Minimum:\nOS: Windows 10\nProcessor: Intel Core i5-4460 or AMD FX-6300\nMemory: 8 GB RAM\nGraphics: NVIDIA GeForce GTX 960 2GB / AMD Radeon R9 280\nStorage: 50 GB available space",
-                "Recommended:\nProcessor: Intel Core i7-8700K / AMD Ryzen 5 3600X\nMemory: 16 GB RAM\nGraphics: NVIDIA GeForce RTX 2070 / AMD Radeon RX 5700 XT",
-            ),
-            Requirement {
-                title: "Linux".into(),
-                minimum: "Memory: 64 GB RAM".into(),
-                recommended: String::new(),
-            },
-        ];
-        let strong = check(&rows, &pc(16, "AMD Ryzen 7 5800X3D", "RTX 3070")).unwrap();
-        assert_eq!(strong.system.as_deref(), Some("Windows"));
-        assert_eq!(strong.verdict, Verdict::Recommended);
-        assert!(!strong.partial);
-        let kinds: Vec<PartKind> = strong.parts.iter().map(|p| p.kind).collect();
-        assert_eq!(
-            kinds,
-            [PartKind::Memory, PartKind::Graphics, PartKind::Processor]
-        );
-
-        let middle = check(&rows, &pc(8, "Intel Core i5-6600K", "GeForce GTX 1060 6GB")).unwrap();
-        assert_eq!(middle.verdict, Verdict::Minimum);
-
-        let weak = check(&rows, &pc(4, "Intel Core i5-6600K", "GTX 1060")).unwrap();
-        assert_eq!(weak.verdict, Verdict::Below);
-        assert_eq!(weak.parts[0].at_minimum, Fit::Short);
-    }
-
-    #[test]
-    fn says_when_it_cannot_tell() {
-        let rows = [steam_row(
-            "Processor: 2 GHz dual core\nGraphics: DirectX 11 card with 1 GB",
-            "",
-        )];
-        let mac = ThisPc {
-            memory_bytes: 0,
-            cpu: "Apple M2".into(),
-            cpu_threads: 8,
-            gpus: Vec::new(),
-        };
-        let answer = check(&rows, &mac).unwrap();
-        assert_eq!(answer.verdict, Verdict::Unknown);
-        assert!(answer.partial);
-        // Memory known, the rest not: the answer is partial.
-        let rows = [steam_row("Memory: 4 GB RAM\nGraphics: some card", "")];
-        let answer = check(&rows, &pc(16, "Apple M2", "Apple M2")).unwrap();
-        assert_eq!(answer.verdict, Verdict::Minimum);
-        assert!(answer.partial);
-        // No part named: nothing to say.
-        assert!(check(&[steam_row("Storage: 4 GB", "")], &pc(16, "", "")).is_none());
-    }
-
-    #[test]
-    fn reads_per_part_rows_in_other_languages() {
-        // Epic and GOG give one row per part; Steam sends the interface
-        // language.
-        let rows = [
-            Requirement {
-                title: "Arbeitsspeicher".into(),
-                minimum: "8 GB".into(),
-                recommended: "16 GB".into(),
-            },
-            Requirement {
-                title: "Grafikkarte".into(),
-                minimum: "GeForce GTX 1050 Ti".into(),
-                recommended: "GeForce RTX 2060".into(),
-            },
-            Requirement {
-                title: "Programm".into(),
-                minimum: "8 GB".into(),
-                recommended: String::new(),
-            },
-        ];
-        let answer = check(&rows, &pc(8, "Ryzen 5 3600", "Radeon RX 580")).unwrap();
-        assert_eq!(answer.parts.len(), 2);
-        assert_eq!(answer.verdict, Verdict::Minimum);
-        assert_eq!(answer.parts[1].at_recommended, Fit::Short);
-    }
-}
+#[path = "pc_check_tests.rs"]
+mod tests;

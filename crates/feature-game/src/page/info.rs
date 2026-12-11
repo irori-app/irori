@@ -8,9 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, IntoElement, ParentElement, SharedString, Styled,
@@ -487,74 +485,6 @@ impl GamePage {
             );
         }
         Some(col.into_any_element())
-    }
-
-    fn render_requirements(&self, cx: &App) -> AnyElement {
-        let Some(extra) = self.extra.ready() else {
-            return div().into_any_element();
-        };
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let hairline = irori_ui::surface::hairline_color(cx);
-        let zebra = theme
-            .secondary
-            .opacity(if theme.mode.is_dark() { 0.28 } else { 0.45 });
-        let header = h_flex()
-            .w_full()
-            .gap_4()
-            .px_3()
-            .py_2()
-            .bg(theme.secondary.opacity(0.65))
-            .border_b_1()
-            .border_color(hairline)
-            .text_xs()
-            .font_bold()
-            .text_color(muted)
-            .child(div().w(rems(7.5)).flex_shrink_0())
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("game.info.requirements_minimum")),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(t("game.info.requirements_recommended")),
-            );
-        let table = v_flex()
-            .w_full()
-            .rounded(theme.radius_lg)
-            .overflow_hidden()
-            .border_1()
-            .border_color(hairline)
-            .child(header)
-            .children(extra.requirements.iter().enumerate().map(|(ix, r)| {
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .px_3()
-                    .py_2()
-                    .items_start()
-                    .text_xs()
-                    .when(ix % 2 == 1, |row| row.bg(zebra))
-                    .child(
-                        div()
-                            .w(rems(7.5))
-                            .flex_shrink_0()
-                            .font_medium()
-                            .text_color(muted)
-                            .child(r.title.clone()),
-                    )
-                    .child(div().flex_1().min_w_0().child(r.minimum.clone()))
-                    .child(div().flex_1().min_w_0().child(r.recommended.clone()))
-            }));
-        v_flex()
-            .gap_3p5()
-            .children(self.render_pc_check(cx))
-            .child(table)
-            .into_any_element()
     }
 
     fn render_changelog(&self, cx: &mut Context<Self>) -> AnyElement {
