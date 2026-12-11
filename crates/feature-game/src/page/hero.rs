@@ -461,7 +461,7 @@ impl GamePage {
                     irori_ui::journal::open_left_off_editor(lo_id.clone(), &lo_title, w, cx);
                 }))
             })
-            .child({
+            .when(!self.primary_hosts_game_menu(cx), |row| {
                 let anchor_bottom = self.more_anchor_bottom.clone();
                 let measure_anchor = self.more_anchor_bottom.clone();
                 let anchor_measure = canvas(
@@ -474,32 +474,34 @@ impl GamePage {
                 .top_0()
                 .left_0()
                 .size_full();
-                div()
-                    .relative()
-                    .debug_selector(|| "game-more-trigger".into())
-                    .child(anchor_measure)
-                    .child(
-                        Button::new("game-more")
-                            .outline()
-                            .rounded(tool_radius)
-                            .icon(IconName::Ellipsis)
-                            .accessibility_label(t("game.hero.more_actions"))
-                            .tooltip(t("game.hero.more_actions"))
-                            .dropdown_menu(move |menu, window, cx| {
-                                super::menu::build_menu(
-                                    menu,
-                                    &menu_id,
-                                    super::menu::MenuOptions {
-                                        shortcuts_exist: shortcuts,
-                                        store_url: store_url.clone(),
-                                        page: Some(page.clone()),
-                                        anchor_bottom: anchor_bottom.get(),
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            }),
-                    )
+                row.child(
+                    div()
+                        .relative()
+                        .debug_selector(|| "game-more-trigger".into())
+                        .child(anchor_measure)
+                        .child(
+                            Button::new("game-more")
+                                .outline()
+                                .rounded(tool_radius)
+                                .icon(IconName::Ellipsis)
+                                .accessibility_label(t("game.hero.more_actions"))
+                                .tooltip(t("game.hero.more_actions"))
+                                .dropdown_menu(move |menu, window, cx| {
+                                    super::menu::build_menu(
+                                        menu,
+                                        &menu_id,
+                                        super::menu::MenuOptions {
+                                            shortcuts_exist: shortcuts,
+                                            store_url: store_url.clone(),
+                                            page: Some(page.clone()),
+                                            anchor_bottom: anchor_bottom.get(),
+                                        },
+                                        window,
+                                        cx,
+                                    )
+                                }),
+                        ),
+                )
             })
             .into_any_element()
     }
@@ -653,41 +655,25 @@ impl GamePage {
                     super::prepare_strip::bottle_is_active(cx),
                 );
                 let bottle_id = id.clone();
-                row.child(
-                    Button::new("primary-action")
-                        .primary()
-                        .large()
-                        .rounded(PILL)
-                        .when(stacked, |b| b.w_full())
-                        .icon(IconName::Download)
-                        .label(if backend(cx).store_manages_installs(id.runner) {
-                            t("game.common.install_ellipsis")
-                        } else {
-                            t_args(
-                                "game.menu.install_in_client",
-                                &[("store", id.runner.store_name())],
-                            )
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| this.run_primary(window, cx))),
-                )
-                .when(show_bottle, |r| {
-                    r.child(
-                        Button::new("install-in-windows-bottle")
-                            .large()
-                            .outline()
-                            .rounded(PILL)
-                            .icon(IconName::Package)
-                            .label(t("game.hero.install_in_bottle"))
-                            .tooltip(t("game.hero.install_in_bottle.tip"))
-                            .on_click(move |_, window, cx| {
-                                ops::install_in_bottle(&bottle_id, window, cx)
-                            }),
-                    )
-                })
-                .into_any_element()
+                row.child(self.render_install_button(game, stacked, cx))
+                    .when(show_bottle, |r| {
+                        r.child(
+                            Button::new("install-in-windows-bottle")
+                                .large()
+                                .outline()
+                                .rounded(PILL)
+                                .icon(IconName::Package)
+                                .label(t("game.hero.install_in_bottle"))
+                                .tooltip(t("game.hero.install_in_bottle.tip"))
+                                .on_click(move |_, window, cx| {
+                                    ops::install_in_bottle(&bottle_id, window, cx)
+                                }),
+                        )
+                    })
+                    .into_any_element()
             }
             PrimaryAction::Play => row
-                .child(self.render_play_button(stacked, game.browser_url.is_some(), cx))
+                .child(self.render_play_button(game, stacked, cx))
                 .when(stacked && self.launch_options.len() > 1, |r| {
                     r.child(
                         Select::new(&self.launch_select)
