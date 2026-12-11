@@ -52,6 +52,7 @@ pub mod journal;
 mod keyring_unlock;
 mod library;
 pub mod ludusavi;
+mod ludusavi_actions;
 pub mod mangohud;
 pub mod media;
 pub mod mod_store;

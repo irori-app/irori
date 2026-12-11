@@ -1052,7 +1052,6 @@ fn more_actions_dropdown_stays_within_visible_bounds_below_trigger(cx: &mut Test
                             shortcuts_exist: Some(false),
                             store_url: Some("https://example.invalid/game".into()),
                             page: Some(weak_page.clone()),
-                            in_recent: false,
                             anchor_bottom: Some(anchor_bottom),
                         },
                         window,

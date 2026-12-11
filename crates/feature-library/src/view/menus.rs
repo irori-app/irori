@@ -233,7 +233,10 @@ pub(super) fn game_menu(
                     sub = sub.item(super::menu_header::prepare_prefix_item(gid.clone(), cx));
                 }
             }
-            if show_mods || !manage_shortcuts.is_empty() {
+            let show_saves = !manage_state.viewer_mode
+                && manage_game.is_installed
+                && irori_ui::save_backups::offers_backups(&manage_game);
+            if show_mods || !manage_shortcuts.is_empty() || show_saves {
                 if has_files_group {
                     sub = sub.separator();
                 }
@@ -264,8 +267,28 @@ pub(super) fn game_menu(
                         },
                     );
                 }
+                if show_saves {
+                    let saves_id = gid.clone();
+                    let saves_game = manage_game.clone();
+                    sub = sub.submenu_with_icon(
+                        Some(Icon::new(IconName::DatabaseBackup)),
+                        t("game.menu.group_saves"),
+                        window,
+                        cx,
+                        move |ssub, _, cx| {
+                            irori_ui::save_backups_menu::populate_saves_submenu(
+                                ssub,
+                                &saves_id,
+                                &saves_game,
+                                true,
+                                None,
+                                cx,
+                            )
+                        },
+                    );
+                }
             }
-            if has_files_group || show_mods || !manage_shortcuts.is_empty() {
+            if has_files_group || show_mods || !manage_shortcuts.is_empty() || show_saves {
                 sub = sub.separator();
             }
             for cmd in &manage_edit {

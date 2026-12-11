@@ -7,5 +7,6 @@ pub mod client;
 pub mod install;
 pub mod mapping;
 pub mod names;
+pub mod preview;
 pub mod restore;
 pub mod undo;

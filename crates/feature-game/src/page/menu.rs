@@ -4,9 +4,10 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{App, Pixels, WeakEntity, Window};
+use gpui_kit::{App, Entity, Pixels, WeakEntity, Window};
 use irori_core::{ClientAction, GameId, GameInfo, InstallPlatform, Runner};
 use irori_services::LaunchParams;
+use irori_ui::art::LruImageCache;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -20,7 +21,6 @@ pub(crate) struct MenuOptions {
     pub(crate) shortcuts_exist: Option<bool>,
     pub(crate) store_url: Option<String>,
     pub(crate) page: Option<WeakEntity<GamePage>>,
-    pub(crate) in_recent: bool,
     pub(crate) anchor_bottom: Option<Pixels>,
 }
 
@@ -30,24 +30,15 @@ pub fn game_menu(menu: PopupMenu, id: &GameId, window: &mut Window, cx: &mut App
     build_menu(menu, id, MenuOptions::default(), window, cx)
 }
 
-/// Append every game command for `id` to `menu`, plus "Remove from Recent" for
-/// rows in the sidebar's Recent section.
+/// Concise Steam-style context menu for rows in the sidebar's Recent section.
 pub fn recent_game_menu(
     menu: PopupMenu,
     id: &GameId,
+    images: Entity<LruImageCache>,
     window: &mut Window,
     cx: &mut App,
 ) -> PopupMenu {
-    build_menu(
-        menu,
-        id,
-        MenuOptions {
-            in_recent: true,
-            ..Default::default()
-        },
-        window,
-        cx,
-    )
+    recent::build_recent_menu(menu, id, images, window, cx)
 }
 
 /// One-off launch variants offered next to Play: label key, icon, params.
@@ -109,7 +100,6 @@ pub(crate) fn build_menu(
         shortcuts_exist,
         store_url,
         page,
-        in_recent,
         anchor_bottom,
     } = options;
     let Some(game) = backend(cx).game(id) else {
@@ -414,42 +404,37 @@ pub(crate) fn build_menu(
             cx,
         );
 
-        let mut saves = Vec::new();
-        if crate::sync_saves::offers_sync(&game, cx) {
-            let i = id.clone();
-            saves.push(
-                item("game.menu.sync_saves", IconName::RefreshCw).on_click(move |_, window, cx| {
-                    crate::sync_saves::sync_saves_now(&i, window, cx)
-                }),
+        let offers_sync = crate::sync_saves::offers_sync(&game, cx);
+        let offers_backups = irori_ui::save_backups::offers_backups(&game);
+        if offers_sync || offers_backups {
+            let saves_id = id.clone();
+            let saves_game = game.clone();
+            let include_sheet = page.is_none();
+            menu = submenu(
+                menu,
+                IconName::DatabaseBackup,
+                t("game.menu.group_saves"),
+                window,
+                cx,
+                move |ssub, _, cx| {
+                    let sync_cb =
+                        offers_sync.then(|| -> irori_ui::save_backups_menu::SyncSavesCallback {
+                            let i = saves_id.clone();
+                            Box::new(move |window, cx| {
+                                crate::sync_saves::sync_saves_now(&i, window, cx)
+                            })
+                        });
+                    irori_ui::save_backups_menu::populate_saves_submenu(
+                        ssub,
+                        &saves_id,
+                        &saves_game,
+                        include_sheet,
+                        sync_cb,
+                        cx,
+                    )
+                },
             );
         }
-        if irori_ui::save_backups::offers_backups(&game) {
-            let i = id.clone();
-            saves.push(
-                item("game.menu.back_up_saves", IconName::DatabaseBackup).on_click(
-                    move |_, window, cx| irori_ui::save_backups::back_up_now(&i, window, cx),
-                ),
-            );
-            // The page's hero has a Save backups button.
-            if page.is_none() {
-                let i = id.clone();
-                saves.push(
-                    item("game.menu.save_backups", IconName::ArchiveRestore).on_click(
-                        move |_, window, cx| {
-                            irori_ui::save_backups::open_save_backups_sheet(i.clone(), window, cx)
-                        },
-                    ),
-                );
-            }
-        }
-        menu = group(
-            menu,
-            IconName::DatabaseBackup,
-            t("game.menu.group_saves"),
-            saves,
-            window,
-            cx,
-        );
 
         let i = id.clone();
         open.push(
@@ -701,17 +686,6 @@ pub(crate) fn build_menu(
         )
         .on_click(move |_, _, cx| ops::set_hidden(&i, !hidden, cx)),
     );
-    if in_recent {
-        let i = id.clone();
-        menu = menu.item(
-            item("game.menu.remove_from_recent", IconName::Minus).on_click(move |_, _, cx| {
-                let b = backend(cx);
-                let id = i.clone();
-                irori_ui::state::run_infallible(cx, async move { b.userdata.remove_recent(&id) })
-                    .detach();
-            }),
-        );
-    }
     if !viewer && game.is_installed && (client || ubisoft_launcher) {
         menu = menu.separator();
         let i = id.clone();
@@ -753,6 +727,8 @@ pub(crate) fn build_menu(
 }
 
 mod helpers;
+mod recent;
+mod recent_manage;
 pub(crate) use helpers::offers_wine_submenu;
 use helpers::{group, menu_max_height, submenu};
 

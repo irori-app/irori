@@ -44,6 +44,7 @@ pub mod rich_text;
 mod rosetta_problem;
 mod sandbox_problem;
 pub mod save_backups;
+pub mod save_backups_menu;
 pub mod save_conflict;
 pub mod state;
 pub mod steam_switch_problem;

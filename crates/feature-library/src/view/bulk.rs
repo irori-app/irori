@@ -203,6 +203,11 @@ impl LibraryView {
         cx.notify();
     }
 
+    pub(super) fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.selection.clear();
+        cx.notify();
+    }
+
     /// "Combine with other copies…" on `id`: selection mode with it picked,
     /// so the user picks its other copies and combines them from the bar.
     pub(super) fn start_combining(&mut self, id: &GameId, cx: &mut Context<Self>) {

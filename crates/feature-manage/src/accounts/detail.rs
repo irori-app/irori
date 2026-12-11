@@ -462,12 +462,9 @@ impl AccountsView {
                 .items_center()
                 .justify_between()
                 .gap_3()
-                .px_3()
+                .flex_1()
+                .px_3p5()
                 .py_3()
-                .rounded(radius)
-                .bg(bg)
-                .border_1()
-                .border_color(irori_ui::surface::hairline_color(cx))
                 .child(
                     div()
                         .flex_1()
@@ -483,6 +480,7 @@ impl AccountsView {
         #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
         let mut container = v_flex()
             .w_full()
+            .flex_1()
             .overflow_hidden()
             .rounded(radius)
             .border_1()
@@ -532,6 +530,7 @@ impl AccountsView {
             .child(
                 h_flex()
                     .w_full()
+                    .min_h(rems(1.6))
                     .flex_wrap()
                     .items_center()
                     .justify_between()
@@ -579,15 +578,18 @@ impl AccountsView {
             .p_4()
             .gap_3()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("manage.accounts.folder.install_title")),
+                h_flex().w_full().min_h(rems(1.6)).items_center().child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(t("manage.accounts.folder.install_title")),
+                ),
             )
             .child(
                 h_flex()
                     .w_full()
+                    .flex_1()
                     .flex_wrap()
                     .items_center()
                     .justify_between()

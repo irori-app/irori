@@ -58,24 +58,12 @@ pub fn open_save_backups_sheet(id: GameId, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Back up `id`'s saves now and say how it went.
+/// Back up `id`'s saves now, auto-installing Ludusavi if missing.
 pub fn back_up_now(id: &GameId, window: &mut Window, cx: &mut App) {
-    let b = backend(cx);
-    let game = b
-        .game(id)
-        .map(|g| g.title.clone())
-        .unwrap_or_else(|| id.app_name.to_string());
-    let id = id.clone();
-    let task = run(cx, async move { b.back_up_saves(&id).await });
-    window
-        .spawn(cx, async move |cx| {
-            let result = task.await;
-            let _ = cx.update(|window, cx| report_backup(&game, result, window, cx));
-        })
-        .detach();
+    crate::save_backups_menu::back_up_now(id, window, cx);
 }
 
-fn report_backup(
+pub(crate) fn report_backup(
     game: &str,
     result: anyhow::Result<irori_services::SavesDone>,
     window: &mut Window,
@@ -202,7 +190,7 @@ pub fn keeper_text(keeper: SavesKeeper) -> SharedString {
     }
 }
 
-fn open_folder(path: PathBuf, window: &mut Window, cx: &mut App) {
+pub(crate) fn open_folder(path: PathBuf, window: &mut Window, cx: &mut App) {
     if let Err(e) = open::that_detached(&path) {
         window.push_notification(
             Notification::error(format!("{}: {e}", path.display()))
@@ -224,7 +212,11 @@ pub fn open_install_page(window: &mut Window, cx: &mut App) {
     }
 }
 
-fn report_install(result: &anyhow::Result<LudusaviInfo>, window: &mut Window, cx: &mut App) {
+pub(crate) fn report_install(
+    result: &anyhow::Result<LudusaviInfo>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     match result {
         Ok(info) => {
             let msg = match &info.version {

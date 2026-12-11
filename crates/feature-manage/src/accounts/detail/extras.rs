@@ -37,15 +37,18 @@ impl AccountsView {
             .p_4()
             .gap_3()
             .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(muted)
-                    .child(t("manage.gog.section_title")),
+                h_flex().w_full().min_h(rems(1.6)).items_center().child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted)
+                        .child(t("manage.gog.section_title")),
+                ),
             )
             .child(
                 v_flex()
                     .w_full()
+                    .flex_1()
                     .overflow_hidden()
                     .rounded(theme.radius)
                     .border_1()
