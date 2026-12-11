@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Mods laden…",
   "manage.mod_store.empty_catalog": "Geen mods komen overeen met je filter. Wis de zoekopdracht of wissel van aanbieder.",
   "manage.mod_store.empty_nexus_hint": "Koppel je Nexus Mods-account voor downloads met 1 klik en automatisch importeren.",
-  "manage.mod_store.select_game_placeholder": "Kies een game…",
   "manage.mod_store.results_summary": "{shown} van {total} weergegeven",
   "manage.mod_store.loader_badge": "Loader",
   "manage.mod_store.clear_search": "Wissen",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Filters ({count})",
   "manage.recomps.filters.platforms": "Platforms",
   "manage.recomps.filters.options": "Opties",
-  "manage.recomps.filters.ready_only": "Alleen met gereed ROM"
+  "manage.recomps.filters.ready_only": "Alleen met gereed ROM",
+  "manage.mod_store.filter_games": "Spellen filteren…",
+  "manage.mod_store.move_up": "Eerder in laadvolgorde",
+  "manage.mod_store.move_down": "Later in laadvolgorde"
 }

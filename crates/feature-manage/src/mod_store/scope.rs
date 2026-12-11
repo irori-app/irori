@@ -10,7 +10,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, rems,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::GameInfo;
 use irori_services::CategoryRef;
@@ -85,21 +85,13 @@ impl ModStoreSection {
             self.selected_config = None;
             self.config_doc = None;
         }
-        self.sync_game_select(window, cx);
+        self.sync_game_mod_counts(cx);
         cx.notify();
     }
 
-    pub(super) fn render_scope_toggle(
-        &self,
-        has_backdrop: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(super) fn render_scope_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let track = if has_backdrop {
-            theme.background.opacity(0.6)
-        } else {
-            theme.secondary
-        };
+        let track = theme.secondary;
         let border = irori_ui::surface::hairline_color(cx);
         let fg = theme.foreground;
 
@@ -132,16 +124,18 @@ impl ModStoreSection {
 
         div()
             .id("mod-store-scope")
+            .w_full()
             .flex()
             .child(
                 Button::new("mod-store-scope-collections")
+                    .w_full()
                     .small()
                     .custom(variant)
-                    .when(!has_backdrop, |b| b.border_1().border_color(border))
+                    .border_1()
+                    .border_color(border)
                     .h_auto()
                     .px_3()
                     .py_1()
-                    .max_w(rems(15.0))
                     .rounded_full()
                     .font_medium()
                     .cursor_pointer()

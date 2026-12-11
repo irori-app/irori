@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Se încarcă modurile…",
   "manage.mod_store.empty_catalog": "Niciun mod nu corespunde filtrului tău. Șterge căutarea sau schimbă furnizorul.",
   "manage.mod_store.empty_nexus_hint": "Conectează-ți contul Nexus Mods pentru descărcări cu 1 clic și import automat.",
-  "manage.mod_store.select_game_placeholder": "Alege un joc…",
   "manage.mod_store.results_summary": "Se afișează {shown} din {total}",
   "manage.mod_store.loader_badge": "Loader",
   "manage.mod_store.clear_search": "Șterge",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Filtre ({count})",
   "manage.recomps.filters.platforms": "Platforme",
   "manage.recomps.filters.options": "Opțiuni",
-  "manage.recomps.filters.ready_only": "Doar cu ROM gata"
+  "manage.recomps.filters.ready_only": "Doar cu ROM gata",
+  "manage.mod_store.filter_games": "Filtrează jocuri…",
+  "manage.mod_store.move_up": "Mută mai sus în ordinea de încărcare",
+  "manage.mod_store.move_down": "Mută mai jos în ordinea de încărcare"
 }

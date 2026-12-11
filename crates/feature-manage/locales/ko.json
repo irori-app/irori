@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "모드 불러오는 중…",
   "manage.mod_store.empty_catalog": "필터와 일치하는 모드가 없습니다. 검색어를 지우거나 제공자를 변경해 보세요.",
   "manage.mod_store.empty_nexus_hint": "Nexus Mods 계정을 연결해 원클릭 다운로드와 자동 가져오기를 사용하세요.",
-  "manage.mod_store.select_game_placeholder": "게임 선택…",
   "manage.mod_store.results_summary": "전체 {total}개 중 {shown}개 표시",
   "manage.mod_store.loader_badge": "로더",
   "manage.mod_store.clear_search": "지우기",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "필터 ({count})",
   "manage.recomps.filters.platforms": "플랫폼",
   "manage.recomps.filters.options": "옵션",
-  "manage.recomps.filters.ready_only": "ROM 준비됨만"
+  "manage.recomps.filters.ready_only": "ROM 준비됨만",
+  "manage.mod_store.filter_games": "게임 필터링…",
+  "manage.mod_store.move_up": "로드 순서 위로 이동",
+  "manage.mod_store.move_down": "로드 순서 아래로 이동"
 }

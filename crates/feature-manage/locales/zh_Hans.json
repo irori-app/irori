@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "正在加载模组…",
   "manage.mod_store.empty_catalog": "没有符合筛选条件的模组。请尝试清除搜索条件或切换来源。",
   "manage.mod_store.empty_nexus_hint": "连接 Nexus Mods 账号以启用一键下载和自动导入。",
-  "manage.mod_store.select_game_placeholder": "选择游戏…",
   "manage.mod_store.results_summary": "显示 {shown} / {total}",
   "manage.mod_store.loader_badge": "加载器",
   "manage.mod_store.clear_search": "清除",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "筛选 ({count})",
   "manage.recomps.filters.platforms": "平台",
   "manage.recomps.filters.options": "选项",
-  "manage.recomps.filters.ready_only": "仅显示 ROM 就绪"
+  "manage.recomps.filters.ready_only": "仅显示 ROM 就绪",
+  "manage.mod_store.filter_games": "筛选游戏…",
+  "manage.mod_store.move_up": "上移加载顺序",
+  "manage.mod_store.move_down": "下移加载顺序"
 }

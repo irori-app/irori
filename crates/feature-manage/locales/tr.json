@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Modlar yükleniyor…",
   "manage.mod_store.empty_catalog": "Filtrenizle eşleşen mod bulunamadı. Aramayı temizlemeyi veya sağlayıcı değiştirmeyi deneyin.",
   "manage.mod_store.empty_nexus_hint": "Tek tıkla indirme ve otomatik içe aktarma için Nexus Mods hesabınızı bağlayın.",
-  "manage.mod_store.select_game_placeholder": "Bir oyun seçin…",
   "manage.mod_store.results_summary": "{total} sonuçtan {shown} tanesi gösteriliyor",
   "manage.mod_store.loader_badge": "Yükleyici",
   "manage.mod_store.clear_search": "Temizle",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Filtreler ({count})",
   "manage.recomps.filters.platforms": "Platformlar",
   "manage.recomps.filters.options": "Seçenekler",
-  "manage.recomps.filters.ready_only": "Yalnızca ROM hazır"
+  "manage.recomps.filters.ready_only": "Yalnızca ROM hazır",
+  "manage.mod_store.filter_games": "Oyunları filtrele…",
+  "manage.mod_store.move_up": "Yükleme sırasında yukarı taşı",
+  "manage.mod_store.move_down": "Yükleme sırasında aşağı taşı"
 }

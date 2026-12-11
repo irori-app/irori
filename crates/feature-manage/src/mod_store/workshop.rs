@@ -6,6 +6,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -28,94 +29,8 @@ use crate::common::{
     capsule_input, card, notify_error, notify_success, segmented_pill, segmented_track,
 };
 
+use super::game_rail::GAME_RAIL_WIDTH_REM;
 use super::ui;
-
-pub(super) fn render_sub_tabs(
-    sub_view: super::ModStoreSubView,
-    installed_count: usize,
-    show_workshop: bool,
-    has_backdrop: bool,
-    cx: &mut Context<super::ModStoreSection>,
-) -> AnyElement {
-    let theme = cx.theme();
-    let primary = theme.primary;
-    let effective_view = if sub_view == super::ModStoreSubView::Workshop && !show_workshop {
-        super::ModStoreSubView::Catalog
-    } else {
-        sub_view
-    };
-
-    let mut track = segmented_track(cx)
-        .id("mod-store-sub-tabs")
-        .when(has_backdrop, |el| el.bg(theme.background.opacity(0.60)))
-        .child(
-            segmented_pill(
-                "mod-store-sub-tab-catalog",
-                effective_view == super::ModStoreSubView::Catalog,
-                primary,
-                cx,
-            )
-            .child(Icon::new(IconName::Store).xsmall())
-            .child(t("manage.mod_store.tab.catalog"))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.sub_view = super::ModStoreSubView::Catalog;
-                cx.notify();
-            })),
-        )
-        .child(
-            segmented_pill(
-                "mod-store-sub-tab-installed",
-                effective_view == super::ModStoreSubView::Installed,
-                primary,
-                cx,
-            )
-            .child(Icon::new(IconName::Layers).xsmall())
-            .child(t_args(
-                "manage.mod_store.tab.installed",
-                &[("count", &installed_count.to_string())],
-            ))
-            .on_click(cx.listener(|this, _, w, cx| {
-                this.sub_view = super::ModStoreSubView::Installed;
-                this.load_installed(w, cx);
-                cx.notify();
-            })),
-        )
-        .child(
-            segmented_pill(
-                "mod-store-sub-tab-config",
-                effective_view == super::ModStoreSubView::Config,
-                primary,
-                cx,
-            )
-            .child(Icon::new(IconName::SlidersHorizontal).xsmall())
-            .child(t("manage.mod_store.tab.config"))
-            .on_click(cx.listener(|this, _, w, cx| {
-                this.sub_view = super::ModStoreSubView::Config;
-                this.load_configs(w, cx);
-                cx.notify();
-            })),
-        );
-
-    if show_workshop {
-        track = track.child(
-            segmented_pill(
-                "mod-store-sub-tab-workshop",
-                effective_view == super::ModStoreSubView::Workshop,
-                primary,
-                cx,
-            )
-            .child(Icon::new(IconName::Puzzle).xsmall())
-            .child(t("manage.mod_store.tab.workshop"))
-            .on_click(cx.listener(|this, _, w, cx| {
-                this.sub_view = super::ModStoreSubView::Workshop;
-                this.workshop.update(cx, |ws, cx| ws.ensure_loaded(w, cx));
-                cx.notify();
-            })),
-        );
-    }
-
-    track.into_any_element()
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum WorkshopFilter {
@@ -547,6 +462,7 @@ impl Render for WorkshopTab {
             .into_any_element();
         let controls = h_flex()
             .w_full()
+            .flex_shrink_0()
             .flex_wrap()
             .items_center()
             .justify_between()
@@ -558,7 +474,7 @@ impl Render for WorkshopTab {
                     .gap_2()
                     .child(filter_tabs)
                     .when(self.filter == WorkshopFilter::Browse, |row| {
-                        row.child(div().w(rems(22.0)).child(capsule_input(
+                        row.child(div().w(rems(18.0)).child(capsule_input(
                             &self.search_input,
                             Some(search_icon),
                             true,
@@ -578,14 +494,10 @@ impl Render for WorkshopTab {
                     .on_click(cx.listener(|this, _, w, cx| this.load("*", false, w, cx))),
             );
 
-        let vp_w: f32 = window.viewport_size().width.into();
-        let cols = if vp_w >= 1450.0 {
-            3
-        } else if vp_w >= 860.0 {
-            2
-        } else {
-            1
-        };
+        let rem_px: f32 = window.rem_size().into();
+        let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
+        let avail_rem = (vis_w_px / rem_px.max(1.0) - GAME_RAIL_WIDTH_REM - 4.5).max(16.0);
+        let cols = ((avail_rem / 18.0).floor() as usize).clamp(1, 6);
 
         let content: AnyElement = match &self.state {
             WorkshopLoad::Idle | WorkshopLoad::Loading => div()
@@ -670,10 +582,19 @@ impl Render for WorkshopTab {
         };
 
         v_flex()
-            .w_full()
+            .size_full()
+            .min_h_0()
             .gap_3()
             .child(controls)
-            .child(content)
+            .child(
+                div()
+                    .id("workshop-body-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scrollbar()
+                    .child(div().w_full().pb_6().pr_1().child(content)),
+            )
             .into_any_element()
     }
 }

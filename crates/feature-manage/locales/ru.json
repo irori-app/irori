@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Загрузка модов…",
   "manage.mod_store.empty_catalog": "По вашему фильтру моды не найдены. Попробуйте очистить поиск или сменить источник.",
   "manage.mod_store.empty_nexus_hint": "Подключите аккаунт Nexus Mods для загрузки в 1 клик и автоимпорта.",
-  "manage.mod_store.select_game_placeholder": "Выберите игру…",
   "manage.mod_store.results_summary": "Показано {shown} из {total}",
   "manage.mod_store.loader_badge": "Загрузчик",
   "manage.mod_store.clear_search": "Очистить",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Фильтры ({count})",
   "manage.recomps.filters.platforms": "Платформы",
   "manage.recomps.filters.options": "Параметры",
-  "manage.recomps.filters.ready_only": "Только с готовым ROM"
+  "manage.recomps.filters.ready_only": "Только с готовым ROM",
+  "manage.mod_store.filter_games": "Фильтр игр…",
+  "manage.mod_store.move_up": "Выше в порядке загрузки",
+  "manage.mod_store.move_down": "Ниже в порядке загрузки"
 }

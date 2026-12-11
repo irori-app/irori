@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "MODを読み込み中…",
   "manage.mod_store.empty_catalog": "条件に一致するMODがありません。検索をクリアするか、プロバイダーを切り替えてみてください。",
   "manage.mod_store.empty_nexus_hint": "Nexus Mods アカウントを接続すると、ワンクリックダウンロードと自動インポートが使えます。",
-  "manage.mod_store.select_game_placeholder": "ゲームを選択…",
   "manage.mod_store.results_summary": "{total}件中 {shown}件を表示",
   "manage.mod_store.loader_badge": "ローダー",
   "manage.mod_store.clear_search": "クリア",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "フィルター ({count})",
   "manage.recomps.filters.platforms": "プラットフォーム",
   "manage.recomps.filters.options": "オプション",
-  "manage.recomps.filters.ready_only": "ROM準備済みのみ"
+  "manage.recomps.filters.ready_only": "ROM準備済みのみ",
+  "manage.mod_store.filter_games": "ゲームを絞り込む…",
+  "manage.mod_store.move_up": "ロード順を上げる",
+  "manage.mod_store.move_down": "ロード順を下げる"
 }

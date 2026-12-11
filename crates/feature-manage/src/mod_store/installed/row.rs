@@ -278,6 +278,8 @@ impl ModStoreSection {
                                     .xsmall()
                                     .rounded_full()
                                     .icon(IconName::ChevronUp)
+                                    .tooltip(t("manage.mod_store.move_up"))
+                                    .accessibility_label(t("manage.mod_store.move_up"))
                                     .disabled(running || ix == 0)
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         let Some(gid) = this.selected_game.clone() else {
@@ -309,6 +311,8 @@ impl ModStoreSection {
                                     .xsmall()
                                     .rounded_full()
                                     .icon(IconName::ChevronDown)
+                                    .tooltip(t("manage.mod_store.move_down"))
+                                    .accessibility_label(t("manage.mod_store.move_down"))
                                     .disabled(running || ix + 1 >= total)
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         let Some(gid) = this.selected_game.clone() else {
@@ -341,6 +345,8 @@ impl ModStoreSection {
                                     .xsmall()
                                     .rounded_full()
                                     .icon(IconName::Trash)
+                                    .tooltip(t("manage.mod_store.remove"))
+                                    .accessibility_label(t("manage.mod_store.remove"))
                                     .disabled(running)
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.request_remove_mod(

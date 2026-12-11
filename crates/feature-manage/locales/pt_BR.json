@@ -1250,7 +1250,6 @@
   "manage.mod_store.loading": "Carregando mods…",
   "manage.mod_store.empty_catalog": "Nenhum mod corresponde ao filtro. Tente limpar a busca ou trocar o provedor.",
   "manage.mod_store.empty_nexus_hint": "Conecte sua conta do Nexus Mods para ativar downloads em 1 clique e importação automática.",
-  "manage.mod_store.select_game_placeholder": "Escolha um jogo…",
   "manage.mod_store.results_summary": "Exibindo {shown} de {total}",
   "manage.mod_store.loader_badge": "Loader",
   "manage.mod_store.clear_search": "Limpar",
@@ -1580,5 +1579,8 @@
   "manage.recomps.filters.title_count": "Filtros ({count})",
   "manage.recomps.filters.platforms": "Plataformas",
   "manage.recomps.filters.options": "Opções",
-  "manage.recomps.filters.ready_only": "Apenas com ROM pronta"
+  "manage.recomps.filters.ready_only": "Apenas com ROM pronta",
+  "manage.mod_store.filter_games": "Filtrar jogos…",
+  "manage.mod_store.move_up": "Subir na ordem de carregamento",
+  "manage.mod_store.move_down": "Descer na ordem de carregamento"
 }

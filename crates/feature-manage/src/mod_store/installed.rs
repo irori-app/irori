@@ -11,14 +11,15 @@ use std::path::PathBuf;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, ElementId, ExternalPaths, IntoElement as _,
-    ParentElement as _, PathPromptOptions, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, rems,
+    AnyElement, ClipboardItem, Context, ElementId, ExternalPaths, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, PathPromptOptions, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::{InstallOutcome, ModConfigFileSummary};
 use irori_ui::i18n::{t, t_args};
@@ -486,6 +487,7 @@ impl ModStoreSection {
                     .small()
                     .rounded_full()
                     .icon(IconName::Ellipsis)
+                    .tooltip(t("manage.mod_store.more_actions"))
                     .accessibility_label(t("manage.mod_store.more_actions"))
                     .dropdown_menu(move |menu, _, _| {
                         let sec_e = sec_export.clone();
@@ -514,12 +516,13 @@ impl ModStoreSection {
 
         let profile_bar = h_flex()
             .w_full()
+            .flex_shrink_0()
             .flex_wrap()
             .items_center()
             .justify_between()
             .gap_3()
             .px_4()
-            .py_3()
+            .py_2p5()
             .rounded(theme.radius_lg)
             .bg(theme.secondary)
             .border_1()
@@ -527,15 +530,22 @@ impl ModStoreSection {
             .child(left_profiles)
             .child(actions);
 
-        let mut col = v_flex().w_full().gap_3p5().pb_6().child(profile_bar);
+        let mut col = v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .gap_3()
+            .child(profile_bar);
 
         if self.show_new_profile {
             let profile_icon = Icon::new(IconName::Layers)
                 .xsmall()
                 .text_color(theme.muted_foreground)
                 .into_any_element();
+            let cancel_tip = t("manage.mod_store.cancel");
             col = col.child(
                 h_flex()
+                    .flex_shrink_0()
                     .gap_2()
                     .items_center()
                     .px_4()
@@ -569,6 +579,8 @@ impl ModStoreSection {
                             .xsmall()
                             .rounded_full()
                             .icon(IconName::X)
+                            .tooltip(cancel_tip.clone())
+                            .accessibility_label(cancel_tip)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.show_new_profile = false;
                                 cx.notify();
@@ -577,53 +589,48 @@ impl ModStoreSection {
             );
         }
 
-        if view.list.mods.is_empty() {
-            return col
+        let scroll_body: AnyElement = if view.list.mods.is_empty() {
+            v_flex()
+                .w_full()
+                .items_start()
+                .gap_3()
+                .p_6()
+                .rounded(theme.radius_lg)
+                .bg(theme.secondary)
+                .border_1()
+                .border_color(hairline)
                 .child(
-                    v_flex()
-                        .w_full()
-                        .items_start()
-                        .gap_3()
-                        .p_6()
-                        .rounded(theme.radius_lg)
-                        .bg(theme.secondary)
-                        .border_1()
-                        .border_color(hairline)
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(t("manage.mod_store.no_installed_mods")),
-                        )
-                        .child(
-                            Button::new("mod-empty-install-file")
-                                .outline()
-                                .small()
-                                .rounded_full()
-                                .icon(IconName::Plus)
-                                .disabled(running)
-                                .label(t("manage.mod_store.install_from_file"))
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    this.install_from_local_file(w, cx);
-                                })),
-                        ),
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(t("manage.mod_store.no_installed_mods")),
                 )
-                .into_any_element();
-        }
+                .child(
+                    Button::new("mod-empty-install-file")
+                        .outline()
+                        .small()
+                        .rounded_full()
+                        .icon(IconName::Plus)
+                        .disabled(running)
+                        .label(t("manage.mod_store.install_from_file"))
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.install_from_local_file(w, cx);
+                        })),
+                )
+                .into_any_element()
+        } else {
+            let total = view.list.mods.len();
+            let all_ids: Vec<String> = view.list.mods.iter().map(|m| m.id.clone()).collect();
+            let list_radius = theme.radius_lg;
+            let list_bg = theme.secondary;
+            let rows: Vec<AnyElement> = view
+                .list
+                .mods
+                .iter()
+                .enumerate()
+                .map(|(ix, entry)| self.render_installed_row(ix, total, &all_ids, entry, view, cx))
+                .collect();
 
-        let total = view.list.mods.len();
-        let all_ids: Vec<String> = view.list.mods.iter().map(|m| m.id.clone()).collect();
-        let list_radius = theme.radius_lg;
-        let list_bg = theme.secondary;
-        let rows: Vec<AnyElement> = view
-            .list
-            .mods
-            .iter()
-            .enumerate()
-            .map(|(ix, entry)| self.render_installed_row(ix, total, &all_ids, entry, view, cx))
-            .collect();
-
-        col.child(
             v_flex()
                 .w_full()
                 .rounded(list_radius)
@@ -631,7 +638,18 @@ impl ModStoreSection {
                 .border_1()
                 .border_color(hairline)
                 .overflow_hidden()
-                .children(rows),
+                .children(rows)
+                .into_any_element()
+        };
+
+        col.child(
+            div()
+                .id("mod-store-installed-scroll")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scrollbar()
+                .child(div().w_full().pb_6().pr_1().child(scroll_body)),
         )
         .into_any_element()
     }

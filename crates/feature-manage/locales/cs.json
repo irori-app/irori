@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Načítání módů…",
   "manage.mod_store.empty_catalog": "Filtru neodpovídají žádné módy. Zkuste vymazat hledání nebo přepnout poskytovatele.",
   "manage.mod_store.empty_nexus_hint": "Připojte svůj účet Nexus Mods pro stahování na 1 kliknutí a automatický import.",
-  "manage.mod_store.select_game_placeholder": "Vyberte hru…",
   "manage.mod_store.results_summary": "Zobrazeno {shown} z {total}",
   "manage.mod_store.loader_badge": "Loader",
   "manage.mod_store.clear_search": "Vymazat",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Filtry ({count})",
   "manage.recomps.filters.platforms": "Platformy",
   "manage.recomps.filters.options": "Možnosti",
-  "manage.recomps.filters.ready_only": "Pouze připravené ROM"
+  "manage.recomps.filters.ready_only": "Pouze připravené ROM",
+  "manage.mod_store.filter_games": "Filtrovat hry…",
+  "manage.mod_store.move_up": "Posunout výše v pořadí načítání",
+  "manage.mod_store.move_down": "Posunout níže v pořadí načítání"
 }

@@ -1,12 +1,13 @@
 //! Shared capsule badges, hairline banners, and toast helpers for `mod_store`.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Div, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
+use irori_ui::i18n::t_args;
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::toast::Toast;
@@ -129,5 +130,71 @@ pub(super) fn status_banner(
                 ),
         )
         .children(trailing)
+        .into_any_element()
+}
+
+/// Pinned Nexus in-app download progress banner with determinate bar.
+pub(super) fn nexus_download_banner(
+    prog: &super::nexus_window::NexusDownloadStatus,
+    cx: &App,
+) -> AnyElement {
+    let pct = prog.percent.min(100);
+    let mb = |b: u64| format!("{:.1} MB", b as f64 / (1024.0 * 1024.0));
+    let detail = if prog.total > 0 {
+        format!("{pct}% · {} / {}", mb(prog.received), mb(prog.total))
+    } else if prog.received > 0 {
+        mb(prog.received)
+    } else {
+        format!("{pct}%")
+    };
+    let fill = (pct.max(4) as f32) / 100.0;
+    let theme = cx.theme();
+    v_flex()
+        .w_full()
+        .flex_shrink_0()
+        .gap_2()
+        .px_3p5()
+        .py_2p5()
+        .rounded(theme.radius_lg)
+        .bg(theme.primary.opacity(0.08))
+        .border_1()
+        .border_color(theme.primary.opacity(0.32))
+        .child(
+            h_flex()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .items_center()
+                        .gap_2p5()
+                        .text_xs()
+                        .font_medium()
+                        .child(icon_halo(IconName::Download, theme.primary, rems(1.45), cx))
+                        .child(div().truncate().child(t_args(
+                            "manage.mod_store.nexus.downloading_in_app",
+                            &[("name", prog.name.as_str())],
+                        ))),
+                )
+                .child(neutral_badge(detail, None, true, cx)),
+        )
+        .child(
+            div()
+                .w_full()
+                .h(rems(0.3))
+                .rounded_full()
+                .bg(theme.muted)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .w(gpui_kit::relative(fill))
+                        .bg(theme.primary),
+                ),
+        )
         .into_any_element()
 }

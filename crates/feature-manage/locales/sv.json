@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Laddar mods…",
   "manage.mod_store.empty_catalog": "Inga mods matchade ditt filter. Prova att rensa sökningen eller byta källa.",
   "manage.mod_store.empty_nexus_hint": "Anslut ditt Nexus Mods-konto för nedladdningar med 1 klick och automatisk import.",
-  "manage.mod_store.select_game_placeholder": "Välj ett spel…",
   "manage.mod_store.results_summary": "Visar {shown} av {total}",
   "manage.mod_store.loader_badge": "Laddare",
   "manage.mod_store.clear_search": "Rensa",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Filter ({count})",
   "manage.recomps.filters.platforms": "Plattformar",
   "manage.recomps.filters.options": "Alternativ",
-  "manage.recomps.filters.ready_only": "Endast med redo ROM"
+  "manage.recomps.filters.ready_only": "Endast med redo ROM",
+  "manage.mod_store.filter_games": "Filtrera spel…",
+  "manage.mod_store.move_up": "Flytta upp i laddningsordningen",
+  "manage.mod_store.move_down": "Flytta ned i laddningsordningen"
 }

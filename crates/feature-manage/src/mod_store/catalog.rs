@@ -22,6 +22,7 @@ use irori_ui::surface::hairline_color;
 
 use crate::common::{capsule_input, card, info_tip, segmented_pill, segmented_track};
 
+use super::game_rail::GAME_RAIL_WIDTH_REM;
 use super::{CatalogLoad, ModStoreSection, ui};
 
 /// Fixed height for every catalog card so `uniform_list` measures a stable row
@@ -39,7 +40,7 @@ impl ModStoreSection {
             .xsmall()
             .text_color(muted.opacity(0.85))
             .into_any_element();
-        let search_box = div().w(rems(22.0)).child(capsule_input(
+        let search_box = div().w(rems(16.0)).flex_shrink_0().child(capsule_input(
             &self.search_input,
             Some(search_icon),
             true,
@@ -83,6 +84,7 @@ impl ModStoreSection {
             _ => None,
         };
 
+        let game_title = self.selected_game_title();
         let controls_row = h_flex()
             .w_full()
             .flex_shrink_0()
@@ -95,12 +97,22 @@ impl ModStoreSection {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(provider_group)
-                    .child(search_box),
+                    .when_some(game_title, |row, title| {
+                        row.child(
+                            div()
+                                .text_sm()
+                                .font_semibold()
+                                .max_w(rems(16.0))
+                                .truncate()
+                                .child(title),
+                        )
+                    })
+                    .when_some(results_summary, |row, summary| {
+                        row.child(ui::neutral_badge(summary, None, true, cx))
+                    })
+                    .child(provider_group),
             )
-            .when_some(results_summary, |row, summary| {
-                row.child(ui::neutral_badge(summary, None, false, cx))
-            });
+            .child(search_box);
 
         let mut col = v_flex()
             .flex_1()
@@ -109,16 +121,10 @@ impl ModStoreSection {
             .gap_3()
             .child(controls_row);
 
-        let vp_w: f32 = irori_ui::style::visible_size(window).width.into();
-        let cols = if vp_w >= 1550.0 {
-            4
-        } else if vp_w >= 1080.0 {
-            3
-        } else if vp_w >= 700.0 {
-            2
-        } else {
-            1
-        };
+        let rem_px: f32 = window.rem_size().into();
+        let vis_w_px: f32 = irori_ui::style::visible_size(window).width.into();
+        let avail_rem = (vis_w_px / rem_px.max(1.0) - GAME_RAIL_WIDTH_REM - 4.5).max(16.0);
+        let cols = ((avail_rem / 16.5).floor() as u16).clamp(1, 6);
 
         match &self.catalog {
             CatalogLoad::Idle | CatalogLoad::Loading => {

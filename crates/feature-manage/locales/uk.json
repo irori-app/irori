@@ -1243,7 +1243,6 @@
   "manage.mod_store.loading": "Завантаження модів…",
   "manage.mod_store.empty_catalog": "За вашим фільтром модів не знайдено. Спробуйте очистити пошук або змінити джерело.",
   "manage.mod_store.empty_nexus_hint": "Підключіть акаунт Nexus Mods для завантаження в 1 клік та автоімпорту.",
-  "manage.mod_store.select_game_placeholder": "Оберіть гру…",
   "manage.mod_store.results_summary": "Показано {shown} із {total}",
   "manage.mod_store.loader_badge": "Завантажувач",
   "manage.mod_store.clear_search": "Очистити",
@@ -1471,5 +1470,8 @@
   "manage.recomps.filters.title_count": "Фільтри ({count})",
   "manage.recomps.filters.platforms": "Платформи",
   "manage.recomps.filters.options": "Параметри",
-  "manage.recomps.filters.ready_only": "Лише з готовим ROM"
+  "manage.recomps.filters.ready_only": "Лише з готовим ROM",
+  "manage.mod_store.filter_games": "Фільтрувати ігри…",
+  "manage.mod_store.move_up": "Вище в порядку завантаження",
+  "manage.mod_store.move_down": "Нижче в порядку завантаження"
 }

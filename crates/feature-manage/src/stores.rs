@@ -674,6 +674,10 @@ impl Render for StoresView {
             && let Some(recomps) = &self.recomps
         {
             actions.extend(RecompsSection::render_hub_actions(recomps, cx));
+        } else if self.tab == StoresTab::Mods
+            && let Some(mods) = &self.mod_store
+        {
+            actions.extend(ModStoreSection::render_hub_actions(mods, cx));
         }
 
         let current_tab = self.tab;
