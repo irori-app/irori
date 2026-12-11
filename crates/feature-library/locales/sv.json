@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Bläddra",
   "library.look.view_style": "Visningsstil",
   "library.filters.tab.filters": "Filter",
-  "library.filters.tab.organize": "Sortera och gruppera"
+  "library.filters.tab.organize": "Sortera och gruppera",
+  "library.art.none_found.icon": "Inga ikoner hittades för ”{name}”.",
+  "library.art.title.icon": "Hitta en ikon",
+  "library.edit.icon_art": "Ikon",
+  "library.edit.icon_hint": "Används för genvägar på skrivbordet och i startmenyn.",
+  "library.edit.store_icon": "Standardikon",
+  "library.sideload.preview.icon": "Genvägsikon",
+  "library.sideload.preview.upload_icon": "Ladda upp ikon",
+  "library.sideload.preview.remove_icon": "Ta bort ikon"
 }

@@ -589,6 +589,10 @@ impl Backend {
                         if let Some(l) = &o.art_logo {
                             cloned.art_logo = Some(l.clone());
                         }
+                        if let Some(i) = &o.art_icon {
+                            cloned.art_icon = Some(i.clone());
+                            cloned.custom_art_icon = true;
+                        }
                         cloned
                     });
 

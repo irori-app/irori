@@ -159,10 +159,10 @@ impl SideloadDialog {
             window,
             move |this, _, event: &ArtPickerEvent, window, cx| {
                 if let ArtPickerEvent::Picked(url) = event {
-                    let input = if kind == ArtKind::Background {
-                        &this.background
-                    } else {
-                        &this.cover
+                    let input = match kind {
+                        ArtKind::Background => &this.background,
+                        ArtKind::Icon => &this.icon,
+                        _ => &this.cover,
                     };
                     let url = url.clone();
                     input.update(cx, |s, cx| s.set_value(url, window, cx));
@@ -185,14 +185,19 @@ impl SideloadDialog {
     ) -> gpui_kit::AnyElement {
         let cover_url = optional_text(&self.cover, cx);
         let bg_url = optional_text(&self.background, cx);
+        let icon_url = optional_text(&self.icon, cx);
         let has_cover = cover_url.is_some();
         let has_bg = bg_url.is_some();
+        let has_icon = icon_url.is_some();
         let cover_img = cover_url
             .as_deref()
             .and_then(|u| art_img(u, physical_width(rems(16.), window), false, cx));
         let bg_img = bg_url
             .as_deref()
             .and_then(|u| art_img(u, physical_width(rems(16.), window), false, cx));
+        let icon_img = icon_url
+            .as_deref()
+            .and_then(|u| art_img(u, physical_width(rems(3.), window), true, cx));
 
         let title_text = text(&self.title, cx);
         let title_empty = title_text.is_empty();
@@ -260,26 +265,25 @@ impl SideloadDialog {
                            clear_id: &'static str,
                            has_value: bool,
                            cx: &mut Context<Self>| {
-            let is_cover = target == ArtUrlTarget::Cover;
-            let kind = if is_cover {
-                ArtKind::Cover
-            } else {
-                ArtKind::Background
-            };
-            let flash_name = if is_cover {
-                "find-cover-flash"
-            } else {
-                "find-background-flash"
-            };
-            let upload_tip = if is_cover {
-                t("library.sideload.preview.upload_cover")
-            } else {
-                t("library.sideload.preview.upload_background")
-            };
-            let remove_tip = if is_cover {
-                t("library.sideload.preview.remove_cover")
-            } else {
-                t("library.sideload.preview.remove_background")
+            let (kind, flash_name, upload_tip, remove_tip) = match target {
+                ArtUrlTarget::Cover => (
+                    ArtKind::Cover,
+                    "find-cover-flash",
+                    t("library.sideload.preview.upload_cover"),
+                    t("library.sideload.preview.remove_cover"),
+                ),
+                ArtUrlTarget::Background => (
+                    ArtKind::Background,
+                    "find-background-flash",
+                    t("library.sideload.preview.upload_background"),
+                    t("library.sideload.preview.remove_background"),
+                ),
+                ArtUrlTarget::Icon => (
+                    ArtKind::Icon,
+                    "find-icon-flash",
+                    t("library.sideload.preview.upload_icon"),
+                    t("library.sideload.preview.remove_icon"),
+                ),
             };
             let url_active = self.art_url_editor == Some(target);
             let find_button = Button::new(find_id)
@@ -292,7 +296,7 @@ impl SideloadDialog {
                     this.art_url_editor = None;
                     this.find_art(kind, window, cx);
                 }));
-            let find_btn = match flash_seq {
+            let find_btn = match flash_seq.filter(|_| target != ArtUrlTarget::Icon) {
                 Some(seq) => find_button
                     .with_animation(
                         ElementId::NamedInteger(flash_name.into(), seq),
@@ -329,12 +333,12 @@ impl SideloadDialog {
                         .ghost()
                         .icon(IconName::Upload)
                         .tooltip(upload_tip)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if is_cover {
-                                this.browse(|d| &d.cover, false, window, cx);
-                            } else {
-                                this.browse(|d| &d.background, false, window, cx);
+                        .on_click(cx.listener(move |this, _, window, cx| match target {
+                            ArtUrlTarget::Cover => this.browse(|d| &d.cover, false, window, cx),
+                            ArtUrlTarget::Background => {
+                                this.browse(|d| &d.background, false, window, cx)
                             }
+                            ArtUrlTarget::Icon => this.browse(|d| &d.icon, false, window, cx),
                         })),
                 )
                 .child(
@@ -349,10 +353,10 @@ impl SideloadDialog {
                                 this.art_url_editor = None;
                             } else {
                                 this.art_url_editor = Some(target);
-                                let input = if is_cover {
-                                    &this.cover
-                                } else {
-                                    &this.background
+                                let input = match target {
+                                    ArtUrlTarget::Cover => &this.cover,
+                                    ArtUrlTarget::Background => &this.background,
+                                    ArtUrlTarget::Icon => &this.icon,
                                 };
                                 input.focus_handle(cx).focus(window, cx);
                             }
@@ -368,10 +372,10 @@ impl SideloadDialog {
                             .icon(IconName::Trash)
                             .tooltip(remove_tip)
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                let input = if is_cover {
-                                    &this.cover
-                                } else {
-                                    &this.background
+                                let input = match target {
+                                    ArtUrlTarget::Cover => &this.cover,
+                                    ArtUrlTarget::Background => &this.background,
+                                    ArtUrlTarget::Icon => &this.icon,
                                 };
                                 input.update(cx, |s, cx| s.set_value(String::new(), window, cx));
                                 cx.notify();
@@ -513,12 +517,75 @@ impl SideloadDialog {
                 cx,
             )));
 
+        let icon_card = h_flex()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_2p5()
+            .py_1p5()
+            .rounded(rems(0.65))
+            .bg(muted_bg)
+            .border_1()
+            .border_color(hairline_strong)
+            .when(!has_icon, |el| el.border_dashed())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .size(rems(2.25))
+                            .flex_shrink_0()
+                            .rounded(rems(0.45))
+                            .overflow_hidden()
+                            .bg(editor_bg)
+                            .border_1()
+                            .border_color(hairline)
+                            .map(|frame| match icon_img {
+                                Some(img) => frame
+                                    .p_0p5()
+                                    .child(img.size_full().object_fit(ObjectFit::Contain)),
+                                None => frame.child(
+                                    v_flex()
+                                        .size_full()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_color(muted)
+                                        .child(Icon::new(IconName::Image).small()),
+                                ),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(if has_icon { fg } else { muted })
+                            .truncate()
+                            .child(t("library.sideload.preview.icon")),
+                    ),
+            )
+            .child(art_actions(
+                ArtUrlTarget::Icon,
+                "browse-icon",
+                "edit-icon-url",
+                "find-icon",
+                "clear-icon",
+                has_icon,
+                cx,
+            ));
+
         let url_editor = self.art_url_editor.map(|target| {
             let (label, input) = match target {
                 ArtUrlTarget::Cover => (t("library.common.cover_art"), &self.cover),
                 ArtUrlTarget::Background => {
                     (t("library.sideload.field.background"), &self.background)
                 }
+                ArtUrlTarget::Icon => (t("library.edit.icon_art"), &self.icon),
             };
             v_flex()
                 .id("sideload-art-url-editor")
@@ -626,6 +693,7 @@ impl SideloadDialog {
             )
             .child(cover_card)
             .child(banner_card)
+            .child(icon_card)
             .children(url_editor)
             .child(
                 Button::new("sideload-fetch-art")

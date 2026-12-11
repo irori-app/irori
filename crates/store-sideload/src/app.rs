@@ -65,6 +65,9 @@ pub struct SideloadApp {
     pub cover_art: Option<String>,
     /// Wide hero/background art.
     pub background_art: Option<String>,
+    /// Custom shortcut/app icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_art: Option<String>,
     /// Folder the app's files live in; defaults to the executable's folder.
     /// This is what "delete files" removes on uninstall.
     pub install_folder: Option<PathBuf>,
@@ -143,6 +146,7 @@ impl SideloadApp {
         }
         self.cover_art = non_empty(self.cover_art);
         self.background_art = non_empty(self.background_art);
+        self.icon_art = non_empty(self.icon_art);
         self.description = non_empty(self.description);
         self.developer = non_empty(self.developer);
         self.release_date = non_empty(self.release_date);
@@ -261,6 +265,8 @@ pub(crate) struct AppExtras {
     pub cover_art_raw: Option<String>,
     /// Original `background_art` only when `art_from_url` does not recover it identically.
     pub background_art_raw: Option<String>,
+    /// Original `icon_art` only when `art_from_url` does not recover it identically.
+    pub icon_art_raw: Option<String>,
 }
 
 impl AppExtras {
@@ -272,6 +278,7 @@ impl AppExtras {
             && self.command.is_none()
             && self.cover_art_raw.is_none()
             && self.background_art_raw.is_none()
+            && self.icon_art_raw.is_none()
     }
 }
 
@@ -323,6 +330,14 @@ impl StoredApp {
             }
             None => (None, None),
         };
+        let (icon, icon_art_raw) = match app.icon_art {
+            Some(raw) => {
+                let converted = art_url(&raw);
+                let keep_raw = (art_from_url(&converted) != raw).then_some(raw);
+                (Some(converted), keep_raw)
+            }
+            None => (None, None),
+        };
         let folder_name = install_dir
             .as_deref()
             .and_then(Path::file_name)
@@ -343,6 +358,8 @@ impl StoredApp {
             art_square: background.clone().filter(|_| cover.is_none()),
             art_cover: cover,
             art_background: background,
+            custom_art_icon: icon.is_some(),
+            art_icon: icon,
             is_installed: present || app.platform == SideloadPlatform::Browser,
             install: Some(InstalledInfo {
                 install_path,
@@ -371,6 +388,7 @@ impl StoredApp {
             command: app.command,
             cover_art_raw,
             background_art_raw,
+            icon_art_raw,
         };
         (game, (!extras.is_empty()).then_some(extras))
     }
@@ -405,6 +423,9 @@ impl StoredApp {
         let background_art = extras
             .and_then(|e| e.background_art_raw.clone())
             .or_else(|| game.art_background.as_deref().map(art_from_url));
+        let icon_art = extras
+            .and_then(|e| e.icon_art_raw.clone())
+            .or_else(|| game.art_icon.as_deref().map(art_from_url));
         Self {
             app_name: game.app_name.clone(),
             prefix_name: game.prefix_name.clone(),
@@ -417,6 +438,7 @@ impl StoredApp {
                 launch_fullscreen: game.launch_full_screen,
                 cover_art,
                 background_art,
+                icon_art,
                 install_folder,
                 launcher_args: extras.map(|e| e.launcher_args.clone()).unwrap_or_default(),
                 description: game.description.clone(),

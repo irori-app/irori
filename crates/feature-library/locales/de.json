@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Stöbern",
   "library.look.view_style": "Ansichtsstil",
   "library.filters.tab.filters": "Filter",
-  "library.filters.tab.organize": "Sortieren & Gruppieren"
+  "library.filters.tab.organize": "Sortieren & Gruppieren",
+  "library.art.none_found.icon": "Keine Symbole für „{name}“ gefunden.",
+  "library.art.title.icon": "Symbol suchen",
+  "library.edit.icon_art": "Symbol",
+  "library.edit.icon_hint": "Wird für Desktop- und Startmenü-Verknüpfungen verwendet.",
+  "library.edit.store_icon": "Standardsymbol",
+  "library.sideload.preview.icon": "Verknüpfungssymbol",
+  "library.sideload.preview.upload_icon": "Symbol hochladen",
+  "library.sideload.preview.remove_icon": "Symbol entfernen"
 }

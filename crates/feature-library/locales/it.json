@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Esplora",
   "library.look.view_style": "Stile di vista",
   "library.filters.tab.filters": "Filtri",
-  "library.filters.tab.organize": "Ordina e raggruppa"
+  "library.filters.tab.organize": "Ordina e raggruppa",
+  "library.art.none_found.icon": "Nessuna icona trovata per «{name}».",
+  "library.art.title.icon": "Trova un’icona",
+  "library.edit.icon_art": "Icona",
+  "library.edit.icon_hint": "Usata per i collegamenti sul desktop e nel menu Start.",
+  "library.edit.store_icon": "Icona predefinita",
+  "library.sideload.preview.icon": "Icona del collegamento",
+  "library.sideload.preview.upload_icon": "Carica icona",
+  "library.sideload.preview.remove_icon": "Rimuovi icona"
 }

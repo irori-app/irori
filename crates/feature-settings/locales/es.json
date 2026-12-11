@@ -3471,5 +3471,11 @@
   "settings.how_it_starts.sandboxed_windows": "Se ejecuta bajo la cuenta restringida irori-sandbox de Windows con permisos limitados por carpeta.",
   "settings.field.ui_sidebar_recent_games.help": "Muestra tus juegos jugados recientemente en la barra lateral izquierda.",
   "settings.field.ui_sidebar_recent_games.label": "Mostrar juegos recientes en la barra lateral",
-  "settings.field.ui_sidebar_recent_games.tip": "Desactívalo para mantener la barra lateral centrada en la navegación y colecciones fijadas."
+  "settings.field.ui_sidebar_recent_games.tip": "Desactívalo para mantener la barra lateral centrada en la navegación y colecciones fijadas.",
+  "settings.art.icon": "Icono",
+  "settings.art.icon_hint": "Se usa en los accesos directos del escritorio y del menú Inicio.",
+  "settings.art.not_an_icon": "Elige un archivo PNG, JPEG, WebP, ICO o .exe de Windows.",
+  "settings.art.source.program": "Del programa del juego",
+  "settings.art.use_default": "Usar predeterminado",
+  "settings.art.use_exe_icon": "Usar icono del ejecutable"
 }

@@ -324,12 +324,76 @@ pub async fn exists(game: &GameInfo) -> bool {
     let manifest = read_manifest().await;
     let mut candidates = manifest.games.get(&id.key()).cloned().unwrap_or_default();
     candidates.push(menu_file(&id));
+    if let Some(dir) = desktop_dir() {
+        candidates.push(desktop_target(&dir, game).await);
+    }
     for p in candidates {
         if tokio::fs::try_exists(&p).await.unwrap_or(false) {
             return true;
         }
     }
     false
+}
+
+/// Rewrite every existing `.desktop` entry owned by `game` among `candidates`
+/// with the latest entry content (including its updated `Icon=`), preserving
+/// executable bits on entries outside `apps_dir`. Never creates missing files.
+pub(crate) async fn refresh_existing_in(
+    candidates: &[PathBuf],
+    apps_dir: &Path,
+    game: &GameInfo,
+    launcher: &LauncherCommand,
+    icon: Option<&Path>,
+) -> Result<usize> {
+    let target = super::launch_target(&game.id());
+    let expected = game_entry(game, launcher, icon);
+    let mut seen = std::collections::HashSet::new();
+    let mut updated = 0usize;
+    for path in candidates {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Ok(existing) = tokio::fs::read_to_string(path).await else {
+            continue;
+        };
+        if entry_game(&existing) != Some(target.as_str()) {
+            continue;
+        }
+        let executable = !path.starts_with(apps_dir);
+        write_entry(path, &expected, executable).await?;
+        updated += 1;
+    }
+    Ok(updated)
+}
+
+/// Update any existing desktop or application-menu shortcuts owned by `game`
+/// (e.g. after customizing its icon). Never creates shortcuts that do not
+/// already exist. Returns how many entries were rewritten.
+pub async fn refresh_existing(
+    game: &GameInfo,
+    launcher: &LauncherCommand,
+    icon: Option<&Path>,
+) -> Result<usize> {
+    let id = game.id();
+    let apps_dir = applications_dir();
+    let mut candidates = {
+        let _guard = MANIFEST_LOCK.lock().await;
+        read_manifest()
+            .await
+            .games
+            .get(&id.key())
+            .cloned()
+            .unwrap_or_default()
+    };
+    candidates.push(menu_file(&id));
+    if let Some(dir) = desktop_dir() {
+        candidates.push(desktop_target(&dir, game).await);
+    }
+    let updated = refresh_existing_in(&candidates, &apps_dir, game, launcher, icon).await?;
+    if updated > 0 && candidates.iter().any(|p| p.starts_with(&apps_dir)) {
+        refresh_desktop_database(&apps_dir).await;
+    }
+    Ok(updated)
 }
 
 /// Install `irori-url-handler.desktop` and make Irori the default handler for
@@ -592,5 +656,69 @@ mod tests {
         assert_eq!(refresh_handler_entries_in(dir.path(), &launcher).await, 1);
         let win = std::fs::read_to_string(dir.path().join(WINDOWS_FILES_HANDLER_FILE)).unwrap();
         assert!(win.contains("Exec=irori %f\n"), "{win}");
+    }
+
+    #[tokio::test]
+    async fn refresh_existing_updates_owned_entries_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let apps = dir.path().join("applications");
+        let desktop = dir.path().join("Desktop");
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::create_dir_all(&desktop).unwrap();
+
+        let game = GameInfo {
+            runner: Some(Runner::Gog),
+            app_name: "42".into(),
+            title: "Test Game".into(),
+            ..Default::default()
+        };
+        let launcher = LauncherCommand {
+            program: "/usr/bin/irori".into(),
+            prefix_args: vec![],
+            working_dir: PathBuf::from("/"),
+        };
+        let menu = apps.join("irori-gog-42.desktop");
+        let desk = desktop.join("Test Game.desktop");
+        let foreign = desktop.join("Other.desktop");
+        let missing = desktop.join("Missing.desktop");
+
+        std::fs::write(
+            &menu,
+            game_entry(&game, &launcher, Some(Path::new("/old.png"))),
+        )
+        .unwrap();
+        std::fs::write(
+            &desk,
+            game_entry(&game, &launcher, Some(Path::new("/old.png"))),
+        )
+        .unwrap();
+        std::fs::write(&foreign, "[Desktop Entry]\nName=Other\nIcon=/keep.png\n").unwrap();
+
+        let updated = refresh_existing_in(
+            &[menu.clone(), desk.clone(), foreign.clone(), missing.clone()],
+            &apps,
+            &game,
+            &launcher,
+            Some(Path::new("/new-icon.png")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated, 2);
+        assert!(
+            std::fs::read_to_string(&menu)
+                .unwrap()
+                .contains("Icon=/new-icon.png\n")
+        );
+        assert!(
+            std::fs::read_to_string(&desk)
+                .unwrap()
+                .contains("Icon=/new-icon.png\n")
+        );
+        assert!(
+            std::fs::read_to_string(&foreign)
+                .unwrap()
+                .contains("Icon=/keep.png\n")
+        );
+        assert!(!missing.exists());
     }
 }

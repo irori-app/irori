@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Explorar",
   "library.look.view_style": "Estilo de vista",
   "library.filters.tab.filters": "Filtros",
-  "library.filters.tab.organize": "Ordenar e agrupar"
+  "library.filters.tab.organize": "Ordenar e agrupar",
+  "library.art.none_found.icon": "Nenhum ícone encontrado para «{name}».",
+  "library.art.title.icon": "Procurar um ícone",
+  "library.edit.icon_art": "Ícone",
+  "library.edit.icon_hint": "Usado nos atalhos do Ambiente de Trabalho e do Menu Iniciar.",
+  "library.edit.store_icon": "Ícone predefinido",
+  "library.sideload.preview.icon": "Ícone do atalho",
+  "library.sideload.preview.upload_icon": "Carregar ícone",
+  "library.sideload.preview.remove_icon": "Remover ícone"
 }

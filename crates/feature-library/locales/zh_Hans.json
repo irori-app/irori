@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "浏览",
   "library.look.view_style": "视图样式",
   "library.filters.tab.filters": "筛选",
-  "library.filters.tab.organize": "排序和分组"
+  "library.filters.tab.organize": "排序和分组",
+  "library.art.none_found.icon": "未找到“{name}”的图标。",
+  "library.art.title.icon": "查找图标",
+  "library.edit.icon_art": "图标",
+  "library.edit.icon_hint": "用于桌面和开始菜单快捷方式。",
+  "library.edit.store_icon": "默认图标",
+  "library.sideload.preview.icon": "快捷方式图标",
+  "library.sideload.preview.upload_icon": "上传图标",
+  "library.sideload.preview.remove_icon": "移除图标"
 }

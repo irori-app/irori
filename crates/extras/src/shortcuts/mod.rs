@@ -409,6 +409,18 @@ pub async fn exists(game: &GameInfo) -> bool {
     desktop::exists(game).await
 }
 
+/// Refresh any existing desktop or application-menu shortcuts for `game` so
+/// icon or title changes take effect immediately. Does nothing when the game
+/// has no existing shortcuts.
+pub async fn refresh_existing(game: &GameInfo, app: &AppSettings) -> Result<usize> {
+    if is_dlc(game) || !desktop::exists(game).await {
+        return Ok(0);
+    }
+    let launcher = LauncherCommand::detect();
+    let icon = icon::ensure_icon(game, app.shortcut_icon_from_exe).await?;
+    desktop::refresh_existing(game, &launcher, icon.as_deref()).await
+}
+
 fn is_dlc(game: &GameInfo) -> bool {
     game.is_dlc || game.install.as_ref().is_some_and(|i| i.is_dlc)
 }

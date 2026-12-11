@@ -157,3 +157,33 @@ fn links_take_web_addresses_only() {
         assert!(GameLink::new("x", bad).is_none(), "{bad}");
     }
 }
+
+#[test]
+fn art_icon_override_changes_display_and_round_trips() {
+    let mut game = GameInfo {
+        art_icon: Some("https://store/icon.png".into()),
+        ..Default::default()
+    };
+    let o = GameOverrides {
+        art_icon: Some("https://cdn2.steamgriddb.com/icon/1.png".into()),
+        ..Default::default()
+    };
+    assert!(!o.is_empty());
+    assert!(o.would_change_display(&game));
+    game.art_icon = o.art_icon.clone();
+    assert!(
+        o.would_change_display(&game),
+        "custom_art_icon must still flip when matching URL becomes explicit override"
+    );
+    game.custom_art_icon = true;
+    assert!(!o.would_change_display(&game));
+
+    let json = serde_json::to_string(&o).unwrap();
+    let back: GameOverrides = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, o);
+    assert!(
+        !serde_json::to_string(&GameOverrides::default())
+            .unwrap()
+            .contains("art_icon")
+    );
+}

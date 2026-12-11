@@ -376,8 +376,8 @@ serde_flat::define_app_settings! {
     /// User-selected custom folders for external launchers. Irori-only.
     #[serde(rename = "iroriLauncherPaths", default)]
     pub launcher_paths: LauncherPaths,
-    /// Shortcuts of a Windows program take the program's own icon, before
-    /// the store's art. Irori-only.
+    /// Shortcuts of a Windows program take the program's own icon before the
+    /// store's art (a custom game icon still takes precedence). Irori-only.
     #[serde(rename = "iroriShortcutIconFromExe")]
     pub shortcut_icon_from_exe: bool,
     /// Scheduled backups. Irori-only; stays on this computer (backups and
@@ -488,7 +488,7 @@ impl Default for AppSettings {
             add_steam_shortcuts: false,
             launcher_imports: LauncherImports::default(),
             launcher_paths: LauncherPaths::default(),
-            shortcut_icon_from_exe: false,
+            shortcut_icon_from_exe: true,
             auto_update_games: false,
             check_for_updates_on_startup: true,
             check_updates_interval: 10,

@@ -82,7 +82,7 @@ fn render_header_inner(
             .child(
                 img.image_cache(images)
                     .size_full()
-                    .object_fit(ObjectFit::Cover),
+                    .object_fit(ObjectFit::Contain),
             )
             .into_any_element(),
         None => div()

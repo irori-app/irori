@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "瀏覽",
   "library.look.view_style": "檢視樣式",
   "library.filters.tab.filters": "篩選",
-  "library.filters.tab.organize": "排序與分組"
+  "library.filters.tab.organize": "排序與分組",
+  "library.art.none_found.icon": "找不到「{name}」的圖示。",
+  "library.art.title.icon": "尋找圖示",
+  "library.edit.icon_art": "圖示",
+  "library.edit.icon_hint": "用於桌面和開始功能表捷徑。",
+  "library.edit.store_icon": "預設圖示",
+  "library.sideload.preview.icon": "捷徑圖示",
+  "library.sideload.preview.upload_icon": "上傳圖示",
+  "library.sideload.preview.remove_icon": "移除圖示"
 }

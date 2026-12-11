@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Огляд",
   "library.look.view_style": "Стиль вигляду",
   "library.filters.tab.filters": "Фільтри",
-  "library.filters.tab.organize": "Сортування і групи"
+  "library.filters.tab.organize": "Сортування і групи",
+  "library.art.none_found.icon": "Для «{name}» значків не знайдено.",
+  "library.art.title.icon": "Знайти значок",
+  "library.edit.icon_art": "Значок",
+  "library.edit.icon_hint": "Використовується для ярликів на робочому столі та в меню «Пуск».",
+  "library.edit.store_icon": "Стандартний значок",
+  "library.sideload.preview.icon": "Значок ярлика",
+  "library.sideload.preview.upload_icon": "Завантажити значок",
+  "library.sideload.preview.remove_icon": "Вилучити значок"
 }

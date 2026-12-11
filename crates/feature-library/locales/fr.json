@@ -1430,5 +1430,13 @@
   "library.look.mode_browse": "Parcourir",
   "library.look.view_style": "Style d’affichage",
   "library.filters.tab.filters": "Filtres",
-  "library.filters.tab.organize": "Trier et grouper"
+  "library.filters.tab.organize": "Trier et grouper",
+  "library.art.none_found.icon": "Aucune icône trouvée pour « {name} ».",
+  "library.art.title.icon": "Trouver une icône",
+  "library.edit.icon_art": "Icône",
+  "library.edit.icon_hint": "Utilisée pour les raccourcis du bureau et du menu Démarrer.",
+  "library.edit.store_icon": "Icône par défaut",
+  "library.sideload.preview.icon": "Icône de raccourci",
+  "library.sideload.preview.upload_icon": "Importer une icône",
+  "library.sideload.preview.remove_icon": "Supprimer l’icône"
 }

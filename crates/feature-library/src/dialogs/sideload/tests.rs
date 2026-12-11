@@ -5,6 +5,87 @@ use irori_sideload::{SideloadApp, SideloadPlatform};
 
 use super::helpers::*;
 use super::openers::{dropped_app, rom_as_app};
+use super::*;
+
+impl SideloadDialog {
+    pub(crate) fn toggle_more_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.more = open;
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_compat_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.compat_expanded = open;
+        cx.notify();
+    }
+
+    pub(crate) fn set_env_vars_for_test(
+        &mut self,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = value.to_string();
+        self.env_vars
+            .update(cx, |s, cx| s.set_value(value, window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn find_online_flash_for_test(&self) -> Option<u64> {
+        self.find_online_flash
+    }
+
+    pub(crate) fn error_for_test(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
+    pub(crate) fn picker_for_test(&self) -> Option<Entity<ArtPicker>> {
+        self.picker.clone()
+    }
+
+    pub(crate) fn set_art_for_test(
+        &mut self,
+        cover: Option<&str>,
+        background: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(cover) = cover {
+            let cover = cover.to_string();
+            self.cover
+                .update(cx, |s, cx| s.set_value(cover, window, cx));
+        }
+        if let Some(background) = background {
+            let background = background.to_string();
+            self.background
+                .update(cx, |s, cx| s.set_value(background, window, cx));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_title_for_test(
+        &mut self,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let value = value.to_string();
+        self.title
+            .update(cx, |s, cx| s.set_value(value, window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn save_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(window, cx);
+    }
+
+    pub(crate) fn wine_setup_for_test(&self, cx: &App) -> Option<WineSetup> {
+        self.wine_setup(cx)
+    }
+
+    pub(crate) fn created_prefix_for_test(&self) -> Option<&irori_runtime::CreatedPrefix> {
+        self.created_prefix.as_ref()
+    }
+}
 
 #[test]
 fn save_modes() {
@@ -164,26 +245,30 @@ fn effective_sideload_art_prefers_overrides_over_store_values() {
     let existing = SideloadApp {
         cover_art: Some("/store/cover.png".into()),
         background_art: Some("/store/bg.png".into()),
+        icon_art: Some("/store/icon.png".into()),
         ..Default::default()
     };
     assert_eq!(
         effective_sideload_art(&existing, None),
         (
             Some("/store/cover.png".into()),
-            Some("/store/bg.png".into())
+            Some("/store/bg.png".into()),
+            Some("/store/icon.png".into()),
         )
     );
 
     let overrides = GameOverrides {
         art_cover: Some("https://cdn.example/new-cover.png".into()),
         art_background: Some("   ".into()),
+        art_icon: Some("https://cdn.example/new-icon.png".into()),
         ..Default::default()
     };
     assert_eq!(
         effective_sideload_art(&existing, Some(&overrides)),
         (
             Some("https://cdn.example/new-cover.png".into()),
-            Some("/store/bg.png".into())
+            Some("/store/bg.png".into()),
+            Some("https://cdn.example/new-icon.png".into()),
         )
     );
 }
@@ -193,6 +278,7 @@ fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrid
     let mut overrides = GameOverrides {
         art_cover: Some("/old/override-cover.png".into()),
         art_background: Some("/old/override-bg.png".into()),
+        art_icon: Some("/old/override-icon.png".into()),
         art_wide: Some("/keep/wide.png".into()),
         art_logo: Some("/keep/logo.png".into()),
         game_modes: Some(vec![GameMode::Single]),
@@ -205,6 +291,7 @@ fn saving_sideload_clears_cover_and_background_overrides_but_keeps_other_overrid
     ));
     assert_eq!(overrides.art_cover, None);
     assert_eq!(overrides.art_background, None);
+    assert_eq!(overrides.art_icon, None);
     assert_eq!(overrides.art_wide.as_deref(), Some("/keep/wide.png"));
     assert_eq!(overrides.art_logo.as_deref(), Some("/keep/logo.png"));
     assert_eq!(overrides.game_modes, Some(vec![GameMode::Single]));
