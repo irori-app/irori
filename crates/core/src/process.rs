@@ -763,7 +763,7 @@ pub fn spawn_piped(spec: &CommandSpec) -> Result<Child> {
 }
 
 /// Spawn a prepared `Command`, retrying brief Unix `ETXTBSY` races.
-fn spawn_command(cmd: &mut Command) -> std::io::Result<Child> {
+pub fn spawn_command(cmd: &mut Command) -> std::io::Result<Child> {
     #[cfg(unix)]
     {
         retry_on_executable_file_busy(|| cmd.spawn(), std::thread::sleep)

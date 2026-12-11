@@ -28,7 +28,7 @@ fn write_mock_aurelia(dir: &Path, log_file: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
         let path = dir.join("aurelia");
         let script = format!(
-            r#"#!/usr/bin/env sh
+            r#"#!/bin/sh
 printf '%s\n' "$*" >> "{log}"
 if [ "$1" = "--json" ]; then shift; fi
 case "$1" in
@@ -211,7 +211,7 @@ esac
 }
 
 fn make_executable(path: &Path) {
-    std::fs::write(path, b"#!/usr/bin/env sh\n").unwrap();
+    std::fs::write(path, b"#!/bin/sh\n").unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

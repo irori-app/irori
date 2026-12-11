@@ -325,7 +325,7 @@ mod tests {
             let p = dir.join("aurelia");
             std::fs::write(
                 &p,
-                r#"#!/usr/bin/env sh
+                r#"#!/bin/sh
 if [ "$1" = "--json" ]; then shift; fi
 case "$2" in
   browse)
