@@ -96,6 +96,10 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     install -Dm644 packaging/irori.desktop -t $out/share/applications
+    install -Dm644 packaging/session/irori-session.desktop -t $out/share/wayland-sessions
+    substituteInPlace $out/share/wayland-sessions/irori-session.desktop \
+      --replace-fail "Exec=irori-session" "Exec=$out/bin/irori-session" \
+      --replace-fail "TryExec=irori-session" "TryExec=$out/bin/irori-session"
     install -Dm644 packaging/irori.svg -t $out/share/icons/hicolor/scalable/apps
     install -Dm644 packaging/irori-symbolic.svg -t $out/share/icons/hicolor/symbolic/apps
     install -Dm644 packaging/linux/app.irori.Irori.metainfo.xml -t $out/share/metainfo
@@ -146,12 +150,19 @@ rustPlatform.buildRustPackage {
           ]
         )
       }
+    wrapProgram $out/bin/irori-session \
+      --set-default IRORI_BIN $out/bin/irori
     ${lib.optionalString withWebLogin "wrapGApp $out/bin/irori-sign-in"}
   '';
 
-  cargoBuildFlags = [ "--package=irori" ] ++ lib.optionals withWebLogin [ "--package=irori-sign-in" ];
+  cargoBuildFlags = [
+    "--package=irori"
+    "--package=irori-session"
+  ] ++ lib.optionals withWebLogin [ "--package=irori-sign-in" ];
 
   dontWrapGApps = true;
+
+  passthru.providedSessions = [ "irori-session" ];
 
   meta = {
     description = "Native game launcher for Epic, GOG, Amazon, itch.io, Steam and emulators";

@@ -1070,6 +1070,32 @@ pub fn menu_items(
     sounds: NavSounds,
     power: &[PowerAction],
 ) -> Vec<MenuItem> {
+    menu_items_in(
+        has_downloads,
+        paused,
+        scale,
+        layout,
+        sounds,
+        power,
+        irori_core::platform::in_standalone_session(),
+    )
+}
+
+/// [`menu_items`] with an explicit `standalone_session` flag (for tests).
+///
+/// In a standalone session, `ToggleFullscreen` is omitted (the window owns
+/// the entire display) and one-click `QuitIrori` is omitted when `LogOut`
+/// is offered so closing the session always passes through confirmation and
+/// running-game save sync.
+pub fn menu_items_in(
+    has_downloads: bool,
+    paused: bool,
+    scale: u32,
+    layout: HomeLayout,
+    sounds: NavSounds,
+    power: &[PowerAction],
+    standalone_session: bool,
+) -> Vec<MenuItem> {
     let mut out = Vec::with_capacity(9 + power.len());
     if has_downloads {
         out.push(if paused {
@@ -1083,12 +1109,18 @@ pub fn menu_items(
         MenuItem::Layout(layout),
         MenuItem::Themes,
         MenuItem::Sounds(sounds),
-        MenuItem::ToggleFullscreen,
+    ]);
+    if !standalone_session {
+        out.push(MenuItem::ToggleFullscreen);
+    }
+    out.extend([
         MenuItem::SoundOutput,
         MenuItem::SetUpEmulation,
         MenuItem::ExitBigPicture,
-        MenuItem::QuitIrori,
     ]);
+    if !standalone_session || !power.contains(&PowerAction::LogOut) {
+        out.push(MenuItem::QuitIrori);
+    }
     out.extend(power.iter().copied().map(MenuItem::Power));
     out
 }

@@ -194,7 +194,9 @@ pub fn open_bounds(prefs: &UiPrefs, cx: &App) -> (WindowBounds, Option<DisplayId
         origin: point(px(r.x), px(r.y)),
         size: size(px(r.w), px(r.h)),
     };
-    let bounds = if placement.maximized {
+    let bounds = if irori_core::platform::in_standalone_session() {
+        WindowBounds::Fullscreen(bounds)
+    } else if placement.maximized {
         WindowBounds::Maximized(bounds)
     } else {
         WindowBounds::Windowed(bounds)

@@ -619,3 +619,40 @@ fn build_prefix_command_adds_external_paths_to_steam_compat_mounts() {
     );
     assert!(!cmd_wine.env.contains_key("STEAM_COMPAT_MOUNTS"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn frame_limits_keeps_mangohud_in_standalone_gamescope_without_nesting_gamescope() {
+    let mut gs = GameSettings {
+        enable_dxvk_fps_limit: true,
+        dxvk_fps_cap: "60".into(),
+        fps_limiter: irori_core::FpsLimiter::Auto,
+        ..Default::default()
+    };
+    gs.gamescope.enabled = Some(true);
+    let mut plan = hud::launch_env::HudLaunchPlan::default();
+    plan.env_set.insert("MANGOHUD".into(), "1".into());
+
+    // SteamOS Game Mode owns both gamescope and mangoapp.
+    let (_, deck_limit, deck_mango) = frame_limits(&gs, InstallPlatform::Linux, true, true, &plan);
+    assert!(deck_limit.is_none());
+    assert!(!deck_mango.loads);
+
+    // Irori standalone session on gamescope avoids nested gamescope, while
+    // keeping Irori's own MangoHud HUD and limiter active.
+    let (standalone_gs, standalone_limit, standalone_mango) =
+        frame_limits(&gs, InstallPlatform::Linux, false, true, &plan);
+    assert_eq!(
+        standalone_limit.map(|l| l.limiter),
+        Some(frame_limit::Limiter::MangoHud)
+    );
+    assert!(standalone_mango.loads && standalone_mango.shown);
+    assert!(!standalone_gs.gamescope.enable_limiter);
+
+    // Regular desktop or KWin/Sway session can still pick per-game gamescope.
+    let (_, normal_limit, _) = frame_limits(&gs, InstallPlatform::Linux, false, false, &plan);
+    assert_eq!(
+        normal_limit.map(|l| l.limiter),
+        Some(frame_limit::Limiter::Gamescope)
+    );
+}

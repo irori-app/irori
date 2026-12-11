@@ -41,6 +41,7 @@ cat "$work/aur/.SRCINFO"
 grep -qx "	pkgver = $version" "$work/aur/.SRCINFO"
 grep -qx "pkgname = irori-bin" "$work/aur/.SRCINFO"
 grep -qx "pkgname = irori-sign-in-bin" "$work/aur/.SRCINFO"
+grep -qx "pkgname = irori-session-bin" "$work/aur/.SRCINFO"
 
 # A local repository like packages.irori.app/arch, without signatures.
 mkdir "$work/repo"
@@ -57,6 +58,9 @@ EOF
 pacman -Sy --noconfirm irori
 irori --version
 pacman -S --noconfirm irori-sign-in
+pacman -S --noconfirm irori-session
+irori-session --version
+test -f /usr/share/wayland-sessions/irori-session.desktop
 set +e
 irori-sign-in --unsupported 2> "$work/error.txt"
 status=$?

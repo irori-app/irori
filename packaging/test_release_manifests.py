@@ -69,6 +69,16 @@ class ReleaseManifestTests(unittest.TestCase):
         self.assertNotRegex(spec, r"(?m)^Requires:\s+irori-sign-in")
         self.assertIn("%package sign-in", spec)
         self.assertIn("%files sign-in\n%license Irori/LICENSE\n%{_bindir}/irori-sign-in\n", spec)
+        self.assertIn("%package session", spec)
+        self.assertIn("Requires:       (kwin-wayland or sway or gamescope)", spec)
+        self.assertIn(
+            "%files session\n%license Irori/LICENSE\n%{_bindir}/irori-session\n"
+            "%{_datadir}/wayland-sessions/irori-session.desktop\n",
+            spec,
+        )
+        # Main package %files block must not list the wayland session entry.
+        main_files = spec.split("%files\n", 1)[1].split("%files sign-in", 1)[0]
+        self.assertNotIn("%{_datadir}/wayland-sessions/irori-session.desktop", main_files)
         # Every file installed is listed, and nothing else.
         installed = set(re.findall(r"%\{buildroot\}(%\{_\w+\}/[\w./-]+)", spec))
         listed = set(re.findall(r"(?m)^(%\{_\w+\}/[\w./-]+)$", spec))
@@ -143,17 +153,20 @@ class ReleaseManifestTests(unittest.TestCase):
 
     def test_arch_repository_pkgbuild_builds_plain_names_from_the_local_tarball(self):
         text = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "abc123", aur=False)
-        self.assertIn("pkgname=(irori irori-sign-in)\n", text)
+        self.assertIn("pkgname=(irori irori-sign-in irori-session)\n", text)
         self.assertIn("aria2)", text)
         self.assertIn('source=("Irori-$pkgver-linux.tar.gz")', text)
         self.assertIn("package_irori() {", text)
         self.assertIn("package_irori-sign-in() {", text)
+        self.assertIn("package_irori-session() {", text)
         self.assertIn("conflicts=(irori-bin)", text)
+        self.assertIn("conflicts=(irori-session-bin)", text)
         self.assertNotIn("releases/download", text)
 
         aur = release_manifests.pkgbuild("1.2.3", "irori-app/irori", "abc123")
-        self.assertIn("pkgname=(irori-bin irori-sign-in-bin)\n", aur)
+        self.assertIn("pkgname=(irori-bin irori-sign-in-bin irori-session-bin)\n", aur)
         self.assertIn("provides=(irori)", aur)
+        self.assertIn("provides=(irori-session)", aur)
 
     def test_missing_archive_is_named(self):
         for name in ("Irori-1.2.3-macos-x86_64.dmg", "Irori-1.2.3-windows-arm64-setup.exe",

@@ -20,7 +20,16 @@ steam.buildRuntimeEnv {
   // extraEnv;
 
   extraInstallCommands = ''
-    ln -s ${irori-unwrapped}/share $out/share
+    mkdir -p $out/share/wayland-sessions
+    ln -s ${irori-unwrapped}/share/applications $out/share/applications
+    ln -s ${irori-unwrapped}/share/icons $out/share/icons
+    ln -s ${irori-unwrapped}/share/metainfo $out/share/metainfo
+    printf '#!/bin/sh\nexport IRORI_BIN="%s/bin/irori"\nexec "%s/bin/irori-session" "$@"\n' "$out" "${irori-unwrapped}" > "$out/bin/irori-session"
+    chmod 755 "$out/bin/irori-session"
+    substitute ${irori-unwrapped}/share/wayland-sessions/irori-session.desktop \
+      $out/share/wayland-sessions/irori-session.desktop \
+      --replace-fail "Exec=${irori-unwrapped}/bin/irori-session" "Exec=$out/bin/irori-session" \
+      --replace-fail "TryExec=${irori-unwrapped}/bin/irori-session" "TryExec=$out/bin/irori-session"
   '';
 
   # Libraries for Wine and native games run outside the Steam runtime, as in nixpkgs' lutris
@@ -61,6 +70,8 @@ steam.buildRuntimeEnv {
   extraPkgs = pkgs: [ irori-unwrapped ] ++ extraPkgs pkgs;
   privateTmp = false;
   runScript = lib.getExe irori-unwrapped;
+
+  passthru.providedSessions = [ "irori-session" ];
 
   meta = irori-unwrapped.meta // {
     platforms = [ "x86_64-linux" ];

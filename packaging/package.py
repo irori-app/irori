@@ -249,10 +249,10 @@ def validate_linux(binaries: list[Path]) -> str:
         if machine not in LINUX_ARCHES:
             raise ValueError(f"Linux packages are for x86-64 and arm64 only: {binary}")
         arches.add(LINUX_ARCHES[machine])
-        if binary.name == "irori":
+        if binary.name in ("irori", "irori-session"):
             for library in elf_needed(binary):
                 if library.startswith(SIGN_IN_ONLY_LIBRARIES):
-                    raise RuntimeError(f"irori links {library}, so it would not start without WebKitGTK. "
+                    raise RuntimeError(f"{binary.name} links {library}, so it would not start without WebKitGTK. "
                                        "Only irori-sign-in may link it.")
     if len(arches) > 1:
         raise ValueError(f"irori and irori-sign-in are built for different architectures: {', '.join(sorted(arches))}")
@@ -566,7 +566,10 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
             aria2_arch = macos_arch(aria2_bin)
             if aria2_arch != irori_arch:
                 raise ValueError(f"aria2c is {aria2_arch}, but irori is {irori_arch}: {aria2_bin}")
-    linux_arch = validate_linux(binaries) if platform == "linux" else None
+    linux_session = binary_dir / "irori-session" if platform == "linux" else None
+    if linux_session is not None and not linux_session.is_file():
+        raise FileNotFoundError(f"Build irori-session first for Linux packages: {linux_session}")
+    linux_arch = validate_linux([*binaries, linux_session]) if linux_session is not None else None
     windows_runtime = []
     if platform == "windows":
         arch = windows_arch(binaries[0])
@@ -629,6 +632,9 @@ def package(platform: str, binary_dir: Path, output: Path, dmg: bool = False,
         if portable:
             make_portable_zip(staging, output / f"Irori-{version}-windows{name_suffix(arch)}-portable.zip")
     else:
+        assert linux_session is not None
+        shutil.copy2(linux_session, destination / linux_session.name)
+        shutil.copy2(root / "packaging/session/irori-session.desktop", staging)
         shutil.copy2(root / "packaging/irori.desktop", staging)
         shutil.copy2(root / "packaging/irori.svg", staging)
         shutil.copy2(root / "packaging/linux/app.irori.Irori.metainfo.xml", staging)

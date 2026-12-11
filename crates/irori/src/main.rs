@@ -123,6 +123,9 @@ fn main() -> Result<()> {
         Err(_) => args,
     };
     let cli = Cli::parse(args.clone());
+    if cli.session {
+        irori_core::platform::enable_standalone_session();
+    }
     if cli.help {
         println!("{}\n\n{}", cli::HELP, headless::HELP);
         return Ok(());
@@ -284,7 +287,9 @@ fn main() -> Result<()> {
                 let _ = quit_tx.unbounded_send(ShellCommand::Quit);
             });
         }
-        start_tray(&backend, tx.clone(), app.clone(), cx);
+        if !irori_core::platform::in_standalone_session() {
+            start_tray(&backend, tx.clone(), app.clone(), cx);
+        }
         tray_hide::install(app.clone(), cx);
         {
             let (show, window, launch) = (app.clone(), app.clone(), app.clone());
@@ -338,20 +343,25 @@ fn main() -> Result<()> {
         // The quick launcher alone opens no main window either, while a
         // tray brings it back.
         let can_hide = !irori_core::platform::in_steam_gamepad_ui()
+            && !irori_core::platform::in_standalone_session()
             && ((cfg!(target_os = "linux") && !backend.settings.app().no_tray_icon)
                 || app.lock().tray.is_some());
-        let start_hidden = cli.launch_without_window()
-            || (can_hide
-                && (((cli.minimized || backend.settings.app().start_in_tray)
-                    && !cli.has_request())
-                    || cli.quick_launch_only()
-                    || cli.open_launcher_only()));
+        let start_hidden = !irori_core::platform::in_standalone_session()
+            && (cli.launch_without_window()
+                || (can_hide
+                    && (((cli.minimized || backend.settings.app().start_in_tray)
+                        && !cli.has_request())
+                        || cli.quick_launch_only()
+                        || cli.open_launcher_only())));
         if !start_hidden {
             open_main_window(&app, cx);
             let app_settings = backend.settings.app();
             let game_mode = app_settings.ui.big_picture_in_game_mode
                 && irori_core::platform::in_steam_gamepad_ui();
-            if app_settings.start_in_console_mode || game_mode {
+            if app_settings.start_in_console_mode
+                || game_mode
+                || irori_core::platform::in_standalone_session()
+            {
                 nav::navigate(Route::BigPicture, cx);
             }
         }

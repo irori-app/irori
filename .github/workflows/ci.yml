@@ -236,7 +236,7 @@ jobs:
         run: cargo nextest run --locked ${{ needs.changes.outputs.cargo_scope_args }} --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
-        run: cargo build --locked --profile ci -p irori -p irori-sign-in
+        run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session
       - name: Package native application
         if: needs.changes.outputs.code_changed == 'true' && (needs.changes.outputs.packaging_changed == 'true' || github.event_name != 'pull_request')
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
@@ -358,7 +358,7 @@ jobs:
         if: runner.os != 'Linux'
         run: cargo nextest run --locked --workspace --no-fail-fast --cargo-profile ci
       - name: Build desktop and sign-in helper
-        run: cargo build --locked --profile ci -p irori -p irori-sign-in
+        run: cargo build --locked --profile ci -p irori -p irori-sign-in -p irori-session
       - name: Package native application
         run: python packaging/package.py --platform ${{ matrix.platform }} --binary-dir target/ci --output dist
       - name: Verify per-user Windows installation
