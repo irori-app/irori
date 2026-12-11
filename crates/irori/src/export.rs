@@ -185,10 +185,25 @@ fn local_art_path(source: &str, paths: &Paths) -> Option<PathBuf> {
 ///
 /// Strictly read-only and offline: never downloads or generates files.
 /// `cover` follows [`GameInfo::cover_art`] order (`art_cover` -> `art_square`
-/// -> `art_wide`). `icon` checks Irori's generated shortcut PNGs
-/// (`<data>/icons/<runner>-<app>.png`, then `*-exe.png`), then `art_icon`,
-/// `program_icon`, `art_square`, and finally falls back to the resolved cover.
+/// -> `art_wide`). `icon` prefers explicit user overrides (`custom_art_icon`),
+/// then Irori's generated shortcut PNGs (`icon_path_in` / `exe_icon_path_in`),
+/// then dedicated local icons (GOG bundled icon, Steam Linux hicolor icon,
+/// store `art_icon`, `program_icon`), then `art_square`, and finally falls back
+/// to the resolved cover.
+#[cfg(test)]
 pub fn resolve_local_media(game: &GameInfo, paths: &Paths) -> LocalMedia {
+    resolve_local_media_in(game, paths, None, false)
+}
+
+/// [`resolve_local_media`] with explicit host `hicolor_root` (e.g.
+/// `~/.local/share`) and `from_exe` preference so `irori list --json` resolves
+/// a deterministic icon even when no desktop shortcut exists.
+pub fn resolve_local_media_in(
+    game: &GameInfo,
+    paths: &Paths,
+    hicolor_root: Option<&Path>,
+    from_exe: bool,
+) -> LocalMedia {
     let cover = [
         game.art_cover.as_deref(),
         game.art_square.as_deref(),
@@ -198,25 +213,62 @@ pub fn resolve_local_media(game: &GameInfo, paths: &Paths) -> LocalMedia {
     .flatten()
     .find_map(|src| local_art_path(src, paths));
 
-    let icon = [
-        irori_extras::shortcuts::icon::icon_path_in(paths, game),
-        irori_extras::shortcuts::icon::exe_icon_path_in(paths, game),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
-    .or_else(|| {
-        [
-            game.art_icon.as_deref(),
-            game.program_icon.as_deref(),
-            game.art_square.as_deref(),
-        ]
-        .into_iter()
+    let custom_icon = game
+        .custom_art_icon
+        .then_some(game.art_icon.as_deref())
         .flatten()
-        .find_map(|src| local_art_path(src, paths))
-    })
-    .or_else(|| cover.clone());
+        .and_then(|src| local_art_path(src, paths));
+
+    let shortcut_icons = if from_exe {
+        [
+            irori_extras::shortcuts::icon::exe_icon_path_in(paths, game),
+            irori_extras::shortcuts::icon::icon_path_in(paths, game),
+        ]
+    } else {
+        [
+            irori_extras::shortcuts::icon::icon_path_in(paths, game),
+            irori_extras::shortcuts::icon::exe_icon_path_in(paths, game),
+        ]
+    };
+
+    let steam_hicolor = || {
+        (game.runner() == Runner::Steam)
+            .then_some(hicolor_root)
+            .flatten()
+            .and_then(|root| {
+                irori_extras::shortcuts::icon::steam_hicolor_icon_in(root, &game.app_name)
+            })
+    };
+
+    let icon = custom_icon
+        .or_else(|| shortcut_icons.into_iter().find(|p| p.is_file()))
+        .or_else(|| irori_extras::shortcuts::icon::gog_local_icon(game))
+        .or_else(steam_hicolor)
+        .or_else(|| {
+            [
+                game.art_icon.as_deref(),
+                game.program_icon.as_deref(),
+                game.art_square.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .find_map(|src| local_art_path(src, paths))
+        })
+        .or_else(|| cover.clone());
 
     LocalMedia { icon, cover }
+}
+
+#[cfg(target_os = "linux")]
+fn host_hicolor_root() -> Option<PathBuf> {
+    irori_core::host::host_applications_dir()
+        .parent()
+        .map(Path::to_path_buf)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn host_hicolor_root() -> Option<PathBuf> {
+    None
 }
 
 /// One installed game's entry. `wine` is the build Irori would run it with,
@@ -330,12 +382,25 @@ pub async fn collect(backend: &Backend, options: CollectOptions) -> Export {
         .cloned()
         .collect();
     let paths = Paths::get().clone();
+    let from_exe = app.shortcut_icon_from_exe;
+    // Extract missing Windows `.exe` icons offline so `irori list --json`
+    // exposes a consistent icon whether or not a desktop shortcut exists.
+    if from_exe {
+        for game in &candidates {
+            if !game.custom_art_icon
+                && irori_extras::shortcuts::icon::windows_program(game).is_some()
+            {
+                let _ = irori_extras::shortcuts::icon::ensure_exe_icon_in(&paths, game).await;
+            }
+        }
+    }
+    let hicolor = host_hicolor_root();
     let media_list = irori_core::task::spawn_blocking({
         let games = candidates.clone();
         move || {
             games
                 .iter()
-                .map(|game| resolve_local_media(game, &paths))
+                .map(|game| resolve_local_media_in(game, &paths, hicolor.as_deref(), from_exe))
                 .collect::<Vec<_>>()
         }
     })
@@ -383,409 +448,4 @@ pub async fn collect(backend: &Backend, options: CollectOptions) -> Export {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use irori_core::InstalledInfo;
-    use irori_core::settings::EnvVar;
-
-    fn game(runner: Runner, exe: &str) -> GameInfo {
-        GameInfo {
-            app_name: "Quail".into(),
-            runner: Some(runner),
-            title: "Quail Quest".into(),
-            is_installed: true,
-            install: Some(InstalledInfo {
-                install_path: "/games/Quail".into(),
-                executable: exe.into(),
-                platform: InstallPlatform::Windows,
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-    }
-
-    fn proton() -> WineInstallation {
-        WineInstallation {
-            bin: "/steam/compatibilitytools.d/GE-Proton10-1/proton".into(),
-            name: "GE-Proton10-1".into(),
-            kind: WineKind::Proton,
-            ..Default::default()
-        }
-    }
-
-    fn touch(path: &Path) {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(path, b"img").unwrap();
-    }
-
-    #[test]
-    fn a_proton_game_names_its_prefix_build_and_variables() {
-        let settings = GameSettings {
-            launcher_args: "-dx11".into(),
-            environment_options: vec![
-                EnvVar {
-                    key: "DXVK_ASYNC".into(),
-                    value: "1".into(),
-                },
-                EnvVar {
-                    key: " ".into(),
-                    value: "ignored".into(),
-                },
-            ],
-            ..Default::default()
-        };
-        let entry = entry(
-            &game(Runner::Legendary, "Binaries/Quail.exe"),
-            &settings,
-            Some("/prefixes/Quail Quest".into()),
-            Some(&proton()),
-            true,
-            &["/usr/bin/irori".to_owned()],
-            LocalMedia::default(),
-        )
-        .expect("listed");
-        assert_eq!(entry.id, "legendary/Quail");
-        assert_eq!(entry.platform, "windows");
-        assert_eq!(
-            entry.executable.as_deref(),
-            Some(Path::new("/games/Quail/Binaries/Quail.exe"))
-        );
-        assert_eq!(
-            entry.launch_command,
-            ["/usr/bin/irori", "--launch", "legendary/Quail"]
-        );
-        let wine = entry.wine.as_ref().expect("runs under Wine");
-        assert_eq!(wine.kind, "proton");
-        assert!(wine.umu);
-        assert_eq!(
-            wine.build_path.as_deref(),
-            Some(Path::new("/steam/compatibilitytools.d/GE-Proton10-1"))
-        );
-        assert_eq!(wine.environment, [("DXVK_ASYNC".into(), "1".into())]);
-        let json = serde_json::to_value(Export {
-            version: VERSION,
-            games: vec![entry],
-        })
-        .unwrap();
-        assert_eq!(json["version"], 1);
-        let first = json["games"][0].as_object().unwrap();
-        assert!(!first.contains_key("icon"));
-        assert!(!first.contains_key("cover"));
-    }
-
-    #[test]
-    fn a_wine_build_root_is_the_parent_of_bin() {
-        let wine = WineInstallation {
-            bin: "/wine/wine-ge-8/bin/wine".into(),
-            kind: WineKind::Wine,
-            ..Default::default()
-        };
-        assert_eq!(build_path(&wine), Some(PathBuf::from("/wine/wine-ge-8")));
-    }
-
-    #[test]
-    fn native_games_have_no_wine_and_absolute_programs_stay() {
-        let entry = entry(
-            &game(Runner::Gog, "/opt/quail/start.sh"),
-            &GameSettings::default(),
-            None,
-            None,
-            false,
-            &["irori".to_owned()],
-            LocalMedia::default(),
-        )
-        .expect("listed");
-        assert!(entry.wine.is_none());
-        assert_eq!(
-            entry.executable.as_deref(),
-            Some(Path::new("/opt/quail/start.sh"))
-        );
-    }
-
-    #[test]
-    fn uninstalled_and_browser_games_are_left_out() {
-        let mut g = game(Runner::Sideload, "x.exe");
-        g.is_installed = false;
-        assert!(
-            entry(
-                &g,
-                &GameSettings::default(),
-                None,
-                None,
-                false,
-                &[],
-                LocalMedia::default()
-            )
-            .is_none()
-        );
-        let mut g = game(Runner::Sideload, "");
-        g.browser_url = Some("https://example.com".into());
-        assert!(
-            entry(
-                &g,
-                &GameSettings::default(),
-                None,
-                None,
-                false,
-                &[],
-                LocalMedia::default()
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn client_run_games_are_opt_in_and_emulation_stays_excluded() {
-        for runner in [
-            Runner::Legendary,
-            Runner::Gog,
-            Runner::Nile,
-            Runner::Zoom,
-            Runner::Itch,
-            Runner::Xbox,
-            Runner::Sideload,
-            Runner::Recomp,
-        ] {
-            assert!(listed(runner, false), "{runner:?} default");
-            assert!(listed(runner, true), "{runner:?} include_clients");
-        }
-        assert!(!listed(Runner::Steam, false));
-        assert!(!listed(Runner::Launchers, false));
-        assert!(listed(Runner::Steam, true));
-        assert!(listed(Runner::Launchers, true));
-        assert!(!listed(Runner::Emulation, false));
-        assert!(!listed(Runner::Emulation, true));
-    }
-
-    #[test]
-    fn include_game_filters_clients_dlc_and_concealed_games() {
-        let epic = game(Runner::Legendary, "Quail.exe");
-        let steam = game(Runner::Steam, "");
-        let launcher = game(Runner::Launchers, "Game.exe");
-        let emu = game(Runner::Emulation, "game.rom");
-        let mut dlc = game(Runner::Steam, "");
-        dlc.is_dlc = true;
-        let mut hidden_steam = game(Runner::Steam, "");
-        hidden_steam.app_name = "secret".into();
-
-        let default = CollectOptions::default();
-        let with_clients = CollectOptions {
-            include_clients: true,
-        };
-        let concealed = |id: &GameId| id.app_name.as_ref() == "secret";
-
-        assert!(include_game(&epic, default, concealed));
-        assert!(!include_game(&steam, default, concealed));
-        assert!(!include_game(&launcher, default, concealed));
-        assert!(!include_game(&emu, default, concealed));
-
-        assert!(include_game(&epic, with_clients, concealed));
-        assert!(include_game(&steam, with_clients, concealed));
-        assert!(include_game(&launcher, with_clients, concealed));
-        assert!(!include_game(&emu, with_clients, concealed));
-        assert!(!include_game(&dlc, with_clients, concealed));
-        assert!(!include_game(&hidden_steam, with_clients, concealed));
-    }
-
-    #[test]
-    fn client_run_games_never_resolve_or_export_wine() {
-        assert!(needs_wine_export(
-            Runner::Legendary,
-            HostPlatform::Linux,
-            InstallPlatform::Windows
-        ));
-        assert!(!needs_wine_export(
-            Runner::Steam,
-            HostPlatform::Linux,
-            InstallPlatform::Windows
-        ));
-        assert!(!needs_wine_export(
-            Runner::Launchers,
-            HostPlatform::Linux,
-            InstallPlatform::Windows
-        ));
-
-        for runner in [Runner::Steam, Runner::Launchers] {
-            let g = game(runner, "Game.exe");
-            let exported = entry(
-                &g,
-                &GameSettings::default(),
-                Some("/prefixes/unused".into()),
-                Some(&proton()),
-                true,
-                &["/usr/bin/irori".to_owned()],
-                LocalMedia::default(),
-            )
-            .expect("client game exported");
-            assert!(
-                exported.wine.is_none(),
-                "{runner:?} must always export wine: None"
-            );
-            assert_eq!(exported.runner, runner.id());
-            assert_eq!(exported.id, format!("{}/Quail", runner.id()));
-            assert_eq!(
-                exported.launch_command,
-                ["/usr/bin/irori", "--launch", &exported.id]
-            );
-        }
-    }
-
-    #[test]
-    fn local_media_follows_icon_priority_and_cover_fallback_without_network() {
-        let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::under(tmp.path());
-        let art_dir = tmp.path().join("art");
-
-        let cover_file = art_dir.join("cover.jpg");
-        let square_file = art_dir.join("square.jpg");
-        let wide_file = art_dir.join("wide.jpg");
-        let program_icon_file = art_dir.join("program.png");
-        let art_icon_url = "https://example.com/icon.png";
-        let cached_art_icon = paths.art_original(art_icon_url);
-        let uncached_url = "https://example.com/not-downloaded.jpg";
-
-        let mut g = game(Runner::Steam, "");
-        g.app_name = "1970580".into();
-        let shortcut_icon = irori_extras::shortcuts::icon::icon_path_in(&paths, &g);
-        let shortcut_exe_icon = irori_extras::shortcuts::icon::exe_icon_path_in(&paths, &g);
-
-        // Uncached remote URLs resolve to None (zero network).
-        g.art_icon = Some(uncached_url.into());
-        g.art_cover = Some(uncached_url.into());
-        assert_eq!(resolve_local_media(&g, &paths), LocalMedia::default());
-
-        // Fallback 6: wide art resolves for both cover and icon when earlier art is missing.
-        touch(&wide_file);
-        g.art_wide = Some(format!("file://{}", wide_file.display()));
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(wide_file.clone()),
-                cover: Some(wide_file.clone()),
-            }
-        );
-
-        // Cover prefers art_cover over art_square/art_wide; icon falls back to cover when no higher icon exists.
-        touch(&cover_file);
-        g.art_cover = Some(format!("file://{}", cover_file.display()));
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(cover_file.clone()),
-                cover: Some(cover_file.clone()),
-            }
-        );
-
-        // Fallback 5: art_square beats portrait art_cover for icon while cover keeps art_cover.
-        touch(&square_file);
-        g.art_square = Some(format!("file://{}", square_file.display()));
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(square_file.clone()),
-                cover: Some(cover_file.clone()),
-            }
-        );
-
-        // Priority 4: program_icon beats art_square.
-        touch(&program_icon_file);
-        g.program_icon = Some(format!("file://{}", program_icon_file.display()));
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(program_icon_file.clone()),
-                cover: Some(cover_file.clone()),
-            }
-        );
-
-        // Priority 3: cached art_icon in Paths::art_original beats program_icon.
-        touch(&cached_art_icon);
-        g.art_icon = Some(art_icon_url.into());
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(cached_art_icon.clone()),
-                cover: Some(cover_file.clone()),
-            }
-        );
-
-        // Priority 2: <data>/icons/<runner>-<app>-exe.png beats art_icon.
-        touch(&shortcut_exe_icon);
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(shortcut_exe_icon.clone()),
-                cover: Some(cover_file.clone()),
-            }
-        );
-
-        // Priority 1: <data>/icons/<runner>-<app>.png beats *-exe.png.
-        touch(&shortcut_icon);
-        assert_eq!(
-            resolve_local_media(&g, &paths),
-            LocalMedia {
-                icon: Some(shortcut_icon.clone()),
-                cover: Some(cover_file.clone()),
-            }
-        );
-
-        // Serialized JSON carries icon and cover when present.
-        let exported = entry(
-            &g,
-            &GameSettings::default(),
-            None,
-            None,
-            false,
-            &["/usr/bin/irori".to_owned()],
-            resolve_local_media(&g, &paths),
-        )
-        .expect("exported");
-        let json = serde_json::to_value(&exported).unwrap();
-        assert_eq!(json["icon"], shortcut_icon.to_string_lossy().as_ref());
-        assert_eq!(json["cover"], cover_file.to_string_lossy().as_ref());
-    }
-
-    #[test]
-    fn local_art_path_handles_file_urls_and_rejects_invalid_sources() {
-        let tmp = tempfile::tempdir().unwrap();
-        let paths = Paths::under(tmp.path());
-        let spaced = tmp.path().join("my games/icon 100%.png");
-        touch(&spaced);
-
-        // Raw file:// URL produced by `format!("file://{}", path.display())`.
-        assert_eq!(
-            local_art_path(&format!("file://{}", spaced.display()), &paths),
-            Some(spaced.clone())
-        );
-        // Properly percent-encoded file:// URL.
-        if let Ok(encoded) = url::Url::from_file_path(&spaced) {
-            assert_eq!(
-                local_art_path(encoded.as_str(), &paths),
-                Some(spaced.clone())
-            );
-        }
-        // Plain absolute path.
-        assert_eq!(
-            local_art_path(&spaced.to_string_lossy(), &paths),
-            Some(spaced)
-        );
-        // Rejects data URIs, directories, relative paths, missing files, remote hosts, and UNC shares.
-        assert_eq!(local_art_path("data:image/png;base64,AAAA", &paths), None);
-        assert_eq!(local_art_path(&tmp.path().to_string_lossy(), &paths), None);
-        assert_eq!(local_art_path("relative/icon.png", &paths), None);
-        assert_eq!(
-            local_art_path("file:///definitely/missing/icon.png", &paths),
-            None
-        );
-        assert_eq!(local_art_path("file://server/share/icon.png", &paths), None);
-        assert_eq!(
-            local_art_path("file:////server/share/icon.png", &paths),
-            None
-        );
-        assert_eq!(local_art_path("//server/share/icon.png", &paths), None);
-        assert_eq!(local_art_path("\\\\server\\share\\icon.png", &paths), None);
-        assert_eq!(local_art_path("   ", &paths), None);
-    }
-}
+mod tests;
