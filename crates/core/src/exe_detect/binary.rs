@@ -213,7 +213,7 @@ pub(super) fn probe_file(
             {
                 return Some(info);
             }
-            if cfg!(target_os = "linux")
+            if cfg!(unix)
                 && let Some(info) = probe_linux(path, lower_name)
             {
                 return Some(info);
@@ -304,12 +304,13 @@ fn probe_mac(path: &Path, lower_name: &str) -> Option<ProbeInfo> {
     let mut header = [0u8; HEADER_PROBE_LEN];
     let n = read_header(path, &mut header)?;
     let head = header.get(..n)?;
-    const MACH_O: [[u8; 4]; 5] = [
+    const MACH_O: [[u8; 4]; 6] = [
         [0xfe, 0xed, 0xfa, 0xce],
         [0xfe, 0xed, 0xfa, 0xcf],
         [0xce, 0xfa, 0xed, 0xfe],
         [0xcf, 0xfa, 0xed, 0xfe],
         [0xca, 0xfe, 0xba, 0xbe],
+        [0xbe, 0xba, 0xfe, 0xca],
     ];
     if MACH_O.iter().any(|m| head.starts_with(m)) {
         let is_64 = head.starts_with(&[0xfe, 0xed, 0xfa, 0xcf])
