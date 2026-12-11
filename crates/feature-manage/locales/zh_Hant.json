@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "找不到符合的搜尋結果。",
   "manage.deals.library_related": "與庫相關",
   "manage.deals.hide_owned": "隱藏已擁有",
-  "manage.deals.hide_owned_tooltip": "隱藏收藏庫中已擁有的主程式遊戲。",
   "manage.deals.in_library": "已在庫中",
   "manage.deals.anticheat": "反作弊",
   "manage.deals.anticheat_tooltip": "多人反作弊據報與 Linux 不相容。",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "收藏庫遊戲",
   "manage.accounts.kpi.installed": "已安裝",
   "manage.accounts.kpi.accounts": "帳號",
-  "manage.accounts.kpi.priority": "商店優先順序"
+  "manage.accounts.kpi.priority": "商店優先順序",
+  "manage.deals.filters_btn": "篩選",
+  "manage.deals.filters_title": "篩選與商店",
+  "manage.deals.layout_title": "版面",
+  "manage.deals.compare_btn": "比價",
+  "manage.deals.more_stores": "+{count} 個商店",
+  "manage.deals.free.hide": "隱藏",
+  "manage.deals.free.show": "顯示",
+  "manage.deals.detail.open_store_offer": "開啟",
+  "manage.deals.visible_stores": "顯示的商店"
 }

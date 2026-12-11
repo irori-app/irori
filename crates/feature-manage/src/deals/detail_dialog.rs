@@ -35,6 +35,7 @@ use super::{
 /// Snapshot of data rendered inside the Deal detail & GG.deals comparison dialog.
 pub(super) struct DealDetailSnapshot {
     pub product: CatalogProduct,
+    pub alt_offers: Vec<CatalogProduct>,
     pub region: &'static DealsRegion,
     pub ggdeals: Option<GgDealsPrice>,
     pub gg_url: String,
@@ -47,6 +48,7 @@ pub(super) struct DealDetailSnapshot {
 impl DealDetailSnapshot {
     pub(super) fn from_cache(
         product: &CatalogProduct,
+        alt_offers: Vec<CatalogProduct>,
         region: &'static DealsRegion,
         in_library: bool,
         shop_filter: ShopFilter,
@@ -67,6 +69,7 @@ impl DealDetailSnapshot {
             .and_then(|id| cache.protondb.get(id).copied());
         Self {
             product: product.clone(),
+            alt_offers,
             region,
             ggdeals,
             gg_url,
@@ -201,25 +204,68 @@ pub(super) fn open_deal_detail_dialog(
         );
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        let current_sub = if installable_natively {
-            Some(t("manage.deals.installable_tooltip"))
+        if detail.alt_offers.len() > 1 {
+            for (ix, offer) in detail.alt_offers.iter().enumerate() {
+                let offer_store = store_label(offer.store, offer.store_name.as_deref());
+                let offer_installable = matches!(offer.store, DealStore::Gog | DealStore::Epic);
+                let offer_div_cur = has_divergent_currency(offer, detail.region);
+                let offer_pct = discount_percent(offer);
+                let offer_link = offer.store_link.clone();
+                let offer_sub = offer_installable.then(|| t("manage.deals.installable_tooltip"));
+                rows.push(comparison_row(
+                    IconName::Store,
+                    if ix == 0 { success } else { primary },
+                    offer_store,
+                    offer_sub,
+                    None,
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .when(offer_pct > 0, |r| {
+                            r.child(super::discount_pill(
+                                offer_pct,
+                                ix == 0 && at_low,
+                                false,
+                                cx,
+                            ))
+                        })
+                        .child(render_price_group(offer, offer_div_cur, false, cx))
+                        .child(
+                            Button::new(gpui_kit::ElementId::Name(
+                                format!("deal-offer-open-{ix}").into(),
+                            ))
+                            .xsmall()
+                            .rounded_full()
+                            .when(ix == 0, |b| b.primary())
+                            .when(ix != 0, |b| b.outline())
+                            .label(t("manage.deals.detail.open_store_offer"))
+                            .on_click(move |_, _, cx| open_external_url(&offer_link, cx)),
+                        )
+                        .into_any_element(),
+                    cx,
+                ));
+            }
         } else {
-            Some(t("manage.deals.detail.current_offer"))
-        };
-        rows.push(comparison_row(
-            IconName::Store,
-            primary,
-            store_name.clone(),
-            current_sub,
-            None,
-            h_flex()
-                .items_center()
-                .gap_2()
-                .when(at_low, |r| r.child(historical_low_pill(cx)))
-                .child(render_price_group(p, divergent_cur, false, cx))
-                .into_any_element(),
-            cx,
-        ));
+            let current_sub = if installable_natively {
+                Some(t("manage.deals.installable_tooltip"))
+            } else {
+                Some(t("manage.deals.detail.current_offer"))
+            };
+            rows.push(comparison_row(
+                IconName::Store,
+                primary,
+                store_name.clone(),
+                current_sub,
+                None,
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .when(at_low, |r| r.child(historical_low_pill(cx)))
+                    .child(render_price_group(p, divergent_cur, false, cx))
+                    .into_any_element(),
+                cx,
+            ));
+        }
 
         if let Some(gg) = detail.ggdeals.as_ref() {
             let official_low =

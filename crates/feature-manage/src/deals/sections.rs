@@ -1,7 +1,6 @@
 //! Deal grid/list rendering, stores menu, and filter popovers for [`DealsSection`].
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -28,8 +27,10 @@ impl DealsSection {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let alt_offers = self.alt_offers.get(&p.id).cloned().unwrap_or_default();
         let snapshot = DealDetailSnapshot::from_cache(
             p,
+            alt_offers,
             region,
             in_library,
             self.shop_filter,
@@ -67,177 +68,6 @@ impl DealsSection {
             .and_then(|info| self.render_ggdeals_line(mode, p, region, in_library, info, cx))
             .map_or((None, false), |(el, low)| (Some(el), low));
         (compat, gg_line, at_low)
-    }
-
-    pub(super) fn render_stores_menu_button(
-        &self,
-        dynamic_extras: Vec<(String, String)>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (view, hidden, active) = (
-            cx.entity().downgrade(),
-            self.hidden_stores.clone(),
-            self.store_filter.clone(),
-        );
-        let hidden_n = hidden.len().to_string();
-        let label = if hidden.is_empty() {
-            t("manage.deals.stores_menu")
-        } else {
-            t_args("manage.deals.stores_menu_hidden", &[("count", &hidden_n)])
-        };
-        let extra_active = active.as_deref().is_some_and(|a| {
-            !TOP_DEAL_STORES
-                .iter()
-                .any(|(k, _)| k.eq_ignore_ascii_case(a))
-        });
-        let mut extras: Vec<(String, String)> = extra_deal_stores()
-            .map(|(k, l)| (k.to_string(), l.to_string()))
-            .chain(dynamic_extras)
-            .collect();
-        for h in &hidden {
-            let hk = h.trim().to_ascii_lowercase();
-            if !hk.is_empty()
-                && !TOP_DEAL_STORES.iter().any(|(k, _)| *k == hk)
-                && !extras.iter().any(|(ek, _)| *ek == hk)
-            {
-                extras.push((hk.clone(), store_display_for_key(&hk)));
-            }
-        }
-        let btn_active = extra_active || !hidden.is_empty();
-        dropdown_capsule_btn(
-            "deals-stores-menu",
-            IconName::SlidersHorizontal,
-            label,
-            btn_active,
-            cx,
-        )
-        .dropdown_menu(move |mut menu, window, cx| {
-            let primary = cx.theme().primary;
-            let add_toggle =
-                |menu: PopupMenu, key: String, name: String| {
-                    let (checked, v) = (!store_key_hidden(&hidden, &key), view.clone());
-                    menu.item(PopupMenuItem::new(name).checked(checked).on_click(
-                        move |_, w, cx| {
-                            let _ = v.update(cx, |this, cx| {
-                                this.toggle_store_hidden(key.clone(), w, cx)
-                            });
-                        },
-                    ))
-                };
-            for (k, n) in TOP_DEAL_STORES {
-                menu = add_toggle(menu, (*k).into(), (*n).into());
-            }
-            menu = menu.separator();
-            for (k, n) in &extras {
-                menu = add_toggle(menu, k.clone(), n.clone());
-            }
-            let visible: Vec<_> = extras
-                .iter()
-                .filter(|(k, _)| !store_key_hidden(&hidden, k))
-                .cloned()
-                .collect();
-            if !visible.is_empty() {
-                let (v_sub, active_sub) = (view.clone(), active.clone());
-                let icon = Some(Icon::new(IconName::Store));
-                let lbl = t("manage.deals.stores_filter_other");
-                menu = menu.separator().submenu_with_icon(
-                    icon,
-                    lbl,
-                    window,
-                    cx,
-                    move |mut sub, _, _| {
-                        for (k, name) in &visible {
-                            let (k, v) = (k.clone(), v_sub.clone());
-                            let sel = active_sub
-                                .as_deref()
-                                .is_some_and(|a| a.eq_ignore_ascii_case(&k));
-                            sub = sub.item(PopupMenuItem::new(name.clone()).checked(sel).on_click(
-                                move |_, w, cx| {
-                                    let _ = v.update(cx, |this, cx| {
-                                        this.store_filter = Some(k.clone());
-                                        this.apply_filter_change(w, cx);
-                                    });
-                                },
-                            ));
-                        }
-                        sub
-                    },
-                );
-            }
-            if !hidden.is_empty() {
-                let v = view.clone();
-                let lbl = t("manage.deals.show_all_stores");
-                menu = menu.separator().item(
-                    PopupMenuItem::new(lbl)
-                        .icon(Icon::new(IconName::Eye).xsmall().text_color(primary))
-                        .on_click(move |_, w, cx| {
-                            let _ = v.update(cx, |this, cx| this.show_all_stores(w, cx));
-                        }),
-                );
-            }
-            menu
-        })
-        .into_any_element()
-    }
-
-    pub(super) fn render_more_filters_button(
-        &self,
-        ggdeals_key_saved: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (view, lib_rel, shop) = (
-            cx.entity().downgrade(),
-            self.library_related,
-            self.shop_filter,
-        );
-        let active =
-            usize::from(lib_rel) + usize::from(ggdeals_key_saved && shop != ShopFilter::Official);
-        let n = active.to_string();
-        let label = if active > 0 {
-            t_args("manage.deals.more_filters_active", &[("count", &n)])
-        } else {
-            t("manage.deals.more_filters")
-        };
-        dropdown_capsule_btn(
-            "deals-more-filters",
-            IconName::ListFilter,
-            label,
-            active > 0,
-            cx,
-        )
-        .dropdown_menu(move |mut menu, _, _| {
-            let v = view.clone();
-            menu = menu.item(
-                PopupMenuItem::new(t("manage.deals.library_related"))
-                    .checked(lib_rel)
-                    .on_click(move |_, w, cx| {
-                        let _ = v.update(cx, |this, cx| {
-                            this.library_related = !this.library_related;
-                            this.apply_filter_change(w, cx);
-                        });
-                    }),
-            );
-            if ggdeals_key_saved {
-                menu = menu.separator();
-                for (opt, lbl) in [
-                    (ShopFilter::Official, t("manage.deals.shop_type.official")),
-                    (ShopFilter::All, t("manage.deals.shop_type.all")),
-                    (ShopFilter::Keyshops, t("manage.deals.shop_type.keyshops")),
-                ] {
-                    let v = view.clone();
-                    menu = menu.item(PopupMenuItem::new(lbl).checked(shop == opt).on_click(
-                        move |_, w, cx| {
-                            let _ = v.update(cx, |this, cx| {
-                                this.shop_filter = opt;
-                                this.apply_filter_change(w, cx);
-                            });
-                        },
-                    ));
-                }
-            }
-            menu
-        })
-        .into_any_element()
     }
 
     fn render_ggdeals_line(
@@ -355,33 +185,61 @@ impl DealsSection {
         p: &CatalogProduct,
         region: &'static DealsRegion,
         in_library: bool,
+        extra_stores: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let fg = cx.theme().foreground;
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let fg = theme.foreground;
+        let primary = theme.primary;
         let hover = hover_wash(cx);
         let tip = t("manage.deals.ggdeals.compare_tooltip");
         let product = p.clone();
-        div()
+        let label = if extra_stores > 0 {
+            let n = extra_stores.to_string();
+            t_args("manage.deals.more_stores", &[("count", &n)])
+        } else {
+            t("manage.deals.compare_btn")
+        };
+        let has_extra = extra_stores > 0;
+        let active_fg = legible(
+            primary,
+            &[theme.background, theme.secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
+        h_flex()
             .id(ElementId::Name(
                 format!("deal-detail-{mode}-{}", p.id).into(),
             ))
-            .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .size(rems(1.5))
+            .gap_1()
+            .h(rems(1.55))
+            .px_2()
             .rounded_full()
             .border_1()
-            .border_color(hairline_color(cx))
-            .text_color(muted)
+            .text_xs()
             .cursor_pointer()
-            .hover(move |s| s.bg(hover).text_color(fg))
+            .when(has_extra, |el| {
+                el.bg(primary.opacity(0.14))
+                    .border_color(primary.opacity(0.45))
+                    .font_semibold()
+                    .text_color(active_fg)
+            })
+            .when(!has_extra, |el| {
+                el.border_color(hairline_color(cx))
+                    .font_medium()
+                    .text_color(muted)
+                    .hover(move |s| s.bg(hover).text_color(fg))
+            })
             .tooltip(move |window, cx| wrapped_tooltip(tip.clone(), window, cx))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_detail_for(&product, region, in_library, window, cx);
             }))
             .child(Icon::new(IconName::ArrowDownUp).xsmall())
+            .child(label)
             .into_any_element()
     }
 
@@ -392,16 +250,17 @@ impl DealsSection {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let width = rems(18.);
+        let width = rems(20.);
         let art = p
             .cover_horizontal
             .clone()
             .or_else(|| p.cover_vertical.clone())
             .and_then(|url| art_img(&url, physical_width(width, window).min(480), false, cx));
-        let (muted_bg, hover_border, success, info) = {
+        let (secondary, primary, hover_border, success, info) = {
             let theme = cx.theme();
             (
-                theme.muted,
+                theme.secondary,
+                theme.primary,
                 theme.primary.opacity(0.48),
                 theme.success,
                 theme.info,
@@ -410,41 +269,45 @@ impl DealsSection {
         let percent = discount_percent(p);
         let in_library = is_owned_base_game(&p.title, &self.owned);
         let (compat, gg_line, at_low) =
-            self.resolve_deal_meta("grid", true, p, region, in_library, cx);
+            self.resolve_deal_meta("grid", false, p, region, in_library, cx);
         let divergent_cur = has_divergent_currency(p, region);
         let installable_natively = matches!(p.store, DealStore::Gog | DealStore::Epic);
         let cover_link = p.store_link.clone();
         let art_selector = format!("deal-grid-art-{}", p.id);
+        let extra_stores = self
+            .alt_offers
+            .get(&p.id)
+            .map_or(0, |v| v.len().saturating_sub(1));
         let title_el = deal_title_link(
             p,
             div()
                 .text_sm()
                 .font_semibold()
                 .line_clamp(2)
-                .min_h(rems(2.5))
+                .min_h(rems(2.3))
                 .child(p.title.clone())
                 .into_any_element(),
         );
         let install_tip = t("manage.deals.installable_tooltip");
-        let owned_tip = t("manage.deals.in_library");
-        let has_gg = gg_line.is_some();
         let compare_btn =
-            (!has_gg).then(|| self.render_compare_trigger("grid", p, region, in_library, cx));
+            self.render_compare_trigger("grid", p, region, in_library, extra_stores, cx);
+        let has_meta = compat.is_some() || gg_line.is_some() || in_library;
 
         card(cx)
             .id(ElementId::Name(format!("deal-grid-{}", p.id).into()))
             .p_0()
             .gap_0()
             .overflow_hidden()
+            .when(at_low, |c| c.border_color(success.opacity(0.35)))
             .hover(move |s| s.border_color(hover_border))
             .child(
                 div()
                     .relative()
                     .w_full()
-                    .h(rems(9.5))
+                    .h(rems(10.2))
                     .flex_shrink_0()
                     .overflow_hidden()
-                    .bg(muted_bg)
+                    .bg(secondary)
                     .child(
                         div()
                             .id(ElementId::Name(format!("grid-art-{}", p.id).into()))
@@ -452,16 +315,21 @@ impl DealsSection {
                             .absolute()
                             .inset_0()
                             .cursor_pointer()
-                            .when_some(art, |this, img| {
-                                this.child(img.size_full().object_fit(ObjectFit::Cover))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .map(|el| match art {
+                                Some(img) => el.child(img.size_full().object_fit(ObjectFit::Cover)),
+                                None => el.child(icon_halo(IconName::Tag, primary, rems(2.3), cx)),
                             })
                             .on_click(move |_, _, cx| open_external_url(&cover_link, cx)),
                     )
+                    // Bottom-left subtle store badge (only 1 store chip + 1 top-right discount pill on artwork)
                     .child(
                         h_flex()
                             .id(ElementId::Name(format!("grid-store-{}", p.id).into()))
                             .absolute()
-                            .top_2()
+                            .bottom_2()
                             .left_2()
                             .gap_1()
                             .items_center()
@@ -489,55 +357,41 @@ impl DealsSection {
                                 .top_2()
                                 .right_2(),
                         )
-                    })
-                    .when(in_library, |this| {
-                        this.child(
-                            h_flex()
-                                .id(ElementId::Name(format!("grid-owned-{}", p.id).into()))
-                                .absolute()
-                                .bottom_2()
-                                .left_2()
-                                .gap_1()
-                                .items_center()
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_full()
-                                .bg(black().opacity(0.78))
-                                .border_1()
-                                .border_color(info.opacity(0.60))
-                                .text_color(white())
-                                .tooltip(move |window, cx| {
-                                    wrapped_tooltip(owned_tip.clone(), window, cx)
-                                })
-                                .child(Icon::new(IconName::LibraryBig).xsmall().text_color(info)),
-                        )
-                    })
-                    .when_some(compat, |this, badges| {
-                        this.child(div().absolute().bottom_2().right_2().child(badges))
                     }),
             )
             .child(
                 v_flex()
                     .flex_1()
                     .p_3()
-                    .gap_2p5()
+                    .gap_2()
                     .justify_between()
-                    .child(title_el)
+                    .child(v_flex().gap_1p5().child(title_el).when(has_meta, |col| {
+                        col.child(
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1p5()
+                                .when(in_library, |r| {
+                                    r.child(
+                                        tonal_badge(info, cx)
+                                            .child(Icon::new(IconName::LibraryBig).xsmall())
+                                            .child(t("manage.deals.in_library")),
+                                    )
+                                })
+                                .children(compat)
+                                .children(gg_line),
+                        )
+                    }))
                     .child(
                         h_flex()
+                            .pt_2()
+                            .border_t_1()
+                            .border_color(hairline_color(cx))
                             .gap_2()
                             .items_center()
                             .justify_between()
                             .min_w_0()
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_1p5()
-                                    .items_center()
-                                    .children(gg_line)
-                                    .children(compare_btn),
-                            )
+                            .child(compare_btn)
                             .child(render_price_group(p, divergent_cur, false, cx)),
                     ),
             )
@@ -577,7 +431,12 @@ impl DealsSection {
         let installable_natively = matches!(p.store, DealStore::Gog | DealStore::Epic);
         let cover_link = p.store_link.clone();
         let install_tip = t("manage.deals.installable_tooltip");
-        let compare_btn = self.render_compare_trigger("list", p, region, in_library, cx);
+        let extra_stores = self
+            .alt_offers
+            .get(&p.id)
+            .map_or(0, |v| v.len().saturating_sub(1));
+        let compare_btn =
+            self.render_compare_trigger("list", p, region, in_library, extra_stores, cx);
         let title_el = deal_title_link(
             p,
             div()

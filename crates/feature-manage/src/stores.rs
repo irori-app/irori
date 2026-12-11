@@ -469,7 +469,7 @@ impl StoresView {
 
     fn ensure_deals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if deals_shown(cx) && self.deals.is_none() {
-            self.deals = Some(cx.new(|cx| DealsSection::new(window, cx)));
+            self.deals = Some(cx.new(|cx| DealsSection::embedded(window, cx)));
         }
     }
 
@@ -577,7 +577,7 @@ impl StoresView {
 }
 
 impl Render for StoresView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tabs = self.tabs(cx);
         let hairline = hairline_color(cx);
         let (primary, muted, summary_bg) = {
@@ -663,6 +663,10 @@ impl Render for StoresView {
                         .into_any_element(),
                 );
             }
+        } else if self.tab == StoresTab::Deals
+            && let Some(deals) = &self.deals
+        {
+            actions.extend(deals.read(cx).render_hub_actions(window, cx));
         }
 
         let current_tab = self.tab;
@@ -733,7 +737,7 @@ impl Render for StoresView {
                 }),
             );
 
-        let scroll_body = matches!(self.tab, StoresTab::Deals | StoresTab::Recomp);
+        let scroll_body = matches!(self.tab, StoresTab::Recomp);
         let body_wrap = if scroll_body {
             div()
                 .id("stores-tab-scroll")

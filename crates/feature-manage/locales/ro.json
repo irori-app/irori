@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "Nu s-au găsit rezultate.",
   "manage.deals.library_related": "Din bibliotecă",
   "manage.deals.hide_owned": "Ascunde deținute",
-  "manage.deals.hide_owned_tooltip": "Ascunde jocurile de bază pe care le deții deja.",
   "manage.deals.in_library": "În bibliotecă",
   "manage.deals.anticheat": "Anti-cheat",
   "manage.deals.anticheat_tooltip": "Sistemul anti-cheat multiplayer nu funcționează pe Linux.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Jocuri în bibliotecă",
   "manage.accounts.kpi.installed": "Instalate",
   "manage.accounts.kpi.accounts": "Conturi",
-  "manage.accounts.kpi.priority": "Prioritate magazin"
+  "manage.accounts.kpi.priority": "Prioritate magazin",
+  "manage.deals.filters_btn": "Filtre",
+  "manage.deals.filters_title": "Filtre și magazine",
+  "manage.deals.layout_title": "Aspect",
+  "manage.deals.compare_btn": "Compară",
+  "manage.deals.more_stores": "+{count} magazine",
+  "manage.deals.free.hide": "Ascunde",
+  "manage.deals.free.show": "Arată",
+  "manage.deals.detail.open_store_offer": "Deschide",
+  "manage.deals.visible_stores": "Magazine vizibile"
 }

@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "Bu arama için sonuç bulunamadı.",
   "manage.deals.library_related": "Kütüphaneyle ilgili",
   "manage.deals.hide_owned": "Sahip olunanları gizle",
-  "manage.deals.hide_owned_tooltip": "Kütüphanenizde zaten bulunan temel oyunları gizler.",
   "manage.deals.in_library": "Kütüphanede",
   "manage.deals.anticheat": "Anti-cheat",
   "manage.deals.anticheat_tooltip": "Çok oyunculu hile koruması Linux’ta uyumsuz olarak bildirilmiş.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Kütüphane oyunları",
   "manage.accounts.kpi.installed": "Yüklü",
   "manage.accounts.kpi.accounts": "Hesaplar",
-  "manage.accounts.kpi.priority": "Mağaza önceliği"
+  "manage.accounts.kpi.priority": "Mağaza önceliği",
+  "manage.deals.filters_btn": "Filtreler",
+  "manage.deals.filters_title": "Filtreler ve mağazalar",
+  "manage.deals.layout_title": "Görünüm",
+  "manage.deals.compare_btn": "Karşılaştır",
+  "manage.deals.more_stores": "+{count} mağaza",
+  "manage.deals.free.hide": "Gizle",
+  "manage.deals.free.show": "Göster",
+  "manage.deals.detail.open_store_offer": "Aç",
+  "manage.deals.visible_stores": "Görünür mağazalar"
 }

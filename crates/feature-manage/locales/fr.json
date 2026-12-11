@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "Aucun résultat trouvé pour cette recherche.",
   "manage.deals.library_related": "Liés à la bibliothèque",
   "manage.deals.hide_owned": "Masquer possédés",
-  "manage.deals.hide_owned_tooltip": "Masque les jeux de base déjà présents dans votre bibliothèque.",
   "manage.deals.in_library": "Dans la bibliothèque",
   "manage.deals.anticheat": "Anti-triche",
   "manage.deals.anticheat_tooltip": "L’anti-triche multijoueur est signalé incompatible sous Linux.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Jeux en bibliothèque",
   "manage.accounts.kpi.installed": "Installés",
   "manage.accounts.kpi.accounts": "Comptes",
-  "manage.accounts.kpi.priority": "Priorité de la boutique"
+  "manage.accounts.kpi.priority": "Priorité de la boutique",
+  "manage.deals.filters_btn": "Filtres",
+  "manage.deals.filters_title": "Filtres et boutiques",
+  "manage.deals.layout_title": "Affichage",
+  "manage.deals.compare_btn": "Comparer",
+  "manage.deals.more_stores": "+{count} boutiques",
+  "manage.deals.free.hide": "Masquer",
+  "manage.deals.free.show": "Afficher",
+  "manage.deals.detail.open_store_offer": "Ouvrir",
+  "manage.deals.visible_stores": "Boutiques visibles"
 }

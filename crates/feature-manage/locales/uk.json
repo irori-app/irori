@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "За цим запитом нічого не знайдено.",
   "manage.deals.library_related": "Для бібліотеки",
   "manage.deals.hide_owned": "Сховати наявні",
-  "manage.deals.hide_owned_tooltip": "Ховає базові ігри, які вже є у вашій бібліотеці.",
   "manage.deals.in_library": "У бібліотеці",
   "manage.deals.anticheat": "Античит",
   "manage.deals.anticheat_tooltip": "Багатокористувацький античит несумісний з Linux.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Ігри в бібліотеці",
   "manage.accounts.kpi.installed": "Встановлено",
   "manage.accounts.kpi.accounts": "Акаунти",
-  "manage.accounts.kpi.priority": "Пріоритет магазину"
+  "manage.accounts.kpi.priority": "Пріоритет магазину",
+  "manage.deals.filters_btn": "Фільтри",
+  "manage.deals.filters_title": "Фільтри та магазини",
+  "manage.deals.layout_title": "Вигляд",
+  "manage.deals.compare_btn": "Порівняти",
+  "manage.deals.more_stores": "+{count} магаз.",
+  "manage.deals.free.hide": "Сховати",
+  "manage.deals.free.show": "Показати",
+  "manage.deals.detail.open_store_offer": "Відкрити",
+  "manage.deals.visible_stores": "Видимі магазини"
 }

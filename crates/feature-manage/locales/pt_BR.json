@@ -871,7 +871,6 @@
   "manage.deals.search_empty": "Nenhum resultado encontrado para essa busca.",
   "manage.deals.library_related": "Ligados à biblioteca",
   "manage.deals.hide_owned": "Ocultar já obtidos",
-  "manage.deals.hide_owned_tooltip": "Oculta jogos base que você já possui na biblioteca.",
   "manage.deals.in_library": "Na biblioteca",
   "manage.deals.anticheat": "Anti-cheat",
   "manage.deals.anticheat_tooltip": "O anti-cheat multiplayer foi reportado como incompatível no Linux.",
@@ -1571,5 +1570,14 @@
   "manage.accounts.kpi.games": "Jogos na biblioteca",
   "manage.accounts.kpi.installed": "Instalados",
   "manage.accounts.kpi.accounts": "Contas",
-  "manage.accounts.kpi.priority": "Prioridade da loja"
+  "manage.accounts.kpi.priority": "Prioridade da loja",
+  "manage.deals.filters_btn": "Filtros",
+  "manage.deals.filters_title": "Filtros e lojas",
+  "manage.deals.layout_title": "Visualização",
+  "manage.deals.compare_btn": "Comparar",
+  "manage.deals.more_stores": "+{count} lojas",
+  "manage.deals.free.hide": "Ocultar",
+  "manage.deals.free.show": "Mostrar",
+  "manage.deals.detail.open_store_offer": "Abrir",
+  "manage.deals.visible_stores": "Lojas visíveis"
 }

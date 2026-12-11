@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "一致するゲームが見つかりませんでした。",
   "manage.deals.library_related": "ライブラリ関連",
   "manage.deals.hide_owned": "所有済みを隠す",
-  "manage.deals.hide_owned_tooltip": "すでに所有している本編ゲームを非表示にします。",
   "manage.deals.in_library": "ライブラリ内",
   "manage.deals.anticheat": "アンチチート",
   "manage.deals.anticheat_tooltip": "マルチプレイヤーのアンチチートが Linux 非対応と報告されています。",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "ライブラリのゲーム",
   "manage.accounts.kpi.installed": "インストール済み",
   "manage.accounts.kpi.accounts": "アカウント",
-  "manage.accounts.kpi.priority": "ストア優先度"
+  "manage.accounts.kpi.priority": "ストア優先度",
+  "manage.deals.filters_btn": "フィルター",
+  "manage.deals.filters_title": "フィルターとストア",
+  "manage.deals.layout_title": "表示",
+  "manage.deals.compare_btn": "比較",
+  "manage.deals.more_stores": "+{count} ストア",
+  "manage.deals.free.hide": "隠す",
+  "manage.deals.free.show": "表示",
+  "manage.deals.detail.open_store_offer": "開く",
+  "manage.deals.visible_stores": "表示するストア"
 }

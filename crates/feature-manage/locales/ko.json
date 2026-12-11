@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "검색 결과가 없습니다.",
   "manage.deals.library_related": "라이브러리 관련",
   "manage.deals.hide_owned": "보유 게임 숨기기",
-  "manage.deals.hide_owned_tooltip": "이미 라이브러리에 보유한 본편 게임을 숨깁니다.",
   "manage.deals.in_library": "보유 중",
   "manage.deals.anticheat": "안티치트",
   "manage.deals.anticheat_tooltip": "멀티플레이 안티치트가 Linux에서 호환되지 않는 것으로 보고되었습니다.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "라이브러리 게임",
   "manage.accounts.kpi.installed": "설치됨",
   "manage.accounts.kpi.accounts": "계정",
-  "manage.accounts.kpi.priority": "스토어 우선순위"
+  "manage.accounts.kpi.priority": "스토어 우선순위",
+  "manage.deals.filters_btn": "필터",
+  "manage.deals.filters_title": "필터 및 스토어",
+  "manage.deals.layout_title": "레이아웃",
+  "manage.deals.compare_btn": "비교",
+  "manage.deals.more_stores": "+{count} 스토어",
+  "manage.deals.free.hide": "숨기기",
+  "manage.deals.free.show": "표시",
+  "manage.deals.detail.open_store_offer": "열기",
+  "manage.deals.visible_stores": "표시할 스토어"
 }

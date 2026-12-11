@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "Keine Treffer für diese Suche.",
   "manage.deals.library_related": "Zur Bibliothek",
   "manage.deals.hide_owned": "Besitz ausblenden",
-  "manage.deals.hide_owned_tooltip": "Blendet Hauptspiele aus, die du bereits besitzt.",
   "manage.deals.in_library": "In Bibliothek",
   "manage.deals.anticheat": "Anti-Cheat",
   "manage.deals.anticheat_tooltip": "Multiplayer-Anti-Cheat ist unter Linux als inkompatibel gemeldet.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Spiele in Bibliothek",
   "manage.accounts.kpi.installed": "Installiert",
   "manage.accounts.kpi.accounts": "Konten",
-  "manage.accounts.kpi.priority": "Store-Priorität"
+  "manage.accounts.kpi.priority": "Store-Priorität",
+  "manage.deals.filters_btn": "Filter",
+  "manage.deals.filters_title": "Filter & Stores",
+  "manage.deals.layout_title": "Ansicht",
+  "manage.deals.compare_btn": "Vergleichen",
+  "manage.deals.more_stores": "+{count} Stores",
+  "manage.deals.free.hide": "Ausblenden",
+  "manage.deals.free.show": "Anzeigen",
+  "manage.deals.detail.open_store_offer": "Öffnen",
+  "manage.deals.visible_stores": "Sichtbare Stores"
 }

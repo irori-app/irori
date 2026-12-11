@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "未找到匹配的搜索结果。",
   "manage.deals.library_related": "库相关",
   "manage.deals.hide_owned": "隐藏已拥有",
-  "manage.deals.hide_owned_tooltip": "隐藏库中已经拥有的本体游戏。",
   "manage.deals.in_library": "库中已有",
   "manage.deals.anticheat": "反作弊",
   "manage.deals.anticheat_tooltip": "多人游戏反作弊据报与 Linux 不兼容。",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "库中游戏",
   "manage.accounts.kpi.installed": "已安装",
   "manage.accounts.kpi.accounts": "账号",
-  "manage.accounts.kpi.priority": "商店优先级"
+  "manage.accounts.kpi.priority": "商店优先级",
+  "manage.deals.filters_btn": "筛选",
+  "manage.deals.filters_title": "筛选与商店",
+  "manage.deals.layout_title": "布局",
+  "manage.deals.compare_btn": "比价",
+  "manage.deals.more_stores": "+{count} 个商店",
+  "manage.deals.free.hide": "隐藏",
+  "manage.deals.free.show": "显示",
+  "manage.deals.detail.open_store_offer": "打开",
+  "manage.deals.visible_stores": "显示的商店"
 }

@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "Inga resultat hittades.",
   "manage.deals.library_related": "Bibliotek",
   "manage.deals.hide_owned": "Dölj ägda",
-  "manage.deals.hide_owned_tooltip": "Döljer basspel som du redan äger.",
   "manage.deals.in_library": "I biblioteket",
   "manage.deals.anticheat": "Anti-cheat",
   "manage.deals.anticheat_tooltip": "Flerspelar-anti-cheat fungerar inte på Linux.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Spel i biblioteket",
   "manage.accounts.kpi.installed": "Installerade",
   "manage.accounts.kpi.accounts": "Konton",
-  "manage.accounts.kpi.priority": "Butiksprioritet"
+  "manage.accounts.kpi.priority": "Butiksprioritet",
+  "manage.deals.filters_btn": "Filter",
+  "manage.deals.filters_title": "Filter och butiker",
+  "manage.deals.layout_title": "Layout",
+  "manage.deals.compare_btn": "Jämför",
+  "manage.deals.more_stores": "+{count} butiker",
+  "manage.deals.free.hide": "Dölj",
+  "manage.deals.free.show": "Visa",
+  "manage.deals.detail.open_store_offer": "Öppna",
+  "manage.deals.visible_stores": "Synliga butiker"
 }

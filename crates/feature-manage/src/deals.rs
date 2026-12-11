@@ -2,6 +2,7 @@
 //! selection, global live search, Official vs Keyshops filtering, ProtonDB
 //! compatibility badges with tooltips, and GG.deals price comparison.
 
+mod controls;
 mod detail_dialog;
 mod sections;
 use detail_dialog::open_ggdeals_key_dialog;
@@ -19,17 +20,17 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::link::Link;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::select::{Select, SelectItem, SelectState};
+use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Focusable as _, Global,
-    Hsla, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Rems,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Subscription, Task, Window, black, div, px, rems, white,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, Global, Hsla,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Pixels, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
+    Task, Window, black, div, px, rems, white,
 };
 use irori_core::{DealsLayout, sort_key};
 use irori_extras::anticheat;
@@ -39,15 +40,15 @@ use irori_extras::discounts::{
 };
 use irori_extras::wiki::{self, ProtonDbLookup, ProtonDbTier};
 use irori_ui::art::{LruImageCache, STORES_IMAGE_BUDGET_BYTES, art_store};
-use irori_ui::components::{SectionTitle, art_img, physical_width};
+use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::surface::{hairline_color, icon_halo};
 use irori_ui::{backend, models};
 
 use crate::common::{
-    backend_op, capsule_input, card, card_grid, card_grid_capped, notify_info, segmented_pill,
-    segmented_track, tonal_pill_surface, wrapped_tooltip,
+    backend_op, capsule_input, capsule_select, card, card_grid, card_grid_capped, notify_info,
+    segmented_pill, segmented_track, tonal_pill_surface, wrapped_tooltip,
 };
 
 /// Top 5 storefronts shown as primary capsule tabs on the Deals bar.
@@ -87,25 +88,11 @@ pub(crate) enum DealSort {
 }
 
 impl DealSort {
-    const ALL: [DealSort; 3] = [
-        DealSort::Featured,
-        DealSort::Discount,
-        DealSort::LowestPrice,
-    ];
-
     fn id(self) -> &'static str {
         match self {
             DealSort::Featured => "featured",
             DealSort::Discount => "discount",
             DealSort::LowestPrice => "lowest_price",
-        }
-    }
-
-    fn from_id(id: &str) -> Self {
-        match id {
-            "discount" => DealSort::Discount,
-            "lowest_price" => DealSort::LowestPrice,
-            _ => DealSort::Featured,
         }
     }
 
@@ -1061,32 +1048,24 @@ fn region_selected_index(setting: &str) -> IndexPath {
     IndexPath::default().row(row)
 }
 
-fn sort_items() -> Vec<SelectChoice> {
-    DealSort::ALL
-        .into_iter()
-        .map(|s| SelectChoice {
-            value: s.id().into(),
-            title: s.label(),
-        })
-        .collect()
-}
-
 /// The deals tab of the Stores page.
 pub(crate) struct DealsSection {
+    embedded: bool,
     cache: Entity<DealsCache>,
     search: Entity<InputState>,
     region_select: Entity<SelectState<Vec<SelectChoice>>>,
-    sort_select: Entity<SelectState<Vec<SelectChoice>>>,
     store_filter: Option<String>,
     shop_filter: ShopFilter,
     sort: DealSort,
     library_related: bool,
     hide_owned: bool,
     historical_low_only: bool,
+    free_collapsed: bool,
     hidden_stores: Vec<String>,
     owned: HashSet<String>,
     shown: usize,
     visible: Vec<usize>,
+    alt_offers: HashMap<String, Vec<CatalogProduct>>,
     grid_width: Rc<Cell<Pixels>>,
     placeholder_language: String,
     images: Entity<LruImageCache>,
@@ -1095,7 +1074,16 @@ pub(crate) struct DealsSection {
 }
 
 impl DealsSection {
+    #[cfg(test)]
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(false, window, cx)
+    }
+
+    pub fn embedded(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(true, window, cx)
+    }
+
+    fn build(embedded: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let cache = cache(cx);
         crate::i18n::register();
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(t("manage.deals.search")));
@@ -1103,10 +1091,6 @@ impl DealsSection {
         let reg_choices = region_items(irori_ui::age_rating::system_locale());
         let reg_ix = region_selected_index(&reg_setting);
         let region_select = cx.new(|cx| SelectState::new(reg_choices, Some(reg_ix), window, cx));
-        let sort_choices = sort_items();
-        let sort_select = cx.new(|cx| {
-            SelectState::new(sort_choices, Some(IndexPath::default().row(0)), window, cx)
-        });
         let library = models(cx).library.clone();
         let settings = models(cx).settings.clone();
         let art = art_store(cx);
@@ -1183,16 +1167,6 @@ impl DealsSection {
                     });
                 }
             }),
-            cx.subscribe_in(&sort_select, window, |this, _, e, window, cx| {
-                let gpui_kit::component::select::SelectEvent::Confirm(val) = e;
-                if let Some(id) = val {
-                    this.sort = DealSort::from_id(id.as_ref());
-                    this.shown = PAGE;
-                    this.refilter(cx);
-                    this.schedule_enrichment(window, cx);
-                    cx.notify();
-                }
-            }),
             cx.subscribe_in(
                 &search,
                 window,
@@ -1232,20 +1206,22 @@ impl DealsSection {
             load(cache.clone(), initial_region, false, cx);
         }
         let mut this = Self {
+            embedded,
             cache,
             search,
             region_select,
-            sort_select,
             store_filter: None,
             shop_filter: ShopFilter::Official,
             sort: DealSort::Featured,
             library_related: false,
             hide_owned: initial_hide_owned,
             historical_low_only: false,
+            free_collapsed: false,
             hidden_stores: initial_hidden_stores,
             owned: owned_titles(cx),
             shown: PAGE,
             visible: Vec::new(),
+            alt_offers: HashMap::new(),
             grid_width: Rc::new(Cell::new(px(0.))),
             placeholder_language: irori_ui::i18n::language(),
             images: LruImageCache::with_budget(48, STORES_IMAGE_BUDGET_BYTES, cx),
@@ -1344,10 +1320,12 @@ impl DealsSection {
     fn refilter(&mut self, cx: &mut Context<Self>) {
         let Some((products, _)) = self.active_products(cx) else {
             self.visible.clear();
+            self.alt_offers.clear();
             return;
         };
         let query = self.search.read(cx).value();
         let global_search_active = self.is_global_search_active(cx);
+        let region = active_region(cx);
         let c = self.cache.read(cx);
         let shop = if !c.ggdeals_key_saved && self.shop_filter == ShopFilter::Official {
             // Without a GG.deals key, "Official shops" falls back to all curated direct stores.
@@ -1355,7 +1333,7 @@ impl DealsSection {
         } else {
             self.shop_filter
         };
-        self.visible = filter_and_sort_deals(
+        let raw = filter_and_sort_deals(
             products,
             &DealQuery {
                 store: self.store_filter.as_deref(),
@@ -1373,6 +1351,68 @@ impl DealsSection {
                 resolved_steam_ids: &c.resolved_steam_ids,
             },
         );
+        if self.store_filter.is_none() {
+            let (deduped, alt_offers) =
+                controls::dedupe_cross_store(products, &raw, &c.resolved_steam_ids, region);
+            self.visible = deduped;
+            self.alt_offers = alt_offers;
+        } else {
+            self.visible = raw;
+            self.alt_offers.clear();
+        }
+    }
+
+    /// Trailing actions rendered in Row 1 of the Stores hub bar when Deals is active.
+    pub(crate) fn render_hub_actions(&self, window: &Window, cx: &App) -> Vec<AnyElement> {
+        let region = active_region(cx);
+        let cache_read = self.cache.read(cx);
+        let ggdeals_key_saved = cache_read.ggdeals_key_saved;
+        let is_loading = matches!(cache_read.state, DealsState::Loading);
+        let success = cx.theme().success;
+        let gg_browse_url = discounts::gg_deals_browse_url(region);
+        let cache_for_dialog = self.cache.clone();
+        let cache_for_reload = self.cache.clone();
+        let gg_tip = t("manage.deals.ggdeals.key_tooltip");
+        vec![
+            capsule_select(
+                &self.region_select,
+                IconName::Globe,
+                Some(rems(11.5)),
+                window,
+                cx,
+            ),
+            tonal_pill_surface("deals-ggdeals-key", ggdeals_key_saved, success, cx)
+                .h(rems(1.9))
+                .tooltip(move |w, cx| wrapped_tooltip(gg_tip.clone(), w, cx))
+                .child(Icon::new(IconName::KeyRound).xsmall())
+                .child(if ggdeals_key_saved {
+                    t("manage.deals.ggdeals.key_active")
+                } else {
+                    t("manage.deals.ggdeals.key_button")
+                })
+                .on_click(move |_, window, cx| {
+                    open_ggdeals_key_dialog(
+                        cache_for_dialog.clone(),
+                        ggdeals_key_saved,
+                        gg_browse_url.clone(),
+                        window,
+                        cx,
+                    );
+                })
+                .into_any_element(),
+            Button::new("deals-reload")
+                .outline()
+                .small()
+                .rounded_full()
+                .icon(IconName::RefreshCw)
+                .tooltip(t("manage.deals.reload"))
+                .accessibility_label(t("manage.deals.reload"))
+                .disabled(is_loading)
+                .on_click(move |_, _, cx| {
+                    load(cache_for_reload.clone(), region, true, cx);
+                })
+                .into_any_element(),
+        ]
     }
 
     fn schedule_enrichment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1638,69 +1678,6 @@ pub(super) fn discount_pill(percent: u32, at_low: bool, over_art: bool, cx: &App
     }
 }
 
-pub(super) fn dropdown_capsule_btn(
-    id: &'static str,
-    icon: IconName,
-    label: SharedString,
-    active: bool,
-    cx: &App,
-) -> Button {
-    let primary = cx.theme().primary;
-    let btn = Button::new(id)
-        .debug_selector(move || id.to_string())
-        .small()
-        .rounded_full()
-        .icon(icon)
-        .label(label)
-        .dropdown_caret(true);
-    if active {
-        btn.custom(tonal_button_variant(primary, cx))
-            .border_1()
-            .border_color(primary.opacity(0.55))
-    } else {
-        btn.outline()
-    }
-}
-
-fn capsule_select<D>(
-    state: &Entity<SelectState<D>>,
-    icon: IconName,
-    width: Rems,
-    window: &Window,
-    cx: &App,
-) -> AnyElement
-where
-    D: gpui_kit::component::select::SelectDelegate + 'static,
-    <D::Item as SelectItem>::Value: PartialEq + Clone,
-{
-    let focused = state.focus_handle(cx).is_focused(window);
-    let theme = cx.theme();
-    let border = if focused {
-        theme.primary.opacity(0.65)
-    } else {
-        hairline_color(cx)
-    };
-    let muted = theme.muted_foreground;
-    h_flex()
-        .w(width)
-        .h(rems(1.9))
-        .px_2p5()
-        .gap_1p5()
-        .items_center()
-        .rounded_full()
-        .bg(theme.secondary.opacity(0.45))
-        .border_1()
-        .border_color(border)
-        .child(Icon::new(icon).xsmall().text_color(muted))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(Select::new(state).small().appearance(false)),
-        )
-        .into_any_element()
-}
-
 fn status_banner(
     id: &'static str,
     icon: IconName,
@@ -1821,15 +1798,6 @@ impl Render for DealsSection {
                 sel.set_items(reg_choices, window, cx);
                 sel.set_selected_index(Some(reg_ix), window, cx);
             });
-            let sort_choices = sort_items();
-            let sort_ix = DealSort::ALL
-                .iter()
-                .position(|&s| s == self.sort)
-                .unwrap_or(0);
-            self.sort_select.update(cx, |sel, cx| {
-                sel.set_items(sort_choices, window, cx);
-                sel.set_selected_index(Some(IndexPath::default().row(sort_ix)), window, cx);
-            });
         }
 
         let region = active_region(cx);
@@ -1867,9 +1835,20 @@ impl Render for DealsSection {
                     .iter()
                     .map(|g| self.render_free_card(g, window, cx))
                     .collect();
+                let collapsed = self.free_collapsed;
+                let toggle_lbl = if collapsed {
+                    t("manage.deals.free.show")
+                } else {
+                    t("manage.deals.free.hide")
+                };
                 Some(
                     v_flex()
-                        .gap_3()
+                        .p_3()
+                        .gap_2p5()
+                        .rounded(cx.theme().radius_lg)
+                        .bg(success.opacity(0.06))
+                        .border_1()
+                        .border_color(success.opacity(0.24))
                         .child(
                             h_flex()
                                 .w_full()
@@ -1883,78 +1862,63 @@ impl Render for DealsSection {
                                         .child(icon_halo(
                                             IconName::Sparkles,
                                             success,
-                                            rems(1.5),
+                                            rems(1.45),
                                             cx,
                                         ))
                                         .child(
                                             div()
-                                                .text_base()
+                                                .text_sm()
                                                 .font_bold()
                                                 .child(t("manage.deals.free.title")),
-                                        ),
+                                        )
+                                        .child(neutral_badge(cx).child(summary)),
                                 )
-                                .child(neutral_badge(cx).child(summary)),
+                                .child(
+                                    Button::new("deals-free-toggle")
+                                        .ghost()
+                                        .xsmall()
+                                        .rounded_full()
+                                        .label(toggle_lbl)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.free_collapsed = !this.free_collapsed;
+                                            cx.notify();
+                                        })),
+                                ),
                         )
-                        .child(
-                            h_flex()
-                                .id("free-claim-shelf")
-                                .gap_3()
-                                .pb_1()
-                                .overflow_x_scrollbar()
-                                .children(cards),
-                        )
+                        .when(!collapsed, |col| {
+                            col.child(
+                                h_flex()
+                                    .id("free-claim-shelf")
+                                    .gap_3()
+                                    .pb_1()
+                                    .overflow_x_scrollbar()
+                                    .children(cards),
+                            )
+                        })
                         .into_any_element(),
                 )
             }
             _ => None,
         };
 
-        let gg_browse_url = discounts::gg_deals_browse_url(region);
-        let cache_for_dialog = self.cache.clone();
-        let gg_tip = t("manage.deals.ggdeals.key_tooltip");
-        let header_actions = h_flex()
-            .gap_2()
-            .flex_wrap()
-            .items_center()
-            .child(capsule_select(
-                &self.region_select,
-                IconName::Globe,
-                rems(12.5),
-                window,
-                cx,
-            ))
-            .child(
-                tonal_pill_surface("deals-ggdeals-key", ggdeals_key_saved, success, cx)
-                    .h(rems(1.9))
-                    .tooltip(move |w, cx| wrapped_tooltip(gg_tip.clone(), w, cx))
-                    .child(Icon::new(IconName::KeyRound).xsmall())
-                    .child(if ggdeals_key_saved {
-                        t("manage.deals.ggdeals.key_active")
-                    } else {
-                        t("manage.deals.ggdeals.key_button")
-                    })
-                    .on_click(move |_, window, cx| {
-                        open_ggdeals_key_dialog(
-                            cache_for_dialog.clone(),
-                            ggdeals_key_saved,
-                            gg_browse_url.clone(),
-                            window,
-                            cx,
-                        );
-                    }),
-            )
-            .child(
-                Button::new("deals-reload")
-                    .outline()
-                    .small()
-                    .rounded_full()
-                    .icon(IconName::RefreshCw)
-                    .label(t("manage.deals.reload"))
-                    .disabled(matches!(state, DealsState::Loading))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        load(this.cache.clone(), region, true, cx);
-                    })),
-            );
+        let standalone_header = (!self.embedded).then(|| {
+            let actions = self.render_hub_actions(window, cx);
+            h_flex()
+                .w_full()
+                .flex_shrink_0()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(div().text_base().font_bold().child(t("manage.deals.title")))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .items_center()
+                        .children(actions),
+                )
+        });
 
         let global_active = self.is_global_search_active(cx);
         let search_loading = matches!(search_state, SearchState::Loading(_));
@@ -2014,393 +1978,274 @@ impl Render for DealsSection {
             .position(|(k, _)| k.as_deref() == self.store_filter.as_deref())
             .unwrap_or(0);
 
-        let body: AnyElement = match (&state, active_snapshot) {
-            (DealsState::Idle | DealsState::Loading, None) => h_flex()
-                .gap_2()
-                .text_sm()
-                .text_color(muted)
-                .child(Spinner::new().small())
-                .child(t("manage.deals.loading"))
-                .into_any_element(),
-            (DealsState::Failed(message), None) => status_banner(
-                "deals-error",
-                IconName::CircleAlert,
-                danger,
-                Some(t("manage.deals.failed")),
-                message.clone(),
-                None,
-                cx,
-            ),
-            (DealsState::Unavailable, None) => status_banner(
-                "deals-error",
-                IconName::WifiOff,
-                danger,
-                Some(t("manage.deals.failed")),
-                t("manage.deals.unavailable"),
-                Some(
-                    Button::new("deals-unavailable-retry")
-                        .outline()
-                        .xsmall()
-                        .rounded_full()
-                        .icon(IconName::RefreshCw)
-                        .label(t("manage.deals.reload"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            load(this.cache.clone(), region, true, cx);
-                        }))
+        let (pinned_toolbar, scroll_content): (Option<AnyElement>, AnyElement) =
+            match (&state, active_snapshot) {
+                (DealsState::Idle | DealsState::Loading, None) => (
+                    None,
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(Spinner::new().small())
+                        .child(t("manage.deals.loading"))
                         .into_any_element(),
                 ),
-                cx,
-            ),
-            (
-                _,
-                Some(ActiveDealsSnapshot {
-                    visible_products,
-                    failed,
-                    empty_products,
-                    dynamic_extras,
-                }),
-            ) => {
-                let total = self.visible.len();
-                let deals_count_text: SharedString = if total == 1 {
-                    t("manage.deals.count_one")
-                } else {
-                    t_args("manage.deals.count", &[("count", &total.to_string())])
-                };
-                let cards: Vec<AnyElement> = visible_products
-                    .iter()
-                    .map(|product| match layout {
-                        DealsLayout::Grid => self.render_deal_grid(product, region, window, cx),
-                        DealsLayout::List => self.render_deal_list(product, region, window, cx),
-                    })
-                    .collect();
-
-                let hidden_count = self.hidden_stores.len();
-                let stores_btn = self.render_stores_menu_button(dynamic_extras, cx);
-                let more_filters_btn = self.render_more_filters_button(ggdeals_key_saved, cx);
-
-                let hl_only_now = self.historical_low_only;
-                let hide_owned_now = self.hide_owned;
-                let shop_now = self.shop_filter;
-                let has_active_filters = self.store_filter.is_some()
-                    || self.historical_low_only
-                    || self.library_related
-                    || (ggdeals_key_saved && self.shop_filter != ShopFilter::Official)
-                    || !self.search.read(cx).value().trim().is_empty();
-
-                let store_track = segmented_track(cx)
-                    .id("deal-stores")
-                    .debug_selector(|| "deal-stores".into())
-                    .flex_wrap()
-                    .children(store_tabs.iter().enumerate().map(|(ix, (key, label))| {
-                        let selected = ix == selected_store_ix;
-                        let key_for_click = key.clone();
-                        let sel_name = format!("deal-stores-{ix}");
-                        segmented_pill(
-                            ElementId::Name(sel_name.clone().into()),
-                            selected,
-                            primary,
-                            cx,
-                        )
-                        .debug_selector(move || sel_name.clone())
-                        .child(label.clone())
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.store_filter = key_for_click.clone();
-                                this.apply_filter_change(window, cx);
-                            },
-                        ))
-                    }));
-
-                let grid_tip = t("manage.deals.layout.grid");
-                let list_tip = t("manage.deals.layout.list");
-                let layout_track = segmented_track(cx)
-                    .id("deals-layout")
-                    .child(
-                        segmented_pill(
-                            "deals-layout-grid",
-                            layout == DealsLayout::Grid,
-                            primary,
-                            cx,
-                        )
-                        .px_2()
-                        .tooltip(move |w, cx| wrapped_tooltip(grid_tip.clone(), w, cx))
-                        .child(Icon::new(IconName::LayoutGrid).xsmall())
-                        .on_click(|_, _, cx| {
-                            backend_op(cx, |b| {
-                                b.settings
-                                    .update_app(|s| s.deals_layout = DealsLayout::Grid);
-                            });
-                        }),
-                    )
-                    .child(
-                        segmented_pill(
-                            "deals-layout-list",
-                            layout == DealsLayout::List,
-                            primary,
-                            cx,
-                        )
-                        .px_2()
-                        .tooltip(move |w, cx| wrapped_tooltip(list_tip.clone(), w, cx))
-                        .child(Icon::new(IconName::List).xsmall())
-                        .on_click(|_, _, cx| {
-                            backend_op(cx, |b| {
-                                b.settings
-                                    .update_app(|s| s.deals_layout = DealsLayout::List);
-                            });
-                        }),
-                    );
-
-                let shop_track = ggdeals_key_saved.then(|| {
-                    segmented_track(cx).id("deals-shop-tier").children(
-                        [
-                            (
-                                "deals-shop-official",
-                                ShopFilter::Official,
-                                IconName::ShieldCheck,
-                                t("manage.deals.shop_type.official"),
-                                primary,
-                            ),
-                            (
-                                "deals-shop-all",
-                                ShopFilter::All,
-                                IconName::Layers,
-                                t("manage.deals.shop_type.all"),
-                                primary,
-                            ),
-                            (
-                                "deals-shop-keyshops",
-                                ShopFilter::Keyshops,
-                                IconName::KeyRound,
-                                t("manage.deals.shop_type.keyshops"),
-                                warning,
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(id, opt, icon, lbl, tone)| {
-                            segmented_pill(id, shop_now == opt, tone, cx)
-                                .child(Icon::new(icon).xsmall())
-                                .child(lbl)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.shop_filter = opt;
-                                    this.apply_filter_change(w, cx);
+                (DealsState::Failed(message), None) => (
+                    None,
+                    status_banner(
+                        "deals-error",
+                        IconName::CircleAlert,
+                        danger,
+                        Some(t("manage.deals.failed")),
+                        message.clone(),
+                        None,
+                        cx,
+                    ),
+                ),
+                (DealsState::Unavailable, None) => (
+                    None,
+                    status_banner(
+                        "deals-error",
+                        IconName::WifiOff,
+                        danger,
+                        Some(t("manage.deals.failed")),
+                        t("manage.deals.unavailable"),
+                        Some(
+                            Button::new("deals-unavailable-retry")
+                                .outline()
+                                .xsmall()
+                                .rounded_full()
+                                .icon(IconName::RefreshCw)
+                                .label(t("manage.deals.reload"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    load(this.cache.clone(), region, true, cx);
                                 }))
-                        }),
-                    )
-                });
+                                .into_any_element(),
+                        ),
+                        cx,
+                    ),
+                ),
+                (
+                    _,
+                    Some(ActiveDealsSnapshot {
+                        visible_products,
+                        failed,
+                        empty_products,
+                        dynamic_extras,
+                    }),
+                ) => {
+                    let total = self.visible.len();
+                    let deals_count_text: SharedString = if total == 1 {
+                        t("manage.deals.count_one")
+                    } else {
+                        t_args("manage.deals.count", &[("count", &total.to_string())])
+                    };
+                    let cards: Vec<AnyElement> = visible_products
+                        .iter()
+                        .map(|product| match layout {
+                            DealsLayout::Grid => self.render_deal_grid(product, region, window, cx),
+                            DealsLayout::List => self.render_deal_list(product, region, window, cx),
+                        })
+                        .collect();
 
-                let hide_owned_tip = t("manage.deals.hide_owned_tooltip");
+                    let hidden_count = self.hidden_stores.len();
+                    let has_active_filters = self.store_filter.is_some()
+                        || self.historical_low_only
+                        || self.library_related
+                        || (ggdeals_key_saved && self.shop_filter != ShopFilter::Official)
+                        || !self.search.read(cx).value().trim().is_empty();
 
-                v_flex()
-                    .gap_3p5()
-                    // Command bar Row 1: Segmented store rail + Stores menu + count + Grid/List rail
-                    .child(
-                        h_flex()
-                            .gap_2p5()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .min_w_0()
-                                    .child(store_track)
-                                    .child(stores_btn),
+                    let store_track = segmented_track(cx)
+                        .id("deal-stores")
+                        .debug_selector(|| "deal-stores".into())
+                        .flex_wrap()
+                        .children(store_tabs.iter().enumerate().map(|(ix, (key, label))| {
+                            let selected = ix == selected_store_ix;
+                            let key_for_click = key.clone();
+                            let sel_name = format!("deal-stores-{ix}");
+                            segmented_pill(
+                                ElementId::Name(sel_name.clone().into()),
+                                selected,
+                                primary,
+                                cx,
                             )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .items_center()
-                                    .child(neutral_badge(cx).child(deals_count_text))
-                                    .child(layout_track),
-                            ),
-                    )
-                    // Command bar Row 2: Capsule search + Sort + Shop tier + Tonal filter pills
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .flex_wrap()
-                            .items_center()
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w(rems(15.))
-                                    .max_w(rems(24.))
-                                    .gap_2()
-                                    .items_center()
-                                    .child(capsule_input(
-                                        &self.search,
-                                        Some(
-                                            Icon::new(IconName::Search)
-                                                .xsmall()
-                                                .text_color(muted)
-                                                .into_any_element(),
-                                        ),
-                                        true,
-                                        true,
-                                        window,
-                                        cx,
-                                    ))
-                                    .when(search_loading, |r| r.child(Spinner::new().small())),
-                            )
-                            .child(capsule_select(
-                                &self.sort_select,
-                                IconName::ArrowDownUp,
-                                rems(11.5),
-                                window,
+                            .debug_selector(move || sel_name.clone())
+                            .child(label.clone())
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.store_filter = key_for_click.clone();
+                                    this.apply_filter_change(window, cx);
+                                },
+                            ))
+                        }));
+
+                    let sort_pop = self.render_sort_popover(cx);
+                    let filters_pop =
+                        self.render_filters_popover(ggdeals_key_saved, dynamic_extras, cx);
+                    let layout_pop = self.render_layout_popover(layout, cx);
+                    let active_chips = self.render_active_chips(ggdeals_key_saved, cx);
+
+                    let command_bar = h_flex()
+                        .w_full()
+                        .flex_shrink_0()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .pb_2p5()
+                        .border_b_1()
+                        .border_color(hairline_color(cx))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .min_w_0()
+                                .child(
+                                    h_flex()
+                                        .w(rems(14.5))
+                                        .gap_1p5()
+                                        .items_center()
+                                        .child(capsule_input(
+                                            &self.search,
+                                            Some(
+                                                Icon::new(IconName::Search)
+                                                    .xsmall()
+                                                    .text_color(muted)
+                                                    .into_any_element(),
+                                            ),
+                                            true,
+                                            true,
+                                            window,
+                                            cx,
+                                        ))
+                                        .when(search_loading, |r| r.child(Spinner::new().small())),
+                                )
+                                .child(store_track),
+                        )
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .flex_shrink_0()
+                                .child(neutral_badge(cx).child(deals_count_text))
+                                .child(sort_pop)
+                                .child(filters_pop)
+                                .child(layout_pop),
+                        )
+                        .into_any_element();
+
+                    let content = v_flex()
+                        .w_full()
+                        .gap_3p5()
+                        .children(free_strip)
+                        .children(active_chips)
+                        .when(!failed.is_empty(), |this| {
+                            this.child(status_banner(
+                                "deals-partial",
+                                IconName::TriangleAlert,
+                                warning,
+                                None,
+                                t_args("manage.deals.partial", &[("stores", &failed.join(", "))]),
+                                None,
                                 cx,
                             ))
-                            .children(shop_track)
-                            .when(ggdeals_key_saved, |row| {
-                                row.child(
-                                    tonal_pill_surface(
-                                        "deals-historical-low",
-                                        hl_only_now,
-                                        success,
-                                        cx,
+                        })
+                        .when_some(ggdeals_error, |this, err| {
+                            this.child(status_banner(
+                                "deals-ggdeals-error",
+                                IconName::KeyRound,
+                                warning,
+                                None,
+                                err,
+                                None,
+                                cx,
+                            ))
+                        })
+                        .child(if cards.is_empty() {
+                            v_flex()
+                                .gap_2p5()
+                                .items_start()
+                                .py_2()
+                                .child(div().text_sm().text_color(muted).child(if global_active {
+                                    t("manage.deals.search_empty")
+                                } else if empty_products {
+                                    t("manage.deals.none")
+                                } else {
+                                    t("manage.deals.no_match")
+                                }))
+                                .when(has_active_filters || hidden_count > 0, |col| {
+                                    let unhide = hidden_count > 0 && !has_active_filters;
+                                    let lbl = if unhide {
+                                        t("manage.deals.show_all_stores")
+                                    } else {
+                                        t("manage.deals.clear_filters")
+                                    };
+                                    col.child(
+                                        tonal_pill_surface("deals-empty-reset", false, primary, cx)
+                                            .debug_selector(|| "deals-empty-reset".into())
+                                            .h(rems(1.9))
+                                            .child(Icon::new(IconName::RotateCcw).xsmall())
+                                            .child(lbl)
+                                            .on_click(cx.listener(move |this, _, w, cx| {
+                                                if unhide {
+                                                    this.show_all_stores(w, cx);
+                                                } else {
+                                                    this.clear_filters(w, cx);
+                                                }
+                                            })),
                                     )
-                                    .debug_selector(|| "deals-historical-low".into())
-                                    .h(rems(1.9))
-                                    .child(Icon::new(IconName::TrendingDown).xsmall())
-                                    .child(t("manage.deals.historical_low_filter"))
-                                    .on_click(cx.listener(
-                                        |this, _, w, cx| {
-                                            this.historical_low_only = !this.historical_low_only;
-                                            this.apply_filter_change(w, cx);
-                                        },
-                                    )),
-                                )
-                            })
-                            .child(
-                                tonal_pill_surface("deals-hide-owned", hide_owned_now, primary, cx)
-                                    .debug_selector(|| "deals-hide-owned".into())
-                                    .h(rems(1.9))
-                                    .tooltip(move |w, cx| {
-                                        wrapped_tooltip(hide_owned_tip.clone(), w, cx)
-                                    })
-                                    .child(Icon::new(IconName::EyeOff).xsmall())
-                                    .child(t("manage.deals.hide_owned"))
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        let next = !this.hide_owned;
-                                        this.hide_owned = next;
-                                        backend_op(cx, move |b| {
-                                            b.settings.update_app(|s| s.deals_hide_owned = next);
-                                        });
-                                        this.apply_filter_change(w, cx);
-                                    })),
-                            )
-                            .child(more_filters_btn)
-                            .when(has_active_filters, |row| {
-                                row.child(
-                                    Button::new("deals-clear-filters")
-                                        .ghost()
+                                })
+                                .into_any_element()
+                        } else if layout == DealsLayout::Grid {
+                            card_grid(&self.grid_width, 19.5, cards, window).into_any_element()
+                        } else {
+                            card_grid_capped(&self.grid_width, 40., 2, cards, window)
+                                .into_any_element()
+                        })
+                        .when(total > self.shown, |this| {
+                            this.child(
+                                div().child(
+                                    Button::new("deals-more")
+                                        .outline()
                                         .small()
                                         .rounded_full()
-                                        .icon(IconName::X)
-                                        .label(t("manage.deals.clear_filters"))
+                                        .icon(IconName::ChevronDown)
+                                        .label(t_args(
+                                            "manage.deals.show_more",
+                                            &[("count", &(total - self.shown).to_string())],
+                                        ))
                                         .on_click(cx.listener(|this, _, window, cx| {
-                                            this.clear_filters(window, cx);
+                                            this.shown += PAGE;
+                                            this.schedule_enrichment(window, cx);
+                                            cx.notify();
                                         })),
-                                )
-                            }),
-                    )
-                    .when(!failed.is_empty(), |this| {
-                        this.child(status_banner(
-                            "deals-partial",
-                            IconName::TriangleAlert,
-                            warning,
-                            None,
-                            t_args("manage.deals.partial", &[("stores", &failed.join(", "))]),
-                            None,
-                            cx,
-                        ))
-                    })
-                    .when_some(ggdeals_error, |this, err| {
-                        this.child(status_banner(
-                            "deals-ggdeals-error",
-                            IconName::KeyRound,
-                            warning,
-                            None,
-                            err,
-                            None,
-                            cx,
-                        ))
-                    })
-                    .child(if cards.is_empty() {
-                        v_flex()
-                            .gap_2p5()
-                            .items_start()
-                            .py_2()
-                            .child(div().text_sm().text_color(muted).child(if global_active {
-                                t("manage.deals.search_empty")
-                            } else if empty_products {
-                                t("manage.deals.none")
-                            } else {
-                                t("manage.deals.no_match")
-                            }))
-                            .when(has_active_filters || hidden_count > 0, |col| {
-                                let unhide = hidden_count > 0 && !has_active_filters;
-                                let lbl = if unhide {
-                                    t("manage.deals.show_all_stores")
-                                } else {
-                                    t("manage.deals.clear_filters")
-                                };
-                                col.child(
-                                    tonal_pill_surface("deals-empty-reset", false, primary, cx)
-                                        .debug_selector(|| "deals-empty-reset".into())
-                                        .h(rems(1.9))
-                                        .child(Icon::new(IconName::RotateCcw).xsmall())
-                                        .child(lbl)
-                                        .on_click(cx.listener(move |this, _, w, cx| {
-                                            if unhide {
-                                                this.show_all_stores(w, cx);
-                                            } else {
-                                                this.clear_filters(w, cx);
-                                            }
-                                        })),
-                                )
-                            })
-                            .into_any_element()
-                    } else if layout == DealsLayout::Grid {
-                        card_grid(&self.grid_width, 17.5, cards, window).into_any_element()
-                    } else {
-                        card_grid_capped(&self.grid_width, 40., 2, cards, window).into_any_element()
-                    })
-                    .when(total > self.shown, |this| {
-                        this.child(
-                            div().child(
-                                Button::new("deals-more")
-                                    .outline()
-                                    .small()
-                                    .rounded_full()
-                                    .icon(IconName::ChevronDown)
-                                    .label(t_args(
-                                        "manage.deals.show_more",
-                                        &[("count", &(total - self.shown).to_string())],
-                                    ))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.shown += PAGE;
-                                        this.schedule_enrichment(window, cx);
-                                        cx.notify();
-                                    })),
-                            ),
-                        )
-                    })
-                    .into_any_element()
-            }
-            (_, None) => div().into_any_element(),
-        };
+                                ),
+                            )
+                        })
+                        .into_any_element();
+
+                    (Some(command_bar), content)
+                }
+                (_, None) => (None, div().into_any_element()),
+            };
 
         v_flex()
-            .gap_5()
+            .size_full()
+            .min_h_0()
+            .gap_3()
             .image_cache(self.images.clone())
-            .children(free_strip)
+            .children(standalone_header)
+            .children(pinned_toolbar)
             .child(
-                v_flex()
-                    .gap_3()
-                    .child(SectionTitle::new(t("manage.deals.title")).trailing(header_actions))
-                    .child(body),
+                div()
+                    .id("deals-body-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scrollbar()
+                    .child(div().w_full().pb_6().child(scroll_content)),
             )
     }
 }

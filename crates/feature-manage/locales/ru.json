@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "По этому запросу ничего не найдено.",
   "manage.deals.library_related": "Для библиотеки",
   "manage.deals.hide_owned": "Скрыть имеющиеся",
-  "manage.deals.hide_owned_tooltip": "Скрывает базовые игры, которые уже есть в библиотеке.",
   "manage.deals.in_library": "В библиотеке",
   "manage.deals.anticheat": "Античит",
   "manage.deals.anticheat_tooltip": "Сетевой античит отмечен как несовместимый с Linux.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Игры в библиотеке",
   "manage.accounts.kpi.installed": "Установлено",
   "manage.accounts.kpi.accounts": "Аккаунты",
-  "manage.accounts.kpi.priority": "Приоритет магазина"
+  "manage.accounts.kpi.priority": "Приоритет магазина",
+  "manage.deals.filters_btn": "Фильтры",
+  "manage.deals.filters_title": "Фильтры и магазины",
+  "manage.deals.layout_title": "Вид",
+  "manage.deals.compare_btn": "Сравнить",
+  "manage.deals.more_stores": "+{count} магаз.",
+  "manage.deals.free.hide": "Скрыть",
+  "manage.deals.free.show": "Показать",
+  "manage.deals.detail.open_store_offer": "Открыть",
+  "manage.deals.visible_stores": "Видимые магазины"
 }

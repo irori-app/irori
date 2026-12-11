@@ -864,7 +864,6 @@
   "manage.deals.search_empty": "Pro toto hledání nebyly nalezeny žádné výsledky.",
   "manage.deals.library_related": "Ke knihovně",
   "manage.deals.hide_owned": "Skrýt vlastněné",
-  "manage.deals.hide_owned_tooltip": "Skryje základní hry, které již máte v knihovně.",
   "manage.deals.in_library": "V knihovně",
   "manage.deals.anticheat": "Anti-cheat",
   "manage.deals.anticheat_tooltip": "Anti-cheat pro více hráčů není na Linuxu kompatibilní.",
@@ -1462,5 +1461,14 @@
   "manage.accounts.kpi.games": "Hry v knihovně",
   "manage.accounts.kpi.installed": "Nainstalováno",
   "manage.accounts.kpi.accounts": "Účty",
-  "manage.accounts.kpi.priority": "Priorita obchodu"
+  "manage.accounts.kpi.priority": "Priorita obchodu",
+  "manage.deals.filters_btn": "Filtry",
+  "manage.deals.filters_title": "Filtry a obchody",
+  "manage.deals.layout_title": "Zobrazení",
+  "manage.deals.compare_btn": "Porovnat",
+  "manage.deals.more_stores": "+{count} obchody",
+  "manage.deals.free.hide": "Skrýt",
+  "manage.deals.free.show": "Zobrazit",
+  "manage.deals.detail.open_store_offer": "Otevřít",
+  "manage.deals.visible_stores": "Viditelné obchody"
 }
