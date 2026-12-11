@@ -84,7 +84,6 @@
   "crates/reshade/src/optiscaler.rs": 2458,
   "crates/reshade/src/optiscaler_keys.rs": 843,
   "crates/runtime/src/discovery.rs": 1080,
-  "crates/runtime/src/download.rs": 1015,
   "crates/runtime/src/env.rs": 1516,
   "crates/runtime/src/graphics.rs": 982,
   "crates/runtime/src/hud/hardware_linux.rs": 1261,

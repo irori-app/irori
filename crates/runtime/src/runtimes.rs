@@ -266,7 +266,9 @@ pub async fn ensure(name: RuntimeName, ctx: &OpContext) -> Result<()> {
         return Ok(());
     }
     (ctx.step)(&format!("Downloading the {}", name.label()));
-    download(name, ctx).await
+    let res = download(name, ctx).await;
+    (ctx.progress)(irori_core::InstallProgress::default());
+    res
 }
 
 /// Which installation manages the resolved `umu-launcher` executable.

@@ -153,12 +153,3 @@ Now:
 - `X11Client` releases its `RefCell` borrow before dispatching XDP `WindowAppearance`
   and `ButtonLayout` callbacks (`set_appearance` / `set_button_layout`) so GPUI
   callbacks can call `schedule_frame()` re-entrantly without panicking.
-
-### Use `Fifo` present mode on Wayland (`src/linux/wayland/window.rs`)
-
-Upstream `WaylandWindowState::new` requested `preferred_present_mode: Some(wgpu::PresentMode::Mailbox)`,
-which caused Mesa WSI Wayland to allocate four full-screen swapchain framebuffers
-instead of two or three. Because `WaylandWindow` already paces draws via
-`wl_surface.frame` and calls `unconfigure_surface()` on `xdg_toplevel::State::Suspended`,
-`WaylandWindowState::new` now passes `preferred_present_mode: None` (`PresentMode::Fifo`),
-saving one full swapchain framebuffer in VRAM/unified RAM.

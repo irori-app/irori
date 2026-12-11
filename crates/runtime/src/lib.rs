@@ -1601,10 +1601,10 @@ fn build_prefix_command_with_home(
     if wait {
         cmd.wait = true;
         cmd.verb = "waitforexitandrun";
-        // Point Proton's game drive (`S:`) at the prefix's `drive_c` while an
-        // installer runs so installers that default to `S:\Games\<Title>` (such
-        // as FitGirl repacks) install into `<prefix>/drive_c/Games/<Title>`
-        // instead of root-owned `/home` on Btrfs `/home` subvolumes.
+        cmd.run_step = Some("Running installer");
+        // Point Proton's game drive (`S:`) at `<prefix>/drive_c` while an
+        // installer runs so installers defaulting to `S:\Games\<Title>` (such as
+        // FitGirl repacks) avoid root-owned `/home` on Btrfs `/home` subvolumes.
         let drive_c = wc.wine_prefix_dir().join("drive_c");
         let dc = drive_c.to_string_lossy().into_owned();
         cmd.install_path = Some(drive_c);

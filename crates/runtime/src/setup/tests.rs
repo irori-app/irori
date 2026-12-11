@@ -381,3 +381,30 @@ fn detects_inno_mfc42_failures_across_isskin_variants_and_error_126() {
         "2026-12-07 12:15:40.282   Failed to import the DLL function (127)."
     ));
 }
+
+#[test]
+fn detects_inno_wizard_abort_and_keeps_specific_error_over_eabort() {
+    let wizard_abort_log = "\
+2026-12-10 15:14:52.312   Log opened. (Time zone: UTC-08:00)\r\n\
+2026-12-10 15:14:52.312   Setup version: Inno Setup version 6.2.1\r\n\
+2026-12-10 15:14:52.316   Created temporary directory: C:\\users\\steamuser\\AppData\\Local\\Temp\\is-H3NM8.tmp\r\n\
+2026-12-10 15:14:52.365   Failed to proceed to next wizard page; aborting.\r\n\
+2026-12-10 15:14:52.365   Got EAbort exception.\r\n\
+2026-12-10 15:14:52.365   Deinitializing Setup.\r\n\
+2026-12-10 15:14:52.366   Log closed.\r\n";
+
+    assert!(inno_needs_interactive(wizard_abort_log));
+    assert_eq!(
+        parse_inno_error(wizard_abort_log).as_deref(),
+        Some("Failed to proceed to next wizard page; aborting.")
+    );
+
+    let eabort_only = "\
+2026-12-10 15:14:52.365   Got EAbort exception.\r\n\
+2026-12-10 15:14:52.365   Deinitializing Setup.\r\n";
+    assert!(!inno_needs_interactive(eabort_only));
+    assert_eq!(
+        parse_inno_error(eabort_only).as_deref(),
+        Some("Got EAbort exception.")
+    );
+}

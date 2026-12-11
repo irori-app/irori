@@ -27,32 +27,44 @@ fn wine_path(p: &Path) -> String {
     format!("Z:{}", p.to_string_lossy().replace('/', "\\"))
 }
 
-/// Silent-install command line for a Windows installer.
+/// Command line for a Windows installer.
 ///
 /// Only known installer technologies receive unattended switches: passing Inno
 /// Setup flags to an [`InstallerKind::Unknown`] executable can make it reject
 /// the arguments and exit with code 1. Passing `inf: None` for Inno Setup omits
-/// `/LOADINF=...` (used when retrying after an initialization failure).
+/// `/LOADINF=...` (used when retrying after an initialization failure), and
+/// `silent: false` omits `/VERYSILENT` and `/SUPPRESSMSGBOXES` (used when an
+/// Inno Setup wizard page blocks silent advancement).
 pub(crate) fn installer_argv(
     kind: InstallerKind,
     exe: &Path,
     install_path: &Path,
     inf: Option<&Path>,
     log: &Path,
+    silent: bool,
 ) -> Vec<String> {
     let exe = exe.to_string_lossy().into_owned();
     match kind {
-        InstallerKind::Nsis => vec![exe, "/S".into(), format!("/D={}", wine_path(install_path))],
+        InstallerKind::Nsis => {
+            let mut args = vec![exe];
+            if silent {
+                args.push("/S".into());
+            }
+            args.push(format!("/D={}", wine_path(install_path)));
+            args
+        }
         InstallerKind::InnoSetup => {
-            let mut args = vec![
-                exe,
-                "/VERYSILENT".into(),
-                "/SUPPRESSMSGBOXES".into(),
+            let mut args = vec![exe];
+            if silent {
+                args.push("/VERYSILENT".into());
+                args.push("/SUPPRESSMSGBOXES".into());
+            }
+            args.extend([
                 "/NORESTART".into(),
                 "/NOICONS".into(),
                 "/SP-".into(),
                 format!("/DIR={}", wine_path(install_path)),
-            ];
+            ]);
             if let Some(inf) = inf {
                 args.push(format!("/LOADINF={}", wine_path(inf)));
             }
@@ -101,18 +113,124 @@ pub(crate) fn pick_installer_exe(candidates: &[PathBuf]) -> Option<&PathBuf> {
     best.map(|(_, path)| path)
 }
 
-/// Whether a failed Inno Setup run should be retried once without `/LOADINF=`.
+/// Whether a failed silent Inno Setup run should be retried once without
+/// `/LOADINF=`.
 ///
 /// Inno Setup exits with code `1` when setup fails to initialize (commonly
 /// triggered by `Lang=english` in the generated `.inf` on older or non-English
-/// Inno Setup packages).
+/// Inno Setup packages). Skip this retry when the log already shows a wizard
+/// page blocking silent mode, since that requires an interactive retry instead.
 pub(crate) fn should_retry_without_loadinf(
     kind: InstallerKind,
     used_loadinf: bool,
     exit_code: Option<i32>,
     aborted: bool,
+    decoded_log: Option<&str>,
 ) -> bool {
-    kind == InstallerKind::InnoSetup && used_loadinf && !aborted && exit_code == Some(1)
+    kind == InstallerKind::InnoSetup
+        && used_loadinf
+        && !aborted
+        && exit_code == Some(1)
+        && !decoded_log.is_some_and(irori_runtime::setup::inno_needs_interactive)
+}
+
+/// Whether a failed silent Inno Setup run aborted on a wizard page and should
+/// be retried interactively (without `/VERYSILENT`, `/SUPPRESSMSGBOXES`, or
+/// `/LOADINF`).
+pub(crate) fn should_retry_interactive(
+    kind: InstallerKind,
+    exit_code: Option<i32>,
+    aborted: bool,
+    decoded_log: Option<&str>,
+) -> bool {
+    kind == InstallerKind::InnoSetup
+        && !aborted
+        && exit_code == Some(1)
+        && decoded_log.is_some_and(irori_runtime::setup::inno_needs_interactive)
+}
+
+async fn read_and_log_installer_log(installer_log: &Path, ctx: &OpContext) -> Option<String> {
+    let decoded = tokio::fs::read(installer_log)
+        .await
+        .ok()
+        .map(|bytes| decode_installer_log(&bytes));
+    if let Some(text) = decoded.as_deref() {
+        log_line(ctx, text);
+    }
+    decoded
+}
+
+async fn run_installer_with_retries<F, Fut>(
+    kind: InstallerKind,
+    exe: &Path,
+    install_path: &Path,
+    inf_path: Option<&Path>,
+    installer_log: &Path,
+    ctx: &OpContext,
+    mut run_once: F,
+) -> Result<(ExecResult, Option<String>)>
+where
+    F: FnMut(Vec<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<ExecResult>>,
+{
+    let argv = installer_argv(kind, exe, install_path, inf_path, installer_log, true);
+    (ctx.step)("Running installer");
+    (ctx.progress)(InstallProgress::default());
+    log_line(
+        ctx,
+        &format!("running {kind:?} installer: {}", argv.join(" ")),
+    );
+
+    let mut res = run_once(argv).await?;
+    let mut decoded_log = read_and_log_installer_log(installer_log, ctx).await;
+
+    if should_retry_without_loadinf(
+        kind,
+        inf_path.is_some(),
+        res.code,
+        res.aborted || ctx.cancel.is_cancelled(),
+        decoded_log.as_deref(),
+    ) {
+        log_line(
+            ctx,
+            "Inno Setup exited with code 1 with /LOADINF; retrying once without /LOADINF",
+        );
+        let _ = tokio::fs::remove_file(installer_log).await;
+        let retry_argv = installer_argv(kind, exe, install_path, None, installer_log, true);
+        log_line(
+            ctx,
+            &format!("retrying {kind:?} installer: {}", retry_argv.join(" ")),
+        );
+        res = run_once(retry_argv).await?;
+        decoded_log = read_and_log_installer_log(installer_log, ctx).await;
+    }
+
+    if should_retry_interactive(
+        kind,
+        res.code,
+        res.aborted || ctx.cancel.is_cancelled(),
+        decoded_log.as_deref(),
+    ) {
+        log_line(
+            ctx,
+            "Inno Setup aborted a wizard page in silent mode; retrying interactively",
+        );
+        let _ = tokio::fs::remove_file(installer_log).await;
+        let interactive_argv = installer_argv(kind, exe, install_path, None, installer_log, false);
+        (ctx.step)("Running installer");
+        (ctx.progress)(InstallProgress::default());
+        log_line(
+            ctx,
+            &format!(
+                "retrying {kind:?} installer interactively: {}",
+                interactive_argv.join(" ")
+            ),
+        );
+        res = run_once(interactive_argv).await?;
+        decoded_log = read_and_log_installer_log(installer_log, ctx).await;
+    }
+
+    Ok((res, decoded_log))
 }
 
 /// Decode an installer log that may be UTF-8, UTF-16LE, or UTF-16BE.
@@ -178,6 +296,14 @@ impl ZoomStore {
         ctx: &OpContext,
     ) -> InnoExtractOutcome {
         let Some(innoextract) = irori_core::host::find_program("innoextract").await else {
+            log_line(
+                ctx,
+                "innoextract not found on host; falling back to Wine/Proton",
+            );
+            tracing::warn!(
+                game = title,
+                "ZOOM Inno Setup install: innoextract not found, falling back to Wine/Proton"
+            );
             return InnoExtractOutcome::Fallback;
         };
         let unpack_dir = staging.join(".innoextract");
@@ -396,58 +522,16 @@ impl ZoomStore {
                 };
                 let _ = tokio::fs::remove_file(&installer_log).await;
 
-                let argv = installer_argv(
+                let (res, decoded_log) = run_installer_with_retries(
                     kind,
                     exe,
                     install_path,
                     use_inf.then_some(inf_path.as_path()),
                     &installer_log,
-                );
-                (ctx.step)("Running installer");
-                (ctx.progress)(InstallProgress::default());
-                log_line(
                     ctx,
-                    &format!("running {kind:?} installer: {}", argv.join(" ")),
-                );
-
-                let mut res = self
-                    .run_windows_installer(game, argv, staging, &installer_log, ctx)
-                    .await?;
-                let mut decoded_log = tokio::fs::read(&installer_log)
-                    .await
-                    .ok()
-                    .map(|bytes| decode_installer_log(&bytes));
-                if let Some(text) = decoded_log.as_deref() {
-                    log_line(ctx, text);
-                }
-
-                if should_retry_without_loadinf(
-                    kind,
-                    use_inf,
-                    res.code,
-                    res.aborted || ctx.cancel.is_cancelled(),
-                ) {
-                    log_line(
-                        ctx,
-                        "Inno Setup exited with code 1 with /LOADINF; retrying once without /LOADINF",
-                    );
-                    let _ = tokio::fs::remove_file(&installer_log).await;
-                    let retry_argv = installer_argv(kind, exe, install_path, None, &installer_log);
-                    log_line(
-                        ctx,
-                        &format!("retrying {kind:?} installer: {}", retry_argv.join(" ")),
-                    );
-                    res = self
-                        .run_windows_installer(game, retry_argv, staging, &installer_log, ctx)
-                        .await?;
-                    decoded_log = tokio::fs::read(&installer_log)
-                        .await
-                        .ok()
-                        .map(|bytes| decode_installer_log(&bytes));
-                    if let Some(text) = decoded_log.as_deref() {
-                        log_line(ctx, text);
-                    }
-                }
+                    |argv| self.run_windows_installer(game, argv, staging, &installer_log, ctx),
+                )
+                .await?;
 
                 if res.aborted || ctx.cancel.is_cancelled() {
                     return Ok(Phase::Aborted);
@@ -457,6 +541,13 @@ impl ZoomStore {
                         .as_deref()
                         .and_then(installer_log_error)
                         .unwrap_or_else(|| res.error_summary());
+                    tracing::warn!(
+                        app = %game.app_name,
+                        kind = ?kind,
+                        exit_code = ?res.code,
+                        log = ?ctx.log_file,
+                        "ZOOM Windows installer failed: {detail}"
+                    );
                     bail!(
                         "The installer failed (exit code {}): {detail}",
                         res.code
@@ -482,161 +573,4 @@ impl ZoomStore {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn picks_setup_exe_among_multiple_executables() {
-        let candidates = vec![
-            PathBuf::from("/staging/vcredist_x86.exe"),
-            PathBuf::from("/staging/ubersoldier_config.exe"),
-            PathBuf::from("/staging/ubersoldier_patch_setup.exe"),
-            PathBuf::from("/staging/setup_ubersoldier_1.0.exe"),
-        ];
-        assert_eq!(
-            pick_installer_exe(&candidates),
-            Some(&PathBuf::from("/staging/setup_ubersoldier_1.0.exe"))
-        );
-
-        let zoom_and_helper = vec![
-            PathBuf::from("/staging/manual_viewer.exe"),
-            PathBuf::from("/staging/zoom_ubersoldier2.exe"),
-        ];
-        assert_eq!(
-            pick_installer_exe(&zoom_and_helper),
-            Some(&PathBuf::from("/staging/zoom_ubersoldier2.exe"))
-        );
-
-        assert_eq!(pick_installer_exe(&[]), None);
-    }
-
-    #[test]
-    fn installer_argv_handles_inno_nsis_and_unknown() {
-        let exe = Path::new("/g/.zoom-download/1/setup.exe");
-        let dir = Path::new("/g/My Game");
-        let inf = Path::new("/g/.zoom-download/1/zoom_installer.inf");
-        let log = Path::new("/g/.zoom-download/1/installer.log");
-
-        let inno = installer_argv(InstallerKind::InnoSetup, exe, dir, Some(inf), log);
-        assert_eq!(inno[0], "/g/.zoom-download/1/setup.exe");
-        assert!(inno.contains(&"/VERYSILENT".to_string()));
-        assert!(inno.contains(&"/SP-".to_string()));
-        assert!(
-            inno.contains(
-                &(if cfg!(windows) {
-                    r"/DIR=\g\My Game"
-                } else {
-                    r"/DIR=Z:\g\My Game"
-                })
-                .to_string()
-            )
-        );
-        assert!(
-            inno.contains(
-                &(if cfg!(windows) {
-                    r"/LOADINF=\g\.zoom-download\1\zoom_installer.inf"
-                } else {
-                    r"/LOADINF=Z:\g\.zoom-download\1\zoom_installer.inf"
-                })
-                .to_string()
-            )
-        );
-
-        let inno_retry = installer_argv(InstallerKind::InnoSetup, exe, dir, None, log);
-        assert!(inno_retry.contains(&"/VERYSILENT".to_string()));
-        assert!(!inno_retry.iter().any(|a| a.starts_with("/LOADINF=")));
-        assert!(inno_retry.iter().any(|a| a.starts_with("/LOG=")));
-
-        let nsis = installer_argv(
-            InstallerKind::Nsis,
-            Path::new("/s.exe"),
-            Path::new("/g/x"),
-            Some(inf),
-            log,
-        );
-        assert_eq!(
-            nsis,
-            vec![
-                "/s.exe",
-                "/S",
-                if cfg!(windows) {
-                    r"/D=\g\x"
-                } else {
-                    r"/D=Z:\g\x"
-                }
-            ]
-        );
-
-        // Unknown installers must not receive Inno Setup flags.
-        let unknown = installer_argv(InstallerKind::Unknown, exe, dir, Some(inf), log);
-        assert_eq!(unknown, vec!["/g/.zoom-download/1/setup.exe"]);
-    }
-
-    #[test]
-    fn retries_inno_setup_only_on_exit_code_1_with_loadinf() {
-        assert!(should_retry_without_loadinf(
-            InstallerKind::InnoSetup,
-            true,
-            Some(1),
-            false
-        ));
-        assert!(!should_retry_without_loadinf(
-            InstallerKind::InnoSetup,
-            false,
-            Some(1),
-            false
-        ));
-        assert!(!should_retry_without_loadinf(
-            InstallerKind::InnoSetup,
-            true,
-            Some(2),
-            false
-        ));
-        assert!(!should_retry_without_loadinf(
-            InstallerKind::InnoSetup,
-            true,
-            Some(1),
-            true
-        ));
-        assert!(!should_retry_without_loadinf(
-            InstallerKind::Nsis,
-            true,
-            Some(1),
-            false
-        ));
-        assert!(!should_retry_without_loadinf(
-            InstallerKind::Unknown,
-            true,
-            Some(1),
-            false
-        ));
-    }
-
-    #[test]
-    fn decodes_utf16le_installer_log_and_extracts_error_summary() {
-        let log_text = "\
-2026-12-06 12:00:00.100   Log opened. (Time zone: UTC-03:00)\r\n\
-2026-12-06 12:00:00.120   Setup version: Inno Setup version 5.5.9 (u)\r\n\
-2026-12-06 12:00:00.130   Original Setup EXE: Z:\\mnt\\games\\setup.exe\r\n\
-2026-12-06 12:00:00.200   Message box (OK):\r\n\
-                          Setup was unable to create the directory \"Z:\\mnt\\games\\UberSoldier\".\r\n\
-                          Error 5: Access is denied.\r\n\
-2026-12-06 12:00:00.201   Defaulting to OK for suppressed message box (OK).\r\n\
-2026-12-06 12:00:00.210   Deinitializing Setup.\r\n\
-2026-12-06 12:00:00.220   Log closed.\r\n";
-
-        let mut utf16le = vec![0xFF, 0xFE];
-        for unit in log_text.encode_utf16() {
-            utf16le.extend_from_slice(&unit.to_le_bytes());
-        }
-
-        let decoded = decode_installer_log(&utf16le);
-        assert!(decoded.contains("Error 5: Access is denied."));
-        assert_eq!(
-            installer_log_error(&decoded).as_deref(),
-            Some(
-                "Setup was unable to create the directory \"Z:\\mnt\\games\\UberSoldier\". Error 5: Access is denied."
-            )
-        );
-    }
-}
+mod tests;
