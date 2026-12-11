@@ -6,15 +6,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search open and closed issues before filing a new report.
-        Start by explaining what went wrong in plain language before pasting logs or technical details.
-        Never paste login tokens, cookies, API keys, passwords, or account identifiers in an issue or log excerpt.
+        Search open and closed issues first. Tell us what happened in plain words before pasting logs.
+        Never paste login tokens, cookies, API keys, or passwords.
   - type: input
     id: irori_version
     attributes:
       label: Irori version
-      description: Run `irori --version` in a terminal or check Settings -> About & system.
-      placeholder: "irori 1.5.0"
+      description: Run `irori --version` or check Settings -> About & system.
+      placeholder: "irori X.Y.Z"
     validations:
       required: true
   - type: dropdown
@@ -41,6 +40,7 @@ body:
         - Linux Flatpak / Flathub
         - Linux package repository (apt / dnf / zypper / pacman)
         - Linux AUR / COPR
+        - NixOS (nixpkgs)
         - NixOS flake
         - Linux tarball / install.sh
         - macOS DMG
@@ -63,6 +63,7 @@ body:
         - Amazon Games
         - itch.io
         - Xbox / Microsoft Store
+        - PlayStation Network
         - ZOOM Platform
         - PC Recompilations (Recomp)
         - Emulators / ROM library
@@ -70,6 +71,8 @@ body:
         - Lutris scripts / Launcher imports
         - Sideloaded apps
         - Mods / PC Mod Store / OptiScaler / ReShade
+        - Game Sandbox (Linux / Windows)
+        - Saves / Cloud Sync / Sunshine
         - Downloads / Direct links / BitTorrent
         - News / Deals
         - Library / UI / Big Picture / Controller / Settings
@@ -80,23 +83,23 @@ body:
   - type: input
     id: display_and_language
     attributes:
-      label: Display resolution, UI scale, and interface language
-      description: Include resolution and aspect ratio (`1280x800 16:10`, `1920x1080 16:9`, `3440x1440 21:9`), interface scale %, and active language among Irori's 19 supported locales.
+      label: Display, UI scale, and language
+      description: Resolution and ratio (`16:10`, `16:9`, `21:9`, `32:9`), scale %, and interface language.
       placeholder: "1280x800 (16:10), 100% scale, pt_BR"
   - type: input
     id: game_and_runtime
     attributes:
       label: Game and runtime (if applicable)
-      description: Name the game and runtime involved (Native, Proton, Wine, umu, CrossOver, GPTK, or emulator core).
+      description: Game name and runtime (Native, Proton, Wine, umu, Sikarugir, DXMT, CrossOver, GPTK, or emulator).
       placeholder: "Control (GE-Proton)"
   - type: textarea
     id: reproduction
     attributes:
-      label: Steps to reproduce, expected behavior, and actual behavior
-      description: Explain what you did, what you expected to happen, and what happened instead.
+      label: Steps to reproduce
+      description: What you did, what you expected, and what happened instead.
       placeholder: |
         1. Open...
-        2. Select...
+        2. Click...
         3. Expected: ...
         4. Actual: ...
     validations:
@@ -104,17 +107,15 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Relevant log excerpt
-      description: |
-        Paste relevant lines from `logs/irori.log`, `logs/crash-*.txt`, or per-game `logs/games/<runner>-<app>.log` inside Irori's data directory.
-        Review logs before posting, redact personal paths or usernames if desired, and strip any tokens, cookies, or secrets.
+      label: Relevant logs
+      description: Paste lines from `logs/irori.log`, `logs/crash-*.txt`, or `logs/games/<runner>-<app>.log` with any tokens, cookies, or secrets removed.
       render: text
   - type: checkboxes
     id: safety_checks
     attributes:
-      label: Before submitting
+      label: Quick check
       options:
-        - label: I searched existing issues and did not find a duplicate report.
+        - label: I searched existing issues for duplicates.
           required: true
-        - label: I verified that my report and logs contain no login tokens, cookies, passwords, or API keys.
+        - label: My report and logs contain no tokens, cookies, passwords, or API keys.
           required: true
