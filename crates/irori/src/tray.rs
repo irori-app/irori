@@ -322,17 +322,21 @@ mod tests {
     #[test]
     fn renders_color_and_monochrome_tray_pixmaps() {
         let color = render_tray_icons(false);
-        assert_eq!(color.len(), 2);
+        assert_eq!(color.len(), TRAY_ICON_SIZES.len());
         assert_eq!((color[0].width, color[0].height), (32, 32));
-        assert_eq!((color[1].width, color[1].height), (64, 64));
+        assert_eq!((color[1].width, color[1].height), (48, 48));
+        assert_eq!((color[2].width, color[2].height), (64, 64));
 
         for icon in &color {
             let expected_len = usize::try_from(icon.width * icon.height * 4).unwrap();
             assert_eq!(icon.data.len(), expected_len);
-            // Outer corners and inset padding edge are transparent outside the rounded tile.
-            assert_eq!(icon.data[0], 0);
-            let top_edge = (icon.width / 2) as usize * 4;
-            assert_eq!(icon.data[top_edge], 0);
+            // Outer corners remain transparent outside the rounded tile while the
+            // tight-cropped mark renders edge-to-edge without extra inset padding.
+            let w = icon.width as usize;
+            let h = icon.height as usize;
+            for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
+                assert_eq!(icon.data[(y * w + x) * 4], 0);
+            }
             // Center of the 1024x1024 SVG is the warm orange flame.
             let center = ((icon.height / 2) * icon.width + (icon.width / 2)) as usize * 4;
             let [a, r, g, b] = icon.data[center..center + 4] else {
@@ -343,7 +347,7 @@ mod tests {
         }
 
         let monochrome = render_tray_icons(true);
-        assert_eq!(monochrome.len(), 2);
+        assert_eq!(monochrome.len(), TRAY_ICON_SIZES.len());
         for icon in &monochrome {
             let expected_len = usize::try_from(icon.width * icon.height * 4).unwrap();
             assert_eq!(icon.data.len(), expected_len);
@@ -375,7 +379,7 @@ mod tests {
             replay: false,
         };
         assert_eq!(with_pixmap.icon_name(), "");
-        assert_eq!(with_pixmap.icon_pixmap().len(), 2);
+        assert_eq!(with_pixmap.icon_pixmap().len(), TRAY_ICON_SIZES.len());
         let tip = with_pixmap.tool_tip();
         assert_eq!(tip.title, "Irori");
         assert!(tip.description.is_empty());
@@ -390,7 +394,7 @@ mod tests {
 
         with_pixmap.apply_icon(build_tray_icon(TrayIconMode::Silhouette), 3);
         assert_eq!(with_pixmap.icon_name(), "");
-        assert_eq!(with_pixmap.icon_pixmap().len(), 2);
+        assert_eq!(with_pixmap.icon_pixmap().len(), TRAY_ICON_SIZES.len());
 
         let fallback = IroriTray {
             tx,
@@ -467,7 +471,7 @@ mod tests {
         // Monochrome tray mode uses the dedicated symbolic SVG, so every visible
         // pixel across both exported StatusNotifierItem sizes stays flat high-contrast.
         let monochrome = render_tray_icons(true);
-        assert_eq!(monochrome.len(), 2);
+        assert_eq!(monochrome.len(), TRAY_ICON_SIZES.len());
         for icon in &monochrome {
             let visible_pixels: Vec<_> = icon
                 .data
