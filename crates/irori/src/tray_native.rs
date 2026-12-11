@@ -138,6 +138,8 @@ fn apply_menu(handle: &TrayHandle) {
 
 const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
+const TRAY_ICON_SIZE: u32 = if cfg!(target_os = "macos") { 44 } else { 64 };
+const TRAY_ICON_INSET: u32 = if cfg!(target_os = "macos") { 2 } else { 0 };
 
 fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
     let svg = if mode == TrayIconMode::Silhouette {
@@ -146,17 +148,20 @@ fn render_icon(mode: TrayIconMode) -> anyhow::Result<Icon> {
         ICON_SVG
     };
     let tree = resvg::usvg::Tree::from_data(svg, &Default::default())?;
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(32, 32)
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(TRAY_ICON_SIZE, TRAY_ICON_SIZE)
         .ok_or_else(|| anyhow::anyhow!("Could not allocate the tray icon"))?;
-    resvg::render(
-        &tree,
-        resvg::tiny_skia::Transform::from_scale(
-            32.0 / tree.size().width(),
-            32.0 / tree.size().height(),
-        ),
-        &mut pixmap.as_mut(),
-    );
-    Ok(Icon::from_rgba(pixmap.data().to_vec(), 32, 32)?)
+    let inner = (TRAY_ICON_SIZE - TRAY_ICON_INSET * 2) as f32;
+    let transform = resvg::tiny_skia::Transform::from_scale(
+        inner / tree.size().width(),
+        inner / tree.size().height(),
+    )
+    .post_translate(TRAY_ICON_INSET as f32, TRAY_ICON_INSET as f32);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    Ok(Icon::from_rgba(
+        pixmap.data().to_vec(),
+        TRAY_ICON_SIZE,
+        TRAY_ICON_SIZE,
+    )?)
 }
 
 fn build(

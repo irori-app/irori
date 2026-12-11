@@ -583,8 +583,8 @@ impl OnboardingView {
                     .flex_shrink_0()
                     .items_center()
                     .gap_2()
-                    .child(BrandMark::new(rems(1.75)))
-                    .child(BrandWordmark::new(rems(1.1), fg)),
+                    .child(BrandMark::new(rems(2.1)))
+                    .child(BrandWordmark::new(rems(1.2), fg)),
             )
             .child(stepper)
             .child(

@@ -182,7 +182,7 @@ fn brand_rail(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(rems(1.75))
+                    .size(rems(2.0))
                     .rounded_md()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover_bg))
@@ -205,7 +205,7 @@ fn brand_rail(
                             .justify_center()
                             .opacity(1.)
                             .group_hover("collapsed-brand-toggle", |s| s.opacity(0.))
-                            .child(BrandMark::new(rems(1.46))),
+                            .child(BrandMark::new(rems(1.70))),
                     )
                     .child(
                         div()
@@ -232,8 +232,8 @@ fn brand_rail(
                     .items_center()
                     .gap_2()
                     .min_w_0()
-                    .child(BrandMark::new(rems(1.46)))
-                    .child(BrandWordmark::new(rems(1.06), palette.text)),
+                    .child(BrandMark::new(rems(1.70)))
+                    .child(BrandWordmark::new(rems(1.12), palette.text)),
             )
             .child(stop_drag(
                 Button::new("toggle-sidebar")

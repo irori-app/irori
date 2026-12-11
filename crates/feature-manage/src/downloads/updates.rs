@@ -405,7 +405,7 @@ impl DownloadsView {
                         .w_full()
                         .gap_3()
                         .items_center()
-                        .child(div().flex_shrink_0().child(BrandMark::new(rems(1.5))))
+                        .child(div().flex_shrink_0().child(BrandMark::new(rems(2.0))))
                         .child(
                             v_flex()
                                 .flex_1()

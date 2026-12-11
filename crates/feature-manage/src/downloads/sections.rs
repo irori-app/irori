@@ -687,13 +687,13 @@ impl DownloadsView {
                             .flex_1()
                             .child(
                                 div()
-                                    .p_2p5()
+                                    .p_2()
                                     .rounded_full()
                                     .bg(theme.primary.opacity(0.10))
                                     .border_1()
                                     .border_color(theme.primary.opacity(0.18))
                                     .flex_shrink_0()
-                                    .child(BrandMark::new(rems(2.5))),
+                                    .child(BrandMark::new(rems(3.25))),
                             )
                             .child(
                                 div()

@@ -13,19 +13,16 @@ use crate::tray_recent::{MAX_TRAY_RECENT, TrayGameEntry};
 
 const ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori.svg");
 const SYMBOLIC_ICON_SVG: &[u8] = include_bytes!("../../../packaging/irori-symbolic.svg");
-const TRAY_ICON_SIZES: [u32; 2] = [32, 64];
+const TRAY_ICON_SIZES: [u32; 3] = [32, 48, 64];
 
 fn render_icon(tree: &resvg::usvg::Tree, size: u32) -> Option<ksni::Icon> {
     let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size)?;
-    // Leave subtle optical padding so the tray icon matches neighboring panel
-    // icons instead of filling the entire slot edge-to-edge.
-    let inset = size / 32;
-    let inner = size - inset * 2;
+    // The brand SVG already carries a subtle optical bleed around the mark, so
+    // render edge-to-edge to avoid double padding against neighboring panel icons.
     let transform = resvg::tiny_skia::Transform::from_scale(
-        inner as f32 / tree.size().width(),
-        inner as f32 / tree.size().height(),
-    )
-    .post_translate(inset as f32, inset as f32);
+        size as f32 / tree.size().width(),
+        size as f32 / tree.size().height(),
+    );
     resvg::render(tree, transform, &mut pixmap.as_mut());
 
     let mut data = Vec::with_capacity((size * size * 4) as usize);

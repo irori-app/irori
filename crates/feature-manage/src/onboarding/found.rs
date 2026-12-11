@@ -555,8 +555,8 @@ impl Render for FoundSourcesView {
                     .gap_3()
                     .child(
                         div()
-                            .w(rems(3.25))
-                            .h(rems(3.25))
+                            .w(rems(3.5))
+                            .h(rems(3.5))
                             .rounded_full()
                             .bg(theme.secondary)
                             .border_1()
@@ -564,7 +564,7 @@ impl Render for FoundSourcesView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(BrandMark::new(rems(1.7))),
+                            .child(BrandMark::new(rems(2.35))),
                     )
                     .child(div().text_xl().font_bold().child(t("manage.found.title")))
                     .when(signed_in, |col| {

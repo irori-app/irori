@@ -634,7 +634,7 @@ impl BigPictureView {
                         h_flex()
                             .items_center()
                             .gap_2p5()
-                            .child(BrandMark::new(rems(2.25)))
+                            .child(BrandMark::new(rems(2.75)))
                             .child(BrandWordmark::new(rems(1.35), c.foreground)),
                     )
                     .child(div().text_sm().text_color(c.muted_foreground).child(t_args(

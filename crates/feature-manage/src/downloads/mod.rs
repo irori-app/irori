@@ -569,12 +569,12 @@ impl DownloadsView {
             .p_8()
             .child(
                 div()
-                    .p_5()
+                    .p_4()
                     .rounded_full()
                     .bg(theme.primary.opacity(0.10))
                     .border_1()
                     .border_color(theme.primary.opacity(0.18))
-                    .child(BrandMark::new(rems(4.5))),
+                    .child(BrandMark::new(rems(6.25))),
             )
             .child(
                 div()
