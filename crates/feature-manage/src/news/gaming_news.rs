@@ -11,27 +11,25 @@ use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, ScrollStrategy, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, UniformListScrollHandle, Window, canvas, div, rems, uniform_list,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    ScrollStrategy, StatefulInteractiveElement as _, Styled as _, UniformListScrollHandle, Window,
+    canvas, div, rems, uniform_list,
 };
 use irori_services::{ArticleContent, FeedArticle, NewsFeedsConfig, PRESET_FEEDS};
 use irori_ui::backend;
-use irori_ui::components::{ArtImage, art_image};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, panel};
-use irori_ui::surface::{hairline_strong, icon_halo};
+use irori_ui::models;
+use irori_ui::style::panel;
+use irori_ui::surface::icon_halo;
 
-use super::my_games::format_date;
-use super::{NewsSection, notice_strip, now_unix, tonal_badge};
-use crate::common::{card, card_grid_capped, card_grid_columns, tonal_pill_surface};
+use super::gaming_cards::pick_lead_article;
+use super::{NewsSection, notice_strip, now_unix};
+use crate::common::{card_grid_capped, card_grid_columns, tonal_pill_surface};
 
 /// Minimum card width (in rem) for the Gaming news grid.
 const MIN_ARTICLE_CARD_REM: f32 = 18.5;
 /// Maximum columns in the Gaming news grid on wide screens.
-const MAX_ARTICLE_COLUMNS: u16 = 4;
-/// Fixed uniform card height (in rem) for virtualized Gaming news rows.
-const ARTICLE_CARD_HEIGHT_REM: f32 = 20.5;
+const MAX_ARTICLE_COLUMNS: u16 = 6;
 /// Number of articles shown initially in `Gaming news`.
 pub(crate) const GAMING_INITIAL_PAGE: usize = 20;
 /// Number of additional articles loaded each time the user reaches the bottom.
@@ -190,7 +188,7 @@ impl NewsSection {
         .detach();
     }
 
-    fn open_gaming_article(
+    pub(super) fn open_gaming_article(
         &mut self,
         article: FeedArticle,
         window: &mut Window,
@@ -260,7 +258,7 @@ impl NewsSection {
         // full paginated article count.
         self.sync_image_cache_capacity((cols * 4).min(visible_len), window, cx);
 
-        let toolbar = self.render_gaming_toolbar(cx);
+        let toolbar = self.render_gaming_toolbar(window, cx);
         let partial_notice = (!self.gaming.failed_sources.is_empty()).then(|| {
             let joined = self.gaming.failed_sources.join(", ");
             notice_strip(
@@ -366,8 +364,29 @@ impl NewsSection {
                 )
                 .into_any_element()
         } else {
-            let visible_indices: Vec<usize> = filtered.into_iter().take(visible_len).collect();
-            let row_count = visible_indices.len().div_ceil(cols);
+            let show_lead =
+                self.gaming.selected_source.is_none() && self.gaming.query.trim().is_empty();
+            let lead_idx = if show_lead {
+                let lib_titles: Vec<String> = models(cx)
+                    .library
+                    .read(cx)
+                    .snapshot
+                    .all_games()
+                    .map(|g| g.title.trim().to_lowercase())
+                    .filter(|t| t.chars().count() >= 4)
+                    .collect();
+                pick_lead_article(&self.gaming.articles, &filtered, &lib_titles, now_ts)
+            } else {
+                None
+            };
+            let visible_indices: Vec<usize> = filtered
+                .into_iter()
+                .filter(|&idx| Some(idx) != lead_idx)
+                .take(visible_len)
+                .collect();
+            let has_lead = lead_idx.is_some();
+            let grid_rows = visible_indices.len().div_ceil(cols);
+            let row_count = grid_rows + usize::from(has_lead);
             let width_tracker = self.grid_width.clone();
             let scheduled = Rc::new(Cell::new(false));
             let list = uniform_list(
@@ -385,7 +404,20 @@ impl NewsSection {
                     }
                     range
                         .map(|row_ix| {
-                            let start = row_ix * cols;
+                            if has_lead
+                                && row_ix == 0
+                                && let Some(article) =
+                                    lead_idx.and_then(|idx| this.gaming.articles.get(idx).cloned())
+                            {
+                                return div()
+                                    .w_full()
+                                    .pb_3()
+                                    .pr_1()
+                                    .child(this.render_lead_story_card(&article, now_ts, cx))
+                                    .into_any_element();
+                            }
+                            let grid_ix = row_ix - usize::from(has_lead);
+                            let start = grid_ix * cols;
                             let end = (start + cols).min(visible_indices.len());
                             let cards: Vec<AnyElement> = visible_indices[start..end]
                                 .iter()
@@ -479,7 +511,7 @@ impl NewsSection {
             .into_any_element()
     }
 
-    fn render_gaming_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_gaming_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let primary = cx.theme().primary;
         let mut sources: Vec<(Option<String>, gpui_kit::SharedString)> =
             vec![(None, t("manage.news.gaming.all_sources"))];
@@ -498,9 +530,9 @@ impl NewsSection {
             sources.push((Some(custom.id.clone()), custom.name.clone().into()));
         }
 
-        h_flex()
-            .debug_selector(|| "news-gaming-toolbar".into())
-            .w_full()
+        let pills = h_flex()
+            .flex_1()
+            .min_w_0()
             .flex_wrap()
             .items_center()
             .gap_1p5()
@@ -529,110 +561,19 @@ impl NewsSection {
                             }
                         }))
                     }),
-            )
-            .into_any_element()
-    }
+            );
 
-    fn render_article_card(
-        &self,
-        article: &FeedArticle,
-        now_ts: u64,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let primary = theme.primary;
-        let hover_border = hairline_strong(cx);
-        let placeholder_bg = theme.muted.opacity(0.35);
-        let date = if article.published_at > 0 {
-            format_date(article.published_at, now_ts)
-        } else {
-            String::new()
-        };
-        let cover: AnyElement = match article
-            .image_url
-            .as_deref()
-            .map(|url| art_image(url, 480, false, cx))
-        {
-            Some(ArtImage::Ready(img)) => img
-                .w_full()
-                .h(rems(10.))
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            Some(ArtImage::Loading) => Skeleton::new().w_full().h(rems(10.)).into_any_element(),
-            Some(ArtImage::Missing) | None => h_flex()
-                .w_full()
-                .h(rems(10.))
-                .items_center()
-                .justify_center()
-                .bg(placeholder_bg)
-                .child(
-                    Icon::new(IconName::Newspaper)
-                        .size(rems(1.8))
-                        .text_color(muted.opacity(0.45)),
-                )
-                .into_any_element(),
-        };
-
-        let clicked = article.clone();
-        card(cx)
-            .id(ElementId::Name(
-                format!("gaming-card-{}", article.id).into(),
-            ))
-            .h(rems(ARTICLE_CARD_HEIGHT_REM))
-            .keyboard_focusable(cx)
-            .cursor_pointer()
-            .p_0()
-            .gap_0()
-            .overflow_hidden()
-            .hover(move |s| s.border_color(hover_border))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_gaming_article(clicked.clone(), window, cx);
-            }))
-            .child(cover)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .p_3p5()
-                    .gap_2()
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(div().min_w_0().overflow_hidden().child(
-                                tonal_badge(article.source_name.clone(), primary, cx).truncate(),
-                            ))
-                            .when(!date.is_empty(), |r| {
-                                r.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(date),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .line_clamp(2)
-                            .child(article.title.clone()),
-                    )
-                    .when(!article.summary.is_empty(), |v| {
-                        v.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .line_clamp(3)
-                                .child(article.summary.clone()),
-                        )
-                    }),
-            )
+        h_flex()
+            .debug_selector(|| "news-gaming-toolbar".into())
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(pills)
+            .when(self.embedded, |row| {
+                row.child(self.render_trailing_controls(window, cx))
+            })
             .into_any_element()
     }
 

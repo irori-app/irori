@@ -8,8 +8,9 @@ use gpui_kit::SharedString;
 use irori_core::GameId;
 use irori_services::{ReleasesSnapshot, StoreReleaseItem};
 
-/// Platform filter pills on the Releases sub-tab.
+/// Platform filter enum for Releases filtering (UI dropdown removed; kept for data model & tests).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(crate) enum PlatformFilter {
     #[default]
     All,

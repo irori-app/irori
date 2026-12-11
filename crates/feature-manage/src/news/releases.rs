@@ -153,7 +153,7 @@ impl NewsSection {
         // columns), so avoid growing the image cache to all releases in a week.
         self.sync_image_cache_capacity(visible_total.min(28), window, cx);
 
-        let toolbar = self.render_releases_toolbar(today, cx);
+        let toolbar = self.render_releases_toolbar(today, window, cx);
         let notice = self.render_releases_notice(cx);
 
         let body: AnyElement = if self.releases.initial_loading && self.releases.combined.is_empty()
@@ -443,68 +443,16 @@ impl NewsSection {
         Some(notice_strip(icon, tone, msg, cx))
     }
 
-    fn render_releases_toolbar(&self, today: NaiveDate, cx: &mut Context<Self>) -> AnyElement {
+    fn render_releases_toolbar(
+        &self,
+        today: NaiveDate,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let pill_bg = theme.secondary.opacity(0.45);
         let border = hairline_color(cx);
-        let platform = self.releases.platform;
-        let platform_label = match platform {
-            PlatformFilter::All => t("manage.news.releases.all_platforms"),
-            PlatformFilter::Windows => t("manage.news.releases.windows"),
-            PlatformFilter::Linux => t("manage.news.releases.linux"),
-            PlatformFilter::MacOs => t("manage.news.releases.macos"),
-        };
-        let view_plat = cx.entity().downgrade();
-        let platform_dropdown = Button::new("releases-platform-dropdown")
-            .small()
-            .outline()
-            .rounded_full()
-            .icon(IconName::Monitor)
-            .dropdown_caret(true)
-            .label(platform_label)
-            .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.check_side(Side::Right);
-                let options = [
-                    (
-                        PlatformFilter::All,
-                        IconName::Layers,
-                        t("manage.news.releases.all_platforms"),
-                    ),
-                    (
-                        PlatformFilter::Windows,
-                        IconName::Monitor,
-                        t("manage.news.releases.windows"),
-                    ),
-                    (
-                        PlatformFilter::Linux,
-                        IconName::Monitor,
-                        t("manage.news.releases.linux"),
-                    ),
-                    (
-                        PlatformFilter::MacOs,
-                        IconName::Monitor,
-                        t("manage.news.releases.macos"),
-                    ),
-                ];
-                for (target, icon, label) in options {
-                    let v = view_plat.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .icon(icon)
-                            .checked(platform == target)
-                            .on_click(move |_, _, cx| {
-                                let _ = v.update(cx, |this, cx| {
-                                    if this.releases.platform != target {
-                                        this.releases.platform = target;
-                                        cx.notify();
-                                    }
-                                });
-                            }),
-                    );
-                }
-                menu
-            });
 
         let selected_genre = self.releases.genre.clone();
         let genre_dropdown = (!self.releases.top_genres.is_empty()).then(|| {
@@ -571,9 +519,7 @@ impl NewsSection {
             ],
         );
 
-        h_flex()
-            .debug_selector(|| "news-releases-toolbar".into())
-            .w_full()
+        let left = h_flex()
             .flex_wrap()
             .items_center()
             .gap_2()
@@ -641,8 +587,19 @@ impl NewsSection {
                         )
                     }),
             )
-            .child(platform_dropdown)
-            .children(genre_dropdown)
+            .children(genre_dropdown);
+
+        h_flex()
+            .debug_selector(|| "news-releases-toolbar".into())
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(left)
+            .when(self.embedded, |row| {
+                row.child(self.render_trailing_controls(window, cx))
+            })
             .into_any_element()
     }
 }

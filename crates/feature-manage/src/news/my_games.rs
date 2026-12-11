@@ -253,7 +253,7 @@ impl NewsSection {
             })
             .or_else(|| filtered.first().copied());
 
-        let toolbar = self.render_my_games_toolbar(cx);
+        let toolbar = self.render_my_games_toolbar(window, cx);
         let notice = self.render_my_games_notice(cx);
 
         let body: AnyElement = if self.my_games.initial_loading && filtered.is_empty() {
@@ -445,10 +445,15 @@ impl NewsSection {
             .into_any_element()
     }
 
-    fn render_my_games_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let collections: Vec<CategoryEntry> = {
+    fn render_my_games_toolbar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let (collections, has_favorites): (Vec<CategoryEntry>, bool) = {
             let lib = models(cx).library.read(cx);
-            category_entries(&lib.user, &lib.categories)
+            let has_fav = !lib.user.favourites.is_empty()
+                && lib
+                    .snapshot
+                    .all_games()
+                    .any(|g| lib.user.favourites.contains(&g.id().key()));
+            (category_entries(&lib.user, &lib.categories), has_fav)
         };
         let muted_games = Self::muted_news_games(cx);
 
@@ -495,17 +500,19 @@ impl NewsSection {
                             });
                         }),
                 );
-                let v_fav = view.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(t("manage.news.scope.favorites"))
-                        .icon(IconName::Heart)
-                        .checked(scope_menu_scope == NewsScope::Favorites)
-                        .on_click(move |_, window, cx| {
-                            let _ = v_fav.update(cx, |this, cx| {
-                                this.set_scope(NewsScope::Favorites, window, cx)
-                            });
-                        }),
-                );
+                if has_favorites || scope_menu_scope == NewsScope::Favorites {
+                    let v_fav = view.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(t("manage.news.scope.favorites"))
+                            .icon(IconName::Heart)
+                            .checked(scope_menu_scope == NewsScope::Favorites)
+                            .on_click(move |_, window, cx| {
+                                let _ = v_fav.update(cx, |this, cx| {
+                                    this.set_scope(NewsScope::Favorites, window, cx)
+                                });
+                            }),
+                    );
+                }
                 if !collections.is_empty() {
                     menu = menu.separator().label(t("manage.news.scope.collections"));
                     for col in &collections {
@@ -626,6 +633,10 @@ impl NewsSection {
                 })
         });
 
+        let trailing = self
+            .embedded
+            .then(|| self.render_trailing_controls(window, cx));
+
         h_flex()
             .debug_selector(|| "news-my-games-toolbar".into())
             .w_full()
@@ -640,9 +651,10 @@ impl NewsSection {
                     .gap_2()
                     .child(scope_button)
                     .child(kind_tabs)
+                    .child(hide_promos_switch)
                     .children(muted_chip),
             )
-            .child(hide_promos_switch)
+            .children(trailing)
             .into_any_element()
     }
 }

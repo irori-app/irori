@@ -475,7 +475,7 @@ impl StoresView {
 
     fn ensure_news(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if news_shown(cx) && self.news.is_none() {
-            self.news = Some(cx.new(|cx| NewsSection::new(window, cx)));
+            self.news = Some(cx.new(|cx| NewsSection::embedded(window, cx)));
         }
     }
 
@@ -667,6 +667,10 @@ impl Render for StoresView {
             && let Some(deals) = &self.deals
         {
             actions.extend(deals.read(cx).render_hub_actions(window, cx));
+        } else if self.tab == StoresTab::News
+            && let Some(news) = &self.news
+        {
+            actions.extend(NewsSection::render_hub_subtabs(news, cx));
         }
 
         let current_tab = self.tab;

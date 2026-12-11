@@ -185,7 +185,23 @@ impl NewsSection {
             t("manage.news.source_steam")
         };
         let open_url = irori_ui::web_url(&entry.item.url);
+        let open_btn = open_url.map(|url| {
+            let tip = irori_ui::web_url_display(&url);
+            let mut btn = Button::new("news-reader-open-original")
+                .small()
+                .outline()
+                .rounded_full()
+                .icon(IconName::ExternalLink)
+                .label(t("manage.news.open_original"));
+            if let Some(dest) = tip {
+                btn = btn.tooltip(dest);
+            }
+            btn.on_click(move |_, _, cx| cx.open_url(&url))
+        });
         let border_line = hairline_color(cx);
+        let hero_bg = kind_tone.opacity(if theme.mode.is_dark() { 0.11 } else { 0.08 });
+        let hero_border = kind_tone.opacity(0.28);
+        let hero_radius = theme.radius_lg;
         let body = render_news_blocks(
             &format!("stores-news:{}:{}", entry.app_id, entry.item.gid),
             &prep.blocks,
@@ -195,12 +211,15 @@ impl NewsSection {
             cx,
         );
 
-        let content = v_flex()
-            .debug_selector(|| "news-my-games-reader-column".into())
+        let hero_header = v_flex()
+            .debug_selector(|| "news-my-games-hero".into())
             .w_full()
-            .max_w(rems(READER_MAX_WIDTH_REM))
-            .mx_auto()
-            .gap_4()
+            .gap_3()
+            .p_4()
+            .rounded(hero_radius)
+            .bg(hero_bg)
+            .border_1()
+            .border_color(hero_border)
             .child(
                 h_flex()
                     .w_full()
@@ -229,15 +248,17 @@ impl NewsSection {
                     )
                     .child(
                         h_flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_1p5()
                             .child(action_btn)
+                            .children(open_btn)
                             .child(mute_btn),
                     ),
             )
             .child(
                 v_flex()
-                    .gap_1p5()
+                    .gap_1()
                     .child(
                         div()
                             .text_xl()
@@ -248,39 +269,29 @@ impl NewsSection {
                     .when(!meta.is_empty(), |v| {
                         v.child(div().text_xs().text_color(muted).child(meta))
                     }),
-            )
-            .child(hairline(cx))
+            );
+
+        let content = v_flex()
+            .debug_selector(|| "news-my-games-reader-column".into())
+            .w_full()
+            .gap_4()
+            .child(hero_header)
             .child(body)
             .child(
                 h_flex()
                     .w_full()
-                    .flex_wrap()
                     .items_center()
                     .justify_between()
-                    .gap_2()
                     .pt_3()
                     .border_t_1()
                     .border_color(border_line)
-                    .child(div().text_xs().text_color(muted).child(source_footer))
-                    .when_some(open_url, |r, url| {
-                        let tip = irori_ui::web_url_display(&url);
-                        let mut btn = Button::new("news-reader-open-original")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::ExternalLink)
-                            .label(t("manage.news.open_original"));
-                        if let Some(dest) = tip {
-                            btn = btn.tooltip(dest);
-                        }
-                        r.child(btn.on_click(move |_, _, cx| cx.open_url(&url)))
-                    }),
+                    .child(div().text_xs().text_color(muted).child(source_footer)),
             );
 
         panel(cx)
             .w_full()
             .debug_selector(|| "news-my-games-reader-panel".into())
-            .p_6()
+            .p_5()
             .child(content)
             .into_any_element()
     }

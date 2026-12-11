@@ -3761,12 +3761,12 @@ fn news_section_caps_reader_width_and_collapses_empty_release_days(cx: &mut Test
         .debug_bounds("news-my-games-reader-column")
         .expect("reader column renders");
     assert!(
-        reader_col.size.width < reader_panel.size.width,
-        "reading column stays capped inside a 1920px window: col={reader_col:?}, panel={reader_panel:?}"
+        reader_col.size.width > px(840.) && reader_col.size.width <= reader_panel.size.width,
+        "my-games reader uses full pane width on wide screens: col={reader_col:?}, panel={reader_panel:?}"
     );
     assert!(
-        reader_col.size.width <= px(840.),
-        "reading column width stays within 50rem cap: col={reader_col:?}"
+        vcx.debug_bounds("news-my-games-hero").is_some(),
+        "my-games reader renders ambient hero header"
     );
 
     // Switch to Releases with one release on Monday of the current week so empty
