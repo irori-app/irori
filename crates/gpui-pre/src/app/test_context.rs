@@ -405,6 +405,19 @@ impl TestAppContext {
             .simulate_path_prompt_response(select_paths);
     }
 
+    /// Simulates responding to a `prompt_for_paths` or `prompt_for_paths_in_dir`
+    /// ("Open") dialog, also passing the requested starting directory.
+    pub fn simulate_path_prompt_response_with_dir(
+        &self,
+        select_paths: impl FnOnce(
+            &crate::PathPromptOptions,
+            Option<&std::path::Path>,
+        ) -> Option<Vec<std::path::PathBuf>>,
+    ) {
+        self.test_platform
+            .simulate_path_prompt_response_with_dir(select_paths);
+    }
+
     /// Returns true if there's a path selection dialog pending.
     pub fn did_prompt_for_paths(&self) -> bool {
         self.test_platform.did_prompt_for_paths()

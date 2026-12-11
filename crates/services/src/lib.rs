@@ -142,8 +142,9 @@ pub use drives::{
 pub use engines::EngineStatus;
 pub use files::{FileDownload, FileState, key_of as file_download_key};
 pub use games::{
-    FirstLaunchOffer, LaunchCancelled, LaunchParams, MoveReport, PrefixChoice, RunningGame,
-    SAVE_SYNC_TIMEOUT,
+    ExeStartDirInput, FirstLaunchOffer, GameExecutableCandidate, LaunchCancelled, LaunchParams,
+    MoveReport, PrefixChoice, RunningGame, SAVE_SYNC_TIMEOUT, resolve_exe_start_dir,
+    resolve_game_exe_path, scan_game_executables,
 };
 pub use igdb::IgdbStatus;
 pub use installer_run::format_installer_failure;

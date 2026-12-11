@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Initiera det här spelets Wine- eller Proton-prefix före installation eller spel.",
   "settings.tools.create_prefix.action": "Skapa prefix",
   "settings.tools.create_prefix.created": "Wine-prefix skapat",
-  "settings.tools.create_prefix.ready": "Wine-prefixet är redan klart"
+  "settings.tools.create_prefix.ready": "Wine-prefixet är redan klart",
+  "settings.exe_menu.store_default": "{path} (standard)",
+  "settings.exe_menu.tooltip": "Välj upptäckt körbar fil",
+  "settings.exe_menu.use_default": "Använd butikens standard"
 }

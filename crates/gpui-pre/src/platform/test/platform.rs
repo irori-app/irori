@@ -117,6 +117,7 @@ pub(crate) struct TestPrompts {
     new_path: VecDeque<(PathBuf, oneshot::Sender<Result<Option<PathBuf>>>)>,
     paths: VecDeque<(
         PathPromptOptions,
+        Option<PathBuf>,
         oneshot::Sender<Result<Option<Vec<PathBuf>>>>,
     )>,
 }
@@ -247,13 +248,24 @@ impl TestPlatform {
         &self,
         select_paths: impl FnOnce(&PathPromptOptions) -> Option<Vec<std::path::PathBuf>>,
     ) {
-        let (options, tx) = self
+        self.simulate_path_prompt_response_with_dir(|options, _| select_paths(options));
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn simulate_path_prompt_response_with_dir(
+        &self,
+        select_paths: impl FnOnce(
+            &PathPromptOptions,
+            Option<&std::path::Path>,
+        ) -> Option<Vec<std::path::PathBuf>>,
+    ) {
+        let (options, starting_directory, tx) = self
             .prompts
             .borrow_mut()
             .paths
             .pop_front()
             .expect("no pending paths prompt");
-        let selection = select_paths(&options);
+        let selection = select_paths(&options, starting_directory.as_deref());
         if let Some(paths) = &selection
             && !options.multiple
             && paths.len() > 1
@@ -593,8 +605,20 @@ impl Platform for TestPlatform {
         &self,
         options: crate::PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<std::path::PathBuf>>>> {
+        self.prompt_for_paths_in_dir(options, None)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn prompt_for_paths_in_dir(
+        &self,
+        options: crate::PathPromptOptions,
+        starting_directory: Option<PathBuf>,
+    ) -> oneshot::Receiver<Result<Option<Vec<std::path::PathBuf>>>> {
         let (tx, rx) = oneshot::channel();
-        self.prompts.borrow_mut().paths.push_back((options, tx));
+        self.prompts
+            .borrow_mut()
+            .paths
+            .push_back((options, starting_directory, tx));
         rx
     }
 

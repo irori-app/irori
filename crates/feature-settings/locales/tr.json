@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Kurulumdan veya oynamadan önce bu oyunun Wine ya da Proton önekini başlatın.",
   "settings.tools.create_prefix.action": "Önek oluştur",
   "settings.tools.create_prefix.created": "Wine öneki oluşturuldu",
-  "settings.tools.create_prefix.ready": "Wine öneki zaten hazır"
+  "settings.tools.create_prefix.ready": "Wine öneki zaten hazır",
+  "settings.exe_menu.store_default": "{path} (varsayılan)",
+  "settings.exe_menu.tooltip": "Algılanan çalıştırılabilir dosyayı seç",
+  "settings.exe_menu.use_default": "Mağaza varsayılanını kullan"
 }

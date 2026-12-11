@@ -596,25 +596,21 @@ pub fn run_exe_in_prefix(id: &GameId, window: &mut Window, cx: &mut App) {
         return;
     }
     let id = id.clone();
-    let pick = pick_path(window, cx, false, t("game.ops.pick_run"));
+    let pick = irori_ui::file_picker::pick_game_exe(&id, t("game.ops.pick_run"), cx);
     window
         .spawn(cx, async move |cx| {
-            let Some(exe) = pick.await else { return };
+            let Ok(Some(exe)) = pick.await.inspect_err(|e| {
+                let _ =
+                    cx.update(|w, cx| notify_error(w, cx, t("game.ops.file_chooser_failed"), e));
+            }) else {
+                return;
+            };
             let _ = cx.update(|window, cx| {
-                let b = backend(cx);
-                let argv = vec![exe.to_string_lossy().into_owned()];
-                let id = id.clone();
-                run_reporting(
-                    window,
-                    cx,
-                    t_args(
-                        "game.ops.run_failed",
-                        &[("path", &exe.display().to_string())],
-                    ),
-                    async move { b.run_in_prefix(&id, argv).await.map(|_| ()) },
-                    |_, _, _| {},
-                )
-                .detach();
+                let (b, id) = (backend(cx), id.clone());
+                let path = exe.to_string_lossy().into_owned();
+                let title = t_args("game.ops.run_failed", &[("path", &path)]);
+                let fut = async move { b.run_in_prefix(&id, vec![path]).await.map(|_| ()) };
+                run_reporting(window, cx, title, fut, |_, _, _| {}).detach();
             });
         })
         .detach();

@@ -184,6 +184,10 @@ pub struct SettingsForm {
     /// Game target: the prefixes it could use instead of its own, once
     /// looked for.
     prefix_choices: Option<Arc<Vec<irori_services::PrefixChoice>>>,
+    /// Game target: candidate executables detected inside the game's install
+    /// folder, plus the install path they were scanned from.
+    exe_candidates: Option<Arc<Vec<irori_services::GameExecutableCandidate>>>,
+    exe_scan_install_path: Option<std::path::PathBuf>,
     /// Game target: local proxy DLLs detected inside the game's folder.
     detected_proxy_dlls: Option<Vec<String>>,
     /// Release tags offered by each version picker, once loaded.
@@ -266,6 +270,8 @@ impl SettingsForm {
             hideable_gpus: None,
             displays: None,
             prefix_choices: None,
+            exe_candidates: None,
+            exe_scan_install_path: None,
             detected_proxy_dlls: None,
             tool_versions: HashMap::new(),
             tool_versions_requested: false,
@@ -297,6 +303,9 @@ impl SettingsForm {
         if this.fields.iter().any(|f| f.path == "winePrefix") {
             this.load_prefix_choices(window, cx);
         }
+        if this.fields.iter().any(|f| f.path == "targetExe") {
+            this.load_game_executables(window, cx);
+        }
         if this.fields.iter().any(|f| f.path == "iroriDllOverrides") {
             this.load_detected_proxy_dlls(window, cx);
         }
@@ -314,19 +323,28 @@ impl SettingsForm {
             // or supports Windows graphics mods.
             let id = id.clone();
             let library = models(cx).library.clone();
-            this._subscriptions
-                .push(cx.observe(&library, move |this, _, cx| {
+            this._subscriptions.push(cx.observe_in(
+                &library,
+                window,
+                move |this, _, window, cx| {
                     let game = backend(cx).game(&id);
                     let native = is_native(game.as_deref());
                     let supports_optiscaler = game
                         .as_deref()
                         .is_some_and(irori_services::supports_reshade);
+                    let install_path = game.as_deref().and_then(|g| g.install_path());
+                    if this.fields.iter().any(|f| f.path == "targetExe")
+                        && install_path != this.exe_scan_install_path
+                    {
+                        this.load_game_executables(window, cx);
+                    }
                     if native != this.native || supports_optiscaler != this.supports_optiscaler {
                         this.native = native;
                         this.supports_optiscaler = supports_optiscaler;
                         cx.notify();
                     }
-                }));
+                },
+            ));
         }
         this
     }

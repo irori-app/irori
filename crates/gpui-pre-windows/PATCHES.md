@@ -133,3 +133,10 @@ than as `appLogoOverride`, so the app's logo stays; and it omits the
 A `SystemNotificationStyle::timeout` past 7 seconds, or zero (until closed,
 which ordinary toasts can't do), sets `duration="long"` (about 25 seconds
 instead of 7).
+
+### Implement `prompt_for_paths_in_dir` with `IFileOpenDialog::SetFolder` (`src/platform.rs`)
+
+- `WindowsPlatform::prompt_for_paths_in_dir` passes `starting_directory` to
+  `file_open_dialog`, which resolves an `IShellItem` via `shell_item_for_dir`
+  and calls `SetFolder` before `Show`, falling back silently if the folder is
+  missing or cannot be parsed.

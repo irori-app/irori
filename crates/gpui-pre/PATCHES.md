@@ -78,3 +78,16 @@ Now:
   calls it.
 - `SystemNotification` itself is unchanged: `gpui-component` builds it with a
   struct literal, so new fields there would break that crate.
+
+### Add `prompt_for_paths_in_dir` (`src/platform.rs`, `src/app.rs`, test harness)
+
+Upstream `PathPromptOptions` has no starting-directory field. Adding a field to
+`PathPromptOptions` would break struct-literal callers, so an additive default
+method is provided instead:
+
+- `Platform::prompt_for_paths_in_dir(options, starting_directory)` defaults to
+  calling `self.prompt_for_paths(options)` so unpatched backends (such as
+  `gpui-pre-macos`) continue to compile and fall back cleanly.
+- `App::prompt_for_paths_in_dir` exposes it to application code.
+- `TestPlatform` and `TestAppContext::simulate_path_prompt_response_with_dir`
+  record and expose the requested starting directory for UI tests.

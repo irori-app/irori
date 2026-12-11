@@ -847,12 +847,20 @@ impl Platform for WindowsPlatform {
         &self,
         options: PathPromptOptions,
     ) -> Receiver<Result<Option<Vec<PathBuf>>>> {
+        self.prompt_for_paths_in_dir(options, None)
+    }
+
+    fn prompt_for_paths_in_dir(
+        &self,
+        options: PathPromptOptions,
+        starting_directory: Option<PathBuf>,
+    ) -> Receiver<Result<Option<Vec<PathBuf>>>> {
         let owner = self
             .find_current_active_window()
             .and_then(|hwnd| self.window_from_hwnd(hwnd))
             .map(|window| window.dialog_owner.clone());
         crate::dialog::show_dialog(owner, &self.foreground_executor, move |window| {
-            file_open_dialog(options, Some(window))
+            file_open_dialog(options, starting_directory, Some(window))
         })
     }
 
@@ -1606,8 +1614,29 @@ fn open_target_in_explorer(target: &Path) -> Result<()> {
     })
 }
 
+fn shell_item_for_dir(directory: &Path) -> Option<IShellItem> {
+    if directory.to_string_lossy().is_empty() {
+        return None;
+    }
+    let full_path = directory
+        .canonicalize()
+        .context("failed to canonicalize directory")
+        .log_err()?;
+    if !full_path.is_dir() {
+        return None;
+    }
+    let full_path = dunce::simplified(&full_path);
+    let full_path_string = full_path.display().to_string();
+    let path_item: windows::core::Result<IShellItem> =
+        unsafe { SHCreateItemFromParsingName(&HSTRING::from(full_path_string), None) };
+    path_item
+        .context("failed to create shell item for dialog folder")
+        .log_err()
+}
+
 fn file_open_dialog(
     options: PathPromptOptions,
+    starting_directory: Option<PathBuf>,
     window: Option<HWND>,
 ) -> Result<Option<Vec<PathBuf>>> {
     let folder_dialog: IFileOpenDialog =
@@ -1623,6 +1652,13 @@ fn file_open_dialog(
 
     unsafe {
         folder_dialog.SetOptions(dialog_options)?;
+
+        if let Some(path_item) = starting_directory.as_deref().and_then(shell_item_for_dir) {
+            folder_dialog
+                .SetFolder(&path_item)
+                .context("failed to set dialog folder")
+                .log_err();
+        }
 
         if let Some(prompt) = options.prompt {
             let prompt: &str = &prompt;
@@ -1659,16 +1695,7 @@ fn file_save_dialog(
     window: Option<HWND>,
 ) -> Result<Option<PathBuf>> {
     let dialog: IFileSaveDialog = unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)? };
-    if !directory.to_string_lossy().is_empty()
-        && let Some(full_path) = directory
-            .canonicalize()
-            .context("failed to canonicalize directory")
-            .log_err()
-    {
-        let full_path = dunce::simplified(&full_path);
-        let full_path_string = full_path.display().to_string();
-        let path_item: IShellItem =
-            unsafe { SHCreateItemFromParsingName(&HSTRING::from(full_path_string), None)? };
+    if let Some(path_item) = shell_item_for_dir(&directory) {
         unsafe {
             dialog
                 .SetFolder(&path_item)

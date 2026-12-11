@@ -237,20 +237,41 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: !directory,
-            directories: directory,
-            multiple: false,
-            prompt: Some(if directory {
-                t("settings.picker.select_folder")
-            } else {
-                t("settings.picker.select_file")
-            }),
+        let prompt = if directory {
+            t("settings.picker.select_folder")
+        } else {
+            t("settings.picker.select_file")
+        };
+        let game_exe_pick = (!directory && path == "targetExe")
+            .then(|| match &self.target {
+                FormTarget::Game(id) => {
+                    Some(irori_ui::file_picker::pick_game_exe(id, prompt.clone(), cx))
+                }
+                _ => None,
+            })
+            .flatten();
+        let default_rx = game_exe_pick.is_none().then(|| {
+            cx.prompt_for_paths(PathPromptOptions {
+                files: !directory,
+                directories: directory,
+                multiple: false,
+                prompt: Some(prompt),
+            })
         });
         cx.spawn_in(window, async move |this, cx| {
-            let picked = match rx.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                Ok(Err(e)) => {
+            let result: anyhow::Result<Option<std::path::PathBuf>> =
+                match (game_exe_pick, default_rx) {
+                    (Some(task), _) => task.await,
+                    (None, Some(rx)) => match rx.await {
+                        Ok(Ok(Some(paths))) => Ok(paths.into_iter().next()),
+                        Ok(Err(e)) => Err(e),
+                        _ => Ok(None),
+                    },
+                    (None, None) => Ok(None),
+                };
+            let picked = match result {
+                Ok(p) => p,
+                Err(e) => {
                     this.update_in(cx, |_, window, cx| {
                         window.push_notification(
                             Notification::error(format!("{e:#}"))
@@ -261,7 +282,6 @@ impl SettingsForm {
                     .ok();
                     None
                 }
-                _ => None,
             };
             if let Some(p) = picked {
                 this.update_in(cx, |this, window, cx| {

@@ -3495,5 +3495,8 @@
   "settings.tools.create_prefix.help": "Initialiseer de Wine- of Proton-prefix van dit spel vóór het installeren of spelen.",
   "settings.tools.create_prefix.action": "Prefix aanmaken",
   "settings.tools.create_prefix.created": "Wine-prefix aangemaakt",
-  "settings.tools.create_prefix.ready": "Wine-prefix is al klaar"
+  "settings.tools.create_prefix.ready": "Wine-prefix is al klaar",
+  "settings.exe_menu.store_default": "{path} (standaard)",
+  "settings.exe_menu.tooltip": "Gedetecteerd uitvoerbaar bestand kiezen",
+  "settings.exe_menu.use_default": "Winkelstandaard gebruiken"
 }

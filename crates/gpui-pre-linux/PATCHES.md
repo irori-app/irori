@@ -183,3 +183,10 @@ Now:
   `GetCapabilities`, asked once off the UI thread and cached on success),
   `&`, `<` and `>` are escaped (borrowing without allocation when absent) so a
   game called "Ratchet & Clank" or an error naming `<path>` shows as written.
+
+### Implement `prompt_for_paths_in_dir` with XDG portal `current_folder` (`src/linux/platform.rs`)
+
+- `LinuxPlatform::prompt_for_paths_in_dir` checks `starting_directory.is_dir()`
+  on the background executor and passes `.current_folder(&dir)` to `ashpd`'s
+  `OpenFileRequest` alongside `.identifier(window_identifier)` for proper modal
+  parenting, falling back without `current_folder` if the portal rejects the path.
