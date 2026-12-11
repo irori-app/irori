@@ -1,6 +1,6 @@
-//! The top of the stats page: a game's art behind everything (its blurred
-//! backdrop with the art itself softly over it, darkened towards the text),
-//! the tab and period controls, and each tab's headline.
+//! The pinned 1-row Activity hub header, compact atmospheric hero strip
+//! (~9.5 rem), and shared tactile primitives (KPI chips, delta pills, capsule
+//! segmented controls) used across Overview, Journeys, Backlog and Memories.
 
 use std::sync::Arc;
 
@@ -11,8 +11,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Hsla, IntoElement, ObjectFit, ParentElement as _, SharedString,
-    Styled as _, StyledImage as _, Window, div, linear_color_stop, linear_gradient, relative, rems,
+    AnyElement, App, Context, Hsla, IntoElement, ObjectFit, ParentElement as _, SharedString,
+    Styled as _, StyledImage as _, Window, div, linear_color_stop, linear_gradient, px, relative,
+    rems,
 };
 use irori_core::GameInfo;
 use irori_ui::components::{GameCover, art_img, physical_width};
@@ -24,127 +25,14 @@ use super::period::Span;
 use super::text;
 use super::{StatsView, Tab};
 
-/// Height of the art frame, in rem.
-pub(super) const HERO_REM: f32 = 22.5;
+/// Height of the compact atmospheric hero strip, in rem.
+pub(super) const HERO_REM: f32 = 9.5;
 
 impl StatsView {
-    /// The art frame: `art` (a game's art or a screenshot) behind the
-    /// controls, `headline` at the bottom left and `aside` at the bottom right.
-    pub(super) fn render_hero(
-        &self,
-        art: Option<String>,
-        headline: AnyElement,
-        aside: Option<AnyElement>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let url = art;
-        let ambient = url
-            .as_deref()
-            .and_then(|url| irori_ui::art::ambient(url, cx));
-        let sharp = url.as_deref().and_then(|url| {
-            let width = physical_width(rems(HERO_REM * 2.4), window);
-            art_img(url, width, false, cx)
-        });
-        let tint = ambient.as_ref().map(|a| art_tint(a.rgb, cx));
-        let theme = cx.theme();
-        let bg = theme.background;
-        let layer = || div().absolute().top_0().left_0().size_full();
-        // Darken towards the text: left and bottom carry the words.
-        let across = linear_gradient(
-            90.,
-            linear_color_stop(bg.opacity(0.92), 0.),
-            linear_color_stop(bg.opacity(0.15), 0.75),
-        );
-        let down = linear_gradient(
-            180.,
-            linear_color_stop(bg.opacity(0.), 0.45),
-            linear_color_stop(bg.opacity(0.85), 1.),
-        );
-        let top_sheen = if theme.mode.is_dark() {
-            gpui_kit::white().opacity(0.10)
-        } else {
-            gpui_kit::white().opacity(0.45)
-        };
-        v_flex()
-            .relative()
-            .w_full()
-            .h(rems(HERO_REM))
-            .rounded(rems(0.95))
-            .overflow_hidden()
-            .bg(tint.map_or(theme.secondary, |t| t.opacity(0.25)))
-            .border_1()
-            .border_color(irori_ui::surface::hairline_color(cx))
-            .shadow(irori_ui::surface::elevation_shadow(cx))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(gpui_kit::px(1.))
-                    .bg(top_sheen),
-            )
-            .when_some(ambient, |d, a| {
-                d.child(
-                    gpui_kit::img(a.backdrop.clone())
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .opacity(0.7),
-                )
-            })
-            // The art itself over its blurred copy: soft, but still the game.
-            .when_some(sharp, |d, img| {
-                d.child(
-                    img.absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .object_fit(ObjectFit::Cover)
-                        .opacity(0.6),
-                )
-            })
-            .child(layer().bg(across))
-            // A second, shorter wash keeps the headline clear of busy art.
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .h_full()
-                    .w(relative(0.55))
-                    .bg(linear_gradient(
-                        90.,
-                        linear_color_stop(bg.opacity(0.55), 0.),
-                        linear_color_stop(bg.opacity(0.), 1.),
-                    )),
-            )
-            .child(layer().bg(down))
-            .child(
-                v_flex()
-                    .relative()
-                    .size_full()
-                    .p_6()
-                    .justify_between()
-                    .child(self.render_controls(cx))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .items_end()
-                            .justify_between()
-                            .gap_6()
-                            .child(div().flex_1().min_w_0().child(headline))
-                            .children(aside),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    /// Tabs on the left; span pills and ‹ period › on the right.
-    pub(super) fn render_controls(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Pinned 1-row Hub Header matching `Stores | Deals | News | Recomp | Mods`.
+    /// Left: 4 capsule tabs. Right: period span pills, `< Period >` stepper,
+    /// and the `Year in review` accent capsule.
+    pub(super) fn render_hub_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let tabs = pills(
             "stats-tab",
             [
@@ -160,15 +48,9 @@ impl StatsView {
                 ),
                 (Tab::Backlog, IconName::Flag, t("library.stats.tab.backlog")),
                 (
-                    Tab::Discoveries,
-                    IconName::Lightbulb,
-                    t("library.stats.tab.discoveries"),
-                ),
-                (Tab::Album, IconName::Images, t("library.stats.tab.album")),
-                (
-                    Tab::Journal,
-                    IconName::NotebookPen,
-                    t("library.stats.tab.journal"),
+                    Tab::Memories,
+                    IconName::Images,
+                    t("library.stats.tab.memories"),
                 ),
             ]
             .into_iter()
@@ -177,6 +59,8 @@ impl StatsView {
             cx,
             |this, tab, cx| this.set_tab(tab, cx),
         );
+        // Kept visible on Overview, Journeys AND Memories because album and
+        // journal filter by the chosen period; Backlog is strictly yearly.
         let spans = (self.tab != Tab::Backlog).then(|| {
             pills(
                 "stats-span",
@@ -189,9 +73,7 @@ impl StatsView {
             )
         });
         let label = match self.tab {
-            Tab::Overview | Tab::Discoveries | Tab::Album | Tab::Journal => {
-                text::period(&self.period())
-            }
+            Tab::Overview | Tab::Memories => text::period(&self.period()),
             Tab::Journeys => text::period(&super::journeys::shown_period(self.period())),
             Tab::Backlog => self.year().to_string().into(),
         };
@@ -199,11 +81,12 @@ impl StatsView {
         let stepper = (self.tab == Tab::Backlog || self.span != Span::All).then(|| {
             let (back, forward) = self.can_step(cx);
             h_flex()
-                .gap_1()
+                .gap_0p5()
                 .items_center()
                 .rounded_full()
                 .px_1()
-                .bg(cx.theme().background.opacity(0.65))
+                .py_0p5()
+                .bg(cx.theme().secondary)
                 .border_1()
                 .border_color(irori_ui::surface::hairline_color(cx))
                 .child(
@@ -219,10 +102,10 @@ impl StatsView {
                 )
                 .child(
                     div()
-                        .min_w(rems(7.))
+                        .min_w(rems(6.2))
                         .text_center()
                         .font_family(mono)
-                        .text_sm()
+                        .text_xs()
                         .font_semibold()
                         .child(label),
                 )
@@ -240,53 +123,160 @@ impl StatsView {
         });
         let offered = super::year::offered_year(chrono::Local::now().date_naive(), &self.years);
         let review = (!self.years.is_empty()).then(|| {
-            let theme = cx.theme();
-            let highlighted = offered.is_some();
-            let mut btn = Button::new("stats-year-review")
+            let primary = cx.theme().primary;
+            let bg = cx.theme().background;
+            Button::new("stats-year-review")
                 .ghost()
                 .small()
                 .rounded_full()
                 .icon(Icon::new(IconName::Sparkles))
                 .label(t("library.stats.year_in_review"))
                 .tooltip(t("library.stats.year_in_review_tooltip"))
-                .bg(if highlighted {
-                    theme.primary.opacity(0.22)
-                } else {
-                    theme.background.opacity(0.6)
-                })
+                .bg(primary.opacity(0.14))
+                .text_color(irori_ui::style::legible(
+                    primary,
+                    &[bg],
+                    irori_ui::style::TEXT_CONTRAST,
+                    cx,
+                ))
                 .border_1()
-                .border_color(if highlighted {
-                    theme.primary.opacity(0.42)
-                } else {
-                    irori_ui::surface::hairline_color(cx)
-                })
+                .border_color(primary.opacity(0.36))
                 .on_click(move |_, _, cx| {
                     irori_ui::navigate(irori_ui::Route::YearInReview(offered), cx)
-                });
-            if highlighted {
-                btn = btn.text_color(theme.foreground);
-            }
-            btn
+                })
         });
+
+        let bg = cx.theme().background;
+        let hairline = irori_ui::surface::hairline_color(cx);
         h_flex()
+            .flex_shrink_0()
             .w_full()
             .flex_wrap()
+            .px_6()
+            .py_3()
             .gap_3()
+            .items_center()
             .justify_between()
-            .child(h_flex().flex_wrap().gap_3().child(tabs).children(review))
+            .bg(bg)
+            .border_b_1()
+            .border_color(hairline)
+            .child(tabs)
             .child(
                 h_flex()
                     .flex_wrap()
-                    .gap_3()
+                    .items_center()
+                    .gap_2()
                     .children(spans)
-                    .children(stepper),
+                    .children(stepper)
+                    .children(review),
             )
             .into_any_element()
     }
 
-    /// The overview's headline: the period's play time in huge type, then
-    /// how it compares and how regular it was.
-    pub(super) fn render_overview_headline(&self, cx: &Context<Self>) -> AnyElement {
+    /// Compact atmospheric hero strip (~9.5 rem) that scrolls off with the
+    /// page: blurred ambient backdrop + sharp art wash on the right, hairline
+    /// border, top specular sheen, `headline` left and `aside` right.
+    pub(super) fn render_hero(
+        &self,
+        art: Option<String>,
+        headline: AnyElement,
+        aside: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ambient = art
+            .as_deref()
+            .and_then(|url| irori_ui::art::ambient(url, cx));
+        let sharp = art.as_deref().and_then(|url| {
+            let width = physical_width(rems(HERO_REM * 4.5), window);
+            art_img(url, width, false, cx)
+        });
+        let tint = ambient.as_ref().map(|a| art_tint(a.rgb, cx));
+        let theme = cx.theme();
+        let bg = theme.secondary;
+        let layer = || div().absolute().top_0().left_0().size_full();
+        let across = linear_gradient(
+            90.,
+            linear_color_stop(bg.opacity(0.95), 0.),
+            linear_color_stop(bg.opacity(0.58), 0.65),
+        );
+        let right_fade = linear_gradient(
+            90.,
+            linear_color_stop(bg.opacity(0.), 0.5),
+            linear_color_stop(bg.opacity(0.84), 1.),
+        );
+        let top_sheen = if theme.mode.is_dark() {
+            gpui_kit::white().opacity(0.08)
+        } else {
+            gpui_kit::white().opacity(0.55)
+        };
+
+        div()
+            .relative()
+            .w_full()
+            .min_h(rems(HERO_REM))
+            .rounded(theme.radius_lg)
+            .overflow_hidden()
+            .bg(tint.map_or(bg, |t| t.opacity(0.18)))
+            .border_1()
+            .border_color(irori_ui::surface::hairline_color(cx))
+            .when_some(ambient, |d, a| {
+                d.child(
+                    gpui_kit::img(a.backdrop.clone())
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .opacity(0.52),
+                )
+            })
+            .when_some(sharp, |d, img| {
+                d.child(
+                    img.absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .opacity(0.36),
+                )
+            })
+            .child(layer().bg(across))
+            .child(layer().bg(right_fade))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(1.))
+                    .bg(top_sheen),
+            )
+            .child(
+                h_flex()
+                    .relative()
+                    .w_full()
+                    .min_h(rems(HERO_REM))
+                    .flex_wrap()
+                    .px_5()
+                    .py_4()
+                    .items_center()
+                    .justify_between()
+                    .gap_5()
+                    .child(div().flex_1().min_w(rems(16.)).child(headline))
+                    .children(aside),
+            )
+            .into_any_element()
+    }
+
+    /// Overview headline inside the compact hero strip: period eyebrow, big
+    /// tabular playtime + pace delta pill, and concise sub-facts.
+    pub(super) fn render_overview_headline(
+        &self,
+        leading_title: Option<&str>,
+        period_achievements: Option<SharedString>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let Some(o) = &self.overview else {
             return div().into_any_element();
         };
@@ -315,67 +305,103 @@ impl StatsView {
                     color,
                 )
             });
-        let days = t_args(
-            if o.days == 1 {
-                "library.stats.days_played_one"
-            } else {
-                "library.stats.days_played_other"
-            },
-            &[
-                ("played", &o.days_played.to_string()),
-                ("count", &o.days.to_string()),
-            ],
-        );
-        let streak = match o.streak {
-            Streak::Current(0) | Streak::Longest(0) => None,
-            Streak::Current(n) => Some(text::count(
-                "library.stats.streak_one",
-                "library.stats.streak_other",
-                n,
-            )),
-            Streak::Longest(n) => Some(text::count(
-                "library.stats.best_streak_one",
-                "library.stats.best_streak_other",
-                n,
-            )),
-        };
-        let facts: Vec<SharedString> = [
-            Some(days),
-            streak,
-            Some(text::count(
-                "library.stats.sessions_one",
-                "library.stats.sessions_other",
-                o.sessions as u64,
-            )),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+
+        let mut eyebrow_text = text::period(&o.period).to_string();
+        if let Some(lead) = leading_title {
+            eyebrow_text.push_str(" · ");
+            eyebrow_text.push_str(lead);
+        }
+
+        let new_count = o.new_games().count();
+        let mut sub_facts = vec![text::count(
+            "library.stats.album.games_one",
+            "library.stats.album.games_other",
+            o.games.len() as u64,
+        )];
+        if new_count > 0 {
+            sub_facts.push(text::count(
+                "library.year.word.new_games_one",
+                "library.year.word.new_games_other",
+                new_count as u64,
+            ));
+        }
+        if let Some(ach) = period_achievements {
+            sub_facts.push(ach);
+        }
+
         v_flex()
-            .gap_2()
+            .gap_1p5()
             .min_w_0()
-            .child(eyebrow(
-                t_args(
-                    "library.stats.hero.time_played",
-                    &[("period", &text::period(&o.period))],
-                ),
-                cx,
-            ))
-            .child(big_number(text::duration(o.seconds)))
+            .child(eyebrow(eyebrow_text.into(), cx))
             .child(
                 h_flex()
                     .flex_wrap()
-                    .gap_x_3()
+                    .gap_3()
+                    .items_center()
+                    .child(big_number(text::duration(o.seconds)))
+                    .children(change),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_x_2()
                     .gap_y_1()
                     .items_center()
-                    .text_sm()
-                    .children(change)
-                    .children(dotted(facts, muted)),
+                    .text_xs()
+                    .text_color(muted)
+                    .children(dotted(sub_facts, muted)),
             )
             .into_any_element()
     }
 
-    /// Credit for the art: whose it is and why.
+    /// Right-hand recessed KPI chips for the Overview hero strip: Active days,
+    /// Streak, Sessions, plus a compact Copy summary capsule.
+    pub(super) fn render_overview_kpis(
+        &self,
+        copy_button: Option<AnyElement>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let Some(o) = &self.overview else {
+            return div().into_any_element();
+        };
+        let theme = cx.theme();
+        let days_value: SharedString = format!("{} / {}", o.days_played, o.days).into();
+        let streak_val: SharedString = match o.streak {
+            Streak::Current(0) | Streak::Longest(0) => "0".into(),
+            Streak::Current(n) | Streak::Longest(n) => text::count(
+                "library.year.records.streak_days_one",
+                "library.year.records.streak_days_other",
+                n,
+            ),
+        };
+        h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(kpi_chip(
+                Some((IconName::CalendarDays, theme.muted_foreground)),
+                t("library.stats.kpi.active_days"),
+                days_value,
+                cx,
+            ))
+            .child(kpi_chip(
+                Some((IconName::Flame, theme.primary)),
+                t("library.stats.kpi.streak"),
+                streak_val,
+                cx,
+            ))
+            .child(kpi_chip(
+                Some((IconName::Timer, theme.muted_foreground)),
+                t("library.stats.kpi.sessions"),
+                o.sessions.to_string().into(),
+                cx,
+            ))
+            .children(copy_button)
+            .into_any_element()
+    }
+
+    /// Credit pill for an artwork (used where helpful).
+    #[allow(dead_code)]
     pub(super) fn render_art_credit(
         &self,
         game: &Arc<GameInfo>,
@@ -385,24 +411,63 @@ impl StatsView {
         let theme = cx.theme();
         h_flex()
             .flex_shrink_0()
-            .max_w(rems(22.))
+            .max_w(rems(20.))
             .gap_2()
             .items_center()
             .rounded_full()
             .pl_1()
             .pr_3()
             .py_1()
-            .bg(theme.background.opacity(0.6))
+            .bg(theme.background.opacity(0.68))
+            .border_1()
+            .border_color(irori_ui::surface::hairline_color(cx))
             .text_xs()
             .text_color(theme.muted_foreground)
             .child(
                 GameCover::new(game.clone())
                     .width(rems(1.25))
-                    .radius(gpui_kit::px(3.)),
+                    .radius(px(3.)),
             )
             .child(div().min_w_0().truncate().child(why))
             .into_any_element()
     }
+}
+
+/// Recessed KPI chip inside a hero strip (`Active days`, `Streak`, `Sessions`).
+pub(super) fn kpi_chip(
+    icon: Option<(IconName, Hsla)>,
+    label: SharedString,
+    value: SharedString,
+    cx: &App,
+) -> AnyElement {
+    let theme = cx.theme();
+    v_flex()
+        .min_w(rems(6.2))
+        .gap_0p5()
+        .px_3()
+        .py_2()
+        .rounded(theme.radius)
+        .bg(theme.background.opacity(0.74))
+        .border_1()
+        .border_color(irori_ui::surface::hairline_color(cx))
+        .child(
+            h_flex()
+                .gap_1()
+                .items_center()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .children(icon.map(|(i, c)| Icon::new(i).xsmall().text_color(c)))
+                .child(div().truncate().child(label)),
+        )
+        .child(
+            div()
+                .text_base()
+                .font_bold()
+                .font_family(theme.mono_font_family.clone())
+                .truncate()
+                .child(value),
+        )
+        .into_any_element()
 }
 
 /// A row of pill buttons, one selected.
@@ -433,7 +498,7 @@ pub(super) fn pills<T: Copy + 'static>(
         .into_any_element()
 }
 
-/// The small caption above a headline: "— TIME PLAYED · OCTOBER 2026".
+/// The small caption above a headline: "— DEC 2026 · HADES II".
 pub(super) fn eyebrow(text: SharedString, cx: &Context<StatsView>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     h_flex()
@@ -442,16 +507,22 @@ pub(super) fn eyebrow(text: SharedString, cx: &Context<StatsView>) -> AnyElement
         .text_xs()
         .font_bold()
         .text_color(muted)
-        .child(div().w(rems(1.5)).h(gpui_kit::px(1.)).bg(muted))
+        .child(
+            div()
+                .w(rems(1.25))
+                .h(px(1.5))
+                .rounded_full()
+                .bg(cx.theme().primary),
+        )
         .child(SharedString::from(text.to_uppercase()))
         .into_any_element()
 }
 
-/// A headline figure in display type.
+/// A headline figure in display type sized for the compact hero strip.
 pub(super) fn big_number(text: SharedString) -> AnyElement {
     div()
-        .text_size(rems(4.25))
-        .line_height(relative(1.))
+        .text_size(rems(2.5))
+        .line_height(relative(1.05))
         .font_extrabold()
         .child(text)
         .into_any_element()
@@ -474,10 +545,12 @@ pub(super) fn chip(icon: Option<(IconName, Hsla)>, text: SharedString, color: Hs
     h_flex()
         .gap_1()
         .items_center()
-        .px_2()
+        .px_2p5()
         .py_0p5()
         .rounded_full()
-        .bg(color.opacity(0.16))
+        .bg(color.opacity(0.15))
+        .border_1()
+        .border_color(color.opacity(0.32))
         .text_color(color)
         .text_xs()
         .font_semibold()

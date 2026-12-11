@@ -35,7 +35,6 @@
   "crates/feature-library/src/dialogs/steamgrid.rs": 2426,
   "crates/feature-library/src/filter.rs": 2241,
   "crates/feature-library/src/filters_panel.rs": 1248,
-  "crates/feature-library/src/stats/year_stories.rs": 984,
   "crates/feature-library/src/view.rs": 1458,
   "crates/feature-library/src/view/actions.rs": 897,
   "crates/feature-library/src/view/render_grid.rs": 1019,

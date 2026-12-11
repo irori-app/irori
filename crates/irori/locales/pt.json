@@ -126,7 +126,7 @@
   "shell.playing.open": "Abrir {title}",
   "shell.playing.stop": "Parar",
   "shell.playing.stop_failed": "Não foi possível parar {title}",
-  "shell.nav.stats": "Estatísticas",
+  "shell.nav.stats": "Atividade",
   "shell.palette.random": "Escolher um jogo ao acaso",
   "shell.palette.random_keywords": "aleatório surpresa baralhar roleta",
   "shell.notice.exit_hotkey": "{engine}: para sair de um jogo, {keys}",

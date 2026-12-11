@@ -126,7 +126,7 @@
   "shell.playing.open": "Apri {title}",
   "shell.playing.stop": "Interrompi",
   "shell.playing.stop_failed": "Impossibile interrompere {title}",
-  "shell.nav.stats": "Statistiche",
+  "shell.nav.stats": "Attività",
   "shell.palette.random": "Scegli un gioco a caso",
   "shell.palette.random_keywords": "casuale sorpresa mescola roulette",
   "shell.notice.exit_hotkey": "{engine}: per uscire da un gioco, {keys}",

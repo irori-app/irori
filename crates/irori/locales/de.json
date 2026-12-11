@@ -126,7 +126,7 @@
   "shell.playing.open": "{title} öffnen",
   "shell.playing.stop": "Beenden",
   "shell.playing.stop_failed": "{title} konnte nicht beendet werden",
-  "shell.nav.stats": "Statistik",
+  "shell.nav.stats": "Aktivität",
   "shell.palette.random": "Zufälliges Spiel auswählen",
   "shell.palette.random_keywords": "zufall überraschung mischen roulette",
   "shell.notice.exit_hotkey": "{engine}: Spiel verlassen mit {keys}",

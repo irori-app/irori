@@ -160,10 +160,10 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
     }
     let _ = write!(s, r#"<rect width="{w}" height="820" fill="url(#fade)"/>"#);
 
-    // Eyebrow with a rule before it, the year, the headline.
+    // Eyebrow with an accent rule before it, the year, the headline.
     let _ = write!(
         s,
-        r#"<rect x="80" y="113" width="44" height="3" rx="1.5" fill="{muted}"/><text x="140" y="124" font-size="30" font-weight="700" letter-spacing="4" fill="{muted}">{}</text>"#,
+        r#"<rect x="80" y="113" width="44" height="3" rx="1.5" fill="{accent}"/><text x="140" y="124" font-size="30" font-weight="700" letter-spacing="4" fill="{muted}">{}</text>"#,
         escape(&input.eyebrow.to_uppercase())
     );
     let _ = write!(
@@ -186,7 +186,7 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
             let x = 80. + ix as f32 * (tile_w + gap);
             let _ = write!(
                 s,
-                r#"<rect x="{x}" y="490" width="{tile_w}" height="160" rx="28" fill="{surface}" fill-opacity="0.85"/><text x="{}" y="568" font-size="56" font-weight="800" fill="{fg}">{}</text><text x="{}" y="616" font-size="26" font-weight="500" fill="{muted}">{}</text>"#,
+                r#"<rect x="{x}" y="490" width="{tile_w}" height="160" rx="28" fill="{surface}" fill-opacity="0.85" stroke="{fg}" stroke-opacity="0.12" stroke-width="2"/><text x="{}" y="568" font-size="56" font-weight="800" fill="{fg}">{}</text><text x="{}" y="616" font-size="26" font-weight="500" fill="{muted}">{}</text>"#,
                 x + 28.,
                 escape(&clip(value, 8)),
                 x + 28.,
@@ -207,7 +207,7 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
         let clip_id = format!("cover{ix}");
         let _ = write!(
             s,
-            r#"<clipPath id="{clip_id}"><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="10"/></clipPath><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="10" fill="{surface}"/>"#
+            r#"<clipPath id="{clip_id}"><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12"/></clipPath><rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12" fill="{surface}"/>"#
         );
         if let Some(Some(url)) = covers.get(ix) {
             let _ = write!(
@@ -215,6 +215,10 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
                 r#"<image href="{url}" x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" preserveAspectRatio="xMidYMid slice" clip-path="url(#{clip_id})"/>"#
             );
         }
+        let _ = write!(
+            s,
+            r#"<rect x="80" y="{y}" width="{COVER_W}" height="{COVER_H}" rx="12" fill="none" stroke="{fg}" stroke-opacity="0.14" stroke-width="1.5"/>"#
+        );
         let text_x = 80. + COVER_W + 28.;
         let bar_w = w - 80. - text_x;
         let filled = if top > 0. {
@@ -222,9 +226,13 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
         } else {
             0.
         };
+        let rank_color = if ix == 0 { &accent } else { &muted };
         let _ = write!(
             s,
-            r#"<text x="{text_x}" y="{}" font-size="34" font-weight="700" fill="{fg}">{}</text><text x="{text_x}" y="{}" font-size="26" font-weight="500" fill="{muted}">{}</text><rect x="{text_x}" y="{}" width="{bar_w}" height="8" rx="4" fill="{surface}"/><rect x="{text_x}" y="{}" width="{filled}" height="8" rx="4" fill="{accent}"/>"#,
+            r#"<text x="{text_x}" y="{}" font-size="30" font-weight="800" fill="{rank_color}">#{}</text><text x="{}" y="{}" font-size="34" font-weight="700" fill="{fg}">{}</text><text x="{text_x}" y="{}" font-size="26" font-weight="500" fill="{muted}">{}</text><rect x="{text_x}" y="{}" width="{bar_w}" height="8" rx="4" fill="{surface}"/><rect x="{text_x}" y="{}" width="{filled}" height="8" rx="4" fill="{accent}"/>"#,
+            y + 34.,
+            ix + 1,
+            text_x + 52.,
             y + 34.,
             escape(&clip(&game.title, TITLE_CHARS)),
             y + 68.,
@@ -236,10 +244,12 @@ pub fn svg(input: &CardInput, backdrop: Option<&str>, covers: &[Option<String>])
 
     let _ = write!(
         s,
-        r#"<text x="{}" y="{}" font-size="28" font-weight="800" letter-spacing="2" text-anchor="end" fill="{muted}">{}</text>"#,
-        w - 80.,
+        r#"<text x="{}" y="{}" font-size="28" font-weight="800" letter-spacing="2" text-anchor="end" fill="{muted}">{}</text><g transform="translate({}, {}) scale(1.15)"><path d="M12 2.5C12 2.5 18 7.6 18 13.5C18 17.4 15.3 20.5 12 20.5C8.7 20.5 6 17.4 6 13.5C6 11.4 6.9 9.5 8.1 8C8.1 9.8 9.2 10.9 10.4 10.9C9.8 8.3 10.6 5.2 12 2.5Z" fill="{accent}"/><path d="M12 11.8C13.6 13.3 14.4 15 14.4 16.5C14.4 18.2 13.3 19.4 12 19.4C10.7 19.4 9.6 18.2 9.6 16.5C9.6 15 10.4 13.3 12 11.8Z" fill="{bg}" fill-opacity="0.35"/></g>"#,
+        w - 114.,
         h - 56.,
-        escape(&input.brand)
+        escape(&input.brand),
+        w - 106.,
+        h - 82.
     );
     s.push_str("</svg>");
     s

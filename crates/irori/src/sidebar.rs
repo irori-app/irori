@@ -211,6 +211,7 @@ impl Render for RecentGames {
             .map(|game| {
                 let id = game.id();
                 let menu_id = id.clone();
+                let menu_images = self.images.clone();
                 let play_id = id.clone();
                 let can_play = game.is_installed && !viewer_mode;
                 let group_name = SharedString::from(format!("recent-row-{}", id.key()));
@@ -283,9 +284,15 @@ impl Render for RecentGames {
                         )
                     })
                     .on_click(move |_, _, cx| nav::navigate(Route::Game(id.clone()), cx))
-                    // The game's commands, plus removing it from Recent.
+                    // Concise Steam-style context menu for Recent sidebar rows.
                     .context_menu(move |menu, window, cx| {
-                        irori_game::recent_game_menu(menu, &menu_id, window, cx)
+                        irori_game::recent_game_menu(
+                            menu,
+                            &menu_id,
+                            menu_images.clone(),
+                            window,
+                            cx,
+                        )
                     })
                     .into_any_element()
             })

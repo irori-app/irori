@@ -502,10 +502,19 @@ fn picking_games_for_bulk_actions(cx: &mut TestAppContext) {
     let shown = cx.read(|cx| view.read(cx).visible_games().len());
     assert!(shown >= 5);
     assert_eq!(state(cx).0.len(), shown);
-    // The bar offers to take the picked games out of Steam too.
+    // The bar folds Steam shortcuts into the More menu; opening it offers to
+    // take the picked games out of Steam too.
     {
         let mut vcx = gpui_kit::VisualTestContext::from_window(window, cx);
+        let more = vcx
+            .debug_bounds("bulk-more")
+            .expect("bulk More menu button is rendered");
+        vcx.simulate_click(more.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
         assert!(vcx.debug_bounds("bulk-steam-remove").is_some());
+        // Dismiss the popup menu before continuing keyboard/filter checks.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
     }
     // Redrawing with everything picked doesn't work out the bar again,
     // unless one of its inputs changed meanwhile: the library or the shown

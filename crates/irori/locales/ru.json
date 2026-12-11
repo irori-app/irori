@@ -126,7 +126,7 @@
   "shell.playing.open": "Открыть {title}",
   "shell.playing.stop": "Остановить",
   "shell.playing.stop_failed": "Не удалось остановить {title}",
-  "shell.nav.stats": "Статистика",
+  "shell.nav.stats": "Активность",
   "shell.palette.random": "Выбрать случайную игру",
   "shell.palette.random_keywords": "случайно сюрприз перемешать рулетка",
   "shell.notice.exit_hotkey": "{engine}: чтобы выйти из игры, нажмите {keys}",

@@ -22,9 +22,10 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, px, relative, rems,
+    AnyElement, App, BoxShadow, Context, Entity, FocusHandle, Hsla, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, point, px, relative,
+    rems,
 };
 use irori_core::GameId;
 use irori_services::{LibrarySnapshot, UserData};
@@ -36,7 +37,7 @@ use irori_ui::{Route, backend, models, nav};
 use super::text;
 use super::year::{self, Story, Timed, YearReview};
 use super::year_card::{self, CardColors, CardGame, CardInput};
-use super::year_stories::{percent, title};
+use super::year_primitives::{accent, glass_pill, percent, title};
 
 /// Key context of the review, so its keys stay its own.
 pub const YEAR_REVIEW_CONTEXT: &str = "YearReview";
@@ -483,6 +484,7 @@ impl Render for YearReviewView {
                 .child(
                     Button::new("year-empty-close")
                         .outline()
+                        .rounded_full()
                         .label(t("library.year.close"))
                         .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                 )
@@ -548,18 +550,25 @@ impl Render for YearReviewView {
 impl YearReviewView {
     /// The story segments, the year picker and the close button.
     fn render_top(&self, ink: BackdropInk, cx: &mut Context<Self>) -> AnyElement {
+        let glow = accent(ink, cx);
         let segments = (0..self.stories.len()).map(|ix| {
             let done = ix <= self.index;
+            let active = ix == self.index;
             div()
                 .id(("year-segment", ix))
                 .flex_1()
                 .h(px(4.))
                 .rounded_full()
                 .cursor_pointer()
-                .bg(if done {
-                    ink.text
-                } else {
-                    ink.text.opacity(0.25)
+                .bg(if done { glow } else { ink.text.opacity(0.22) })
+                .when(active, |d| {
+                    d.shadow(vec![BoxShadow {
+                        color: glow.opacity(0.55),
+                        offset: point(px(0.), px(0.)),
+                        blur_radius: px(8.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
                 })
                 .on_click(cx.listener(move |this, _, _, cx| this.go_to(ix, cx)))
         });
@@ -572,6 +581,8 @@ impl YearReviewView {
                 .rounded_full()
                 .px_1()
                 .bg(ink.panel)
+                .border_1()
+                .border_color(ink.text.opacity(0.14))
                 .child(
                     Button::new("year-previous")
                         .ghost()
@@ -634,7 +645,7 @@ impl YearReviewView {
                             .text_sm()
                             .font_semibold()
                             .text_color(ink.muted)
-                            .child(Icon::new(IconName::Sparkles).small())
+                            .child(Icon::new(IconName::Sparkles).small().text_color(glow))
                             .child(div().min_w_0().truncate().child(t("library.year.eyebrow"))),
                     )
                     .children(picker)
@@ -675,16 +686,23 @@ impl YearReviewView {
                     .text_color(ink.muted)
                     .child(t("library.year.hint")),
             )
-            .child(div().text_xs().text_color(ink.muted).child(format!(
-                "{} / {}",
-                self.index + 1,
-                self.stories.len()
-            )))
+            .child(
+                glass_pill(ink)
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(ink.text)
+                    .child(format!("{} / {}", self.index + 1, self.stories.len())),
+            )
             .child(
                 Button::new("year-back")
                     .ghost()
                     .small()
                     .rounded_full()
+                    .bg(ink.panel)
+                    .border_1()
+                    .border_color(ink.text.opacity(0.14))
                     .icon(Icon::new(IconName::ChevronLeft))
                     .accessibility_label(t("library.year.back"))
                     .tooltip(t("library.year.back"))
@@ -696,6 +714,9 @@ impl YearReviewView {
                     .ghost()
                     .small()
                     .rounded_full()
+                    .bg(ink.panel)
+                    .border_1()
+                    .border_color(ink.text.opacity(0.14))
                     .icon(Icon::new(if last {
                         IconName::X
                     } else {
