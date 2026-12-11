@@ -635,5 +635,22 @@
   "ui.diagnostics.fix.wineserver": "wineserver'ı yeniden başlat ve oyna",
   "ui.diagnostics.fix.redist_url": "{name} indir",
   "ui.diagnostics.fix.try_wine": "{name} ile dene",
-  "ui.diagnostics.fix.bundled_redists": "{count} gereksinimi kur"
+  "ui.diagnostics.fix.bundled_redists": "{count} gereksinimi kur",
+  "ui.exe_picker.title": "{title} çalıştırılabilir dosyası",
+  "ui.exe_picker.intro": "Bu oyunu hangi programın başlatacağını seçin.",
+  "ui.exe_picker.scanning": "Kurulum klasörü taranıyor…",
+  "ui.exe_picker.none_found": "Bu klasörde çalıştırılabilir dosya bulunamadı.",
+  "ui.exe_picker.browse": "Göz at…",
+  "ui.exe_picker.browse_prompt": "Oyun çalıştırılabilir dosyasını seçin",
+  "ui.exe_picker.use_automatic": "Otomatik kullan",
+  "ui.exe_picker.cancel": "İptal",
+  "ui.exe_picker.select_play": "Oyna",
+  "ui.exe_picker.select": "Seç",
+  "ui.exe_picker.saved": "Çalıştırılabilir dosya kaydedildi",
+  "ui.exe_picker.reset": "Otomatik algılamaya sıfırlandı",
+  "ui.exe_picker.save_failed": "Çalıştırılabilir dosya kaydedilemedi",
+  "ui.exe_picker.badge_current": "Mevcut",
+  "ui.exe_picker.badge_recommended": "Önerilen",
+  "ui.exe_picker.badge_script": "Betik",
+  "ui.exe_picker.badge_launcher": "Başlatıcı"
 }

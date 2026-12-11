@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "模组",
   "bigpicture.page.mods_vanilla": "原版",
   "bigpicture.page.mods_active_one": "1 个已启用",
-  "bigpicture.page.mods_active_other": "{count} 个已启用"
+  "bigpicture.page.mods_active_other": "{count} 个已启用",
+  "bigpicture.exe_picker.title": "选择可执行文件",
+  "bigpicture.exe_picker.subtitle": "选择用于启动 {title} 的程序。",
+  "bigpicture.exe_picker.scanning": "正在扫描安装文件夹…",
+  "bigpicture.exe_picker.empty": "未找到可执行文件。",
+  "bigpicture.exe_picker.saved": "已保存可执行文件",
+  "bigpicture.exe_picker.save_failed": "无法保存可执行文件"
 }

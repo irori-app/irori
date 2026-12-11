@@ -405,47 +405,34 @@ fn is_ignored_dir(lower_name: &str) -> bool {
     lower_name.starts_with('.') || DIRS.contains(&lower_name)
 }
 
-/// The most likely program of the game in `dir`.
+/// The most likely program of the game in `dir`, ranked by the shared
+/// weighted executable detector in `irori-core`.
 fn game_in_folder(dir: &Path) -> Option<FoundGame> {
     let folder = file_name(dir);
-    let mut candidates = Vec::new();
-    collect_programs(dir, 0, &mut candidates);
-    let wanted = squash(&folder);
-    let mut ranked: Vec<_> = candidates
-        .into_iter()
-        .map(|(path, platform, depth)| {
-            let name = squash(&stem(&path));
-            let similar = if name == wanted {
-                3
-            } else if !name.is_empty() && (wanted.contains(&name) || name.contains(&wanted)) {
-                2
-            } else if wanted.chars().take(3).eq(name.chars().take(3)) && name.len() >= 3 {
-                1
-            } else {
-                0
-            };
-            // A launcher or settings tool is a fallback, never the first pick.
-            let tool = ["launcher", "config", "settings", "editor", "server"]
-                .iter()
-                .any(|t| name.contains(t) && !wanted.contains(t));
-            // 64-bit builds before 32-bit ones; native builds where both exist.
-            let bits = path.to_string_lossy().to_lowercase().contains("64");
-            let native = platform != SideloadPlatform::Windows;
-            let size = std::fs::metadata(&path).map_or(0, |m| m.len()) / (1 << 20);
-            let rank = (!tool, similar, std::cmp::Reverse(depth), native, bits, size);
-            (rank, path, platform)
-        })
-        .collect();
-    // Best first. Of equal ranks the one read last leads, as it always has.
-    ranked.reverse();
-    irori_core::util::sort_by_key(&mut ranked, |a| std::cmp::Reverse(a.0));
-    let mut ranked = ranked
-        .into_iter()
-        .map(|(_, path, platform)| (path, platform));
+    let title = pretty_title(&folder);
+    let opts = irori_core::DetectOptions {
+        title: title.clone(),
+        platform: None,
+        max_depth: MAX_DEPTH,
+        preferred_names: Vec::new(),
+        check_itch_manifest: true,
+        check_desktop_manifests: true,
+        skip_dosbox_scummvm: true,
+    };
+    let det = irori_core::exe_detect::detect(dir, &opts);
+    let mut ranked = det.candidates.into_iter().map(|c| {
+        let plat = match c.platform {
+            irori_core::InstallPlatform::Windows => SideloadPlatform::Windows,
+            irori_core::InstallPlatform::Mac => SideloadPlatform::Mac,
+            irori_core::InstallPlatform::Linux => SideloadPlatform::Linux,
+            irori_core::InstallPlatform::Browser => SideloadPlatform::Browser,
+        };
+        (dir.join(c.rel_path), plat)
+    });
     let (path, platform) = ranked.next()?;
     let others = ranked.take(MAX_OTHERS).collect();
     Some(FoundGame {
-        title: pretty_title(&folder),
+        title,
         executable: path,
         platform,
         args: String::new(),
@@ -454,35 +441,6 @@ fn game_in_folder(dir: &Path) -> Option<FoundGame> {
         kind: FoundKind::Program,
         others,
     })
-}
-
-fn collect_programs(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, SideloadPlatform, usize)>) {
-    if depth > MAX_DEPTH {
-        return;
-    }
-    for entry in read_dir(dir) {
-        let path = entry.path();
-        let lower = file_name(&path).to_lowercase();
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if kind.is_symlink() {
-            continue;
-        }
-        if kind.is_dir() {
-            if lower.ends_with(".app") && cfg!(target_os = "macos") {
-                if !is_ignored_program(&lower) {
-                    out.push((path, SideloadPlatform::Mac, depth));
-                }
-            } else if !is_ignored_dir(&lower) {
-                collect_programs(&path, depth + 1, out);
-            }
-        } else if let Some(platform) = program_platform(&path)
-            && !is_ignored_program(&lower)
-        {
-            out.push((path, platform, depth));
-        }
-    }
 }
 
 fn app_bundle(path: &Path) -> FoundGame {

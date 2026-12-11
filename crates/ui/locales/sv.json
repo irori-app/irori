@@ -635,5 +635,22 @@
   "ui.diagnostics.fix.wineserver": "Starta om wineserver och spela",
   "ui.diagnostics.fix.redist_url": "Ladda ner {name}",
   "ui.diagnostics.fix.try_wine": "Prova med {name}",
-  "ui.diagnostics.fix.bundled_redists": "Installera {count} komponent(er)"
+  "ui.diagnostics.fix.bundled_redists": "Installera {count} komponent(er)",
+  "ui.exe_picker.title": "Körbar fil för {title}",
+  "ui.exe_picker.intro": "Välj vilket program som startar spelet.",
+  "ui.exe_picker.scanning": "Skannar installationsmappen…",
+  "ui.exe_picker.none_found": "Ingen körbar fil hittades i den här mappen.",
+  "ui.exe_picker.browse": "Bläddra…",
+  "ui.exe_picker.browse_prompt": "Välj spelets körbara fil",
+  "ui.exe_picker.use_automatic": "Använd automatisk",
+  "ui.exe_picker.cancel": "Avbryt",
+  "ui.exe_picker.select_play": "Spela",
+  "ui.exe_picker.select": "Välj",
+  "ui.exe_picker.saved": "Körbar fil sparad",
+  "ui.exe_picker.reset": "Återställd till automatisk identifiering",
+  "ui.exe_picker.save_failed": "Kunde inte spara körbar fil",
+  "ui.exe_picker.badge_current": "Nuvarande",
+  "ui.exe_picker.badge_recommended": "Rekommenderad",
+  "ui.exe_picker.badge_script": "Skript",
+  "ui.exe_picker.badge_launcher": "Startprogram"
 }

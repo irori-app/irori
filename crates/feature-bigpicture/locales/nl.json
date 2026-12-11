@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Mods",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 actief",
-  "bigpicture.page.mods_active_other": "{count} actief"
+  "bigpicture.page.mods_active_other": "{count} actief",
+  "bigpicture.exe_picker.title": "Uitvoerbaar bestand kiezen",
+  "bigpicture.exe_picker.subtitle": "Kies welk programma {title} start.",
+  "bigpicture.exe_picker.scanning": "Installatiemap scannen…",
+  "bigpicture.exe_picker.empty": "Geen uitvoerbare bestanden gevonden.",
+  "bigpicture.exe_picker.saved": "Uitvoerbaar bestand opgeslagen",
+  "bigpicture.exe_picker.save_failed": "Kon uitvoerbaar bestand niet opslaan"
 }

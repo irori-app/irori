@@ -635,5 +635,22 @@
   "ui.diagnostics.fix.wineserver": "Restartovat wineserver a hrát",
   "ui.diagnostics.fix.redist_url": "Stáhnout {name}",
   "ui.diagnostics.fix.try_wine": "Zkusit s {name}",
-  "ui.diagnostics.fix.bundled_redists": "Nainstalovat {count} předpoklad(y)"
+  "ui.diagnostics.fix.bundled_redists": "Nainstalovat {count} předpoklad(y)",
+  "ui.exe_picker.title": "Spustitelný soubor pro {title}",
+  "ui.exe_picker.intro": "Vyberte program, který tuto hru spustí.",
+  "ui.exe_picker.scanning": "Prohledávám instalační složku…",
+  "ui.exe_picker.none_found": "V této složce nebyl nalezen žádný spustitelný soubor.",
+  "ui.exe_picker.browse": "Procházet…",
+  "ui.exe_picker.browse_prompt": "Vyberte spustitelný soubor hry",
+  "ui.exe_picker.use_automatic": "Použít automaticky",
+  "ui.exe_picker.cancel": "Zrušit",
+  "ui.exe_picker.select_play": "Hrát",
+  "ui.exe_picker.select": "Vybrat",
+  "ui.exe_picker.saved": "Spustitelný soubor uložen",
+  "ui.exe_picker.reset": "Obnoveno automatické rozpoznání",
+  "ui.exe_picker.save_failed": "Spustitelný soubor se nepodařilo uložit",
+  "ui.exe_picker.badge_current": "Aktuální",
+  "ui.exe_picker.badge_recommended": "Doporučeno",
+  "ui.exe_picker.badge_script": "Skript",
+  "ui.exe_picker.badge_launcher": "Spouštěč"
 }

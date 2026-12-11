@@ -7,8 +7,8 @@ use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div,
-    rems,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::motion::{STANDARD, fade_in};
@@ -283,6 +283,101 @@ impl BigPictureView {
                     cx,
                 )
             }
+            Overlay::ChooseExecutable {
+                id,
+                title,
+                candidates,
+                loading,
+                ix,
+                retry_verbose,
+            } => {
+                let width = 44.0_f32.min(m.width * 0.9);
+                let focused = ix.min(candidates.len().saturating_sub(1));
+                let body: AnyElement = if loading {
+                    div()
+                        .py_3()
+                        .text_sm()
+                        .text_color(c.muted_foreground)
+                        .child(t("bigpicture.exe_picker.scanning"))
+                        .into_any_element()
+                } else if candidates.is_empty() {
+                    div()
+                        .py_3()
+                        .text_sm()
+                        .text_color(c.muted_foreground)
+                        .child(t("bigpicture.exe_picker.empty"))
+                        .into_any_element()
+                } else {
+                    let rows: Vec<AnyElement> = candidates
+                        .iter()
+                        .enumerate()
+                        .map(|(i, cand)| {
+                            let rel = cand.rel_string();
+                            let rel_click = rel.clone();
+                            let game_id = id.clone();
+                            Self::overlay_row(
+                                format!("bp-exe-cand-{i}").into(),
+                                IconName::AppWindow,
+                                rel.into(),
+                                i == focused,
+                                false,
+                                false,
+                                c,
+                                move |this, window, cx| {
+                                    this.overlay = None;
+                                    this.pick_executable(
+                                        game_id.clone(),
+                                        Some(rel_click.clone()),
+                                        retry_verbose,
+                                        window,
+                                        cx,
+                                    );
+                                },
+                                cx,
+                            )
+                        })
+                        .collect();
+                    v_flex()
+                        .id("bp-exe-candidates")
+                        .gap_2()
+                        .max_h(rems(22.))
+                        .overflow_y_scroll()
+                        .children(rows)
+                        .into_any_element()
+                };
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        v_flex()
+                            .id("bp-choose-executable")
+                            .role(Role::Dialog)
+                            .aria_label(t("bigpicture.exe_picker.title"))
+                            .w(rems(width))
+                            .p_6()
+                            .gap_3()
+                            .rounded_xl()
+                            .bg(c.popover)
+                            .border_1()
+                            .border_color(c.border)
+                            .shadow_lg()
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_extrabold()
+                                    .child(t("bigpicture.exe_picker.title")),
+                            )
+                            .child(div().text_sm().text_color(c.muted_foreground).child(t_args(
+                                "bigpicture.exe_picker.subtitle",
+                                &[("title", title.as_str())],
+                            )))
+                            .child(body),
+                    )
+                    .into_any_element()
+            }
         };
         Some(
             div()
@@ -293,5 +388,64 @@ impl BigPictureView {
                 .child(panel)
                 .into_any_element(),
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn handle_exe_picker_input(
+        &mut self,
+        input: crate::gamepad::GamepadInput,
+        id: irori_core::GameId,
+        title: String,
+        candidates: Vec<irori_core::ExecutableCandidate>,
+        loading: bool,
+        ix: usize,
+        retry_verbose: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::gamepad::GamepadInput;
+        let last = candidates.len().saturating_sub(1);
+        match input {
+            GamepadInput::Up if !loading && !candidates.is_empty() => {
+                self.overlay = Some(Overlay::ChooseExecutable {
+                    id,
+                    title,
+                    candidates,
+                    loading,
+                    ix: ix.saturating_sub(1),
+                    retry_verbose,
+                });
+            }
+            GamepadInput::Down if !loading && !candidates.is_empty() => {
+                self.overlay = Some(Overlay::ChooseExecutable {
+                    id,
+                    title,
+                    candidates,
+                    loading,
+                    ix: (ix + 1).min(last),
+                    retry_verbose,
+                });
+            }
+            GamepadInput::Confirm | GamepadInput::Alt if !loading => {
+                if let Some(cand) = candidates.get(ix) {
+                    let rel = cand.rel_string();
+                    self.overlay = None;
+                    self.pick_executable(id, Some(rel), retry_verbose, window, cx);
+                } else {
+                    self.overlay = None;
+                }
+            }
+            GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+            _ => {
+                self.overlay = Some(Overlay::ChooseExecutable {
+                    id,
+                    title,
+                    candidates,
+                    loading,
+                    ix,
+                    retry_verbose,
+                });
+            }
+        }
     }
 }

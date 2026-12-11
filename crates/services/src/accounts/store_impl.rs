@@ -438,6 +438,25 @@ impl<S: Store> Store for MultiAccountStore<S> {
             .await
     }
 
+    fn supports_executable_picker(&self) -> bool {
+        self.main().supports_executable_picker()
+    }
+
+    async fn executable_candidates(
+        &self,
+        app_name: &str,
+    ) -> Result<Vec<irori_core::ExecutableCandidate>> {
+        self.store_for(app_name)
+            .executable_candidates(app_name)
+            .await
+    }
+
+    async fn set_executable(&self, app_name: &str, executable: Option<String>) -> Result<()> {
+        self.store_for(app_name)
+            .set_executable(app_name, executable)
+            .await
+    }
+
     async fn is_available(&self, app_name: &str) -> bool {
         self.store_for(app_name).is_available(app_name).await
     }

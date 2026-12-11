@@ -627,9 +627,10 @@ impl Store for ItchStore {
             .game(app_name)
             .with_context(|| format!("{app_name} is not in your itch.io library"))?;
         let dir = path.to_path_buf();
-        let (exe, size, receipt) = Self::blocking(move || {
+        let title = game.title.clone();
+        let (detected, size, receipt) = Self::blocking(move || {
             (
-                detect::find_executable(&dir, platform),
+                detect::detect_executable(&dir, platform, &title),
                 install::folder_size(&dir),
                 receipt::read(&dir),
             )
@@ -637,18 +638,22 @@ impl Store for ItchStore {
         .await?;
         // A receipt of another game (a folder copied over) says nothing here.
         let receipt = receipt.filter(|r| r.game_id.to_string() == app_name);
-        let exe = exe.with_context(|| {
+        let best = detected.best.as_ref().with_context(|| {
             format!(
                 "No {} program was found in {}",
                 platform.label(),
                 path.display()
             )
         })?;
+        tracing::info!("itch.io import {app_name}: {}", detected.log_summary());
         let record = InstalledRecord {
             title: game.title.clone(),
             install_path: path.to_string_lossy().into_owned(),
             platform,
-            executable: exe.to_string_lossy().into_owned(),
+            executable: best.rel_string(),
+            executable_source: best.source,
+            executable_ambiguous: detected.is_ambiguous(),
+            executable_user_chosen: false,
             size,
             upload_id: receipt.as_ref().map_or(0, |r| r.upload_id),
             revision: receipt
@@ -665,11 +670,24 @@ impl Store for ItchStore {
     }
 
     async fn set_install_path(&self, app_name: &str, path: &Path) -> Result<()> {
-        self.require_record(app_name)?;
+        let prev = self.require_record(app_name)?;
+        let redetected = if !prev.executable_user_chosen {
+            let (dir, plat, title) = (path.to_path_buf(), prev.platform, prev.title);
+            Self::blocking(move || detect::detect_executable(&dir, plat, &title))
+                .await
+                .ok()
+        } else {
+            None
+        };
         let p = path.to_string_lossy().into_owned();
         self.update_installed(|m| {
             if let Some(r) = m.get_mut(app_name) {
                 r.install_path = p;
+                if let Some(det) = &redetected
+                    && det.best.is_some()
+                {
+                    detect::apply_detection(r, det);
+                }
             }
         })
         .await
@@ -680,6 +698,46 @@ impl Store for ItchStore {
         self.update_installed(|m| {
             if let Some(r) = m.get_mut(app_name) {
                 r.pinned_version = pinned;
+            }
+        })
+        .await
+    }
+
+    fn supports_executable_picker(&self) -> bool {
+        true
+    }
+
+    async fn executable_candidates(
+        &self,
+        app_name: &str,
+    ) -> Result<Vec<irori_core::ExecutableCandidate>> {
+        let rec = self.require_record(app_name)?;
+        let (dir, plat, title) = (PathBuf::from(&rec.install_path), rec.platform, rec.title);
+        Ok(
+            Self::blocking(move || detect::detect_executable(&dir, plat, &title))
+                .await?
+                .candidates,
+        )
+    }
+
+    async fn set_executable(&self, app_name: &str, executable: Option<String>) -> Result<()> {
+        let rec = self.require_record(app_name)?;
+        let chosen = executable
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let det = if chosen.is_none() {
+            let (dir, plat, title) = (PathBuf::from(&rec.install_path), rec.platform, rec.title);
+            Some(Self::blocking(move || detect::detect_executable(&dir, plat, &title)).await?)
+        } else {
+            None
+        };
+        self.update_installed(|m| {
+            if let Some(r) = m.get_mut(app_name) {
+                if let Some(c) = chosen {
+                    detect::apply_user_choice(r, c);
+                } else if let Some(det) = &det {
+                    detect::apply_detection(r, det);
+                }
             }
         })
         .await

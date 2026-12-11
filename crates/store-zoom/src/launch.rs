@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::{CommandSpec, split_program_args};
-use irori_core::{LaunchOption, LaunchPlan, LaunchRequest, WineKind};
+use irori_core::{ExecutableChoiceRequired, LaunchOption, LaunchPlan, LaunchRequest, WineKind};
 
 use crate::records::InstalledRecord;
 
@@ -60,13 +60,15 @@ pub fn build_plan(
     let mut command = if record.is_dosbox && exe_override.is_none() {
         dosbox_command(record, title, request, dosbox, args)?
     } else {
+        if exe_override.is_none() && record.executable_ambiguous && !record.executable_user_chosen {
+            return Err(ExecutableChoiceRequired::ambiguous(title).into());
+        }
         let exe = match &exe_override {
             Some(e) => record.resolve(e),
-            None => record.executable_path().with_context(|| {
-                format!(
-                    "No executable is known for {title}. Choose one in the game settings (target executable)."
-                )
-            })?,
+            None => match record.executable_path() {
+                Some(path) => path,
+                None => return Err(ExecutableChoiceRequired::missing(title).into()),
+            },
         };
         // A Mac build is its app bundle, which starts as the bundle's own
         // executable (see `CommandSpec`).
@@ -75,6 +77,9 @@ pub fn build_plan(
             .is_some_and(|e| e.eq_ignore_ascii_case("app"))
             && exe.is_dir();
         if !exe.is_file() && !bundle {
+            if exe_override.is_none() {
+                return Err(ExecutableChoiceRequired::missing(title).into());
+            }
             bail!(
                 "The executable of {title} was not found at {}",
                 exe.display()

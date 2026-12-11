@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Réinitialiser",
   "game.details.done": "Terminé",
   "game.news.show_more": "Tout afficher ({count})",
-  "game.news.show_less": "Afficher moins"
+  "game.news.show_less": "Afficher moins",
+  "game.hero.exe_ambiguous": "Plusieurs exécutables trouvés pour ce jeu.",
+  "game.hero.choose_exe": "Choisir l’exécutable",
+  "game.menu.change_executable": "Changer d’exécutable…"
 }

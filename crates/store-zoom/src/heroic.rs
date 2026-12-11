@@ -307,6 +307,7 @@ fn convert(e: HeroicInstalled) -> InstalledRecord {
         files: Vec::new(),
         pinned_version: e.pinned_version,
         installed_at: 0,
+        ..Default::default()
     }
 }
 

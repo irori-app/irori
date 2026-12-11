@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "Sıfırla",
   "game.details.done": "Bitti",
   "game.news.show_more": "Tümünü göster ({count})",
-  "game.news.show_less": "Daha az göster"
+  "game.news.show_less": "Daha az göster",
+  "game.hero.exe_ambiguous": "Bu oyun için birden fazla çalıştırılabilir dosya bulundu.",
+  "game.hero.choose_exe": "Çalıştırılabilir dosya seç",
+  "game.menu.change_executable": "Çalıştırılabilir dosyayı değiştir…"
 }

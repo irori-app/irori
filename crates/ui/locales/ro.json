@@ -635,5 +635,22 @@
   "ui.diagnostics.fix.wineserver": "Repornește wineserver și joacă",
   "ui.diagnostics.fix.redist_url": "Descarcă {name}",
   "ui.diagnostics.fix.try_wine": "Încearcă cu {name}",
-  "ui.diagnostics.fix.bundled_redists": "Instalează {count} componentă(e)"
+  "ui.diagnostics.fix.bundled_redists": "Instalează {count} componentă(e)",
+  "ui.exe_picker.title": "Executabil pentru {title}",
+  "ui.exe_picker.intro": "Alege ce program pornește acest joc.",
+  "ui.exe_picker.scanning": "Se scanează dosarul de instalare…",
+  "ui.exe_picker.none_found": "Nu s-a găsit niciun executabil în acest dosar.",
+  "ui.exe_picker.browse": "Răsfoiește…",
+  "ui.exe_picker.browse_prompt": "Alege executabilul jocului",
+  "ui.exe_picker.use_automatic": "Folosește automat",
+  "ui.exe_picker.cancel": "Anulează",
+  "ui.exe_picker.select_play": "Joacă",
+  "ui.exe_picker.select": "Selectează",
+  "ui.exe_picker.saved": "Executabil salvat",
+  "ui.exe_picker.reset": "Resetat la detecția automată",
+  "ui.exe_picker.save_failed": "Nu s-a putut salva executabilul",
+  "ui.exe_picker.badge_current": "Curent",
+  "ui.exe_picker.badge_recommended": "Recomandat",
+  "ui.exe_picker.badge_script": "Script",
+  "ui.exe_picker.badge_launcher": "Lansator"
 }

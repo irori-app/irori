@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Mods",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 ativo",
-  "bigpicture.page.mods_active_other": "{count} ativos"
+  "bigpicture.page.mods_active_other": "{count} ativos",
+  "bigpicture.exe_picker.title": "Escolher executável",
+  "bigpicture.exe_picker.subtitle": "Escolha qual programa inicia {title}.",
+  "bigpicture.exe_picker.scanning": "Verificando pasta de instalação…",
+  "bigpicture.exe_picker.empty": "Nenhum executável encontrado.",
+  "bigpicture.exe_picker.saved": "Executável salvo",
+  "bigpicture.exe_picker.save_failed": "Não foi possível salvar o executável"
 }

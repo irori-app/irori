@@ -252,6 +252,31 @@ impl Backend {
         Ok(())
     }
 
+    /// Whether `runner` supports choosing or re-detecting its executable
+    /// through the shared ranked chooser.
+    pub fn supports_executable_picker(&self, runner: Runner) -> bool {
+        self.store(runner)
+            .is_some_and(|store| store.supports_executable_picker())
+    }
+
+    /// Ranked runnable executable candidates inside an installed game's folder.
+    pub async fn executable_candidates(
+        &self,
+        id: &GameId,
+    ) -> Result<Vec<irori_core::ExecutableCandidate>> {
+        let store = self.store(id.runner).context("store not available")?;
+        store.executable_candidates(&id.app_name).await
+    }
+
+    /// Save a user-picked executable for `id` (`Some(path)`), or reset to
+    /// automatic detection (`None`).
+    pub async fn set_game_executable(&self, id: &GameId, executable: Option<String>) -> Result<()> {
+        let store = self.store(id.runner).context("store not available")?;
+        store.set_executable(&id.app_name, executable).await?;
+        self.bus.emit(Event::LibraryChanged(id.runner));
+        Ok(())
+    }
+
     /// Whether a game whose files are missing can be forgotten as installed
     /// ([`Backend::forget_install`]): store games Irori installs. An added
     /// game or a ROM has no install apart from its files; it is located again

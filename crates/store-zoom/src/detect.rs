@@ -4,16 +4,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use once_cell::sync::Lazy;
-use regex::Regex;
-
-/// Executables that are never the game.
-static NOT_GAME: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(
-        r"(?i)setup|unins|redist|vcredist|vc_redist|dxwebsetup|directx|dotnet|crashreport|crashhandler|crashpad|uninstall|install",
-    )
-    .expect("exe filter regex")
-});
+use irori_core::{DetectOptions, DetectResult, InstallPlatform};
 
 const MAX_DEPTH: usize = 8;
 
@@ -62,13 +53,6 @@ pub fn find_dosbox_exe(dir: &Path) -> Option<PathBuf> {
     })
 }
 
-fn alnum_lower(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
 fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root)
         .unwrap_or(p)
@@ -76,78 +60,68 @@ fn rel(root: &Path, p: &Path) -> String {
         .into_owned()
 }
 
-/// Pick among candidates: the only one, else one whose path contains the
-/// title, else the largest file.
-fn choose(root: &Path, candidates: Vec<PathBuf>, title: &str) -> Option<String> {
-    if candidates.len() <= 1 {
-        return candidates.first().map(|p| rel(root, p));
+/// Run the shared weighted executable detector for a ZOOM Platform install.
+/// Linux builds prefer a top-level `start.sh` script (ZOOM's standard wrapper).
+/// DOSBox games are handled before calling this detector, so `dosbox.exe` is
+/// skipped here.
+pub fn detect_for_platform(root: &Path, title: &str, platform: InstallPlatform) -> DetectResult {
+    let mut opts = DetectOptions::for_platform(platform)
+        .with_title(title)
+        .with_skip_dosbox_scummvm(true);
+    match platform {
+        InstallPlatform::Windows => {
+            opts = opts.with_max_depth(MAX_DEPTH);
+        }
+        InstallPlatform::Linux => {
+            opts = opts
+                .with_max_depth(3)
+                .with_preferred_names(vec!["start.sh".into()]);
+        }
+        _ => {}
     }
-    let wanted = alnum_lower(title);
-    if !wanted.is_empty()
-        && let Some(p) = candidates
-            .iter()
-            .find(|p| alnum_lower(&rel(root, p)).contains(&wanted))
-    {
-        return Some(rel(root, p));
-    }
-    candidates
-        .iter()
-        .max_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
-        .map(|p| rel(root, p))
+    irori_core::exe_detect::detect(root, &opts)
 }
 
 /// The game's Windows executable, relative to `root`.
 pub fn windows_executable(root: &Path, title: &str) -> Option<String> {
-    let exes: Vec<PathBuf> = files_with_ext(root, "exe")
-        .into_iter()
-        .filter(|p| !NOT_GAME.is_match(&rel(root, p)))
-        .collect();
-    choose(root, exes, title)
+    detect_for_platform(root, title, InstallPlatform::Windows)
+        .best
+        .map(|c| c.rel_string())
 }
 
-fn is_elf_or_script(p: &Path) -> bool {
-    let mut magic = [0u8; 4];
-    match File::open(p).and_then(|mut f| f.read_exact(&mut magic)) {
-        Ok(()) => &magic == b"\x7fELF" || magic.starts_with(b"#!"),
-        Err(_) => false,
+/// Apply an automatic detection result to an installed ZOOM record.
+pub(crate) fn apply_detection(rec: &mut crate::records::InstalledRecord, det: &DetectResult) {
+    if let Some(best) = &det.best {
+        rec.executable = best.rel_string();
+        rec.executable_source = best.source;
+        rec.executable_ambiguous = det.is_ambiguous();
+    } else {
+        rec.executable.clear();
+        rec.executable_source = irori_core::ExecutableSource::Unknown;
+        rec.executable_ambiguous = false;
     }
+    rec.executable_user_chosen = false;
+}
+
+/// Apply an explicit user choice to an installed ZOOM record.
+pub(crate) fn apply_user_choice(rec: &mut crate::records::InstalledRecord, chosen: String) {
+    let rel = Path::new(&chosen)
+        .strip_prefix(&rec.install_path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or(chosen);
+    rec.executable = rel;
+    rec.executable_source = irori_core::ExecutableSource::UserChosen;
+    rec.executable_ambiguous = false;
+    rec.executable_user_chosen = true;
 }
 
 /// The game's Linux launcher, relative to `root`: `start.sh` (shallowest),
-/// else an ELF binary or script that is not an installer/uninstaller.
+/// else the highest-ranked runnable binary or script.
+#[cfg(test)]
 pub fn linux_executable(root: &Path, title: &str) -> Option<String> {
-    let mut all = Vec::new();
-    walk(root, 3, &mut all);
-    let depth = |p: &Path| {
-        p.strip_prefix(root)
-            .map(|r| r.components().count())
-            .unwrap_or(99)
-    };
-    if let Some(start) = all
-        .iter()
-        .filter(|p| p.file_name().is_some_and(|n| n == "start.sh"))
-        .min_by_key(|p| depth(p))
-    {
-        return Some(rel(root, start));
-    }
-    let candidates: Vec<PathBuf> = all
-        .into_iter()
-        .filter(|p| {
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let lower = name.to_ascii_lowercase();
-            let skip_ext = [".so", ".txt", ".pdf", ".png", ".dll", ".py", ".pak", ".dat"]
-                .iter()
-                .any(|e| lower.ends_with(e) || lower.contains(".so."));
-            !skip_ext && !NOT_GAME.is_match(&name) && is_elf_or_script(p)
-        })
-        .collect();
-    // Prefer the shallowest candidates.
-    let min = candidates.iter().map(|p| depth(p)).min()?;
-    let shallow = candidates.into_iter().filter(|p| depth(p) == min).collect();
-    choose(root, shallow, title)
+    detect_for_platform(root, title, InstallPlatform::Linux)
+        .best
+        .map(|c| c.rel_string())
 }
 
 /// Installer technology of a Windows setup executable.
@@ -249,7 +223,12 @@ mod tests {
         );
         assert_eq!(
             windows_executable(r, "Nope").as_deref().map(Path::new),
-            Some(Path::new("bin/Tool.exe"))
+            Some(Path::new("Game.exe"))
+        );
+        touch(r, "Bigger.exe", &[0; 100]);
+        assert_eq!(
+            windows_executable(r, "Nope").as_deref().map(Path::new),
+            Some(Path::new("Bigger.exe"))
         );
         let empty = tempfile::tempdir().unwrap();
         assert_eq!(windows_executable(empty.path(), "x"), None);

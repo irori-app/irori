@@ -1179,5 +1179,8 @@
   "game.details.reset_rows": "リセット",
   "game.details.done": "完了",
   "game.news.show_more": "すべて表示 ({count})",
-  "game.news.show_less": "一部を表示"
+  "game.news.show_less": "一部を表示",
+  "game.hero.exe_ambiguous": "このゲームの実行ファイルが複数見つかりました。",
+  "game.hero.choose_exe": "実行ファイルを選択",
+  "game.menu.change_executable": "実行ファイルを変更…"
 }

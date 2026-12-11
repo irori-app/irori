@@ -635,5 +635,22 @@
   "ui.diagnostics.fix.wineserver": "wineserverを再起動してプレイ",
   "ui.diagnostics.fix.redist_url": "{name} をダウンロード",
   "ui.diagnostics.fix.try_wine": "{name} で試す",
-  "ui.diagnostics.fix.bundled_redists": "{count} 件の必須コンポーネントをインストール"
+  "ui.diagnostics.fix.bundled_redists": "{count} 件の必須コンポーネントをインストール",
+  "ui.exe_picker.title": "{title} の実行ファイル",
+  "ui.exe_picker.intro": "このゲームを起動するプログラムを選択してください。",
+  "ui.exe_picker.scanning": "インストール先をスキャン中…",
+  "ui.exe_picker.none_found": "このフォルダーに実行ファイルが見つかりませんでした。",
+  "ui.exe_picker.browse": "参照…",
+  "ui.exe_picker.browse_prompt": "ゲームの実行ファイルを選択",
+  "ui.exe_picker.use_automatic": "自動検出を使う",
+  "ui.exe_picker.cancel": "キャンセル",
+  "ui.exe_picker.select_play": "プレイ",
+  "ui.exe_picker.select": "選択",
+  "ui.exe_picker.saved": "実行ファイルを保存しました",
+  "ui.exe_picker.reset": "自動検出に戻しました",
+  "ui.exe_picker.save_failed": "実行ファイルを保存できませんでした",
+  "ui.exe_picker.badge_current": "現在",
+  "ui.exe_picker.badge_recommended": "推奨",
+  "ui.exe_picker.badge_script": "スクリプト",
+  "ui.exe_picker.badge_launcher": "ランチャー"
 }

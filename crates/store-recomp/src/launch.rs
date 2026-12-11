@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::process::{CommandSpec, split_program_args};
-use irori_core::{LaunchOption, LaunchPlan, LaunchRequest, WineKind};
+use irori_core::{ExecutableChoiceRequired, LaunchOption, LaunchPlan, LaunchRequest, WineKind};
 use irori_recomp_api::FileMode;
 
 use crate::byod::RecompFilesMissing;
@@ -74,6 +74,10 @@ pub fn build_plan(
     let target = request.settings.target_exe.trim();
     if exe_override.is_none() && !target.is_empty() {
         exe_override = Some(target.to_string());
+    }
+
+    if exe_override.is_none() && record.executable_ambiguous && !record.executable_user_chosen {
+        return Err(ExecutableChoiceRequired::ambiguous(title).into());
     }
 
     let mut exe = match &exe_override {

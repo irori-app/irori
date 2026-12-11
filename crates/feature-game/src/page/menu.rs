@@ -455,6 +455,19 @@ pub(crate) fn build_menu(
                     .on_click(move |_, window, cx| crate::open_diagnostics(i.clone(), window, cx)),
             );
         }
+        if game.is_installed
+            && game.browser_url.is_none()
+            && backend(cx).supports_executable_picker(id.runner)
+        {
+            let i = id.clone();
+            troubleshoot.push(
+                item("game.menu.change_executable", IconName::AppWindow).on_click(
+                    move |_, window, cx| {
+                        irori_ui::exe_picker::open(i.clone(), None, window, cx);
+                    },
+                ),
+            );
+        }
         if client {
             let i = id.clone();
             troubleshoot.push(

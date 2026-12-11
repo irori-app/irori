@@ -307,20 +307,16 @@ impl ItchStore {
         }
 
         let previous = self.record(app);
-        let (dir, plat) = (install_dir.to_path_buf(), platform);
-        let (exe, size) =
-            Self::blocking(move || (detect::find_executable(&dir, plat), folder_size(&dir)))
-                .await?;
-        let executable = exe
-            .map(|p| p.to_string_lossy().into_owned())
-            .or_else(|| previous.as_ref().map(|p| p.executable.clone()))
-            .unwrap_or_default();
-        if executable.is_empty() {
-            log_line(
-                ctx,
-                "no program to start was found; set one in the game settings",
-            );
-        }
+        let (dir, plat, game_title) = (install_dir.to_path_buf(), platform, title.to_string());
+        let (detected, size) = Self::blocking(move || {
+            (
+                detect::detect_executable(&dir, plat, &game_title),
+                folder_size(&dir),
+            )
+        })
+        .await?;
+        let (executable, executable_source, executable_ambiguous, executable_user_chosen) =
+            resolve_detected_executable(install_dir, previous.as_ref(), &detected, ctx);
         let record = InstalledRecord {
             title: title.to_string(),
             install_path: install_dir.to_string_lossy().into_owned(),
@@ -329,6 +325,9 @@ impl ItchStore {
             revision: String::new(),
             version: String::new(),
             executable,
+            executable_source,
+            executable_ambiguous,
+            executable_user_chosen,
             size,
             pinned_version: previous.is_some_and(|p| p.pinned_version),
         };
@@ -505,20 +504,16 @@ impl ItchStore {
         }
 
         let previous = self.record(app);
-        let (dir, plat) = (install_dir.to_path_buf(), platform);
-        let (exe, size) =
-            Self::blocking(move || (detect::find_executable(&dir, plat), folder_size(&dir)))
-                .await?;
-        let executable = exe
-            .map(|p| p.to_string_lossy().into_owned())
-            .or_else(|| previous.as_ref().map(|p| p.executable.clone()))
-            .unwrap_or_default();
-        if executable.is_empty() {
-            log_line(
-                ctx,
-                "no program to start was found; set one in the game settings",
-            );
-        }
+        let (dir, plat, game_title) = (install_dir.to_path_buf(), platform, title.clone());
+        let (detected, size) = Self::blocking(move || {
+            (
+                detect::detect_executable(&dir, plat, &game_title),
+                folder_size(&dir),
+            )
+        })
+        .await?;
+        let (executable, executable_source, executable_ambiguous, executable_user_chosen) =
+            resolve_detected_executable(install_dir, previous.as_ref(), &detected, ctx);
         let record = InstalledRecord {
             title: title.clone(),
             install_path: install_dir.to_string_lossy().into_owned(),
@@ -527,6 +522,9 @@ impl ItchStore {
             revision: upload.revision(),
             version: upload.version_label(),
             executable,
+            executable_source,
+            executable_ambiguous,
+            executable_user_chosen,
             size,
             pinned_version: previous.is_some_and(|p| p.pinned_version),
         };
@@ -658,6 +656,68 @@ impl ItchStore {
             }
         })
         .await;
+    }
+}
+
+/// Keep a user-chosen executable across updates while it still exists;
+/// otherwise adopt the fresh weighted detection result and log its signals.
+fn resolve_detected_executable(
+    install_dir: &Path,
+    previous: Option<&InstalledRecord>,
+    detected: &irori_core::DetectResult,
+    ctx: &OpContext,
+) -> (String, irori_core::ExecutableSource, bool, bool) {
+    if let Some(prev) = previous
+        && prev.executable_user_chosen
+        && !prev.executable.trim().is_empty()
+    {
+        let resolved = if Path::new(&prev.executable).is_absolute() {
+            PathBuf::from(&prev.executable)
+        } else {
+            install_dir.join(&prev.executable)
+        };
+        if resolved.exists() {
+            log_line(
+                ctx,
+                &format!(
+                    "executable detection: keeping user-chosen {}",
+                    prev.executable
+                ),
+            );
+            return (
+                prev.executable.clone(),
+                irori_core::ExecutableSource::UserChosen,
+                false,
+                true,
+            );
+        }
+    }
+    log_line(ctx, &detected.log_summary());
+    if let Some(best) = &detected.best {
+        (
+            best.rel_string(),
+            best.source,
+            detected.is_ambiguous(),
+            false,
+        )
+    } else if let Some(prev) = previous.filter(|p| !p.executable.is_empty()) {
+        (
+            prev.executable.clone(),
+            prev.executable_source,
+            prev.executable_ambiguous,
+            prev.executable_user_chosen,
+        )
+    } else {
+        log_line(
+            ctx,
+            "no program to start was found; choose one in the game settings or launcher",
+        );
+        (
+            String::new(),
+            irori_core::ExecutableSource::Unknown,
+            false,
+            false,
+        )
     }
 }
 

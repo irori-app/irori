@@ -14,6 +14,7 @@
 
 mod api;
 mod detect;
+mod exe_choice;
 mod extract;
 mod heroic;
 mod install;
@@ -710,11 +711,7 @@ impl Store for ZoomStore {
     }
 
     async fn set_install_path(&self, app_name: &str, path: &Path) -> Result<()> {
-        let mut rec = self
-            .installed_record(app_name)
-            .context("This ZOOM Platform game is not installed")?;
-        rec.install_path = path.to_string_lossy().into_owned();
-        self.put_record(rec)
+        self.relocate_install(app_name, path).await
     }
 
     async fn set_version_pinned(&self, app_name: &str, pinned: bool) -> Result<()> {
@@ -723,6 +720,21 @@ impl Store for ZoomStore {
             .context("This ZOOM Platform game is not installed")?;
         rec.pinned_version = pinned;
         self.put_record(rec)
+    }
+
+    fn supports_executable_picker(&self) -> bool {
+        true
+    }
+
+    async fn executable_candidates(
+        &self,
+        app_name: &str,
+    ) -> Result<Vec<irori_core::ExecutableCandidate>> {
+        self.ranked_candidates(app_name).await
+    }
+
+    async fn set_executable(&self, app_name: &str, executable: Option<String>) -> Result<()> {
+        self.update_executable_choice(app_name, executable).await
     }
 
     async fn is_available(&self, app_name: &str) -> bool {

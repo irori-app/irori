@@ -400,6 +400,13 @@ impl BigPictureView {
                     one(Back, "bigpicture.hint.cancel"),
                 ];
             }
+            Some(Overlay::ChooseExecutable { .. }) => {
+                return vec![
+                    (vec![Up, Down], t("bigpicture.hint.choose")),
+                    one(Confirm, "bigpicture.hint.select"),
+                    one(Back, "bigpicture.hint.cancel"),
+                ];
+            }
             Some(Overlay::Menu { ix }) => {
                 let mut out = vec![one(Confirm, "bigpicture.hint.select")];
                 let items = self.menu(cx);

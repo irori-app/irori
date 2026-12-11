@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Moduri",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 activ",
-  "bigpicture.page.mods_active_other": "{count} active"
+  "bigpicture.page.mods_active_other": "{count} active",
+  "bigpicture.exe_picker.title": "Alege executabilul",
+  "bigpicture.exe_picker.subtitle": "Alege ce program pornește {title}.",
+  "bigpicture.exe_picker.scanning": "Se scanează dosarul de instalare…",
+  "bigpicture.exe_picker.empty": "Nu s-au găsit executabile.",
+  "bigpicture.exe_picker.saved": "Executabil salvat",
+  "bigpicture.exe_picker.save_failed": "Nu s-a putut salva executabilul"
 }

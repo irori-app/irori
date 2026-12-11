@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Mody",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 aktywny",
-  "bigpicture.page.mods_active_other": "{count} aktywnych"
+  "bigpicture.page.mods_active_other": "{count} aktywnych",
+  "bigpicture.exe_picker.title": "Wybierz plik wykonywalny",
+  "bigpicture.exe_picker.subtitle": "Wybierz program uruchamiający {title}.",
+  "bigpicture.exe_picker.scanning": "Skanowanie folderu instalacji…",
+  "bigpicture.exe_picker.empty": "Nie znaleziono plików wykonywalnych.",
+  "bigpicture.exe_picker.saved": "Zapisano plik wykonywalny",
+  "bigpicture.exe_picker.save_failed": "Nie udało się zapisać pliku wykonywalnego"
 }

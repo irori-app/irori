@@ -388,5 +388,11 @@
   "bigpicture.page.mods": "Mods",
   "bigpicture.page.mods_vanilla": "Vanilla",
   "bigpicture.page.mods_active_one": "1 aktiv",
-  "bigpicture.page.mods_active_other": "{count} aktiv"
+  "bigpicture.page.mods_active_other": "{count} aktiv",
+  "bigpicture.exe_picker.title": "Programmdatei wählen",
+  "bigpicture.exe_picker.subtitle": "Wähle das Programm für {title}.",
+  "bigpicture.exe_picker.scanning": "Installationsordner wird durchsucht…",
+  "bigpicture.exe_picker.empty": "Keine ausführbaren Dateien gefunden.",
+  "bigpicture.exe_picker.saved": "Programmdatei gespeichert",
+  "bigpicture.exe_picker.save_failed": "Programmdatei konnte nicht gespeichert werden"
 }
