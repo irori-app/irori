@@ -65,9 +65,9 @@ use crate::widgets::muted;
 pub(super) use self::helpers::ColorSlot;
 use self::helpers::{
     COLOR_SLOTS, CachedDisplay, DisplayInputs, HudOption, build_cached_display, build_gpu_options,
-    custom_fps_text, effective_mangohud_profile, effective_metal_settings, global_hud_on,
-    gpu_selection_key, hud_conf_name, is_fps_preset, legacy_hud_toggle, parse_gpu_selection_key,
-    read_hud_settings, resolve_hud_for_scope, slider_event_value,
+    effective_mangohud_profile, effective_metal_settings, global_hud_on, gpu_selection_key,
+    hud_conf_name, legacy_hud_toggle, parse_gpu_selection_key, read_hud_settings,
+    resolve_hud_for_scope, slider_event_value,
 };
 use self::labels::HudLabels;
 use self::missing_banner::MangoHudInstallState;
@@ -136,7 +136,6 @@ pub struct HudPanel {
     gpu_select: Entity<SelectState<Vec<HudOption>>>,
     gpu_label_input: Entity<InputState>,
     cpu_label_input: Entity<InputState>,
-    fps_limit_input: Entity<InputState>,
     fps_threshold_low_input: Entity<InputState>,
     fps_threshold_high_input: Entity<InputState>,
     round_corners_slider: Entity<SliderState>,
@@ -272,14 +271,6 @@ impl HudPanel {
         let cpu_label_input = cx.new(|cx| {
             let mut s = InputState::new(window, cx).placeholder(cpu_placeholder);
             s.set_value(active_profile.cpu_label_override.clone(), window, cx);
-            s
-        });
-
-        let fps_limit_text = custom_fps_text(active_profile.fps_limit);
-        let fps_limit_placeholder = labels.fps_limit_placeholder.clone();
-        let fps_limit_input = cx.new(|cx| {
-            let mut s = InputState::new(window, cx).placeholder(fps_limit_placeholder);
-            s.set_value(fps_limit_text, window, cx);
             s
         });
 
@@ -420,38 +411,8 @@ impl HudPanel {
             },
         ));
 
-        subscriptions.push(cx.subscribe_in(
-            &fps_limit_input,
-            window,
-            |this, state, event: &InputEvent, window, cx| {
-                if this.syncing_controls {
-                    return;
-                }
-                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    let raw = state.read(cx).value().trim().to_string();
-                    let current = this.active_mangohud().fps_limit;
-                    let parsed = raw
-                        .parse::<u32>()
-                        .ok()
-                        .filter(|&v| v > 0)
-                        .map(|v| v.min(1000));
-                    // The field only holds values outside the shortcut chips, so an
-                    // empty field clears a custom limit but keeps a chip selection.
-                    let next = match parsed {
-                        Some(v) => Some(v),
-                        None if raw.is_empty() => current.filter(|&v| is_fps_preset(v)),
-                        None => current,
-                    };
-                    let normalized = custom_fps_text(next);
-                    if state.read(cx).value().as_ref() != normalized {
-                        state.update(cx, |s, cx| s.set_value(normalized, window, cx));
-                    }
-                    if next != current {
-                        this.edit_mangohud(window, cx, |p| p.fps_limit = next);
-                    }
-                }
-            },
-        ));
+        let cpu_label_input_ref = cpu_label_input.clone();
+        let _ = cpu_label_input_ref;
 
         subscriptions.push(cx.subscribe_in(
             &fps_threshold_low_input,
@@ -656,7 +617,6 @@ impl HudPanel {
             gpu_select,
             gpu_label_input,
             cpu_label_input,
-            fps_limit_input,
             fps_threshold_low_input,
             fps_threshold_high_input,
             round_corners_slider,
@@ -1236,13 +1196,10 @@ impl HudPanel {
         } else {
             self.env.cpu_label.clone()
         };
-        let fps_ph = self.labels.fps_limit_placeholder.clone();
         self.gpu_label_input
             .update(cx, |s, cx| s.set_placeholder(gpu_ph, window, cx));
         self.cpu_label_input
             .update(cx, |s, cx| s.set_placeholder(cpu_ph, window, cx));
-        self.fps_limit_input
-            .update(cx, |s, cx| s.set_placeholder(fps_ph, window, cx));
     }
 
     fn sync_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1282,18 +1239,6 @@ impl HudPanel {
             let val = profile.cpu_label_override.clone();
             self.cpu_label_input
                 .update(cx, |s, cx| s.set_value(val, window, cx));
-        }
-
-        let fps_text = custom_fps_text(profile.fps_limit);
-        if !self
-            .fps_limit_input
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window)
-            && self.fps_limit_input.read(cx).value().as_ref() != fps_text
-        {
-            self.fps_limit_input
-                .update(cx, |s, cx| s.set_value(fps_text, window, cx));
         }
 
         let (fps_low, fps_high) = profile.effective_fps_color_thresholds();

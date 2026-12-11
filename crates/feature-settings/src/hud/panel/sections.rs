@@ -1,6 +1,5 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -10,7 +9,7 @@ use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
     Styled as _, div, px,
 };
-use irori_core::{FpsLimitMethod, GameHudMode, GlobalHudMode, HudPreset, HudVsync};
+use irori_core::{GameHudMode, GlobalHudMode, HudPreset};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 
 use crate::widgets::{
@@ -18,9 +17,7 @@ use crate::widgets::{
     group_panel, muted,
 };
 
-use super::helpers::{
-    FPS_PRESETS, choice_button, info_button, metric_switch_row, render_divided_group,
-};
+use super::helpers::{info_button, metric_switch_row, render_divided_group};
 use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
@@ -383,183 +380,6 @@ impl HudPanel {
             )
             .child(preset_buttons);
 
-        // Row 3: FPS limit values alongside always-visible Frame pacing (Late / Early).
-        let mut fps_values = h_flex()
-            .flex_wrap()
-            .gap_1p5()
-            .items_center()
-            .child(choice_button(
-                "hud-fps-off",
-                self.labels.fps_limit_off.clone(),
-                p.fps_limit.is_none(),
-                cx.listener(|this, _, window, cx| {
-                    this.fps_limit_input
-                        .update(cx, |s, cx| s.set_value("", window, cx));
-                    this.edit_mangohud(window, cx, |p| p.fps_limit = None);
-                }),
-            ));
-        for (cap, id, text) in FPS_PRESETS {
-            fps_values = fps_values.child(choice_button(
-                id,
-                SharedString::new_static(text),
-                p.fps_limit == Some(cap),
-                cx.listener(move |this, _, window, cx| {
-                    this.fps_limit_input
-                        .update(cx, |s, cx| s.set_value("", window, cx));
-                    this.edit_mangohud(window, cx, |p| p.fps_limit = Some(cap));
-                }),
-            ));
-        }
-        fps_values = fps_values.child(Input::new(&self.fps_limit_input).small().w_20());
-
-        let fps_method_group = capsule_choice(
-            [
-                SegmentedOption {
-                    id: ElementId::Name("hud-fps-method-late".into()),
-                    debug_id: "hud-fps-method-late".into(),
-                    label: self.labels.fps_limit_method_late_short.clone(),
-                    tooltip: Some(self.labels.fps_limit_method_late.clone()),
-                    selected: p.fps_limit_method == FpsLimitMethod::Late,
-                    on_click: Box::new(cx.listener(|this, _, window, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.fps_limit_method = FpsLimitMethod::Late;
-                        });
-                    })),
-                },
-                SegmentedOption {
-                    id: ElementId::Name("hud-fps-method-early".into()),
-                    debug_id: "hud-fps-method-early".into(),
-                    label: self.labels.fps_limit_method_early_short.clone(),
-                    tooltip: Some(self.labels.fps_limit_method_early.clone()),
-                    selected: p.fps_limit_method == FpsLimitMethod::Early,
-                    on_click: Box::new(cx.listener(|this, _, window, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.fps_limit_method = FpsLimitMethod::Early;
-                        });
-                    })),
-                },
-            ],
-            false,
-            cx,
-        );
-
-        let fps_section = h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .justify_between()
-            .gap_x_6()
-            .gap_y_2()
-            .px_4()
-            .py_2p5()
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(self.labels.fps_limit_label.clone()),
-                            )
-                            .child(info_button(
-                                "hud-fps-info",
-                                self.labels.fps_limit_help.clone(),
-                            )),
-                    )
-                    .child(fps_values),
-            )
-            .child(
-                v_flex()
-                    .items_end()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .child(self.labels.fps_limit_method_pacing.clone()),
-                            )
-                            .child(info_button(
-                                "hud-fps-method-info",
-                                self.labels.fps_limit_method_help.clone(),
-                            )),
-                    )
-                    .child(fps_method_group),
-            );
-
-        let vsync_section = v_flex()
-            .w_full()
-            .px_4()
-            .py_2p5()
-            .gap_1p5()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .child(self.labels.vsync_label.clone()),
-                    )
-                    .child(info_button(
-                        "hud-vsync-info",
-                        self.labels.vsync_help.clone(),
-                    )),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .child(choice_button(
-                        "hud-vsync-default",
-                        self.labels.vsync_default.clone(),
-                        p.vsync == HudVsync::Default,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Default);
-                        }),
-                    ))
-                    .child(choice_button(
-                        "hud-vsync-off",
-                        self.labels.vsync_off.clone(),
-                        p.vsync == HudVsync::Off,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Off);
-                        }),
-                    ))
-                    .child(choice_button(
-                        "hud-vsync-mailbox",
-                        self.labels.vsync_mailbox.clone(),
-                        p.vsync == HudVsync::Mailbox,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Mailbox);
-                        }),
-                    ))
-                    .child(choice_button(
-                        "hud-vsync-adaptive",
-                        self.labels.vsync_adaptive.clone(),
-                        p.vsync == HudVsync::Adaptive,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::Adaptive);
-                        }),
-                    ))
-                    .child(choice_button(
-                        "hud-vsync-on",
-                        self.labels.vsync_on.clone(),
-                        p.vsync == HudVsync::On,
-                        cx.listener(|this, _, window, cx| {
-                            this.edit_mangohud(window, cx, |p| p.vsync = HudVsync::On);
-                        }),
-                    )),
-            );
-
         group_panel(cx)
             .child(mode_row)
             .child(
@@ -568,8 +388,6 @@ impl HudPanel {
                     .border_color(border)
                     .child(preset_section),
             )
-            .child(div().border_t_1().border_color(border).child(fps_section))
-            .child(div().border_t_1().border_color(border).child(vsync_section))
             .into_any_element()
     }
 

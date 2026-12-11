@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "Kies een PNG-, JPEG-, WebP-, ICO- of Windows-.exe-bestand.",
   "settings.art.source.program": "Uit het programma van de game",
   "settings.art.use_default": "Standaard gebruiken",
-  "settings.art.use_exe_icon": "Pictogram van uitvoerbaar bestand gebruiken"
+  "settings.art.use_exe_icon": "Pictogram van uitvoerbaar bestand gebruiken",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Auto · {limiter}",
+  "settings.setup.saves": "Saves"
 }

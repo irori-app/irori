@@ -5,6 +5,7 @@ mod actions;
 mod bento;
 mod control_helpers;
 mod controls;
+mod frame_rate;
 mod github;
 mod loaders;
 mod mutations;

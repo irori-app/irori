@@ -205,6 +205,14 @@ pub struct GameSettings {
     /// see `irori_runtime::frame_limit`. Linux only; Irori-only.
     #[serde(rename = "iroriFpsLimiter")]
     pub fps_limiter: FpsLimiter,
+    /// MangoHud frame limiter pacing (`Late` / `Early`). Linux only;
+    /// Irori-only.
+    #[serde(rename = "iroriFpsLimitMethod", default)]
+    pub fps_limit_method: crate::hud::FpsLimitMethod,
+    /// VSync override (`Default` / `Off` / `Mailbox` / `Adaptive` / `On`),
+    /// applied through MangoHud (`vsync` / `gl_vsync`). Linux only; Irori-only.
+    #[serde(rename = "iroriVsync", default)]
+    pub vsync: crate::hud::HudVsync,
     pub target_exe: String,
     pub use_game_mode: bool,
     /// Steam runtime name (`"soldier"`, `"sniper"`, …) or none. Heroic writes
@@ -700,6 +708,8 @@ impl Default for GameSettings {
             show_mangohud: false,
             mangohud_hidden: false,
             fps_limiter: FpsLimiter::Auto,
+            fps_limit_method: crate::hud::FpsLimitMethod::default(),
+            vsync: crate::hud::HudVsync::default(),
             target_exe: String::new(),
             use_game_mode: false,
             steam_runtime: None,

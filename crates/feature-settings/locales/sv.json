@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "Välj en PNG-, JPEG-, WebP-, ICO- eller Windows .exe-fil.",
   "settings.art.source.program": "Från spelets program",
   "settings.art.use_default": "Använd standard",
-  "settings.art.use_exe_icon": "Använd körbara filens ikon"
+  "settings.art.use_exe_icon": "Använd körbara filens ikon",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Auto · {limiter}",
+  "settings.setup.saves": "Sparfiler"
 }

@@ -581,6 +581,32 @@ pub(super) const FPS_LIMITER: &[ChoiceOption] = &[
     opt(ChoiceValue::Str("mangohud"), Verbatim("MangoHud")),
     opt(ChoiceValue::Str("dxvk"), Verbatim("DXVK")),
 ];
+pub(super) const FPS_LIMIT_METHOD: &[ChoiceOption] = &[
+    opt(
+        ChoiceValue::Str("late"),
+        Key("settings.hud.fps_limit_method.late_short"),
+    ),
+    opt(
+        ChoiceValue::Str("early"),
+        Key("settings.hud.fps_limit_method.early_short"),
+    ),
+];
+pub(super) const VSYNC_MODES: &[ChoiceOption] = &[
+    opt(
+        ChoiceValue::Str("default"),
+        Key("settings.hud.vsync.default"),
+    ),
+    opt(ChoiceValue::Str("off"), Key("settings.hud.vsync.off")),
+    opt(
+        ChoiceValue::Str("mailbox"),
+        Key("settings.hud.vsync.mailbox"),
+    ),
+    opt(
+        ChoiceValue::Str("adaptive"),
+        Key("settings.hud.vsync.adaptive"),
+    ),
+    opt(ChoiceValue::Str("on"), Key("settings.hud.vsync.on")),
+];
 pub(super) const PROTON_CPU_LEVEL: &[ChoiceOption] = &[
     opt(
         ChoiceValue::Str("auto"),

@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "请选择 PNG、JPEG、WebP、ICO 或 Windows .exe 文件。",
   "settings.art.source.program": "来自游戏程序",
   "settings.art.use_default": "使用默认",
-  "settings.art.use_exe_icon": "使用可执行文件图标"
+  "settings.art.use_exe_icon": "使用可执行文件图标",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Auto · {limiter}",
+  "settings.setup.saves": "存档"
 }

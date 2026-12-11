@@ -88,20 +88,13 @@ impl SettingsForm {
                     if !s.contains(&f.section) {
                         return false;
                     }
+                    let field_tab = if matches!(self.target, FormTarget::Game(_)) {
+                        crate::layout::game_subtab_of(f)
+                    } else {
+                        crate::layout::subtab_of(f)
+                    };
                     if let Some(tab) = self.subtab
-                        && crate::layout::subtab_of(f) != Some(tab)
-                    {
-                        return false;
-                    }
-                    if self.compact
-                        && matches!(self.target, FormTarget::Defaults)
-                        && cfg!(target_os = "linux")
-                        && matches!(
-                            f.path,
-                            "enableDXVKFpsLimit" | "DXVKFpsCap" | "iroriFpsLimiter"
-                        )
-                        && crate::game_defaults::mangohud_installed() != Some(false)
-                        && !self.bool_value("enableDXVKFpsLimit")
+                        && field_tab != Some(tab)
                     {
                         return false;
                     }

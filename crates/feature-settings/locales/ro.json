@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "Alege un fișier PNG, JPEG, WebP, ICO sau Windows .exe.",
   "settings.art.source.program": "Din programul jocului",
   "settings.art.use_default": "Folosește implicit",
-  "settings.art.use_exe_icon": "Folosește pictograma executabilului"
+  "settings.art.use_exe_icon": "Folosește pictograma executabilului",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Auto · {limiter}",
+  "settings.setup.saves": "Salvări"
 }

@@ -365,6 +365,17 @@ fn advanced_subtab(path: &str) -> Option<&'static str> {
     }
 }
 
+/// Per-game sidebar sub-tab mapping: separates `Gamescope` into its own
+/// dedicated section under `Game Settings` while keeping global defaults under
+/// `Settings -> Game defaults -> Performance`.
+pub(crate) fn game_subtab_of(spec: &FieldSpec) -> Option<&'static str> {
+    if spec.section == FieldSection::Performance && spec.group == "settings.group.gamescope" {
+        Some("gamescope")
+    } else {
+        subtab_of(spec)
+    }
+}
+
 /// Short choice fields rendered as one-click segmented buttons instead of
 /// dropdown selects.
 pub(crate) fn is_segmented_choice(path: &str) -> bool {
@@ -376,6 +387,8 @@ pub(crate) fn is_segmented_choice(path: &str) -> bool {
             | "iroriUi.libraryBackground"
             | "iroriUi.coverHover"
             | "iroriUi.libraryFocusColumns"
+            | "gamescope.windowType"
+            | "gamescope.upscaleMethod"
     )
 }
 
@@ -536,16 +549,6 @@ pub(crate) const FIELD_PAIRS: &[FieldPair] = &[
         first_sublabel_key: "settings.pair.width",
         second_sublabel_key: "settings.pair.height",
         separator: Some("×"),
-    },
-    FieldPair {
-        first: "gamescope.fpsLimiter",
-        second: "gamescope.fpsLimiterNoFocus",
-        label_key: "settings.pair.fps_limits",
-        help_key: "",
-        tooltip_key: "settings.pair.fps_limits.tip",
-        first_sublabel_key: "settings.pair.active",
-        second_sublabel_key: "settings.pair.unfocused",
-        separator: None,
     },
     FieldPair {
         first: "iroriLudusaviFullLimit",

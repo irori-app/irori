@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "PNG, JPEG, WebP, ICO veya Windows .exe dosyası seçin.",
   "settings.art.source.program": "Oyunun programından",
   "settings.art.use_default": "Varsayılanı kullan",
-  "settings.art.use_exe_icon": "Yürütülebilir simgesini kullan"
+  "settings.art.use_exe_icon": "Yürütülebilir simgesini kullan",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Otomatik · {limiter}",
+  "settings.setup.saves": "Kayıtlar"
 }

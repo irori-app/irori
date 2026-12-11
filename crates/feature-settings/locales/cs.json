@@ -3477,5 +3477,8 @@
   "settings.art.not_an_icon": "Vyberte soubor PNG, JPEG, WebP, ICO nebo Windows .exe.",
   "settings.art.source.program": "Z programu hry",
   "settings.art.use_default": "Použít výchozí",
-  "settings.art.use_exe_icon": "Použít ikonu spustitelného souboru"
+  "settings.art.use_exe_icon": "Použít ikonu spustitelného souboru",
+  "settings.game.section.gamescope": "Gamescope",
+  "settings.frame_rate.using_auto": "Automaticky · {limiter}",
+  "settings.setup.saves": "Uložené hry"
 }
