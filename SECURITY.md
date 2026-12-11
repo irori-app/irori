@@ -1,47 +1,124 @@
-# Security Policy
+<p align="center">
+  <img alt="Irori" src="assets/brand/irori-glyph.svg" height="64">
+</p>
+
+<h1 align="center">Security Policy</h1>
+
+<p align="center"><b>Zero telemetry. Sealed secrets. Open by default.</b></p>
+
+<p align="center">
+  <img alt="Zero telemetry" src="https://img.shields.io/badge/telemetry-none-ff6b2c">
+  <img alt="Encrypted credentials" src="https://img.shields.io/badge/secrets-AES--256--GCM-ff6b2c">
+  <img alt="Memory safe by default" src="https://img.shields.io/badge/rust-forbid(unsafe__code)-ff6b2c">
+  <img alt="SLSA build provenance" src="https://img.shields.io/badge/releases-SLSA%20%2B%20SBOM-ff6b2c">
+  <a href="https://github.com/irori-app/irori/security/advisories/new"><img alt="Report a vulnerability privately" src="https://img.shields.io/badge/report-private%20advisory-ff6b2c"></a>
+</p>
+
+<p align="center">
+  <a href="#reporting-a-vulnerability"><b>Report a Bug</b></a> ·
+  <a href="#credential-storage"><b>Secrets</b></a> ·
+  <a href="#memory-safety-guarantees"><b>Memory Safety</b></a> ·
+  <a href="#sandboxing-and-runtime-guardrails"><b>Sandboxing</b></a> ·
+  <a href="#network-and-privacy-policy"><b>Network & Privacy</b></a> ·
+  <a href="#verifying-release-artifacts"><b>Verify Releases</b></a>
+</p>
+
+## Security at a Glance
+
+| Pillar | How Irori protects you |
+| --- | --- |
+| 🔒 Local-first privacy | Zero telemetry, zero analytics SDKs, and zero automatic crash uploads. Everything stays on your machine unless you sign in or trigger a feature. |
+| 🔑 Sealed credentials | Store tokens, API keys, and hidden-library locks are encrypted with `AES-256-GCM` using a key held in your OS keyring (`crates/secrets/src/lib.rs`). |
+| 🦀 Compile-time memory safety | All non-FFI first-party crates prohibit `unsafe` Rust at compile time and deny production `.unwrap()` calls. |
+| 🧹 Disk and archive guards | Recursive deletes, archive extractions, and community install scripts are validated before touching disk (`fs_guard`, `archive_guard`, typed script plans). |
+| 🛡️ Opt-in game sandboxing | Isolate games with Linux `bubblewrap` or a restricted Windows sandbox account with SID-scoped WFP network blocking. |
+| 📦 Verifiable releases | Published builds ship with `SHA256SUMS`, a deterministic CycloneDX 1.5 SBOM, SLSA build provenance, and platform signing. |
+
+```mermaid
+flowchart LR
+    subgraph Local["On Your Machine (Local Only)"]
+        L["Game Library and Logs"]
+        S["irori-secrets (AES-256-GCM + OS Keyring)"]
+        G["fs_guard and archive_guard"]
+        B["Game Sandbox (Linux bwrap / Windows Sandbox)"]
+    end
+
+    subgraph Net["Outbound HTTPS (Opt-In or On-Demand)"]
+        ST["Stores You Signed In To"]
+        OPT["Optional Metadata, Mods, News, Deals"]
+        CHK["Connectivity Fallback (Only if OS Unreported)"]
+    end
+
+    L --> S
+    L --> G
+    L --> B
+    L -. "Zero telemetry" .-> ST
+    L -. "Only when enabled or clicked" .-> OPT
+    L -. "Disabled in offline mode" .-> CHK
+```
 
 ## Supported Versions
 
-Security fixes apply to `main` and the latest `v1.x` minor release. Older `v1.x` releases receive fixes through the next `v1.x` release rather than backported patch branches.
+Security fixes ship on `main` and in the latest `v1.x` release. Older `v1.x` versions receive fixes by upgrading to the latest `v1.x` release rather than backported patch branches.
 
-| Version | Supported |
+| Version | Status |
 | --- | --- |
-| `main` | Yes |
-| Latest `v1.x` release | Yes |
-| Older `v1.x` releases | Upgrade to latest `v1.x` |
+| `main` | ✅ Supported |
+| Latest `v1.x` release | ✅ Supported |
+| Older `v1.x` releases | ⬆️ Upgrade to latest `v1.x` |
 
 ## Reporting a Vulnerability
+
+> [!CAUTION]
+> Never open a public GitHub issue, discussion, or pull request for a suspected vulnerability, credential leak, sandbox escape, or unsafe script execution path.
 
 Report security issues privately through GitHub Security Advisories:
 
 https://github.com/irori-app/irori/security/advisories/new
 
-Do not open public GitHub issues, discussions, or pull requests for suspected vulnerabilities, credential leaks, or unsafe script execution paths.
-
-When reporting an issue, include:
+To help us reproduce and fix the issue quickly, please include:
 
 - The affected Irori version or commit SHA and your operating system.
-- Clear steps to reproduce the issue, including any sample script or configuration involved.
+- Clear steps to reproduce the problem, along with any sample script, archive, or config involved.
 - What data, file path, or capability is exposed or affected.
 
-We aim to acknowledge reports within 72 hours and coordinate a fix and release before any details are published.
+We aim to acknowledge reports within **72 hours** and coordinate a fix and release before details are published. If you research and test in good faith on your own machine and report privately without accessing anyone else's data, we will work with you openly and credit you in the release notes if you would like.
+
+| Report channel | Use for |
+| --- | --- |
+| 🛡️ Private Security Advisory | Credential or token leaks, sandbox escapes, `fs_guard` or `archive_guard` bypasses, unsafe script or parser execution, privilege escalation in `--sandbox-helper`, or supply-chain/signature issues. |
+| 🐛 Public GitHub Issue | Crashes without security impact, UI glitches, Wine/Proton compatibility quirks, or third-party store outages. |
 
 ## Credential Storage
 
-Store credentials, refresh tokens, session cookies, and third-party API keys (IGDB, GG.deals, SteamGridDB, GitHub, Nexus Mods, RetroAchievements, Sunshine, WebDAV) are managed by [`crates/secrets`](crates/secrets/src/lib.rs) and [`crates/sign-in`](crates/sign-in/src/lib.rs):
+Store sessions, API keys, and sensitive local state are managed by [`crates/secrets`](crates/secrets/src/lib.rs) and [`crates/sign-in`](crates/sign-in/src/lib.rs):
 
-- Per-store login files, API key files (including `<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, and `<config>/ggdeals.json`), and Windows sandbox credentials (`<config>/windows-sandbox.json`) are encrypted with AES-256-GCM (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`).
-- An optional GitHub API token (stored in `<config>/github.json`, or read from `GITHUB_TOKEN` when none is saved) is sent as an `Authorization: Bearer` header strictly to `https://api.github.com/` release-check requests (never to third-party release hosts or asset download hosts) and is verified against `https://api.github.com/rate_limit` only when explicitly requested by the user.
-- Legacy SteamGridDB keys stored in `settings.json` by earlier versions are migrated automatically into `irori-secrets` on first read and cleared from `settings.json`.
-- The encryption key is kept in the OS keyring through `keyring-core` (`zbus-secret-service-keyring-store` on Linux, `apple-native-keyring-store` on macOS, and `windows-native-keyring-store` on Windows) and loaded on demand with a 30-second unlock wait.
-- When no usable keyring is available in the environment, Irori writes files atomically using temporary files created with user-only (`0o600` on Unix) permissions.
-- Interactive web logins run in the separate `irori-sign-in` helper process (`crates/sign-in`). OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps.
-- One-click package-manager updates on Linux (`crates/app-update/src/app_update/terminal.rs`) only ever launch static package-manager commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside the user's visible system terminal emulator (via `flatpak-spawn --host` when running inside a Flatpak) so authentication prompts and package conflicts remain transparent and interactive.
-- On macOS, downloaded Wine runtimes and DXMT builtin libraries (`crates/runtime/src/sikarugir.rs`) clear `com.apple.quarantine` on the extracted staging folder via `/usr/bin/xattr` and verify Mach-O binaries and shared libraries via `/usr/bin/codesign --verify`, applying an ad-hoc signature (`--force --sign -`) only to unsigned files without altering validly signed binaries.
+| What is sealed | How it is protected |
+| --- | --- |
+| Store logins and private branch passwords (Steam, Epic, GOG, Amazon, itch.io, ZOOM, Xbox/MS Store, PlayStation Network) | Encrypted with `AES-256-GCM` (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`). |
+| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/ggdeals.json`, Nexus Mods, RetroAchievements, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
+| Hidden-library lock (`crates/services/src/hidden_lock.rs`) and Windows sandbox credentials (`<config>/windows-sandbox.json`) | Sealed through `irori-secrets` using the same envelope and OS keyring master key. |
+| Interactive web logins (`crates/sign-in`) | Run in the separate `irori-sign-in` helper process. OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps. |
+
+Key handling and boundaries:
+
+- The encryption key lives in your OS keyring through `keyring-core` (`zbus-secret-service-keyring-store` on Linux, `apple-native-keyring-store` on macOS, and `windows-native-keyring-store` on Windows) and is loaded on demand with a 30-second unlock wait.
+- When no usable keyring exists in the environment, Irori writes secret files atomically with user-only permissions (`0o600` on Unix) and upgrades them to sealed envelopes automatically as soon as a keyring is available.
+- An optional GitHub API token (saved in `<config>/github.json`, or read from `GITHUB_TOKEN` when none is saved) is sent as an `Authorization: Bearer` header strictly to `https://api.github.com/` release-check requests (never to third-party release hosts or asset download hosts) and is checked against `https://api.github.com/rate_limit` only when you explicitly ask.
 
 ## Memory Safety Guarantees
 
-Every first-party crate that does not call OS FFI directly (covering store APIs, store adapters, UI features, runtime orchestration, mod staging, cryptography wrappers, archive handlers, script interpreters, PE header readers, and credential vaults) prohibits `unsafe` Rust code at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across the active workspace crates (first-party crates plus vendored `crates/comet`), only the audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls. `[workspace.lints.clippy]` enforces `unwrap_used = "deny"` across every `[lints] workspace = true` crate, and each OS FFI `Cargo.toml` manifest mirrors the same `[lints.clippy]` rules (`unwrap_used = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`), covering all first-party crates in production code (verified against `Cargo.toml` by `.github/scripts/check_agent_docs.py`):
+Every first-party crate that does not call OS FFI directly prohibits `unsafe` Rust at compile time via `[workspace.lints.rust] unsafe_code = "forbid"` in `Cargo.toml`. Across the active workspace crates (first-party crates plus vendored `crates/comet`), only the six audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, and `ui`) opt out for OS calls.
+
+| Scope | Compile-time guarantees |
+| --- | --- |
+| Non-FFI first-party crates (`[lints] workspace = true`) | `unsafe_code = "forbid"`, `unwrap_used = "deny"`, `dbg_macro = "deny"`, `todo = "deny"`, `unimplemented = "deny"`. |
+| Audited OS FFI crates (`core`, `feature-bigpicture`, `irori`, `services`, `sign-in`, `ui`) | Mirror `[lints.clippy]` (`unwrap_used`, `dbg_macro`, `todo`, `unimplemented` denied); every `unsafe` block requires a `// SAFETY:` justification. |
+
+The list below is verified continuously against `Cargo.toml` by [`.github/scripts/check_agent_docs.py`](.github/scripts/check_agent_docs.py):
+
+<details>
+<summary><b>View workspace crates enforcing forbid(unsafe_code)</b></summary>
 
 - `crates/amazon` (`crates/amazon/src/lib.rs`)
 - `crates/app-update` (`crates/app-update/src/lib.rs`)
@@ -88,87 +165,160 @@ Every first-party crate that does not call OS FFI directly (covering store APIs,
 - `crates/web-downloads` (`crates/web-downloads/src/lib.rs`)
 - `crates/xbox` (`crates/xbox/src/lib.rs`)
 
-## Filesystem and Install Script Guardrails
+</details>
+
+## Filesystem, Archive, and Script Guardrails
 
 ### Recursive Deletion Guard
 
-[`crates/core/src/fs_guard.rs`](crates/core/src/fs_guard.rs) (`check_deletable` and `ensure_deletable`) checks every recursive deletion target before removing a game, Wine prefix, or download directory. Deletions are refused for:
+Before deleting a game, Wine prefix, mod mirror, or download folder, [`crates/core/src/fs_guard.rs`](crates/core/src/fs_guard.rs) (`check_deletable` and `ensure_deletable`) resolves symlinks and refuses unsafe paths across all platforms:
 
-- Relative paths or paths containing `..` parent traversal segments.
-- Paths shallower than two components.
-- System directories (`/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/proc`, `/root`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`).
-- The user's home directory, its ancestors, or its direct children (such as `~/Games` or `~/Downloads`).
-- Protected folders, including directories managed by other game launchers.
+| Guard | Refused targets |
+| --- | --- |
+| Path shape | Relative paths, `..` parent traversal segments, and paths shallower than two components. |
+| 🐧 Linux / Unix system roots | `/bin`, `/boot`, `/dev`, `/etc`, `/lib`, `/lib32`, `/lib64`, `/proc`, `/root`, `/run`, `/sbin`, `/snap`, `/sys`, `/usr`, `/var`. |
+| 🍎 macOS system roots | `/System`, `/Library`, `/private`. |
+| 🪟 Windows system roots | `SystemRoot`, `WINDIR`, and `ProgramData`. |
+| User and launcher folders | Your home directory, its ancestors, its direct children (such as `~/Games` or `~/Downloads`), Irori's own config/data/cache roots, and folders managed by other game launchers. |
+
+### Archive Extraction Guard
+
+Downloaded archives are treated as untrusted input. [`crates/core/src/archive_guard.rs`](crates/core/src/archive_guard.rs) validates every entry before extraction so nothing can write outside the target folder via absolute paths, `..` traversal, symlink-through-parent tricks, or symlinks pointing outside the destination.
 
 ### Same-Volume Mod Staging Mirror
 
-On Windows, when a game is installed on a different drive or mount from Irori's data directory, `crates/mods/src/mirror.rs` creates a per-game mirror beside the game folder (`<game_parent>/.irori-mods/<runner>/<app>/`) so enabled mods can be hard-linked into the game folder without copying gigabytes on every launch. The mirror never lives inside the game directory, keeps `<data>/mods` immutable, is accounted for in `Settings > Storage`, and is removed through `fs_guard::ensure_deletable` when mods or the game are removed.
-
-### Windows Game Sandbox (`--sandbox-helper`)
-
-Opt-in Windows game sandboxing (`crates/services/src/windows_sandbox/`) isolates managed store games under a restricted, non-administrator local Windows account (`irori-sandbox`). No elevation happens until the user enables sandboxing, clicks "Run in sandbox", or explicitly sets up or removes the sandbox in settings:
-
-- Elevated helper (`irori --sandbox-helper`): runs through `ShellExecuteExW` (`runas`) with strictly typed, validated subcommands (`provision`, `grant`, `firewall-block`, `firewall-clear`, `teardown`) and zero shell interpolation.
-- Account and credential handling: `provision` creates `irori-sandbox` as a standard local user (never an administrator), hides it from the Windows sign-in screen under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList` (`REG_DWORD 0`), and receives a cryptographically random 32-byte password over a single-instance local named pipe (`\\.\pipe\irori-sandbox-*`, never via CLI arguments or logs). Password buffers are zeroized in memory after use, and the password is stored encrypted in `<config>/windows-sandbox.json` through `irori-secrets`.
-- Scoped ACLs: before launch, Irori inspects each target DACL via `GetAclInformation`, `GetAce`, and `EqualSid`, and only calls `SetEntriesInAclW` / `SetNamedSecurityInfoW` (elevating only on `ERROR_ACCESS_DENIED`) when no non-inherit-only `ACCESS_ALLOWED_ACE` for `irori-sandbox` already covers `Modify` permissions with `OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE`, or when a matching `ACCESS_DENIED_ACE` is present. The game install folder keeps `Modify` permissions (without a read-only install toggle) for parity with Linux bubblewrap's writable game folder so portable games can still write local saves and configs beside their executable. Every grant target is validated against `fs_guard::check_deletable` to reject relative paths, `..` traversal, drive roots, system directories, the user's home directory, its direct children, and Irori's protected roots.
-- SID-scoped WFP network blocking: when `iroriSandbox.noNetwork` is enabled, `firewall-block` installs Windows Filtering Platform (WFP) block filters (`FWP_ACTION_BLOCK`) under a dedicated Irori provider and sublayer across all four ALE layers (`FWPM_LAYER_ALE_AUTH_CONNECT_V4`, `FWPM_LAYER_ALE_AUTH_CONNECT_V6`, `FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4`, `FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6`) conditioned on `FWPM_CONDITION_ALE_USER_ID` for the `irori-sandbox` SID. Scoping to the sandbox SID blocks inbound and outbound traffic for the game and every child process or system binary it spawns without affecting the executable when launched outside Irori. Firewall state is tracked unprivileged in `state/sandbox-firewall.json` (`sidBlocked`, `blockedGames`, `mode`), so the default `Persistent` mode (`iroriFirewallMode = persistent`) requires one UAC prompt on initial setup and zero UAC prompts on subsequent `noNetwork = true` launches and exits. Switching to `Temporary` mode removes filters on game exit and startup crash recovery. Launching a `noNetwork = false` sandboxed game refuses while an active `noNetwork = true` game is running under `irori-sandbox`, and otherwise clears the SID filter once; toggling `noNetwork` off, switching from `Persistent` to `Temporary`, uninstalling the game, or running `teardown` clears WFP filters and any legacy `IroriSandbox-*` `netsh` rules idempotently.
-- Process isolation and fail-closed dispatch check: external shell links (`.lnk`, `.url`), URI schemes, `rundll32 ShellExec_RunDLL` / `cmd /c start` / `explorer.exe` dispatchers, and watched handoff sessions are rejected with `SandboxProblem::ExternalLauncher` instead of running untracked or falling back to unsandboxed execution. Tracked games launch via `CreateProcessWithLogonW` (`LOGON_WITH_PROFILE`) with a filtered environment (`is_secret_var` variables stripped and `USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP`/`TMP` pointed at the isolated sandbox folder) and are attached while suspended to a Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) bound to an I/O completion port (`JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO`) so the full process tree is tracked without polling and terminates cleanly on exit or Stop.
+On Windows, when a game lives on a different drive or mount from Irori's data directory, [`crates/mods/src/mirror.rs`](crates/mods/src/mirror.rs) creates a per-game mirror beside the game folder (`<game_parent>/.irori-mods/<runner>/<app>/`) so enabled mods can be hard-linked into the game folder without copying gigabytes on every launch. The mirror stays outside the game folder, keeps `<data>/mods` immutable, is tracked in `Settings > Storage`, and is removed through `fs_guard::ensure_deletable`.
 
 ### Community Install Script Interpreter
 
-[`crates/scripts`](crates/scripts/src/lib.rs) parses Lutris community install scripts into a typed execution plan rather than evaluating arbitrary code:
+[`crates/scripts`](crates/scripts/src/lib.rs) parses Lutris community install scripts into a typed execution plan instead of running arbitrary code:
 
 - Unknown commands, tasks, parameters, and variables fail parsing and name the offending step.
 - Wine scripts that install store clients Irori already supports natively (Epic Games Launcher, EA app, Ubisoft Connect) are refused with `ScriptError::PreferNative`.
-- `consent` enumerates all downloads, executables, verbatim shell commands, registry edits, and writes outside the game directory so the user reviews and approves them explicitly via `Approvals` before execution.
-- File operations are confined to the game directory, cache, prefix, and approved paths. Failed or cancelled installations roll back changes made to the game directory.
+- `consent` lists every download, executable, verbatim shell command, registry edit, and write outside the game directory so you review and approve them explicitly via `Approvals` before anything runs.
+- File operations stay confined to the game directory, cache, prefix, and approved paths, and failed or cancelled installs roll back changes made to the game directory.
+
+## Sandboxing and Runtime Guardrails
+
+### Linux Game Sandbox (`bubblewrap`)
+
+Opt-in Linux game sandboxing ([`crates/runtime/src/sandbox.rs`](crates/runtime/src/sandbox.rs)) wraps launches in `bubblewrap` (`bwrap`) with an empty root containing only read-only system folders, the game folder, its prefix, the chosen Wine/Proton build, GPU/audio/controller devices (excluding `/dev/uinput`), display sockets, and private `/tmp`, `/run`, and `/proc`.
+
+- Launches start from a clean environment (`env -i`) carrying only display, sound, locale, and game launch variables so session tokens stay out of the game process.
+- Enabling "No home folder" isolates the game inside its own home directory and hides other drives; enabling "No network" gives the game a loopback-only network namespace.
+- If sandboxing is enabled and `bubblewrap` cannot run, Irori fails closed with `SandboxUnavailable` instead of silently launching unsandboxed.
+
+### Windows Game Sandbox (`--sandbox-helper`)
+
+Opt-in Windows game sandboxing ([`crates/services/src/windows_sandbox/`](crates/services/src/windows_sandbox/)) runs managed store games under a restricted, non-administrator local account (`irori-sandbox`) with filtered environment variables, scoped folder ACLs, optional SID-scoped Windows Filtering Platform (WFP) network blocking, and Win32 Job Object process tracking. No elevation happens until you enable sandboxing, click "Run in sandbox", or explicitly set up or remove the sandbox in settings.
+
+<details>
+<summary><b>Technical details: elevated helper, ACLs, WFP firewall, and Job Object</b></summary>
+
+- Elevated helper (`irori --sandbox-helper`) runs via `ShellExecuteExW` (`runas`) with strictly typed, validated subcommands (`provision`, `grant`, `firewall-block`, `firewall-clear`, `teardown`) and zero shell interpolation.
+- `provision` creates `irori-sandbox` as a standard local user (never an administrator), hides it from the sign-in screen under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList` (`REG_DWORD 0`), and receives a cryptographically random 32-byte password over a single-instance local named pipe (`\\.\pipe\irori-sandbox-*`, never via CLI arguments or logs). Password buffers are zeroized in memory after use and stored encrypted in `<config>/windows-sandbox.json` through `irori-secrets`.
+- Before launch, Irori inspects each target DACL via `GetAclInformation`, `GetAce`, and `EqualSid`, calling `SetEntriesInAclW` / `SetNamedSecurityInfoW` (elevating only on `ERROR_ACCESS_DENIED`) only when no non-inherit-only `ACCESS_ALLOWED_ACE` for `irori-sandbox` already covers `Modify` with `OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE`, or when a matching `ACCESS_DENIED_ACE` is present. The game install folder keeps `Modify` permissions for parity with Linux `bubblewrap` so portable games can still write local saves and configs beside their executable. Every grant target is checked through `fs_guard::check_deletable`.
+- When `iroriSandbox.noNetwork` is enabled, `firewall-block` installs WFP block filters (`FWP_ACTION_BLOCK`) under a dedicated Irori provider and sublayer across `FWPM_LAYER_ALE_AUTH_CONNECT_V4`, `FWPM_LAYER_ALE_AUTH_CONNECT_V6`, `FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4`, and `FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6` conditioned on `FWPM_CONDITION_ALE_USER_ID` for the `irori-sandbox` SID. Scoping to the SID blocks inbound and outbound traffic for the game and every child process without affecting launches outside Irori. Firewall state is tracked unprivileged in `state/sandbox-firewall.json` (`sidBlocked`, `blockedGames`, `mode`): default `Persistent` mode (`iroriFirewallMode = persistent`) requires one UAC prompt on initial setup and zero prompts on subsequent launches; `Temporary` mode clears filters on game exit and crash recovery. Launching a `noNetwork = false` sandboxed game is refused while a `noNetwork = true` game is active under `irori-sandbox`, and toggling `noNetwork` off, switching to `Temporary`, uninstalling, or running `teardown` clears WFP filters and any legacy `IroriSandbox-*` `netsh` rules idempotently.
+- External shell links (`.lnk`, `.url`), URI schemes, `rundll32 ShellExec_RunDLL` / `cmd /c start` / `explorer.exe` dispatchers, and watched handoff sessions fail closed with `SandboxProblem::ExternalLauncher` instead of running untracked or unsandboxed. Tracked games launch via `CreateProcessWithLogonW` (`LOGON_WITH_PROFILE`) with a filtered environment (`is_secret_var` stripped; `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, and `TMP` pointed at the isolated sandbox folder) and attach while suspended to a Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) bound to an I/O completion port (`JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO`).
+
+</details>
+
+### OS Package Updates and macOS Runtime Verification
+
+- One-click Linux package-manager updates ([`crates/app-update/src/app_update/terminal.rs`](crates/app-update/src/app_update/terminal.rs)) only launch static commands (`pacman`, `apt`, `dnf`, `zypper`, or `flatpak update`) inside your visible system terminal (via `flatpak-spawn --host` inside Flatpak) so authentication prompts and package conflicts stay transparent and interactive.
+- On macOS, downloaded Wine runtimes and DXMT builtin libraries ([`crates/runtime/src/sikarugir.rs`](crates/runtime/src/sikarugir.rs)) clear `com.apple.quarantine` on the extracted staging folder via `/usr/bin/xattr` and verify Mach-O binaries and shared libraries via `/usr/bin/codesign --verify`, applying an ad-hoc signature (`--force --sign -`) only to unsigned files without altering validly signed binaries.
 
 ## Network and Privacy Policy
 
-Irori collects zero telemetry, embeds no analytics SDKs, and does not upload crash dumps automatically.
+> [!NOTE]
+> Irori collects zero telemetry, embeds no analytics SDKs, and never uploads crash dumps automatically. Every external domain in production Rust code is checked automatically in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py).
 
-Network requests fall into four categories (enforced in CI by [`.github/scripts/check_security_domains.py`](.github/scripts/check_security_domains.py)):
+Outbound requests fall into four clear categories:
 
-1. Store backends and third-party launchers you sign in to or enable:
-   - Steam (`store.steampowered.com`, `api.steampowered.com`, `login.steampowered.com`, `steamcommunity.com`, `steamstatic.com`, `steamdb.info`), including explicit 1-click download of Valve's official Windows `SteamSetup.exe` (`cdn.fastly.steamstatic.com`) on macOS when the user creates a managed Windows Steam prefix (never downloaded silently; bottle `libraryfolders.vdf` translation rejects `..` traversal, incompatible Wine 7.x/8.x and Game Porting Toolkit builds are rejected when creating or launching `steam.exe`, non-CrossOver bottles run `steam.exe` with `-no-cef-sandbox`, scoped bottle shutdown never touches native macOS Steam, and bottle account switching updates `loginusers.vdf` and `user.reg` `AutoLoginUser` with `.irori-backup` copies and read-back verification)
-   - Epic Games (`epicgames.com`, `heroic.legendary.gl`)
-   - GOG (`gog.com`, `gog-statics.com`)
-   - Amazon Games (`amazon.com`, `gaming.amazon.com`)
-   - itch.io (`itch.io`)
-   - ZOOM Platform (`zoom-platform.com`)
-   - Xbox / Microsoft Store (`xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com`)
-   - PlayStation Network (`ca.account.sony.com`, `m.np.playstation.com`, `store.playstation.com`, `image.api.playstation.com`)
-   - Third-party Windows launcher installers and artwork (`battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com`)
-2. Optional or user-triggered integrations (stay idle until enabled or explicitly triggered by the user):
-   - Metadata and compatibility: IGDB / Twitch (`igdb.com`, `id.twitch.tv`), SteamGridDB (`steamgriddb.com`), VNDB (`vndb.org`), LaunchBox (`launchbox-app.com`), ProtonDB (`protondb.com`), PCGamingWiki (`pcgamingwiki.com`), HowLongToBeat (`howlongtobeat.com`), OpenCritic (`opencritic.com`), Metacritic (`metacritic.com`), RetroAchievements (`retroachievements.org`), libretro thumbnails and cores (`libretro.com`), AreWeAntiCheatYet (`raw.githubusercontent.com`), and the MAME 2003-Plus machine list that names older arcade sets when LaunchBox box art is on (`raw.githubusercontent.com`)
-   - On-demand Art Picker web image search: DuckDuckGo (`duckduckgo.com`), Bing (`www.bing.com`), and Google (`www.google.com`) (only when clicking "Find online…" in Add game or the "Web" tab in the Art Picker; never automatically or in the background)
-   - Deals and giveaways: CheapShark (`cheapshark.com`), GamerPower (`gamerpower.com`), and opt-in GG.deals (`gg.deals`)
-   - Steam announcement embeds: inline announcement images from Steam CDNs (`steamstatic.com`, `steamcdn-a.akamaihd.net`), publisher HTTPS image hosts, and YouTube video thumbnails (`i.ytimg.com`) loaded lazily into the local art cache only when you open an announcement online; direct Steam announcement videos play inline through the system `ffmpeg` on click, and YouTube videos (`www.youtube.com`) either resolve on click through `yt-dlp` (with an optional 1-click SHA-256 verified download from `github.com` into Irori's tools directory) for inline `ffmpeg` playback or open in your external browser
-   - Gaming news RSS/Atom feeds (contacted only when the user opens Stores -> News -> Gaming news): Rock Paper Shotgun (`rockpapershotgun.com`), Eurogamer (`eurogamer.net`), GamingOnLinux (`gamingonlinux.com`), PCGamesN (`pcgamesn.com`), and Polygon (`polygon.com`), plus any custom RSS or Atom feed URLs added by the user
-   - Recompilations catalog: RecompLauncher (`recomplauncher.com`), cover artwork (`recompstore.com`), and upstream project repository links (`github.com`, `gitlab.com`), fetched lazily only when the user opens the Stores Recomp tab
-   - Mods, graphics mods, and install scripts: Nexus Mods (`nexusmods.com`), Thunderstore (`thunderstore.io`), GameBanana (`gamebanana.com`), Lutris (`lutris.net`), ReShade (`reshade.me`), RenoDX / OptiScaler / Wine / Proton / emulator / Ludusavi releases (`github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` for DREAMM releases), official Windows runtime redistributable help links (`aka.ms`), Flathub info links and user-scope Flatpak emulator installs via `flatpak` (`flathub.org`, `dl.flathub.org`), Sunshine docs (`lizardbyte.dev`), and rclone downloads (`rclone.org`)
-   - Optional external Aurelia Steam extension (`iroriSteamUseAurelia`, disabled by default; never bundled in Irori releases): stays completely idle with zero network calls or subprocesses until explicitly enabled by the user after acknowledging the Steam Terms of Service risk notice. When downloaded on demand from `Drackrath/Aurelia` on `github.com`, Irori verifies the binary's SHA-256 digest against the release `SHA256SUMS` file (failing closed on missing or mismatched checksums) before installing into `<data>/tools/aurelia/`. Irori never passes Steam credentials in CLI arguments or environment variables, and when `iroriSteamAureliaLaunch` is enabled, any game with Valve Anti-Cheat (Steam category 8) or active AreWeAntiCheatYet anti-cheat automatically falls back to the official Steam client for launching.
-   - Voluntary log / crash report uploads: `dpaste.com` (only when you explicitly click upload, after home-path redaction)
-3. Connectivity check in automatic network mode (`iroriNetworkMode = auto`):
-   - Irori queries the operating system locally first (`ashpd::NetworkMonitor` cached via `CachedMonitor` on Linux, `GetNetworkConnectivityHint` on Windows, and `SCNetworkReachabilityGetFlags` on macOS in `crates/services/src/network.rs`) without sending external traffic.
-   - Only when the operating system cannot report connectivity (such as minimal Linux sessions without a desktop portal) does Irori send a lightweight `HEAD` request to `www.gstatic.com/generate_204` to pause/resume downloads when going offline. Working offline (`iroriNetworkMode = offline`) disables all probes and outbound requests.
-4. Opt-in BitTorrent downloads (`iroriWebDownloads.bittorrent`, disabled by default):
-   - When explicitly enabled by the user, Irori launches an external `aria2c` process on demand bound exclusively to loopback (`127.0.0.1`, `rpc-listen-all=false`) and authenticated with a random per-session `rpc-secret` stored in a `0o600` config file under Irori's cache directory (never passed in command-line arguments). Irori communicates with `aria2c` over local WebSocket JSON-RPC, enforces `--seed-time=0` and immediate download removal on `aria2.onBtDownloadComplete` so completed torrents do not seed, and shuts `aria2c` down when idle, offline, or exiting. Because BitTorrent is a peer-to-peer protocol, downloading a torrent or magnet link exposes your IP address to peers and trackers participating in that swarm.
+### 1. Store Backends and Third-Party Launchers You Sign In To or Enable
+
+| Store or launcher | Domains |
+| --- | --- |
+| Steam | `store.steampowered.com`, `api.steampowered.com`, `login.steampowered.com`, `steamcommunity.com`, `steamstatic.com`, `cdn.fastly.steamstatic.com`, `steamdb.info` |
+| Epic Games | `epicgames.com`, `heroic.legendary.gl` |
+| GOG | `gog.com`, `gog-statics.com` |
+| Amazon Games | `amazon.com`, `gaming.amazon.com` |
+| itch.io | `itch.io` |
+| ZOOM Platform | `zoom-platform.com` |
+| Xbox / Microsoft Store | `xboxlive.com`, `xboxservices.com`, `xbox.com`, `microsoft.com`, `login.live.com`, `passport.net`, `gamepass.com` |
+| PlayStation Network (opt-in read-only) | `ca.account.sony.com`, `m.np.playstation.com`, `store.playstation.com`, `image.api.playstation.com` |
+| Third-party Windows launchers and artwork | `battle.net`, `origin-a.akamaihd.net`, `static3.cdn.ubi.com`, `ubistatic3-a.akamaihd.net`, `rockstargames.com` |
+
+<details>
+<summary><b>macOS managed Windows Steam bottle safeguards</b></summary>
+
+When you explicitly create a managed Windows Steam prefix on macOS, Irori downloads Valve's official `SteamSetup.exe` from `cdn.fastly.steamstatic.com` (never silently). Bottle `libraryfolders.vdf` translation rejects `..` traversal, incompatible Wine 7.x/8.x and Game Porting Toolkit builds are rejected when creating or launching `steam.exe`, non-CrossOver bottles launch `steam.exe` with `-no-cef-sandbox`, scoped bottle shutdown never touches native macOS Steam, and account switching updates `loginusers.vdf` and `user.reg` (`AutoLoginUser`) with `.irori-backup` copies and read-back verification.
+
+</details>
+
+### 2. Optional or User-Triggered Integrations
+
+These stay completely idle until you enable them or click the feature:
+
+| Feature | Domains |
+| --- | --- |
+| Metadata, artwork, and compatibility | `igdb.com`, `id.twitch.tv`, `steamgriddb.com`, `vndb.org`, `launchbox-app.com`, `protondb.com`, `pcgamingwiki.com`, `howlongtobeat.com`, `opencritic.com`, `metacritic.com`, `retroachievements.org`, `libretro.com`, `raw.githubusercontent.com` (AreWeAntiCheatYet and the MAME 2003-Plus machine list when LaunchBox box art is on) |
+| Art Picker web image search (manual click only) | `duckduckgo.com`, `www.bing.com`, `www.google.com` |
+| Deals and giveaways | `cheapshark.com`, `gamerpower.com`, opt-in `gg.deals` |
+| Steam announcements and inline video (on click) | `steamstatic.com`, `steamcdn-a.akamaihd.net`, publisher HTTPS image hosts, `i.ytimg.com`, `www.youtube.com` (direct videos play through system `ffmpeg`; YouTube resolves via `yt-dlp` with an optional SHA-256 verified download from `github.com`, or opens in your browser) |
+| Gaming news RSS/Atom feeds (when opening Gaming news) | `rockpapershotgun.com`, `eurogamer.net`, `gamingonlinux.com`, `pcgamesn.com`, `polygon.com`, plus any custom feeds you add |
+| Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `github.com`, `gitlab.com` |
+| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
+| Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
+
+<details>
+<summary><b>Optional external Aurelia Steam extension safeguards</b></summary>
+
+The external Aurelia extension (`iroriSteamUseAurelia`) is disabled by default and never bundled in Irori releases. It makes zero network calls and starts zero subprocesses until you explicitly enable it after acknowledging the Steam Terms of Service risk notice. When downloaded on demand from `Drackrath/Aurelia` on `github.com`, Irori verifies the binary's SHA-256 digest against the release `SHA256SUMS` file (failing closed on missing or mismatched checksums) before installing into `<data>/tools/aurelia/`. Irori never passes Steam credentials in CLI arguments or environment variables, and when `iroriSteamAureliaLaunch` is enabled, games with Valve Anti-Cheat (Steam category 8) or active AreWeAntiCheatYet anti-cheat automatically fall back to the official Steam client.
+
+</details>
+
+### 3. Connectivity Check (`iroriNetworkMode = auto`)
+
+- Irori queries your operating system locally first (`ashpd::NetworkMonitor` cached via `CachedMonitor` on Linux, `GetNetworkConnectivityHint` on Windows, and `SCNetworkReachabilityGetFlags` on macOS in [`crates/services/src/network.rs`](crates/services/src/network.rs)) without sending external traffic.
+- Only when the OS cannot report connectivity (for example minimal Linux sessions without a desktop portal) does Irori send a lightweight `HEAD` request to `www.gstatic.com/generate_204` so downloads pause and resume cleanly when going offline.
+- Switching to offline mode (`iroriNetworkMode = offline`) disables all probes and outbound requests.
+
+### 4. Opt-In BitTorrent Downloads (`iroriWebDownloads.bittorrent`)
+
+Disabled by default. When explicitly turned on, Irori launches an external `aria2c` process on demand bound exclusively to loopback (`127.0.0.1`, `rpc-listen-all=false`) and authenticated with a random per-session `rpc-secret` stored in a `0o600` config file under Irori's cache directory (never passed in command-line arguments). Irori speaks to `aria2c` over local WebSocket JSON-RPC, enforces `--seed-time=0` and immediate removal on `aria2.onBtDownloadComplete` so completed torrents do not seed, and shuts `aria2c` down when idle, offline, or exiting.
+
+> [!WARNING]
+> Because BitTorrent is a peer-to-peer protocol, downloading a `.torrent` file or `magnet:` link exposes your IP address to peers and trackers in that swarm.
 
 ## Verifying Release Artifacts
 
-Release artifacts published on GitHub include integrity checksums and build provenance:
+Every official GitHub release ships with layered integrity checks and build provenance:
 
-1. Check downloaded archives and installers against the `SHA256SUMS` file attached to the release.
-2. Inspect the deterministic CycloneDX 1.5 SBOM (`Irori-<version>-sbom.cdx.json`) generated from `Cargo.lock` by [`.github/scripts/generate_sbom.py`](.github/scripts/generate_sbom.py), covered by `SHA256SUMS` and SLSA build provenance.
-3. Verify SLSA build provenance generated by `actions/attest-build-provenance` in [`.github/workflows/release.yml`](.github/workflows/release.yml):
+| Layer | How to verify |
+| --- | --- |
+| 🔍 Checksums | Compare your downloaded archive or installer against the `SHA256SUMS` file attached to the release. |
+| 🧾 Software Bill of Materials | Inspect the deterministic CycloneDX 1.5 SBOM (`Irori-<version>-sbom.cdx.json`) generated from `Cargo.lock` by [`.github/scripts/generate_sbom.py`](.github/scripts/generate_sbom.py), covered by `SHA256SUMS` and SLSA provenance. |
+| ✅ SLSA Build Provenance | Verify the GitHub Actions attestation produced by `actions/attest-build-provenance` in [`.github/workflows/release.yml`](.github/workflows/release.yml) with `gh attestation verify <downloaded-artifact> --repo irori-app/irori`. |
+| 🍎 macOS Signing | Official `.dmg` releases are signed with Irori's Apple Developer ID and notarized via `xcrun notarytool`. |
+| 🐧 Linux Repositories | Packages in `packages.irori.app` (`apt`, `dnf`, `zypper`, `pacman`) are signed with Irori's GPG packaging key. |
+| 🪟 Windows Signing | Official release workflows integrate SignPath code signing when signing credentials are enabled. |
 
-   ```bash
-   gh attestation verify <downloaded-artifact> --repo irori-app/irori
-   ```
+```bash
+gh attestation verify <downloaded-artifact> --repo irori-app/irori
+```
 
-Official release workflows also run Apple notarization (`xcrun notarytool`) for macOS builds and SignPath code signing for Windows builds when release signing credentials are configured. See the public [Code Signing Policy](https://irori.app/code-signing/) for details on build provenance, approvers, and verification. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+See the public [Code Signing Policy](https://irori.app/code-signing/) for current signing status, key fingerprints, approvers, and step-by-step platform verification commands. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 ## Fuzzing Untrusted Parsers
 
-An isolated `cargo-fuzz` workspace lives in [`fuzz/`](fuzz/README.md) (excluded from the default Cargo workspace so stable builds stay unaffected) with `libFuzzer` harnesses for untrusted-input parsers: PE headers (`pe_parse`), BitTorrent metadata (`torrent_meta`), community install scripts (`scripts_parse`), store HTML/Markdown (`rich_text_html`), archive path guards (`archive_guard`), and Playnite LiteDB 4 files (`playnite_litedb`).
+An isolated `cargo-fuzz` workspace lives in [`fuzz/`](fuzz/README.md) (excluded from the default Cargo workspace so stable builds stay unaffected) with `libFuzzer` harnesses for untrusted-input parsers:
+
+| Target | Untrusted input covered |
+| --- | --- |
+| `pe_parse` | Windows PE/COFF headers |
+| `torrent_meta` | Bencoded `.torrent` files and `magnet:` URIs |
+| `scripts_parse` | Community YAML/JSON install scripts |
+| `rich_text_html` | Store HTML, BBCode, and Markdown announcements |
+| `archive_guard` | Archive extraction paths and traversal attempts |
+| `playnite_litedb` | Playnite LiteDB 4 database files |
