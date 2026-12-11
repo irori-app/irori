@@ -564,10 +564,12 @@ impl Default for AppSettings {
 /// Irori's Discord application (client) ID, which Rich Presence shows as
 /// "Irori". It is public, not a secret: the project owner created the
 /// Discord application "Irori" at discord.com/developers/applications and
-/// copied its Application ID from General Information. Rich Presence's
-/// small image is that application's art asset named `irori` (Rich
-/// Presence → Art Assets). Left empty, Rich Presence stays off unless the
-/// user enters an application ID of their own (`discordClientId`).
+/// copied its Application ID from General Information. Rich Presence sends
+/// Irori's hosted PNG mark (`https://irori.app/brand/irori-discord.png`,
+/// generated from `assets/brand/irori-discord.svg`) so both Irori's default
+/// application and custom `discordClientId` apps display the current logo.
+/// Left empty, Rich Presence stays off unless the user enters an application
+/// ID of their own (`discordClientId`).
 pub const DISCORD_APPLICATION_ID: &str = "1568789394926870640";
 
 impl AppSettings {
