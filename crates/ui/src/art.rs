@@ -35,11 +35,13 @@ use irori_core::Paths;
 use tokio::sync::Semaphore;
 
 mod cache;
+mod notify;
 use cache::BurstGuard;
 pub use cache::{
     DEFAULT_IMAGE_BUDGET_BYTES, GAME_PAGE_IMAGE_BUDGET_BYTES, GRID_IMAGE_BUDGET_BYTES,
     LruImageCache, STORES_IMAGE_BUDGET_BYTES, set_burst_drain_hook,
 };
+pub(crate) use notify::notification_thumb;
 
 use crate::state::backend;
 

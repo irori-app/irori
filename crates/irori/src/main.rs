@@ -306,14 +306,15 @@ fn main() -> Result<()> {
             irori_bigpicture::overlay::install_show_irori(move |cx| open_main_window(&app, cx), cx);
         }
         {
-            let app = app.clone();
+            let (open, launch) = (app.clone(), app.clone());
             irori_ui::system_notify::install(
                 move |route, cx| {
-                    open_main_window(&app, cx);
+                    open_main_window(&open, cx);
                     if let Some(route) = route {
                         nav::navigate(route, cx);
                     }
                 },
+                move |id, cx| launch_from_outside(id, &launch, cx),
                 cx,
             );
         }
