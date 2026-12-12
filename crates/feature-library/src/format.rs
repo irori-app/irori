@@ -61,6 +61,21 @@ pub fn playtime(minutes: u64) -> Option<String> {
     (minutes > 0).then(|| crate::i18n::playtime(minutes))
 }
 
+/// Compact playtime for on-cover pills: on narrow or medium tiles (`< 12 rem`),
+/// drop trailing minutes at 100+ hours (`"1,517 h"` instead of `"1,517 h 13 min"`)
+/// so the pill never overflows narrow covers.
+pub fn playtime_cover(minutes: u64, tile_width_rem: f32) -> Option<String> {
+    if minutes == 0 {
+        return None;
+    }
+    let effective = if minutes >= 100 * 60 && tile_width_rem < 12.0 {
+        (minutes / 60) * 60
+    } else {
+        minutes
+    };
+    Some(crate::i18n::playtime(effective))
+}
+
 /// Size on disk of an installed game, when known. Sideloaded apps have none.
 pub fn install_size(game: &GameInfo) -> Option<String> {
     if game.runner() == Runner::Sideload {
@@ -488,6 +503,16 @@ mod tests {
         crate::i18n::register();
         assert_eq!(playtime(0), None);
         assert_eq!(playtime(125).as_deref(), Some("2 h 5 min"));
+        assert_eq!(playtime_cover(0, 6.0), None);
+        assert_eq!(playtime_cover(125, 6.0).as_deref(), Some("2 h 5 min"));
+        assert_eq!(
+            playtime_cover(1_517 * 60 + 13, 6.0).as_deref(),
+            Some("1,517 h")
+        );
+        assert_eq!(
+            playtime_cover(1_517 * 60 + 13, 14.0).as_deref(),
+            Some("1,517 h 13 min")
+        );
         let mut g = GameInfo {
             runner: Some(Runner::Gog),
             install: Some(InstalledInfo {

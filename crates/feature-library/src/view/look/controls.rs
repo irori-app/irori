@@ -81,6 +81,8 @@ pub(in crate::view) struct Segment {
     label: SharedString,
     leading: Option<AnyElement>,
     selected: bool,
+    disabled: bool,
+    tooltip: Option<SharedString>,
     on_click: SegmentClick,
 }
 
@@ -96,8 +98,20 @@ impl Segment {
             label,
             leading: None,
             selected,
+            disabled: false,
+            tooltip: None,
             on_click: Box::new(move |_, cx| on_click(cx)),
         }
+    }
+
+    pub(in crate::view) fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub(in crate::view) fn tooltip(mut self, tip: Option<SharedString>) -> Self {
+        self.tooltip = tip;
+        self
     }
 
     pub(in crate::view) fn with_leading(mut self, leading: AnyElement) -> Self {
@@ -162,23 +176,36 @@ pub(in crate::view) fn segmented_bar(
                 .py_1()
                 .rounded_full()
                 .border_1()
-                .cursor_pointer()
-                .keyboard_focusable(cx)
                 .text_xs()
-                .when(seg.selected, |el| {
-                    el.bg(primary.opacity(0.16))
-                        .border_color(primary.opacity(0.62))
-                        .text_color(active_fg)
-                        .font_semibold()
-                })
-                .when(!seg.selected, |el| {
-                    el.border_color(transparent_black())
+                .when(seg.disabled, |el| {
+                    el.cursor_default()
+                        .border_color(transparent_black())
                         .text_color(muted)
-                        .hover(move |s| s.bg(hover_bg).text_color(fg))
+                        .opacity(0.4)
+                })
+                .when(!seg.disabled, |el| {
+                    el.cursor_pointer()
+                        .keyboard_focusable(cx)
+                        .when(seg.selected, |el| {
+                            el.bg(primary.opacity(0.16))
+                                .border_color(primary.opacity(0.62))
+                                .text_color(active_fg)
+                                .font_semibold()
+                        })
+                        .when(!seg.selected, |el| {
+                            el.border_color(transparent_black())
+                                .text_color(muted)
+                                .hover(move |s| s.bg(hover_bg).text_color(fg))
+                        })
+                        .on_click(move |_, window, cx| on_click(window, cx))
+                })
+                .when_some(seg.tooltip, |el, tip| {
+                    el.tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
                 })
                 .when_some(seg.leading, |el, lead| el.child(lead))
                 .child(div().min_w_0().truncate().child(seg.label))
-                .on_click(move |_, window, cx| on_click(window, cx))
         }))
         .into_any_element()
 }

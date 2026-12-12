@@ -65,9 +65,22 @@ pub fn tier_color(tier: ProtonDbTier, cx: &App) -> Hsla {
 
 /// Render the bottom-left compatibility pill(s) on a cover tile.
 pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> AnyElement {
+    render_cover_pill_sized(badge, scrim, false, cx)
+}
+
+/// Render the bottom-left compatibility pill(s) on a cover tile, compacting the
+/// Steam Deck Verified pill to an icon when `compact_deck` is set alongside a
+/// ProtonDB tier so narrow covers never clip `"Deck"`.
+pub fn render_cover_pill_sized(
+    badge: CompatBadge,
+    scrim: Hsla,
+    compact_deck: bool,
+    cx: &App,
+) -> AnyElement {
     let theme = cx.theme();
     let fg = theme.foreground;
     let success = theme.success;
+    let icon_only_deck = compact_deck && badge.tier.is_some();
     h_flex()
         .gap_1()
         .items_center()
@@ -97,7 +110,7 @@ pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> AnyElemen
             el.child(
                 h_flex()
                     .gap_0p5()
-                    .px_1p5()
+                    .when_else(icon_only_deck, |el| el.px_1(), |el| el.px_1p5())
                     .py_0p5()
                     .rounded_full()
                     .bg(scrim)
@@ -106,7 +119,7 @@ pub fn render_cover_pill(badge: CompatBadge, scrim: Hsla, cx: &App) -> AnyElemen
                     .text_color(success)
                     .items_center()
                     .child(Icon::new(IconName::Check).xsmall())
-                    .child("Deck"),
+                    .when(!icon_only_deck, |el| el.child("Deck")),
             )
         })
         .into_any_element()

@@ -108,13 +108,13 @@ pub const COL_ACTIONS: usize = 7;
 
 /// List column widths, in rem (store, size, playtime, last played, status,
 /// compat, score, actions).
-pub const LIST_COLUMNS: [f32; 8] = [6.0, 5.5, 7.25, 8.0, 7.5, 7.5, 5.75, 8.25];
+pub const LIST_COLUMNS: [f32; 8] = [5.75, 5.25, 7.25, 7.5, 6.5, 6.75, 4.5, 7.25];
 /// Width of a list row's thumbnail, in rem.
 pub const LIST_THUMB_REM: f32 = 2.25;
 /// Gap between list cells (`gap_4`), in rem.
 const LIST_GAP_REM: f32 = 1.0;
 /// Narrowest the title column gets before a data column is dropped, in rem.
-const LIST_TITLE_MIN_REM: f32 = 12.0;
+const LIST_TITLE_MIN_REM: f32 = 11.0;
 /// Data columns in the order narrow lists drop them: size, compat, score,
 /// store, playtime, last played. Status (if enabled) and the actions always stay.
 const LIST_DROP_ORDER: [usize; 6] = [
@@ -189,8 +189,9 @@ pub fn list_columns_for(
 }
 
 /// Height of one compact 3-line list row in Focus `List` mode at `density`, in rem.
+/// Keeps a 4.35 rem floor so Compact density still fits all three lines cleanly.
 pub fn focus_list_row_rem(density: Density) -> f32 {
-    4.35 * density.row_scale()
+    (4.65 * density.row_scale()).max(4.35)
 }
 
 /// Resolved layout of the grid for one viewport width.
@@ -292,43 +293,19 @@ pub fn focus_metrics_at(
     }
 }
 
-/// Height over width from which a picture counts as a tall box: boxes of a
-/// row share one height. Squarer art (handheld and disc boxes) and wide art
-/// keep their own.
-pub const TALL_RATIO: f32 = 1.2;
-
 /// Width and height in rem of each cover drawn whole in a row of cells
 /// `tile_rem` wide and [`COVER_RATIO`] tall, from each picture's height over
-/// width (`None` while unknown: the whole cell). Each picture keeps its shape
-/// inside its cell; the tall ones share the lowest of their heights, so a row
-/// of boxes stands even instead of stepping by a few pixels.
+/// width (`None` while unknown: the whole cell). Each picture fits inside its
+/// own cell at its natural aspect ratio without shrinking neighboring covers
+/// in the same row, keeping column edges aligned across rows.
 pub fn whole_sizes(aspects: &[Option<f32>], tile_rem: f32) -> Vec<(f32, f32)> {
     let cell_h = tile_rem * COVER_RATIO;
-    let natural = |ratio: f32| {
-        if ratio > COVER_RATIO {
-            (cell_h / ratio, cell_h)
-        } else {
-            (tile_rem, tile_rem * ratio)
-        }
-    };
-    let ratios: Vec<Option<f32>> = aspects
+    aspects
         .iter()
-        .map(|a| a.filter(|r| r.is_finite() && *r > 0.0))
-        .collect();
-    let shared = ratios
-        .iter()
-        .flatten()
-        .filter(|r| **r >= TALL_RATIO)
-        .map(|r| natural(*r).1)
-        .fold(None, |low: Option<f32>, h| {
-            Some(low.map_or(h, |l| l.min(h)))
-        });
-    ratios
-        .iter()
-        .map(|ratio| match (ratio, shared) {
-            (None, _) => (tile_rem, cell_h),
-            (Some(r), Some(h)) if *r >= TALL_RATIO => (h / r, h),
-            (Some(r), _) => natural(*r),
+        .map(|a| match a.filter(|r| r.is_finite() && *r > 0.0) {
+            None => (tile_rem, cell_h),
+            Some(ratio) if ratio > COVER_RATIO => (cell_h / ratio, cell_h),
+            Some(ratio) => (tile_rem, tile_rem * ratio),
         })
         .collect()
 }

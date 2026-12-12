@@ -138,6 +138,8 @@ pub(super) fn live_cover_preview(
         art_surface.into_any_element()
     };
 
+    let playtime_on_cover = ui.cover_playtime;
+    let has_bottom_badges = (is_grid && ui.cover_compat_badges) || playtime_on_cover;
     let cover_box = div()
         .relative()
         .w(card_w)
@@ -173,6 +175,20 @@ pub(super) fn live_cover_preview(
                     .child(badge_dot(IconName::Star, warning)),
             )
         })
+        .when(is_grid && ui.cover_categories, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .bottom(px(if has_bottom_badges { 20. } else { 5. }))
+                    .left(px(4.))
+                    .w(px(22.))
+                    .h(px(5.5))
+                    .rounded_full()
+                    .bg(chip_bg)
+                    .border_1()
+                    .border_color(chart5.opacity(0.7)),
+            )
+        })
         .when(is_grid && ui.cover_compat_badges, |d| {
             d.child(
                 div()
@@ -182,18 +198,15 @@ pub(super) fn live_cover_preview(
                     .child(badge_dot(IconName::ShieldCheck, success)),
             )
         })
-        .when(
-            ui.cover_playtime && matches!(caption, CoverCaption::None | CoverCaption::Hover),
-            |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .bottom(px(4.))
-                        .right(px(4.))
-                        .child(badge_dot(IconName::Timer, chart5)),
-                )
-            },
-        )
+        .when(playtime_on_cover, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .bottom(px(4.))
+                    .right(px(4.))
+                    .child(badge_dot(IconName::Timer, chart5)),
+            )
+        })
         .when(caption == CoverCaption::Hover, |d| {
             d.child(
                 div()
@@ -247,29 +260,15 @@ pub(super) fn live_cover_preview(
                                 .bg(theme.foreground.opacity(0.78)),
                         )
                         .when(show_meta_row, |meta| {
-                            meta.child(
-                                h_flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .child(div().w(px(20.)).h(px(3.5)).rounded_full().bg(
-                                        if ui.cover_playtime {
-                                            chart5.opacity(0.85)
-                                        } else {
-                                            theme.muted_foreground.opacity(0.45)
-                                        },
-                                    ))
-                                    .when(is_grid && ui.cover_categories, |row| {
-                                        row.child(
-                                            div()
-                                                .w(px(22.))
-                                                .h(px(5.))
-                                                .rounded_full()
-                                                .bg(theme.chart_5.opacity(0.32))
-                                                .border_1()
-                                                .border_color(theme.chart_5.opacity(0.6)),
-                                        )
-                                    }),
-                            )
+                            meta.child(h_flex().items_center().gap(px(4.)).child(
+                                div().w(px(20.)).h(px(3.5)).rounded_full().bg(
+                                    if !playtime_on_cover {
+                                        chart5.opacity(0.85)
+                                    } else {
+                                        theme.muted_foreground.opacity(0.45)
+                                    },
+                                ),
+                            ))
                         }),
                 )
             },
@@ -332,42 +331,6 @@ pub(super) fn focus_size_glyph(size: FocusCoverSize, selected: bool, cx: &App) -
         FocusCoverSize::Large => 3.5,
     };
     size_bars_glyph(h, selected, cx)
-}
-
-/// Miniature geometric glyph for `CoverFit` (`Crop` full-bleed vs `Whole` framed).
-pub(super) fn fit_glyph(fit: CoverFit, selected: bool, cx: &App) -> AnyElement {
-    let color = if selected {
-        super::active_accent(cx)
-    } else {
-        cx.theme().muted_foreground.opacity(0.75)
-    };
-    match fit {
-        CoverFit::Crop => div()
-            .w(px(9.))
-            .h(px(11.))
-            .rounded(px(2.))
-            .bg(color.opacity(0.82))
-            .flex_shrink_0()
-            .into_any_element(),
-        CoverFit::Whole => div()
-            .w(px(9.))
-            .h(px(11.))
-            .rounded(px(2.))
-            .border_1()
-            .border_color(color.opacity(0.7))
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .child(
-                div()
-                    .w(px(5.5))
-                    .h(px(5.5))
-                    .rounded(px(1.))
-                    .bg(color.opacity(0.85)),
-            )
-            .into_any_element(),
-    }
 }
 
 /// Tiny translucency swatch square for `Window glass` rail items.

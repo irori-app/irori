@@ -14,6 +14,7 @@ use gpui_kit::{
     SharedString, Styled as _, Task, div, rems,
 };
 use irori_core::process::CancellationToken;
+use irori_core::settings::LibraryLayout;
 use irori_core::{GameId, GameInfo};
 use irori_services::{LibrarySort, ScoreProvider};
 use irori_ui::backend;
@@ -35,8 +36,7 @@ fn missing_score_iter<'a>(
     attempted: &'a HashSet<(GameId, ScoreProvider)>,
     provider: ScoreProvider,
 ) -> impl Iterator<Item = &'a Arc<GameInfo>> {
-    let slice = if provider.is_default() { &[] } else { games };
-    slice.iter().filter(move |g| {
+    games.iter().filter(move |g| {
         provider.score_in(library, g).is_none()
             && (attempted.is_empty() || !attempted.contains(&(g.id(), provider)))
     })
@@ -72,6 +72,29 @@ pub(super) fn estimate_fetch_minutes(missing: usize) -> Option<usize> {
         return None;
     }
     Some((missing.saturating_add(60) / 120).max(1))
+}
+
+/// Format the idle score-fetch banner text for `provider` and `missing`.
+pub(super) fn score_fetch_banner_text_for(provider: ScoreProvider, missing: usize) -> SharedString {
+    if !provider.is_default() {
+        return score_fetch_banner_text(provider.brand_name(), missing);
+    }
+    if missing == 1 {
+        t("library.scores.load_any_one")
+    } else if let Some(minutes) = estimate_fetch_minutes(missing) {
+        t_args(
+            "library.scores.load_any_other_estimated",
+            &[
+                ("count", &missing.to_string()),
+                ("minutes", &minutes.to_string()),
+            ],
+        )
+    } else {
+        t_args(
+            "library.scores.load_any_other",
+            &[("count", &missing.to_string())],
+        )
+    }
 }
 
 /// Format the idle score-fetch banner text for `provider_name` and `missing`.
@@ -116,20 +139,26 @@ impl Drop for ScoreFetchGuard {
 }
 
 impl LibraryView {
-    /// React to sort or provider changes: cancel any stale bulk fetch for a
-    /// different provider and trigger an instant disk-only cache harvest when
-    /// switching to a specific review score provider.
+    /// Whether review scores are currently surfaced (sorting by score or
+    /// displaying the Score column in List view).
+    pub(super) fn shows_scores(&self, filter: &ViewFilter) -> bool {
+        filter.sort == LibrarySort::Score
+            || (self.layout == LibraryLayout::List && self.ui_prefs.library_list_columns.score)
+    }
+
+    /// React to sort, provider, layout, or list-column changes: cancel any
+    /// stale bulk fetch and trigger an instant disk-only cache harvest when
+    /// review scores are surfaced.
     pub(super) fn on_score_sort_changed(&mut self, cx: &mut Context<Self>) {
-        let (sort, provider) = {
-            let f = self.filters.read(cx).filter();
-            (f.sort, f.score_provider)
-        };
+        let filter = self.filters.read(cx).filter().clone();
+        let provider = filter.score_provider;
+        let visible = self.shows_scores(&filter);
         if let Some(active) = &self.score_fetch
-            && (sort != LibrarySort::Score || active.provider != provider)
+            && (!visible || active.provider != provider)
         {
             self.score_fetch = None;
         }
-        if sort == LibrarySort::Score && !provider.is_default() {
+        if visible {
             self.harvest_local_scores(cx);
         }
     }
@@ -185,7 +214,7 @@ impl LibraryView {
     /// Start a polite, rate-limited, cancellable bulk fetch for visible games
     /// missing `provider`'s score.
     pub(super) fn start_score_fetch(&mut self, provider: ScoreProvider, cx: &mut Context<Self>) {
-        if provider.is_default() || backend(cx).working_offline() {
+        if backend(cx).working_offline() {
             return;
         }
         let games = self.missing_score_games(provider, cx);
@@ -255,14 +284,15 @@ impl LibraryView {
         }
     }
 
-    /// Discreet 1-click banner offered when sorting by a specific review score
-    /// provider and some visible games are missing that provider's score.
+    /// Discreet 1-click banner offered when review scores are shown (sorting by
+    /// score or viewing the List view's Score column) and some visible games
+    /// lack a score.
     pub(super) fn render_score_fetch_banner(
         &self,
         filter: &ViewFilter,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if filter.sort != LibrarySort::Score || filter.score_provider.is_default() {
+        if !self.shows_scores(filter) {
             return None;
         }
         let provider = filter.score_provider;
@@ -284,14 +314,24 @@ impl LibraryView {
             } else {
                 None
             };
-            let label = t_args(
-                "library.scores.loading_progress",
-                &[
-                    ("provider", provider_name),
-                    ("fetched", &active.fetched.to_string()),
-                    ("total", &active.total.to_string()),
-                ],
-            );
+            let label = if provider.is_default() {
+                t_args(
+                    "library.scores.loading_any_progress",
+                    &[
+                        ("fetched", &active.fetched.to_string()),
+                        ("total", &active.total.to_string()),
+                    ],
+                )
+            } else {
+                t_args(
+                    "library.scores.loading_progress",
+                    &[
+                        ("provider", provider_name),
+                        ("fetched", &active.fetched.to_string()),
+                        ("total", &active.total.to_string()),
+                    ],
+                )
+            };
             return Some(
                 h_flex()
                     .id("library-score-fetch-banner")
@@ -338,7 +378,7 @@ impl LibraryView {
         if missing == 0 {
             return None;
         }
-        let text = score_fetch_banner_text(provider_name, missing);
+        let text = score_fetch_banner_text_for(provider, missing);
         Some(
             h_flex()
                 .id("library-score-fetch-banner")
@@ -434,7 +474,7 @@ mod tests {
         }
         assert_eq!(
             missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Default),
-            0
+            1
         );
         assert_eq!(
             missing_score_count_in(&lib, &games, &attempted, ScoreProvider::Metacritic),

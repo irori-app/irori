@@ -390,13 +390,18 @@ impl RenderOnce for GameCover {
                 ))
             }
             // Images are clipped to rectangles, so they carry the corners themselves.
+            // Whole-fit covers (explicit caller height) use Contain so sub-pixel rounding never crops.
             ArtImage::Ready(image) => base.child(art_arrival(
                 SharedString::from(format!("cover-in:{}", self.game.id().key())),
                 fresh,
                 image
                     .size_full()
                     .rounded(radius)
-                    .object_fit(ObjectFit::Cover),
+                    .object_fit(if self.height.is_some() {
+                        ObjectFit::Contain
+                    } else {
+                        ObjectFit::Cover
+                    }),
             )),
             ArtImage::Loading => base.child(art_loading()),
             ArtImage::Missing if let Some(icon) = icon => base.child(program_icon_cover(

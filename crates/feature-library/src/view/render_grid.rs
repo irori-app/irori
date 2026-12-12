@@ -22,7 +22,7 @@ use gpui_kit::{
 use irori_core::GameInfo;
 use irori_core::StatusKind;
 use irori_core::settings::{CoverCaption, CoverFit, CoverHover, CoverShape, LibraryLayout};
-use irori_ui::components::{BadgeMark, GameCover, MAX_BADGES, StoreBadge, StoreLogo, badge_row};
+use irori_ui::components::{GameCover, MAX_BADGES, StoreBadge, badge_row};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 use irori_ui::motion::{HOVER_SPRING, gliding_progress};
@@ -30,6 +30,7 @@ use irori_ui::style::reduce_motion;
 
 use super::menus::game_menu;
 use super::render_list::pick_mark;
+use super::tile_overlays::{COVER_TAGS, cover_store_mark, tag_chips_overlay, tag_chips_row};
 use super::{FAVOURITE_REM, Item, LibraryView, caption, item_rem, store_badges_shown};
 use crate::commands;
 use crate::filter::GroupKind;
@@ -39,9 +40,6 @@ use crate::top::TopKind;
 /// How far a hovered or focused cover rises, in pixels. Rows leave
 /// `grid::ROW_INSET_REM` above them, so this plus the focus ring must fit.
 const TILE_LIFT_PX: f32 = 3.0;
-/// The categories shown on a cover: the first two, then how many more, so
-/// the line stays on the cover however many there are.
-const COVER_CATEGORIES: usize = 2;
 
 /// How a tile draws its cover: its width, its shape, and with art drawn
 /// whole, the picture's own size in rem inside its cell.
@@ -148,18 +146,27 @@ impl LibraryView {
         );
         let reduced = reduce_motion(cx);
         let lifts = hover == CoverHover::Lift && !reduced;
-        // The user's categories, at the cover's foot while nothing else is.
-        let categories = (cover_categories && !focus_view)
+        // Primary Steam store tags (falling back to genres) shown on covers.
+        let cover_tags: Option<Vec<String>> = (cover_categories && !focus_view)
             .then(|| {
-                let badges = models(cx).library.read(cx).categories_of(&id);
-                badges
-                    .into_iter()
-                    .map(|(name, colour)| {
-                        (name, irori_ui::categories::colour(colour.as_deref(), cx))
-                    })
-                    .collect::<Vec<_>>()
+                let lib = models(cx).library.read(cx);
+                let store_tags = lib.snapshot.store_tags(game);
+                if !store_tags.is_empty() {
+                    store_tags
+                        .iter()
+                        .take(COVER_TAGS)
+                        .map(|t| t.to_string())
+                        .collect::<Vec<_>>()
+                } else {
+                    game.genres
+                        .iter()
+                        .take(COVER_TAGS)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                }
             })
-            .filter(|c| !c.is_empty());
+            .filter(|t| !t.is_empty());
+        let playtime_minutes = models(cx).library.read(cx).playtime_minutes(&id);
         let keyboard = self.focused.as_ref() == Some(&id)
             && self.grid_focus.contains_focused(window, cx)
             && !self
@@ -179,17 +186,24 @@ impl LibraryView {
         let theme = cx.theme();
         let bg = theme.background;
         let scrim = bg.opacity(0.88);
-        let muted = theme.muted_foreground;
+        let muted = self.frame.muted_ink.unwrap_or(theme.muted_foreground);
         let radius = irori_ui::components::cover_radius(corners, cx);
 
-        // An entry of several stores' copies says so.
+        let selecting = self.selection.is_active();
+        let picked = self.selection.contains(&id);
+        let draw_badges = show_badges && (active || badges_always) && !selecting;
+
+        // Multi-store copy count only shows in `All` when store badges are shown,
+        // keeping collections and clean poster walls free of copy counters.
         let copies = models(cx).library.read(cx).snapshot.copies_of(&id).len();
+        let show_copies_badge =
+            copies > 1 && draw_badges && self.active_tab == Some(crate::views::TabKey::All);
         let markers = h_flex()
             .absolute()
             .top_2()
             .right_2()
             .gap_1()
-            .when(copies > 1, |el| {
+            .when(show_copies_badge, |el| {
                 el.child(
                     h_flex()
                         .gap_0p5()
@@ -286,20 +300,106 @@ impl LibraryView {
             _ => None,
         });
 
-        let selecting = self.selection.is_active();
-        let picked = self.selection.contains(&id);
         let actions_scrim = linear_gradient(
             180.,
             linear_color_stop(bg.opacity(0.), 0.),
-            linear_color_stop(bg.opacity(0.86), 1.),
+            linear_color_stop(bg.opacity(0.92), 1.),
         );
-        let compat_enabled = self.ui_prefs.cover_compat_badges && !state.installed && !focus_view;
+        let compat_enabled = self.ui_prefs.cover_compat_badges && !focus_view;
         if compat_enabled {
-            self.request_compat(game, false, cx);
+            self.request_compat(game, true, cx);
         }
         let compat_badge = (compat_enabled && !active && !selecting && status_overlay.is_none())
             .then(|| self.compat.get(&id))
             .flatten();
+        // The caption names the value the library is sorted by, so the order
+        // reads at a glance; sections by play status or playtime read as a
+        // backlog, so there each cover says how long it has been played.
+        // In `Under covers: Full`, playtime always shows below the title when
+        // `On covers -> Playtime` is off; when `On covers -> Playtime` is on,
+        // playtime sits on the cover and the Full line falls back to last played
+        // instead of duplicating playtime twice.
+        let mut card_meta = if caption_kind == CoverCaption::Full {
+            let lib = models(cx).library.read(cx);
+            let minutes = playtime_minutes;
+            let (sort, score_provider) = {
+                let f = self.filters.read(cx).filter();
+                (f.sort, f.score_provider)
+            };
+            let added = (sort == irori_services::LibrarySort::DateAdded)
+                .then(|| {
+                    game.date_added
+                        .as_deref()
+                        .or_else(|| lib.user.first_seen.get(&key).map(String::as_str))
+                })
+                .flatten();
+            let backlog_grouped =
+                self.frame.groups.first().is_some_and(|g| {
+                    matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
+                });
+            let last_played = lib.last_played(&id);
+            let now = crate::format::now();
+            let mut meta = crate::format::card_metadata_in(
+                &lib.snapshot,
+                crate::format::CardMetadataOptions {
+                    sort,
+                    score_provider,
+                    backlog_grouped,
+                    cover_playtime: !self.ui_prefs.cover_playtime,
+                    tile_width_rem: width.0,
+                },
+                game,
+                minutes,
+                last_played,
+                added,
+                now,
+            );
+            let sorted_by_playtime = meta
+                .sorted_by
+                .as_ref()
+                .is_some_and(|(icon, _)| *icon == IconName::Clock);
+            if !self.ui_prefs.cover_playtime && meta.playtime.is_none() && !sorted_by_playtime {
+                // Keep Full showing compact playtime below narrow covers too.
+                meta.playtime = crate::format::playtime_cover(minutes, width.0);
+            } else if self.ui_prefs.cover_playtime && meta.sorted_by.is_none() {
+                // Playtime is on the cover pill; show last played under Full
+                // so the second line stays useful without repeating playtime.
+                meta.sorted_by = crate::format::last_played(last_played, now)
+                    .map(|when| (IconName::CalendarClock, when));
+            }
+            meta
+        } else {
+            crate::format::CardMetadata::default()
+        };
+        if caption_kind == CoverCaption::Full
+            && self.ui_prefs.cover_playtime
+            && card_meta
+                .sorted_by
+                .as_ref()
+                .is_some_and(|(icon, _)| *icon == IconName::Clock)
+        {
+            // Explicit Playtime sort or backlog grouping already puts playtime
+            // in the Full caption line, so keep it there without duplicating.
+            card_meta.playtime = None;
+        }
+        let playtime_in_caption = caption_kind == CoverCaption::Full
+            && (card_meta.playtime.is_some()
+                || card_meta
+                    .sorted_by
+                    .as_ref()
+                    .is_some_and(|(icon, _)| *icon == IconName::Clock));
+        // `On covers -> Playtime` draws a compact bottom-right pill on the cover
+        // across all caption modes, skipping only when the Full caption already
+        // displays playtime via Playtime sort or backlog grouping.
+        let cover_playtime_text = (self.ui_prefs.cover_playtime
+            && !playtime_in_caption
+            && !active
+            && !selecting
+            && status_overlay.is_none())
+        .then(|| crate::format::playtime_cover(playtime_minutes, width.0))
+        .flatten();
+        let show_hover_title =
+            caption_kind == CoverCaption::Hover && active && !(focus_view && selected);
         // Focus covers are small, and the page beside them has the actions.
         // Wide banners span much more horizontal space than portrait or square
         // covers, so their hover buttons step up slightly to stay proportional.
@@ -350,18 +450,36 @@ impl LibraryView {
                     button.primary()
                 }
             });
-            div()
+            let scrim_h = if banner {
+                if show_hover_title { 6.75 } else { 5.5 }
+            } else if show_hover_title {
+                6.0
+            } else {
+                4.75
+            };
+            v_flex()
                 .absolute()
                 .bottom_0()
                 .left_0()
                 .right_0()
-                .h(rems(if banner { 5.5 } else { 4.75 }))
+                .h(rems(scrim_h))
                 .rounded_b(radius)
                 .bg(actions_scrim)
-                .flex()
-                .items_end()
-                .justify_center()
+                .justify_end()
+                .items_center()
+                .gap_1p5()
                 .when_else(banner, |el| el.p_3(), |el| el.p_2p5())
+                .when(show_hover_title, |el| {
+                    el.child(
+                        div()
+                            .w_full()
+                            .max_w(rems(if banner { 16.5 } else { 13.25 }))
+                            .text_xs()
+                            .font_semibold()
+                            .truncate()
+                            .child(game.title.clone()),
+                    )
+                })
                 .child(
                     h_flex()
                         .w_full()
@@ -394,36 +512,29 @@ impl LibraryView {
             spread_radius: px(-4.),
             inset: false,
         });
-        let draw_badges = show_badges && (active || badges_always) && !selecting;
-        let has_top_right_markers = copies > 1
-            || (state.has_update && state.installed && !state.sideload)
-            || (state.favourite && favourite_star);
-        let show_hover_title =
-            caption_kind == CoverCaption::Hover && active && !(focus_view && selected);
-        let hover_caption = show_hover_title.then(|| {
+        // When cover actions are absent (e.g. Focus covers or busy tiles), keep
+        // the hover title at the bottom over a dark bottom-up fade so it never
+        // collides with top badges or cover title logos.
+        let hover_caption = (show_hover_title && actions.is_none()).then(|| {
             let fade = linear_gradient(
                 180.,
-                linear_color_stop(bg_color.opacity(0.84), 0.0),
-                linear_color_stop(bg_color.opacity(0.0), 1.0),
+                linear_color_stop(bg_color.opacity(0.0), 0.0),
+                linear_color_stop(bg_color.opacity(0.9), 1.0),
             );
             div()
                 .absolute()
-                .top_0()
+                .bottom_0()
                 .left_0()
                 .right_0()
-                .rounded_t(radius)
+                .rounded_b(radius)
                 .bg(fade)
-                .pl_2()
-                .pb_4()
-                .when(draw_badges, |el| el.pt_10().pr_2())
-                .when(!draw_badges && has_top_right_markers, |el| el.pt_2().pr_8())
-                .when(!draw_badges && !has_top_right_markers, |el| {
-                    el.pt_2().pr_2()
-                })
+                .pt_6()
+                .pb_2()
+                .px_2()
                 .child(
                     div()
                         .text_xs()
-                        .font_bold()
+                        .font_semibold()
                         .truncate()
                         .child(game.title.clone()),
                 )
@@ -523,27 +634,112 @@ impl LibraryView {
                 )
             })
             .child(markers)
-            .when(
-                actions.is_none() && status_overlay.is_none() && compat_badge.is_none(),
-                |el| {
-                    el.children(categories.map(|names| {
-                        // A cover Irori draws itself has the title at its foot.
-                        let has_art =
-                            irori_ui::components::cover_art_for(game, cover_shape).is_some();
-                        category_chips(names, has_art, scrim)
-                    }))
-                },
-            )
-            .when_some(compat_badge, |el, badge| {
-                el.child(
-                    div()
-                        .absolute()
-                        .bottom_2()
-                        .left_2()
-                        .right_2()
+            .when(actions.is_none() && status_overlay.is_none() && !selecting, |el| {
+                // A cover Irori draws itself has the title at its foot, so tags go at the top.
+                let has_art =
+                    irori_ui::components::cover_art_for(game, cover_shape).is_some();
+                let top_tags = (!has_art).then_some(cover_tags.as_ref()).flatten();
+                let foot_tags = has_art.then_some(cover_tags.as_ref()).flatten();
+                let has_foot_row = compat_badge.is_some() || cover_playtime_text.is_some();
+                let stack_foot =
+                    compat_badge.is_some() && cover_playtime_text.is_some() && width.0 < 14.0;
+                let fg = cx.theme().foreground;
+                let playtime_key = key.clone();
+                let render_playtime_pill = |playtime: String| {
+                    let debug_key = playtime_key.clone();
+                    h_flex()
+                        .debug_selector(move || format!("cover-playtime:{debug_key}"))
+                        .max_w_full()
+                        .min_w_0()
                         .overflow_hidden()
-                        .child(crate::compat_badges::render_cover_pill(badge, scrim, cx)),
-                )
+                        .items_center()
+                        .gap_1()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded_full()
+                        .bg(scrim)
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(fg)
+                        .child(Icon::new(IconName::Clock).xsmall().flex_none())
+                        .child(div().min_w_0().truncate().child(playtime))
+                };
+                el.children(top_tags.map(|names| tag_chips_overlay(names, false, scrim, fg)))
+                    .when(foot_tags.is_some() || has_foot_row, |el| {
+                        el.child(
+                            v_flex()
+                                .absolute()
+                                .bottom_2()
+                                .left_2()
+                                .right_2()
+                                .gap_1()
+                                .children(
+                                    foot_tags.map(|names| tag_chips_row(names, scrim, fg)),
+                                )
+                                .when(has_foot_row && stack_foot, |el| {
+                                    el.when_some(compat_badge, |el, badge| {
+                                        el.child(
+                                            h_flex()
+                                                .w_full()
+                                                .min_w_0()
+                                                .overflow_hidden()
+                                                .items_center()
+                                                .child(
+                                                    crate::compat_badges::render_cover_pill_sized(
+                                                        badge,
+                                                        scrim,
+                                                        width.0 < 10.0,
+                                                        cx,
+                                                    ),
+                                                ),
+                                        )
+                                    })
+                                    .when_some(cover_playtime_text.clone(), |el, playtime| {
+                                        el.child(
+                                            h_flex()
+                                                .w_full()
+                                                .min_w_0()
+                                                .justify_end()
+                                                .child(render_playtime_pill(playtime)),
+                                        )
+                                    })
+                                })
+                                .when(has_foot_row && !stack_foot, |el| {
+                                    el.child(
+                                        h_flex()
+                                            .w_full()
+                                            .min_w_0()
+                                            .items_center()
+                                            .gap_1()
+                                            .when_some(compat_badge, |el, badge| {
+                                                el.child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .overflow_hidden()
+                                                        .child(
+                                                            crate::compat_badges::render_cover_pill_sized(
+                                                                badge,
+                                                                scrim,
+                                                                width.0 < 10.0,
+                                                                cx,
+                                                            ),
+                                                        ),
+                                                )
+                                            })
+                                            .when_some(cover_playtime_text, |el, playtime| {
+                                                el.child(
+                                                    div()
+                                                        .ml_auto()
+                                                        .max_w_full()
+                                                        .min_w_0()
+                                                        .flex_shrink_0()
+                                                        .child(render_playtime_pill(playtime)),
+                                                )
+                                            }),
+                                    )
+                                }),
+                        )
+                    })
             })
             .when(actions.is_none(), |el| el.children(status_overlay))
             .children(actions)
@@ -579,47 +775,6 @@ impl LibraryView {
         let hover_id = id.clone();
         let click_id = id.clone();
         let caption_text = caption(game, &state, status.as_ref());
-        // The caption names the value the library is sorted by, so the order
-        // reads at a glance; sections by play status or playtime read as a
-        // backlog, so there each cover says how long it has been played. When
-        // `coverPlaytime` is on and the tile is wide enough, any other sort
-        // also shows per-game playtime without duplicating it.
-        let card_meta = if caption_kind == CoverCaption::Full {
-            let lib = models(cx).library.read(cx);
-            let minutes = lib.playtime_minutes(&id);
-            let (sort, score_provider) = {
-                let f = self.filters.read(cx).filter();
-                (f.sort, f.score_provider)
-            };
-            let added = (sort == irori_services::LibrarySort::DateAdded)
-                .then(|| {
-                    game.date_added
-                        .as_deref()
-                        .or_else(|| lib.user.first_seen.get(&key).map(String::as_str))
-                })
-                .flatten();
-            let backlog_grouped =
-                self.frame.groups.first().is_some_and(|g| {
-                    matches!(g.kind, GroupKind::Status(_) | GroupKind::Playtime(_))
-                });
-            crate::format::card_metadata_in(
-                &lib.snapshot,
-                crate::format::CardMetadataOptions {
-                    sort,
-                    score_provider,
-                    backlog_grouped,
-                    cover_playtime: self.ui_prefs.cover_playtime,
-                    tile_width_rem: width.0,
-                },
-                game,
-                minutes,
-                lib.last_played(&id),
-                added,
-                crate::format::now(),
-            )
-        } else {
-            crate::format::CardMetadata::default()
-        };
         v_flex()
             .id(ElementId::Name(format!("tile:{key}").into()))
             .w(width)
@@ -822,95 +977,4 @@ impl LibraryView {
             )
             .into_any_element()
     }
-}
-
-/// A game's categories as small chips along its cover's foot, or its top
-/// when the cover is drawn with the title at its foot.
-fn category_chips(
-    names: Vec<(String, Option<gpui_kit::Hsla>)>,
-    at_foot: bool,
-    scrim: gpui_kit::Hsla,
-) -> AnyElement {
-    let more = names.len().saturating_sub(COVER_CATEGORIES);
-    h_flex()
-        .absolute()
-        .map(|el| if at_foot { el.bottom_2() } else { el.top_2() })
-        .left_2()
-        .right_2()
-        .gap_1()
-        .min_w_0()
-        .overflow_hidden()
-        .children(
-            names
-                .into_iter()
-                .take(COVER_CATEGORIES)
-                .map(|(name, colour)| {
-                    h_flex()
-                        .min_w_0()
-                        .gap_1()
-                        .px_1p5()
-                        .rounded_md()
-                        .bg(scrim)
-                        .text_xs()
-                        .when_some(colour, |el, colour| {
-                            el.child(div().flex_none().size_1p5().rounded_full().bg(colour))
-                        })
-                        .child(div().min_w_0().truncate().child(name))
-                }),
-        )
-        .when(more > 0, |el| {
-            el.child(
-                div()
-                    .flex_none()
-                    .px_1p5()
-                    .rounded_md()
-                    .bg(scrim)
-                    .text_xs()
-                    .child(format!("+{more}")),
-            )
-        })
-        .into_any_element()
-}
-
-/// Render a store or launcher mark over cover art: SVG marks draw directly at
-/// 20 px (`1.25 rem`) in white on a transparent background with a subtle
-/// silhouette drop shadow for legibility over light or dark art; text-only
-/// marks (`Amazon`, `ZOOM`, emulators) keep a compact pill.
-fn cover_store_mark(mark: BadgeMark, scrim: gpui_kit::Hsla) -> AnyElement {
-    let logo = match &mark {
-        BadgeMark::Store(runner) => StoreLogo::of_runner(*runner),
-        BadgeMark::Launcher(id) => StoreLogo::of_launcher(id),
-        BadgeMark::Emulator { .. } => None,
-    };
-    let Some(logo) = logo else {
-        return div()
-            .rounded_md()
-            .bg(scrim)
-            .child(StoreBadge::mark(mark))
-            .into_any_element();
-    };
-    let size = rems(1.25);
-    let halo = |dx: f32, dy: f32, alpha: f32| {
-        div().absolute().top(px(dy)).left(px(dx)).child(
-            logo.icon()
-                .size(size)
-                .text_color(gpui_kit::black().opacity(alpha)),
-        )
-    };
-    div()
-        .relative()
-        .size(size)
-        .flex_shrink_0()
-        .child(halo(0., 1.25, 0.65))
-        .child(halo(-0.75, 0., 0.35))
-        .child(halo(0.75, 0., 0.35))
-        .child(halo(0., -0.75, 0.35))
-        .child(
-            div()
-                .absolute()
-                .top(px(0.))
-                .left(px(0.))
-                .child(logo.icon().size(size).text_color(gpui_kit::white())),
-        )
-        .into_any_element()
 }

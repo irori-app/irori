@@ -20,6 +20,7 @@ mod score_fetch;
 mod search_help;
 pub(crate) mod sort;
 mod tabs_manager;
+mod tile_overlays;
 mod toolbar;
 
 use std::collections::{HashMap, HashSet};
@@ -44,11 +45,10 @@ use gpui_kit::{
     SharedString, Size, Styled as _, Subscription, Window, canvas, div, px, rems,
 };
 use irori_core::settings::{
-    CoverShape, Density, FocusCoverSize, FocusSidebarMode, LibraryBackground, LibraryLayout,
-    ListRowSize, UiPrefs,
+    CoverShape, Density, FocusCoverSize, FocusSidebarMode, LibraryLayout, ListRowSize, UiPrefs,
 };
 use irori_core::{GameId, GameInfo, GameStatus, Runner, StatusKind};
-use irori_ui::components::{ArtBackdrop, EmptyState};
+use irori_ui::components::EmptyState;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -324,6 +324,11 @@ impl LibraryView {
                 }
                 this.density = ui.density;
                 this.ui_prefs = ui.clone();
+                if prev.library_list_columns.score != ui.library_list_columns.score
+                    || prev.library_layout != ui.library_layout
+                {
+                    this.on_score_sort_changed(cx);
+                }
                 if !this.compat_active() {
                     this.cancel_compat();
                 }
@@ -1333,27 +1338,6 @@ impl LibraryView {
             .update(cx, |images, cx| images.clear(Some(window), cx));
         self.panels.clear_views();
     }
-
-    /// The background the user chose behind the covers: the focused game's
-    /// art, else the last played game's, or their picture.
-    fn render_backdrop(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let prefs = &self.ui_prefs;
-        let game = match prefs.library_background {
-            LibraryBackground::None => return None,
-            LibraryBackground::GameArt => {
-                let b = backend(cx);
-                self.focused
-                    .as_ref()
-                    .and_then(|id| b.game(id))
-                    .or_else(|| b.recent_games(false).into_iter().next())
-                    // Nothing focused or played yet: the first game shown.
-                    .or_else(|| self.frame.games.first().cloned())
-            }
-            LibraryBackground::Picture => None,
-        };
-        let url = irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)?;
-        Some(irori_ui::components::library_backdrop(prefs, Some(url)).image_cache(&self.images))
-    }
 }
 
 impl Render for LibraryView {
@@ -1366,26 +1350,20 @@ impl Render for LibraryView {
         self.sync_panel(window, cx);
         self.register_focus_zones(window, cx);
         let bulk_bar = self.render_bulk_bar(cx);
-        // Focus sits over the selected game's art, covers and page alike; the
-        // other layouts show the background the user chose.
-        let focus_backdrop = (self.layout == LibraryLayout::Focus
-            && !irori_ui::theme::reduce_transparency(cx))
-        .then(|| {
-            let id = self.panels.shown_game().or(self.focused.as_ref())?;
-            // Not the banner's art, so the page's banner stands out from it.
-            let art = self.game(id, cx)?.backdrop_art().map(str::to_owned);
-            Some(
-                ArtBackdrop::new(art)
-                    .panel_backed()
-                    .image_cache(&self.images),
-            )
-        })
-        .flatten();
-        let backdrop = if self.layout == LibraryLayout::Focus {
-            None
-        } else {
-            self.render_backdrop(cx)
-        };
+        let focus_backdrop = self.render_focus_backdrop(cx);
+        let backdrop_url = (self.layout != LibraryLayout::Focus)
+            .then(|| self.backdrop_url(cx))
+            .flatten();
+        self.frame.muted_ink = backdrop_url
+            .as_deref()
+            .map(|url| irori_ui::components::BackdropInk::of_panel_backed(Some(url), cx).muted);
+        let backdrop = backdrop_url.map(|url| {
+            irori_ui::components::library_backdrop(&self.ui_prefs, Some(url))
+                .image_cache(&self.images)
+        });
+        if backdrop.is_none() && focus_backdrop.is_none() {
+            irori_ui::surface::set_backdrop_path(None, cx);
+        }
         v_flex()
             .id("library")
             .relative()

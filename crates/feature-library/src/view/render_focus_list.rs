@@ -351,6 +351,7 @@ impl LibraryView {
                     .id(ElementId::Name(format!("focus-row:{key}").into()))
                     .debug_selector(move || format!("focus-row:{key}"))
                     .size_full()
+                    .overflow_hidden()
                     .px_2()
                     .gap_2p5()
                     .items_center()
