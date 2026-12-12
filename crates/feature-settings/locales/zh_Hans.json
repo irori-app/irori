@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "MangoHud 配置",
   "settings.hud.mode.user_config_note": "MangoHud 已启用并使用您自己的配置文件（{path}）、各游戏配置和 presets.conf。切换到 Irori 配置即可在此编辑布局。",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud 已使用您自己的 MangoHud.conf 全局启用。",
-  "settings.game_defaults.pill.stats_user_config": "FPS 悬浮窗：MangoHud 配置"
+  "settings.game_defaults.pill.stats_user_config": "FPS 悬浮窗：MangoHud 配置",
+  "settings.field.aurelia_steam_mode.label": "Aurelia Steam 模式",
+  "settings.field.aurelia_steam_mode.help": "控制 Aurelia 是否为此游戏启动 Steam 客户端。自动模式遵循 Aurelia 推荐的启动目标。",
+  "settings.field.aurelia_steam_mode.tip": "选择启动此游戏时 Aurelia 如何连接 Steam。对于在 Steam 关闭时无法初始化 Steam 的游戏，请使用宿主 Steam。",
+  "settings.option.aurelia_steam_mode.auto": "自动 (Aurelia 默认)",
+  "settings.option.aurelia_steam_mode.host": "使用宿主 Steam 运行",
+  "settings.option.aurelia_steam_mode.none": "独立运行 (不使用 Steam)",
+  "settings.option.aurelia_steam_mode.wine": "Wine 中的 Steam"
 }

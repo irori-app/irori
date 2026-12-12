@@ -1635,13 +1635,13 @@ impl Store for SteamStore {
         &self,
         app_name: &str,
         request: &LaunchRequest,
-        _ctx: OpContext,
+        ctx: OpContext,
     ) -> Result<LaunchPlan> {
         let game = self.require_game(app_name)?;
         if !game.is_installed {
             bail!("{} isn't installed. Install it in Steam first.", game.title);
         }
-        if let Some(plan) = self.try_aurelia_launch(&game, request).await? {
+        if let Some(plan) = self.try_aurelia_launch(&game, request, &ctx).await? {
             return Ok(plan);
         }
         let (manifest, windows_build, in_bottle) = {

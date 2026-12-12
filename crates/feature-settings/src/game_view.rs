@@ -502,12 +502,18 @@ impl GameSettingsView {
             .is_some_and(|g| irori_services::supports_reshade(&g))
     }
 
-    fn has_subtab_fields(&self, subtab: &'static str) -> bool {
+    fn has_subtab_fields(&self, subtab: &'static str, cx: &Context<Self>) -> bool {
         let is_steam = self.id.runner == Runner::Steam;
+        let aurelia_launch = if is_steam {
+            let app = backend(cx).settings.app();
+            app.steam_use_aurelia && app.steam_aurelia_launch
+        } else {
+            false
+        };
         crate::registry::FIELDS.iter().any(|f| {
             f.section == FieldSection::Performance
                 && f.supported_on_host()
-                && (!is_steam || f.applies_to_steam())
+                && (!is_steam || f.applies_to_steam_for(aurelia_launch))
                 && crate::layout::game_subtab_of(f) == Some(subtab)
         })
     }
@@ -532,10 +538,10 @@ impl GameSettingsView {
         let supports_hex = backend(cx)
             .game(&self.id)
             .is_some_and(|g| irori_services::hex_patch::supports_hex_patches(&g));
-        let has_hud = self.has_subtab_fields("hud");
-        let has_gamescope = self.has_subtab_fields("gamescope");
-        let has_replay = self.has_subtab_fields("replay");
-        let has_perf = self.has_subtab_fields("performance");
+        let has_hud = self.has_subtab_fields("hud", cx);
+        let has_gamescope = self.has_subtab_fields("gamescope", cx);
+        let has_replay = self.has_subtab_fields("replay", cx);
+        let has_perf = self.has_subtab_fields("performance", cx);
 
         if self.id.runner != Runner::Steam {
             return GameSection::ALL

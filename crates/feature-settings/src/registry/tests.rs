@@ -496,8 +496,22 @@ fn steam_games_keep_only_what_irori_does_around_the_launch() {
         "iroriGpu",
         "autoSyncSaves",
         "panel.launchPresets",
+        "iroriAureliaSteamMode",
     ] {
         assert!(!applies(path), "{path}");
+    }
+
+    // With optional Aurelia launch enabled, Steam games unlock the per-game
+    // Aurelia Steam mode plus wrappers, environment variables, and GameMode.
+    for path in [
+        "iroriAureliaSteamMode",
+        "wrapperOptions",
+        "enviromentOptions",
+        "useGameMode",
+    ] {
+        let field = find(path).expect(path);
+        assert!(!field.applies_to_steam_for(false), "{path}");
+        assert!(field.applies_to_steam_for(true), "{path}");
     }
 }
 

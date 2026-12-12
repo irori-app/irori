@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "MangoHud 設定",
   "settings.hud.mode.user_config_note": "MangoHud 已啟用並使用您自己的設定檔（{path}）、各遊戲設定與 presets.conf。切換至 Irori 設定檔即可在此編輯版面。",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud 已使用您自己的 MangoHud.conf 全域啟用。",
-  "settings.game_defaults.pill.stats_user_config": "FPS 覆疊：MangoHud 設定"
+  "settings.game_defaults.pill.stats_user_config": "FPS 覆疊：MangoHud 設定",
+  "settings.field.aurelia_steam_mode.label": "Aurelia Steam 模式",
+  "settings.field.aurelia_steam_mode.help": "控制 Aurelia 是否為此遊戲啟動 Steam 用戶端。自動模式會採用 Aurelia 建議的啟動目標。",
+  "settings.field.aurelia_steam_mode.tip": "選擇啟動此遊戲時 Aurelia 如何連線至 Steam。對於在 Steam 關閉時無法初始化 Steam 的遊戲，請使用主機 Steam。",
+  "settings.option.aurelia_steam_mode.auto": "自動 (Aurelia 預設)",
+  "settings.option.aurelia_steam_mode.host": "使用主機 Steam 執行",
+  "settings.option.aurelia_steam_mode.none": "獨立執行 (不使用 Steam)",
+  "settings.option.aurelia_steam_mode.wine": "Wine 中的 Steam"
 }

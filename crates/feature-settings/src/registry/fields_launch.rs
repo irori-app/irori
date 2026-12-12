@@ -1,4 +1,4 @@
-use super::options::{LUDUSAVI_INTERVAL, STEAM_RUNTIME};
+use super::options::{AURELIA_STEAM_MODE, LUDUSAVI_INTERVAL, STEAM_RUNTIME};
 use super::types::{
     CustomKind,
     FieldKind::{Choice, Custom, Panel, Text, Toggle},
@@ -72,6 +72,25 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "arguments",
         "variables",
         "properties",
+    ]),
+    game_only(
+        "iroriAureliaSteamMode",
+        "settings.field.aurelia_steam_mode.label",
+        Launch,
+        "settings.group.command",
+        Choice(AURELIA_STEAM_MODE),
+    )
+    .help("settings.field.aurelia_steam_mode.help")
+    .tooltip("settings.field.aurelia_steam_mode.tip")
+    .keywords(&[
+        "aurelia",
+        "steam",
+        "host",
+        "standalone",
+        "wine",
+        "bridge",
+        "launch target",
+        "steamclient",
     ]),
     game_only(
         "targetExe",

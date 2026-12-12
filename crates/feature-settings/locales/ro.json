@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "Config MangoHud",
   "settings.hud.mode.user_config_note": "MangoHud este activat folosind configurația ta ({path}), configurațiile per joc și presets.conf. Treci la Profil Irori pentru a edita aspectul aici.",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud este activat global folosind propriul tău MangoHud.conf.",
-  "settings.game_defaults.pill.stats_user_config": "Suprapunere FPS: Config MangoHud"
+  "settings.game_defaults.pill.stats_user_config": "Suprapunere FPS: Config MangoHud",
+  "settings.field.aurelia_steam_mode.label": "Mod Steam Aurelia",
+  "settings.field.aurelia_steam_mode.help": "Controlează dacă Aurelia pornește clientul Steam pentru acest joc. Automat urmează ținta recomandată de Aurelia.",
+  "settings.field.aurelia_steam_mode.tip": "Alege cum se conectează Aurelia la Steam la pornirea acestui joc. Folosește Steam gazdă pentru jocurile care eșuează când Steam este închis.",
+  "settings.option.aurelia_steam_mode.auto": "Automat (implicit Aurelia)",
+  "settings.option.aurelia_steam_mode.host": "Rulează cu Steam gazdă",
+  "settings.option.aurelia_steam_mode.none": "Independent (fără Steam)",
+  "settings.option.aurelia_steam_mode.wine": "Steam în Wine"
 }

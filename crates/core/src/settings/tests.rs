@@ -1254,3 +1254,26 @@ fn romm_settings_default_round_trip_and_resolve_download_folder() {
         crate::paths::expand_home("~/Games/Irori").join("ROMs")
     );
 }
+
+#[test]
+fn aurelia_steam_mode_round_trips_and_overrides() {
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.aurelia_steam_mode, AureliaSteamMode::Auto);
+
+    let parsed: GameSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(parsed.aurelia_steam_mode, AureliaSteamMode::Auto);
+
+    for (raw, expected) in [
+        ("auto", AureliaSteamMode::Auto),
+        ("host", AureliaSteamMode::Host),
+        ("none", AureliaSteamMode::None),
+        ("wine", AureliaSteamMode::Wine),
+    ] {
+        let mut ov = GameSettingsOverrides::default();
+        ov.set("iroriAureliaSteamMode", serde_json::json!(raw));
+        let effective = ov.apply(&defaults);
+        assert_eq!(effective.aurelia_steam_mode, expected);
+        let serialized = serde_json::to_value(&effective).unwrap();
+        assert_eq!(serialized["iroriAureliaSteamMode"], serde_json::json!(raw));
+    }
+}
