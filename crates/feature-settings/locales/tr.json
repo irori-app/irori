@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine öneki zaten hazır",
   "settings.exe_menu.store_default": "{path} (varsayılan)",
   "settings.exe_menu.tooltip": "Algılanan çalıştırılabilir dosyayı seç",
-  "settings.exe_menu.use_default": "Mağaza varsayılanını kullan"
+  "settings.exe_menu.use_default": "Mağaza varsayılanını kullan",
+  "settings.nav.highlight_changed": "Değişenleri vurgula",
+  "settings.nav.highlight_changed_tip": "Irori varsayılanlarından farklı olan ayarları vurgular",
+  "settings.nav.highlight_changed_none": "Tüm ayarlar varsayılan değerlerde",
+  "settings.nav.highlight_changed_count": "Varsayılandan farklı {count} ayar vurgulanıyor"
 }

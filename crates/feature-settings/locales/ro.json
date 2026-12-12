@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Prefixul Wine este deja pregătit",
   "settings.exe_menu.store_default": "{path} (implicit)",
   "settings.exe_menu.tooltip": "Alege executabilul detectat",
-  "settings.exe_menu.use_default": "Folosește valoarea implicită a magazinului"
+  "settings.exe_menu.use_default": "Folosește valoarea implicită a magazinului",
+  "settings.nav.highlight_changed": "Evidențiază modificările",
+  "settings.nav.highlight_changed_tip": "Evidențiază setările care diferă de valorile implicite ale Irori",
+  "settings.nav.highlight_changed_none": "Toate setările sunt la valorile implicite",
+  "settings.nav.highlight_changed_count": "Se evidențiază {count} setări modificate față de valorile implicite"
 }

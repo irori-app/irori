@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "O prefixo Wine já está pronto",
   "settings.exe_menu.store_default": "{path} (predefinido)",
   "settings.exe_menu.tooltip": "Escolher executável detetado",
-  "settings.exe_menu.use_default": "Usar predefinição da loja"
+  "settings.exe_menu.use_default": "Usar predefinição da loja",
+  "settings.nav.highlight_changed": "Destacar alteradas",
+  "settings.nav.highlight_changed_tip": "Destaca as definições que diferem das predefinições do Irori",
+  "settings.nav.highlight_changed_none": "Todas as definições estão nas predefinições",
+  "settings.nav.highlight_changed_count": "A destacar {count} definições alteradas das predefinições"
 }

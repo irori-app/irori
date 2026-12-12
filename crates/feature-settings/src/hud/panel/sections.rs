@@ -6,8 +6,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div, px,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use irori_core::{GameHudMode, GlobalHudMode, HudPreset};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -95,9 +95,43 @@ impl HudPanel {
         }
     }
 
+    fn global_hud_changed_highlight(&self, cx: &App) -> bool {
+        if !matches!(self.scope, HudPanelScope::Global) {
+            return false;
+        }
+        let app = irori_ui::models(cx).settings.read(cx).app.clone();
+        app.ui.highlight_changed_settings && crate::changed_defaults::hud_changed(&app)
+    }
+
+    fn reset_global_hud_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("reset-iroriHud")
+            .debug_selector(|| "reset-iroriHud".into())
+            .ghost()
+            .xsmall()
+            .icon(IconName::RotateCcw)
+            .tooltip(irori_ui::i18n::t("settings.field.use_default"))
+            .on_click(cx.listener(|_, _, _, cx| {
+                irori_ui::backend(cx).settings.update_app(|s| {
+                    let cached_theme_colors = s.hud.cached_theme_colors.take();
+                    s.hud = irori_core::GlobalHudSettings {
+                        cached_theme_colors,
+                        ..irori_core::GlobalHudSettings::default()
+                    };
+                    if cfg!(target_os = "linux") {
+                        s.game.show_mangohud = false;
+                    }
+                    if cfg!(target_os = "macos") {
+                        s.game.show_fps = false;
+                    }
+                });
+            }))
+    }
+
     pub(super) fn render_mode_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let border = cx.theme().border;
         let mode_control = self.render_mode_group("hud-mode-section-group", cx);
+        let changed = self.global_hud_changed_highlight(cx);
+        let reset = changed.then(|| self.reset_global_hud_button(cx).into_any_element());
 
         let help = match &self.scope {
             HudPanelScope::Global => self.labels.mode_global_help.clone(),
@@ -108,6 +142,8 @@ impl HudPanel {
             RowState {
                 label: self.labels.mode_label.clone(),
                 help,
+                reset,
+                changed_from_default: changed,
                 stacked: true,
                 ..Default::default()
             },
@@ -168,16 +204,20 @@ impl HudPanel {
     }
 
     pub(super) fn render_top_quick_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (border, muted_fg, primary, primary_fg) = {
+        let (border, muted_fg, primary, primary_fg, warning, radius) = {
             let theme = cx.theme();
             (
                 theme.border,
                 theme.muted_foreground,
                 theme.primary,
                 theme.primary_foreground,
+                theme.warning,
+                theme.radius,
             )
         };
         let p = self.active_mangohud();
+        let global_changed = self.global_hud_changed_highlight(cx);
+        let global_reset = global_changed.then(|| self.reset_global_hud_button(cx));
 
         // Row 1: Mode segmented ButtonGroup (+ inline Restore button when PerGame::Custom)
         let mode_group = self.render_mode_group("hud-mode-quick-group", cx);
@@ -188,6 +228,12 @@ impl HudPanel {
             .gap_1p5()
             .px_4()
             .py_2p5()
+            .when(global_changed, |d| {
+                d.rounded(radius)
+                    .bg(warning.opacity(0.08))
+                    .border_1()
+                    .border_color(warning.opacity(0.55))
+            })
             .child(
                 h_flex()
                     .w_full()
@@ -226,10 +272,16 @@ impl HudPanel {
                     )
                     .when(matches!(self.scope, HudPanelScope::Global), |row| {
                         row.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted_fg)
-                                .child(self.labels.mode_global_per_game_hint.clone()),
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .children(global_reset)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(muted_fg)
+                                        .child(self.labels.mode_global_per_game_hint.clone()),
+                                ),
                         )
                     })
                     .when(

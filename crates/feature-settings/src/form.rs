@@ -165,6 +165,10 @@ pub struct SettingsForm {
     defaults: GameSettings,
     effective: GameSettings,
     overridden: HashSet<String>,
+    /// App/Defaults target: whether "Highlight changed settings" is active.
+    highlight_changed: bool,
+    /// App/Defaults target: field paths currently differing from `AppSettings::default()`.
+    changed_app_fields: HashSet<&'static str>,
     texts: HashMap<&'static str, Entity<InputState>>,
     choices: HashMap<&'static str, ChoiceState>,
     pairs: HashMap<&'static str, PairEditor>,
@@ -259,6 +263,8 @@ impl SettingsForm {
             defaults: GameSettings::default(),
             effective: GameSettings::default(),
             overridden: HashSet::new(),
+            highlight_changed: false,
+            changed_app_fields: HashSet::new(),
             texts: HashMap::new(),
             choices: HashMap::new(),
             pairs: HashMap::new(),
@@ -502,7 +508,9 @@ impl Render for SettingsForm {
                 let mut available = Vec::with_capacity(fields.len());
                 let mut blocked = 0usize;
                 for spec in fields {
-                    if self.hardware_blocked(spec) {
+                    if self.hardware_blocked(spec)
+                        && !(self.highlight_changed && self.changed_app_fields.contains(spec.path))
+                    {
                         blocked += 1;
                     } else {
                         available.push(spec);

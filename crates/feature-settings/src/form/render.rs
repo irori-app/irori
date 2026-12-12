@@ -83,9 +83,15 @@ impl SettingsForm {
         let disabled = disabled_reason.is_some();
         let id = |part: &str| ElementId::Name(format!("{part}-{}", spec.path).into());
         let overridden = self.is_overridden(spec);
+        let changed_from_default = self.is_changed_from_default(spec);
+        let has_inline_default = matches!(
+            spec.kind,
+            FieldKind::Custom(CustomKind::FontSize | CustomKind::Percent)
+        );
         let path = spec.path;
-        let reset = overridden.then(|| {
+        let reset = (overridden || (changed_from_default && !has_inline_default)).then(|| {
             Button::new(id("reset"))
+                .debug_selector(move || format!("reset-{path}"))
                 .ghost()
                 .xsmall()
                 .icon(IconName::RotateCcw)
@@ -105,6 +111,7 @@ impl SettingsForm {
             tag: spec.tag.map(|tag| tag.text()),
             status: None,
             reset,
+            changed_from_default,
             disabled_reason,
             error: self.errors.get(spec.path).cloned(),
             stacked: narrow_rail && matches!(spec.kind, FieldKind::Choice(_)),
@@ -161,6 +168,22 @@ impl SettingsForm {
             .then(|| (SharedString::new_static(pair_id), t(pair.tooltip_key)));
         let highlighted = self.highlighted_field == Some(first.path)
             || self.highlighted_field == Some(second.path);
+        let changed_from_default =
+            self.is_changed_from_default(first) || self.is_changed_from_default(second);
+        let first_path = first.path;
+        let second_path = second.path;
+        let reset = changed_from_default.then(|| {
+            Button::new(ElementId::Name(format!("reset-{pair_id}").into()))
+                .debug_selector(move || format!("reset-{pair_id}"))
+                .ghost()
+                .xsmall()
+                .icon(IconName::RotateCcw)
+                .tooltip(t("settings.field.use_default"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.reset_paired_fields(first_path, second_path, window, cx)
+                }))
+                .into_any_element()
+        });
         let resolution_presets = self.render_gamescope_resolution_presets(
             first.path,
             second.path,
@@ -188,6 +211,8 @@ impl SettingsForm {
                     separator: pair.separator,
                     second_sublabel: t(pair.second_sublabel_key),
                     second_ctrl: ctrl_b,
+                    reset,
+                    changed_from_default: changed_from_default && !highlighted,
                     error,
                 },
                 cx,

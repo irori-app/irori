@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Prefix Wine je již připraven",
   "settings.exe_menu.store_default": "{path} (výchozí)",
   "settings.exe_menu.tooltip": "Vybrat nalezený spustitelný soubor",
-  "settings.exe_menu.use_default": "Použít výchozí z obchodu"
+  "settings.exe_menu.use_default": "Použít výchozí z obchodu",
+  "settings.nav.highlight_changed": "Zvýraznit změněné",
+  "settings.nav.highlight_changed_tip": "Zvýrazní nastavení, která se liší od výchozích hodnot Irori",
+  "settings.nav.highlight_changed_none": "Všechna nastavení mají výchozí hodnoty",
+  "settings.nav.highlight_changed_count": "Zvýrazněno {count} nastavení změněných oproti výchozím"
 }

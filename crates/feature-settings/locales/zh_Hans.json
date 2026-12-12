@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine 前缀已准备就绪",
   "settings.exe_menu.store_default": "{path}（默认）",
   "settings.exe_menu.tooltip": "选择检测到的可执行文件",
-  "settings.exe_menu.use_default": "使用商店默认"
+  "settings.exe_menu.use_default": "使用商店默认",
+  "settings.nav.highlight_changed": "高亮已更改项",
+  "settings.nav.highlight_changed_tip": "高亮显示与 Irori 默认值不同的设置",
+  "settings.nav.highlight_changed_none": "所有设置均为默认值",
+  "settings.nav.highlight_changed_count": "正在高亮显示 {count} 项已偏离默认值的设置"
 }

@@ -277,6 +277,8 @@ impl BackupPanel {
         let theme = cx.theme();
         let (border, muted_fg) = (theme.border, theme.muted_foreground);
         let app = backend(cx).settings.app();
+        let def = crate::changed_defaults::default_app();
+        let highlight_on = app.ui.highlight_changed_settings;
         let ludusavi_missing = matches!(self.ludusavi.read(cx).info(), Some(None));
 
         // ---- Card 1: Local save backups (Ludusavi) ----
@@ -291,6 +293,23 @@ impl BackupPanel {
         } else {
             t("settings.saves.default_after_session_help")
         };
+        let after_changed =
+            highlight_on && app.game.ludusavi_auto_backup != def.game.ludusavi_auto_backup;
+        let after_reset = after_changed.then(|| {
+            let default_val = def.game.ludusavi_auto_backup;
+            Button::new("reset-iroriLudusaviAutoBackup")
+                .debug_selector(|| "reset-iroriLudusaviAutoBackup".into())
+                .ghost()
+                .xsmall()
+                .icon(IconName::RotateCcw)
+                .tooltip(t("settings.field.use_default"))
+                .on_click(move |_, _, cx| {
+                    backend(cx)
+                        .settings
+                        .update_app(|s| s.game.ludusavi_auto_backup = default_val);
+                })
+                .into_any_element()
+        });
         let after_row = self.highlight_row(
             "iroriLudusaviAutoBackup",
             field_row(
@@ -301,6 +320,8 @@ impl BackupPanel {
                         SharedString::new_static("iroriLudusaviAutoBackup"),
                         t("settings.field.ludusavi_auto_backup.tip"),
                     )),
+                    reset: after_reset,
+                    changed_from_default: after_changed,
                     ..RowState::default()
                 },
                 Switch::new("saves-ludusavi-after-session")
@@ -318,6 +339,23 @@ impl BackupPanel {
             cx,
         );
 
+        let interval_changed =
+            highlight_on && app.game.ludusavi_interval != def.game.ludusavi_interval;
+        let interval_reset = interval_changed.then(|| {
+            let default_val = def.game.ludusavi_interval;
+            Button::new("reset-iroriLudusaviInterval")
+                .debug_selector(|| "reset-iroriLudusaviInterval".into())
+                .ghost()
+                .xsmall()
+                .icon(IconName::RotateCcw)
+                .tooltip(t("settings.field.use_default"))
+                .on_click(move |_, _, cx| {
+                    backend(cx)
+                        .settings
+                        .update_app(|s| s.game.ludusavi_interval = default_val);
+                })
+                .into_any_element()
+        });
         let interval_row = self.highlight_row(
             "iroriLudusaviInterval",
             field_row(
@@ -328,6 +366,8 @@ impl BackupPanel {
                         SharedString::new_static("iroriLudusaviInterval"),
                         t("settings.field.ludusavi_interval.tip"),
                     )),
+                    reset: interval_reset,
+                    changed_from_default: interval_changed,
                     ..RowState::default()
                 },
                 Select::new(&self.ludusavi_interval)
@@ -349,6 +389,23 @@ impl BackupPanel {
         );
 
         // ---- Card 2: Store cloud saves ----
+        let auto_cloud_changed =
+            highlight_on && app.game.auto_sync_saves != def.game.auto_sync_saves;
+        let auto_cloud_reset = auto_cloud_changed.then(|| {
+            let default_val = def.game.auto_sync_saves;
+            Button::new("reset-autoSyncSaves")
+                .debug_selector(|| "reset-autoSyncSaves".into())
+                .ghost()
+                .xsmall()
+                .icon(IconName::RotateCcw)
+                .tooltip(t("settings.field.use_default"))
+                .on_click(move |_, _, cx| {
+                    backend(cx)
+                        .settings
+                        .update_app(|s| s.game.auto_sync_saves = default_val);
+                })
+                .into_any_element()
+        });
         let auto_cloud_row = self.highlight_row(
             "autoSyncSaves",
             field_row(
@@ -359,6 +416,8 @@ impl BackupPanel {
                         SharedString::new_static("autoSyncSaves"),
                         t("settings.field.auto_sync_saves.tip"),
                     )),
+                    reset: auto_cloud_reset,
+                    changed_from_default: auto_cloud_changed,
                     ..RowState::default()
                 },
                 Switch::new("saves-auto-cloud-sync")
@@ -377,6 +436,22 @@ impl BackupPanel {
         );
 
         let snapshots = app.save_snapshots.min(MAX_SNAPSHOTS);
+        let snapshots_changed = highlight_on && app.save_snapshots != def.save_snapshots;
+        let snapshots_reset = snapshots_changed.then(|| {
+            let default_val = def.save_snapshots;
+            Button::new("reset-iroriSaveSnapshots")
+                .debug_selector(|| "reset-iroriSaveSnapshots".into())
+                .ghost()
+                .xsmall()
+                .icon(IconName::RotateCcw)
+                .tooltip(t("settings.field.use_default"))
+                .on_click(move |_, _, cx| {
+                    backend(cx)
+                        .settings
+                        .update_app(|s| s.save_snapshots = default_val);
+                })
+                .into_any_element()
+        });
         let snapshots_ctrl = h_flex()
             .gap_1p5()
             .items_center()
@@ -421,6 +496,8 @@ impl BackupPanel {
                 RowState {
                     label: t("settings.field.save_snapshots.label"),
                     help: t("settings.field.save_snapshots.help"),
+                    reset: snapshots_reset,
+                    changed_from_default: snapshots_changed,
                     ..RowState::default()
                 },
                 snapshots_ctrl,
@@ -516,6 +593,9 @@ impl BackupPanel {
     ) -> gpui_kit::Div {
         let theme = cx.theme();
         let border = theme.border;
+        let app = backend(cx).settings.app();
+        let def = crate::changed_defaults::default_app();
+        let highlight_on = app.ui.highlight_changed_settings;
 
         let path_picker = Button::new("pick-iroriLudusaviPath")
             .ghost()
@@ -581,6 +661,26 @@ impl BackupPanel {
             self.highlighted_field,
             Some("iroriLudusaviFullLimit" | "iroriLudusaviDifferentialLimit")
         );
+        let retention_changed = highlight_on
+            && (app.ludusavi_full_limit != def.ludusavi_full_limit
+                || app.ludusavi_differential_limit.trim()
+                    != def.ludusavi_differential_limit.trim());
+        let retention_reset = retention_changed.then(|| {
+            let def_full = def.ludusavi_full_limit;
+            Button::new("reset-iroriLudusaviFullLimit")
+                .debug_selector(|| "reset-iroriLudusaviFullLimit".into())
+                .ghost()
+                .xsmall()
+                .icon(IconName::RotateCcw)
+                .tooltip(t("settings.field.use_default"))
+                .on_click(move |_, _, cx| {
+                    backend(cx).settings.update_app(|s| {
+                        s.ludusavi_full_limit = def_full;
+                        s.ludusavi_differential_limit.clear();
+                    });
+                })
+                .into_any_element()
+        });
         let retention_row = paired_field_row(
             PairedRow {
                 label: t("settings.pair.ludusavi_retention"),
@@ -602,6 +702,8 @@ impl BackupPanel {
                     .accessibility_label(t("settings.field.ludusavi_differential_limit.label"))
                     .w_40()
                     .into_any_element(),
+                reset: retention_reset,
+                changed_from_default: retention_changed && !pair_highlighted,
                 error: None,
             },
             cx,

@@ -151,6 +151,11 @@ impl BackupPanel {
         let [saves_spec, library_spec, sync_spec] = crate::layout::BACKUP_TABS else {
             unreachable!("BACKUP_TABS defines saves, library, and sync");
         };
+        let highlight_on = app.ui.highlight_changed_settings;
+        let saves_changed =
+            highlight_on && crate::changed_defaults::backup_saves_changed_count(&app) > 0;
+        let library_changed =
+            highlight_on && crate::changed_defaults::backup_library_changed_count(&app) > 0;
 
         h_flex()
             .w_full()
@@ -163,6 +168,7 @@ impl BackupPanel {
                 saves_dot,
                 saves_primary,
                 saves_sub,
+                saves_changed,
                 cx,
             ))
             .child(self.render_tab_card(
@@ -172,6 +178,7 @@ impl BackupPanel {
                 lib_dot,
                 lib_primary,
                 lib_sub,
+                library_changed,
                 cx,
             ))
             .child(self.render_tab_card(
@@ -181,6 +188,7 @@ impl BackupPanel {
                 sync_dot,
                 sync_primary,
                 sync_sub,
+                false,
                 cx,
             ))
     }
@@ -194,23 +202,37 @@ impl BackupPanel {
         dot: Hsla,
         primary: SharedString,
         subtitle: SharedString,
+        changed: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let active = self.tab == tab;
         let theme = cx.theme();
+        let warning = theme.warning;
         let (bg, hover_bg, border, accent, muted_fg) = if active {
             (
                 theme.primary.opacity(0.10),
                 theme.primary.opacity(0.14),
-                theme.primary.opacity(0.65),
+                if changed {
+                    warning.opacity(0.75)
+                } else {
+                    theme.primary.opacity(0.65)
+                },
                 theme.primary,
                 theme.muted_foreground,
             )
         } else {
             (
-                theme.secondary,
+                if changed {
+                    warning.opacity(0.06)
+                } else {
+                    theme.secondary
+                },
                 theme.secondary_hover,
-                theme.border,
+                if changed {
+                    warning.opacity(0.55)
+                } else {
+                    theme.border
+                },
                 theme.primary,
                 theme.muted_foreground,
             )

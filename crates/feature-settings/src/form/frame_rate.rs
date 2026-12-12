@@ -144,13 +144,28 @@ impl SettingsForm {
         }
     }
 
-    /// Reset all overridden fields inside the unified Frame rate & VSync card.
+    /// Reset all overridden or non-default fields inside the unified Frame rate & VSync card.
     fn reset_frame_rate_group(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for path in GROUP_PATHS {
-            if let Some(spec) = crate::registry::find(path)
-                && self.is_overridden(spec)
-            {
-                self.reset_field(path, window, cx);
+        match &self.target {
+            FormTarget::Game(_) => {
+                for path in GROUP_PATHS {
+                    if let Some(spec) = crate::registry::find(path)
+                        && self.is_overridden(spec)
+                    {
+                        self.reset_field(path, window, cx);
+                    }
+                }
+            }
+            FormTarget::App | FormTarget::Defaults => {
+                backend(cx).settings.update_app(|s| {
+                    for path in GROUP_PATHS {
+                        crate::changed_defaults::reset_app_field(s, path);
+                    }
+                });
+                for path in GROUP_PATHS {
+                    self.errors.remove(path);
+                }
+                self.reload(window, cx);
             }
         }
     }
@@ -219,6 +234,12 @@ impl SettingsForm {
                 .iter()
                 .filter_map(|p| crate::registry::find(p))
                 .any(|spec| self.is_overridden(spec));
+        let any_changed_default = self.highlight_changed
+            && matches!(self.target, FormTarget::App | FormTarget::Defaults)
+            && GROUP_PATHS
+                .iter()
+                .any(|p| self.changed_app_fields.contains(p));
+        let warning = theme.warning;
 
         // Row 1: Frame rate cap presets + custom input + display refresh hint.
         let mut cap_pills = h_flex().flex_wrap().items_center().gap_1p5().child(
@@ -284,8 +305,9 @@ impl SettingsForm {
                 .child(text)
         });
 
-        let reset_btn = any_overridden.then(|| {
+        let reset_btn = (any_overridden || any_changed_default).then(|| {
             Button::new("fr-reset-all")
+                .debug_selector(|| "reset-frame-rate-group".into())
                 .ghost()
                 .xsmall()
                 .rounded(CAPSULE_RADIUS)
@@ -330,6 +352,10 @@ impl SettingsForm {
 
         let mut card = group_panel(cx)
             .debug_selector(|| "frame-rate-unified-card".into())
+            .when(any_changed_default, |d| {
+                d.bg(warning.opacity(0.08))
+                    .border_color(warning.opacity(0.55))
+            })
             .child(cap_row);
 
         if !is_linux {

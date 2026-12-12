@@ -160,24 +160,57 @@ impl SettingsForm {
         self.reset_field(path, window, cx);
     }
 
-    /// Return a field to the global default (game target).
+    /// Return a field to the global default (game target) or Irori's default
+    /// (application / game defaults target).
     pub(super) fn reset_field(
         &mut self,
         path: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let FormTarget::Game(id) = &self.target else {
-            return;
-        };
-        let key = override_key(path);
-        if key == path {
-            backend(cx).settings.set_game_value(id, key, None);
-            self.errors.remove(path);
-            self.reload(window, cx);
-        } else if let Some(default) = get_path(&self.defaults_json, path).cloned() {
-            self.write(path, default, window, cx);
+        match &self.target {
+            FormTarget::Game(id) => {
+                let key = override_key(path);
+                if key == path {
+                    backend(cx).settings.set_game_value(id, key, None);
+                    self.errors.remove(path);
+                    self.reload(window, cx);
+                } else if let Some(default) = get_path(&self.defaults_json, path).cloned() {
+                    self.write(path, default, window, cx);
+                }
+            }
+            FormTarget::App | FormTarget::Defaults => {
+                let b = backend(cx);
+                b.settings.update_app(|s| {
+                    crate::changed_defaults::reset_app_field(s, path);
+                });
+                if path.starts_with("iroriUi.") {
+                    irori_ui::theme::apply(&b.settings.app().ui, Some(window), cx);
+                }
+                self.errors.remove(path);
+                self.reload(window, cx);
+            }
         }
+    }
+
+    /// Return both halves of a paired row to Irori's default in one write.
+    pub(super) fn reset_paired_fields(
+        &mut self,
+        first: &'static str,
+        second: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(self.target, FormTarget::App | FormTarget::Defaults) {
+            return;
+        }
+        backend(cx).settings.update_app(|s| {
+            crate::changed_defaults::reset_app_field(s, first);
+            crate::changed_defaults::reset_app_field(s, second);
+        });
+        self.errors.remove(first);
+        self.errors.remove(second);
+        self.reload(window, cx);
     }
 
     pub(super) fn commit_text(

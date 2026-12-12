@@ -2,6 +2,7 @@
 //! selected by live status cards (`Game saves`, `Library backup`, and `Sync`).
 
 mod danger_zone;
+mod library_list;
 mod library_tab;
 mod overlays;
 mod saves_tab;

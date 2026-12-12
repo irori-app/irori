@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -17,6 +17,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models, nav};
 
 mod lazy;
+mod sidebar;
 pub use lazy::SettingsMemory;
 
 use crate::about_system::AboutSystemPanel;
@@ -26,13 +27,14 @@ use crate::advanced::{
 };
 use crate::appearance::AppearancePreview;
 use crate::backup::BackupPanel;
+use crate::changed_defaults::ChangedSettingsIndex;
 use crate::form::SettingsForm;
 use crate::hud::HudPanel;
 use crate::i18n::{LanguageStamp, english};
 use crate::logs::LogsHubView;
 use crate::registry::FieldSection;
 use crate::storage::{STORAGE_MAX_WIDTH_REM, StoragePanel};
-use crate::widgets::{group_heading, nav_button_with_dot, sidebar_section_label};
+use crate::widgets::group_heading;
 
 /// Sections of the settings page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -322,6 +324,9 @@ pub struct SettingsView {
     nav_focus: gpui_kit::FocusHandle,
     content_focus: gpui_kit::FocusHandle,
     images: Entity<irori_ui::art::LruImageCache>,
+    /// Cached summary of sections/sub-tabs with non-default settings; `Some`
+    /// only while `iroriUi.highlightChangedSettings` is enabled.
+    changed_index: Option<ChangedSettingsIndex>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -469,6 +474,16 @@ impl SettingsView {
     }
 
     fn open_field(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if path == crate::search_catalog::HIGHLIGHT_CHANGED_PATH {
+            let b = backend(cx);
+            if !b.settings.app().ui.highlight_changed_settings {
+                b.settings
+                    .update_app(|s| s.ui.highlight_changed_settings = true);
+            }
+            self.changed_index = Some(ChangedSettingsIndex::compute(&b.settings.app()));
+            self.open(self.section, false, window, cx);
+            return true;
+        }
         let Some(spec) = crate::registry::find(path) else {
             return false;
         };
@@ -743,92 +758,6 @@ impl SettingsView {
             .expect("about system panel should be initialized before inspection")
     }
 
-    fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let searching = !self.query.trim().is_empty();
-        let mut list = v_flex()
-            .id("settings-nav-list")
-            .flex_1()
-            .min_h_0()
-            .gap_0p5()
-            .overflow_y_scrollbar();
-        for (gx, group) in crate::layout::SIDEBAR_GROUPS.iter().enumerate() {
-            let items: Vec<SettingsSection> = group
-                .sections
-                .iter()
-                .copied()
-                .filter(|s| s.supported_on_host())
-                .collect();
-            if items.is_empty() {
-                continue;
-            }
-            list = list.child(sidebar_section_label(t(group.label_key), gx == 0, cx));
-            for s in items {
-                list = list.child(nav_button_with_dot(
-                    ElementId::Name(format!("settings-nav-{}", s.id()).into()),
-                    s.icon(),
-                    s.label(),
-                    !searching && s == self.section,
-                    None,
-                    cx.listener(move |this, _, window, cx| this.open(s, true, window, cx)),
-                ));
-            }
-        }
-        let config_path = irori_core::Paths::get().config.display().to_string();
-        let folder_label = t("settings.nav.settings_folder");
-        let folder_tip: SharedString =
-            format!("{} ({config_path})", t("settings.nav.settings_folder_tip")).into();
-        let muted_fg = cx.theme().muted_foreground;
-        let config_footer = div()
-            .pt_2()
-            .mt_2()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(
-                Button::new("settings-open-config-folder")
-                    .debug_selector(|| "settings-open-config-folder".into())
-                    .ghost()
-                    .large()
-                    .h_9()
-                    .w_full()
-                    .accessibility_label(folder_label.clone())
-                    .tooltip(folder_tip)
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(Icon::new(IconName::FolderOpen))
-                            .child(div().flex_1().min_w_0().text_ellipsis().child(folder_label))
-                            .child(
-                                Icon::new(IconName::ExternalLink)
-                                    .small()
-                                    .text_color(muted_fg),
-                            ),
-                    )
-                    .on_click(|_, window, cx| crate::form::open_config_folder(window, cx)),
-            );
-        v_flex()
-            .track_focus(&self.nav_focus)
-            .w(rems(15.))
-            .h_full()
-            .min_h_0()
-            .flex_shrink_0()
-            .p_3()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .child(
-                Input::new(&self.search)
-                    .id("settings-search")
-                    .aria_label(t("settings.common.search_settings"))
-                    .prefix(Icon::new(IconName::Search).small())
-                    .cleanable(true)
-                    .mb_2(),
-            )
-            .child(list)
-            .child(config_footer)
-    }
-
     fn render_subtabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (id, tabs, current): (&'static str, Vec<crate::layout::SubTab>, &'static str) =
             match self.section {
@@ -865,6 +794,8 @@ impl SettingsView {
                 backend(cx).steamgrid_key_saved_cached(),
             )
         });
+        let warning = cx.theme().warning;
+        let section = self.section;
         Some(
             div()
                 .pb_2()
@@ -876,9 +807,26 @@ impl SettingsView {
                                 "artwork" => Some(format!("{sources}/{TOTAL_ARTWORK_SOURCES}")),
                                 _ => None,
                             });
+                            let tab_id = tab.id;
+                            let changed_dot = self
+                                .changed_index
+                                .as_ref()
+                                .filter(|idx| idx.has_subtab(section, tab_id))
+                                .map(|_| {
+                                    div()
+                                        .debug_selector(move || {
+                                            format!("subtab-changed-dot-{tab_id}")
+                                        })
+                                        .flex_none()
+                                        .size_1p5()
+                                        .rounded_full()
+                                        .bg(warning)
+                                        .into_any_element()
+                                });
                             CapsuleTab::new(t(tab.label_key))
                                 .icon(tab.icon)
                                 .opt_badge(badge.map(SharedString::from))
+                                .opt_suffix(changed_dot)
                         }))
                         .on_click(cx.listener(move |this, ix: &usize, window, cx| {
                             if let Some(&tab_id) = tab_ids.get(*ix) {
@@ -894,6 +842,8 @@ impl SettingsView {
         const STORES_KEYWORDS: &str = "stores accounts login sign in logout disconnect unlink auto-detect startup store epic gog amazon zoom itch xbox steam friends turn off region market country microsoft store launchers deals comet galaxy presence online status eos overlay egl sync import heroic lutris bottles faugus playnite auto-sync";
         const CONFIG_FOLDER_KEYWORDS: &str =
             "settings folder config directory open json state irori appdata";
+        const HIGHLIGHT_CHANGED_KEYWORDS: &str =
+            "highlight changed settings modified non-default default defaults diff reset kde";
         let q = irori_services::search::fold(&self.query);
         let stores_match = !q.is_empty() && {
             let hay = irori_services::search::fold(&format!(
@@ -910,6 +860,16 @@ impl SettingsView {
                 t("settings.nav.settings_folder"),
                 english("settings.nav.settings_folder"),
                 CONFIG_FOLDER_KEYWORDS
+            ));
+            q.split(' ').all(|t| hay.contains(t))
+        };
+        let highlight_changed_match = !q.is_empty() && {
+            let hay = irori_services::search::fold(&format!(
+                "{} {} {} {}",
+                t("settings.nav.highlight_changed"),
+                english("settings.nav.highlight_changed"),
+                t("settings.nav.highlight_changed_tip"),
+                HIGHLIGHT_CHANGED_KEYWORDS
             ));
             q.split(' ').all(|t| hay.contains(t))
         };
@@ -945,7 +905,12 @@ impl SettingsView {
                 .defaults_form
                 .as_ref()
                 .map_or(0, |f| f.read(cx).visible_count());
-        if count == 0 && pages.is_empty() && !stores_match && !config_folder_match {
+        if count == 0
+            && pages.is_empty()
+            && !stores_match
+            && !config_folder_match
+            && !highlight_changed_match
+        {
             return EmptyState::new(
                 IconName::Search,
                 t_args("settings.common.no_match", &[("query", self.query.trim())]),
@@ -953,16 +918,32 @@ impl SettingsView {
             .description(t("settings.search.empty_hint"))
             .into_any_element();
         }
+        let highlight_on = self.changed_index.is_some();
         v_flex()
             .w_full()
             .when(
-                !pages.is_empty() || stores_match || config_folder_match,
+                !pages.is_empty() || stores_match || config_folder_match || highlight_changed_match,
                 |v| {
                     v.child(group_heading(t("settings.search.pages"), cx))
                         .child(
                             h_flex()
                                 .gap_2()
                                 .flex_wrap()
+                                .when(highlight_changed_match, |row| {
+                                    row.child(
+                                        Button::new("search-page-highlight-changed")
+                                            .debug_selector(|| {
+                                                "search-page-highlight-changed".into()
+                                            })
+                                            .outline()
+                                            .selected(highlight_on)
+                                            .icon(IconName::Settings)
+                                            .label(t("settings.nav.highlight_changed"))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_highlight_changed(cx);
+                                            })),
+                                    )
+                                })
                                 .when(stores_match, |row| {
                                     row.child(
                                         Button::new("search-page-stores")

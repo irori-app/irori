@@ -3369,3 +3369,134 @@ fn game_settings_tools_shows_create_prefix_for_uninstalled_windows_game(cx: &mut
         "Create prefix button must render in Game Settings -> Tools before install"
     );
 }
+
+#[gpui_kit::test]
+fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
+    cx: &mut TestAppContext,
+) {
+    let _guard = crate::lock_test_settings();
+    let (handle, view) = open(cx, |window, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .replace_app(irori_core::AppSettings::default());
+        irori_ui::backend(cx).settings.update_app(|s| {
+            // Excluded machine setup & dormant child (parent off): must not flag.
+            s.default_install_path = "/games/Custom".into();
+            s.ui_language = "pt_BR".into();
+            s.discord_rpc = false;
+            s.discord_client_id = "123456789012345678".into();
+            // Genuine active preference tweaks: must flag.
+            s.exit_to_tray = true;
+            s.auto_update_games = true;
+        });
+        SettingsView::new("general/window".into(), window, cx)
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // Off by default: toggle button exists, no changed index, no sub-tab dots or reset icons.
+    assert!(vcx.debug_bounds("settings-highlight-changed").is_some());
+    assert!(vcx.debug_bounds("subtab-changed-dot-window").is_none());
+    assert!(vcx.debug_bounds("reset-exitToTray").is_none());
+    vcx.read(|cx| {
+        assert!(view.read(cx).changed_index_for_test().is_none());
+        let catalog = crate::search_catalog::searchable_settings(cx);
+        assert!(
+            catalog
+                .iter()
+                .any(|e| e.path == crate::search_catalog::HIGHLIGHT_CHANGED_PATH),
+            "Highlight changed must be indexed in global command palette search"
+        );
+        assert_eq!(
+            crate::search_catalog::toggle_state(crate::search_catalog::HIGHLIGHT_CHANGED_PATH, cx),
+            Some(false)
+        );
+    });
+
+    // Enable highlight mode by clicking the sidebar toggle button.
+    let toggle_bounds = vcx
+        .debug_bounds("settings-highlight-changed")
+        .expect("highlight changed toggle button");
+    vcx.simulate_click(toggle_bounds.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        assert!(
+            irori_ui::backend(cx)
+                .settings
+                .app()
+                .ui
+                .highlight_changed_settings
+        );
+        let idx = view
+            .read(cx)
+            .changed_index_for_test()
+            .expect("changed index populated when toggle is on");
+        assert!(idx.has_section(SettingsSection::General));
+        assert!(!idx.has_subtab(SettingsSection::General, "basics"));
+        assert!(!idx.has_subtab(SettingsSection::General, "integrations"));
+        assert!(idx.has_subtab(SettingsSection::General, "window"));
+        assert!(idx.has_subtab(SettingsSection::General, "downloads"));
+        assert_eq!(idx.total_count(), 2);
+    });
+    assert!(vcx.debug_bounds("subtab-changed-dot-basics").is_none());
+    assert!(
+        vcx.debug_bounds("subtab-changed-dot-integrations")
+            .is_none()
+    );
+    assert!(vcx.debug_bounds("subtab-changed-dot-window").is_some());
+    assert!(vcx.debug_bounds("subtab-changed-dot-downloads").is_some());
+    assert!(vcx.debug_bounds("reset-exitToTray").is_some());
+
+    // Clicking the per-row reset button reverts `exitToTray` and clears the Window dot.
+    let reset_bounds = vcx
+        .debug_bounds("reset-exitToTray")
+        .expect("per-row reset button for exitToTray");
+    vcx.simulate_click(reset_bounds.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    vcx.update(|w, cx| {
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        assert!(!irori_ui::backend(cx).settings.app().exit_to_tray);
+        let idx = view.read(cx).changed_index_for_test().unwrap();
+        assert!(!idx.has_subtab(SettingsSection::General, "window"));
+        assert!(idx.has_subtab(SettingsSection::General, "downloads"));
+        assert_eq!(idx.total_count(), 1);
+    });
+    assert!(vcx.debug_bounds("subtab-changed-dot-window").is_none());
+    assert!(vcx.debug_bounds("reset-exitToTray").is_none());
+
+    // Switching to Integrations confirms dormant `discordClientId` stays hidden while
+    // `discordRPC` is off.
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.set_section("general/integrations", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    vcx.read(|cx| {
+        let paths = view.read(cx).app_form().read(cx).visible_paths();
+        assert!(
+            !paths.contains(&"discordClientId"),
+            "dormant child of disabled feature must stay hidden"
+        );
+        // Clean up shared test settings for sibling tests.
+        irori_ui::backend(cx)
+            .settings
+            .replace_app(irori_core::AppSettings::default());
+    });
+}

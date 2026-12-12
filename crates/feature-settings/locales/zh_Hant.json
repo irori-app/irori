@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine 前綴已準備就緒",
   "settings.exe_menu.store_default": "{path}（預設）",
   "settings.exe_menu.tooltip": "選擇偵測到的執行檔",
-  "settings.exe_menu.use_default": "使用商店預設"
+  "settings.exe_menu.use_default": "使用商店預設",
+  "settings.nav.highlight_changed": "醒目顯示已變更項目",
+  "settings.nav.highlight_changed_tip": "醒目顯示與 Irori 預設值不同的設定",
+  "settings.nav.highlight_changed_none": "所有設定皆為預設值",
+  "settings.nav.highlight_changed_count": "正在醒目顯示 {count} 項與預設值不同的設定"
 }

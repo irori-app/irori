@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Prefiks Wine jest już gotowy",
   "settings.exe_menu.store_default": "{path} (domyślny)",
   "settings.exe_menu.tooltip": "Wybierz wykryty plik wykonywalny",
-  "settings.exe_menu.use_default": "Użyj domyślnego ze sklepu"
+  "settings.exe_menu.use_default": "Użyj domyślnego ze sklepu",
+  "settings.nav.highlight_changed": "Wyróżnij zmienione",
+  "settings.nav.highlight_changed_tip": "Wyróżnia ustawienia różniące się od domyślnych wartości Irori",
+  "settings.nav.highlight_changed_none": "Wszystkie ustawienia mają wartości domyślne",
+  "settings.nav.highlight_changed_count": "Wyróżnianie {count} ustawień zmienionych względem domyślnych"
 }
