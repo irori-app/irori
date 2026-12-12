@@ -706,3 +706,90 @@ fn classifies_rom_cover_slots_by_aspect_ratio() {
     assert_eq!(cover_slot_for_dimensions(2100, 1500), CoverSlot::Wide);
     assert_eq!(cover_slot_for_dimensions(100, 0), CoverSlot::Cover);
 }
+
+#[tokio::test]
+async fn launch_bios_check_respects_engine_system_bios_override() {
+    let dir = test_dir("launch-bios-override");
+    let roms = dir.join("roms");
+    let saturn_rom = roms.join("Saturn/Nights.chd");
+    let atari_rom = roms.join("Atari 2600/Pitfall.a26");
+    touch(&saturn_rom, b"chd");
+    touch(&atari_rom, b"a26");
+
+    let custom_id = "test-bios-override";
+    let override_path = irori_engines::dirs::overrides().join(format!("{custom_id}.json"));
+    let manifest_json = r#"{
+        "id": "test-bios-override",
+        "name": "Test BIOS Override",
+        "license": "MIT",
+        "systems": ["saturn", "atari2600"],
+        "sources": [],
+        "launch": { "args": ["{rom}"] },
+        "biosLayout": {
+            "systemBios": {
+                "saturn": { "rule": "optional", "files": [] },
+                "atari2600": {
+                    "rule": "anyOf",
+                    "files": [{ "name": "test_2600_bios.rom" }]
+                }
+            }
+        }
+    }"#;
+    touch(&override_path, manifest_json.as_bytes());
+    irori_engines::reload();
+
+    let bin = dir.join("bin/test-bios-override");
+    touch(&bin, b"#!/bin/sh");
+    irori_engines::install::set_custom(custom_id, Some(&bin)).unwrap();
+
+    let empty_bios = dir.join("empty-bios");
+    std::fs::create_dir_all(&empty_bios).unwrap();
+    let s = store(
+        &dir,
+        AppSettings {
+            bios_folder: empty_bios.display().to_string(),
+            ..Default::default()
+        },
+    );
+    s.init().await.unwrap();
+    let saturn_id = s
+        .add_game(&saturn_rom, Some("saturn"), Some("Nights".into()))
+        .await
+        .unwrap();
+    let atari_id = s
+        .add_game(&atari_rom, Some("atari2600"), Some("Pitfall".into()))
+        .await
+        .unwrap();
+
+    let use_custom = || GameSettings {
+        engine: custom_id.into(),
+        ..Default::default()
+    };
+
+    // Saturn normally requires a BIOS, but this engine overrides it to optional.
+    let plan = s
+        .launch(
+            &saturn_id.app_name,
+            &request(use_custom(), &dir),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan.command.program, bin);
+
+    // Atari 2600 normally requires no BIOS, but this engine requires one.
+    let err = s
+        .launch(
+            &atari_id.app_name,
+            &request(use_custom(), &dir),
+            OpContext::detached(),
+        )
+        .await
+        .unwrap_err();
+    let missing = BiosMissing::of(&err).expect("typed BIOS error from engine override");
+    assert_eq!(missing.system, "atari2600");
+    assert_eq!(missing.files, vec!["test_2600_bios.rom".to_string()]);
+
+    let _ = std::fs::remove_file(&override_path);
+    irori_engines::reload();
+}

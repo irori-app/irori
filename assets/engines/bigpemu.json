@@ -1,0 +1,55 @@
+{
+  "id": "bigpemu",
+  "name": "BigPEmu",
+  "license": "Freeware",
+  "closedSource": true,
+  "homepage": "https://www.richwhitehouse.com/jaguar/",
+  "kind": "standalone",
+  "systems": [
+    "jaguar"
+  ],
+  "sources": [
+    {
+      "type": "page",
+      "url": "https://www.richwhitehouse.com/jaguar/index.php?content=download",
+      "assets": {
+        "linux-x86_64": "https://www\\.richwhitehouse\\.com/jaguar/builds/BigPEmu_Linux64_v(?P<version>\\d+)\\.tar\\.gz",
+        "linux-aarch64": "https://www\\.richwhitehouse\\.com/jaguar/builds/BigPEmu_LinuxARM64_v(?P<version>\\d+)\\.tar\\.gz",
+        "windows-x86_64": "https://www\\.richwhitehouse\\.com/jaguar/builds/BigPEmu_v(?P<version>\\d+)\\.zip",
+        "windows-aarch64": "https://www\\.richwhitehouse\\.com/jaguar/builds/BigPEmu_WinARM64_v(?P<version>\\d+)\\.zip"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "com.richwhitehouse.BigPEmu"
+    },
+    {
+      "type": "path",
+      "names": [
+        "bigpemu"
+      ]
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\BigPEmu\\BigPEmu.exe",
+        "%LocalAppData%\\BigPEmu\\BigPEmu.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "bigpemu"
+    ],
+    "windows": [
+      "BigPEmu.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      "{rom}"
+    ]
+  },
+  "options": [],
+  "exitHotkey": "Alt+F4"
+}

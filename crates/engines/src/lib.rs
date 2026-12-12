@@ -159,6 +159,21 @@ pub const BUILT_IN: &[(&str, &str)] = &[
         "lichii",
         include_str!("../../../assets/engines/lichii.json"),
     ),
+    ("ymir", include_str!("../../../assets/engines/ymir.json")),
+    (
+        "bigpemu",
+        include_str!("../../../assets/engines/bigpemu.json"),
+    ),
+    ("ares", include_str!("../../../assets/engines/ares.json")),
+    ("rmg", include_str!("../../../assets/engines/rmg.json")),
+    (
+        "sameboy",
+        include_str!("../../../assets/engines/sameboy.json"),
+    ),
+    (
+        "openmsx",
+        include_str!("../../../assets/engines/openmsx.json"),
+    ),
 ];
 
 /// An engine choice as stored in settings: `duckstation`, or
@@ -511,10 +526,16 @@ mod tests {
         assert_eq!(psx[0].to_string(), "duckstation");
         assert!(psx.iter().any(|r| r.to_string() == "retroarch:swanstation"));
         let gb: Vec<String> = choices_for("gb").iter().map(|r| r.to_string()).collect();
-        assert_eq!(gb, ["mgba", "retroarch:gambatte"]);
+        assert_eq!(
+            gb,
+            ["mgba", "retroarch:gambatte", "sameboy", "retroarch:sameboy"]
+        );
 
         let n64: Vec<String> = choices_for("n64").iter().map(|r| r.to_string()).collect();
-        assert_eq!(n64, ["retroarch:mupen64plus_next", "gopher64"]);
+        assert_eq!(
+            n64,
+            ["retroarch:mupen64plus_next", "gopher64", "rmg", "ares"]
+        );
         let arcade: Vec<String> = choices_for("arcade")
             .iter()
             .map(|r| r.to_string())
@@ -544,21 +565,21 @@ mod tests {
     }
 
     #[test]
-    fn curated_catalog_keeps_at_most_two_one_click_engines_per_system() {
+    fn curated_catalog_keeps_ordered_one_click_engines_per_system() {
         let _ = test_root("curated-catalog");
         for sys in systems::all() {
             assert!(
-                !sys.engines.is_empty() && sys.engines.len() <= 2,
-                "{} must list 1..=2 engines, got {:?}",
-                sys.id,
-                sys.engines
+                !sys.engines.is_empty(),
+                "{} must list at least one engine",
+                sys.id
             );
-            let choices = choices_for(&sys.id);
+            let choices: Vec<String> = choices_for(&sys.id).iter().map(|r| r.to_string()).collect();
             assert!(
-                !choices.is_empty() && choices.len() <= 2,
-                "{} must resolve to 1..=2 choices, got {:?}",
+                choices.starts_with(&sys.engines),
+                "{} choices {:?} must start with curated order {:?}",
                 sys.id,
-                choices
+                choices,
+                sys.engines
             );
         }
         for &(id, _) in BUILT_IN {

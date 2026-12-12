@@ -61,6 +61,7 @@
     { "id": "bsnes", "name": "bsnes", "license": "GPL-3.0", "systems": ["snes"] },
     { "id": "mupen64plus_next", "name": "Mupen64Plus-Next", "license": "GPL-2.0", "systems": ["n64"] },
     { "id": "gambatte", "name": "Gambatte", "license": "GPL-2.0", "systems": ["gb", "gbc"] },
+    { "id": "sameboy", "name": "SameBoy", "license": "MIT", "systems": ["gb", "gbc"] },
     { "id": "mgba", "name": "mGBA", "license": "MPL-2.0", "systems": ["gba"] },
     { "id": "melondsds", "name": "melonDS DS", "license": "GPL-3.0", "systems": ["nds"] },
     {

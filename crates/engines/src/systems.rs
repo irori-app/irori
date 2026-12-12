@@ -627,3 +627,5 @@ pub fn title_of_param_json(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wave1_tests;

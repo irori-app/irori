@@ -80,7 +80,8 @@
       ],
       "engines": [
         "retroarch:snes9x",
-        "retroarch:bsnes"
+        "retroarch:bsnes",
+        "ares"
       ]
     },
     {
@@ -119,7 +120,9 @@
       ],
       "engines": [
         "retroarch:mupen64plus_next",
-        "gopher64"
+        "gopher64",
+        "rmg",
+        "ares"
       ]
     },
     {
@@ -143,7 +146,9 @@
       ],
       "engines": [
         "mgba",
-        "retroarch:gambatte"
+        "retroarch:gambatte",
+        "sameboy",
+        "retroarch:sameboy"
       ]
     },
     {
@@ -167,7 +172,9 @@
       ],
       "engines": [
         "mgba",
-        "retroarch:gambatte"
+        "retroarch:gambatte",
+        "sameboy",
+        "retroarch:sameboy"
       ]
     },
     {
@@ -360,7 +367,8 @@
         "mark3"
       ],
       "engines": [
-        "retroarch:genesis_plus_gx"
+        "retroarch:genesis_plus_gx",
+        "ares"
       ]
     },
     {
@@ -398,7 +406,8 @@
         }
       ],
       "engines": [
-        "retroarch:genesis_plus_gx"
+        "retroarch:genesis_plus_gx",
+        "ares"
       ]
     },
     {
@@ -421,7 +430,8 @@
         "gg"
       ],
       "engines": [
-        "retroarch:genesis_plus_gx"
+        "retroarch:genesis_plus_gx",
+        "ares"
       ]
     },
     {
@@ -479,7 +489,8 @@
         ]
       },
       "engines": [
-        "retroarch:genesis_plus_gx"
+        "retroarch:genesis_plus_gx",
+        "ares"
       ]
     },
     {
@@ -509,7 +520,8 @@
       ],
       "engines": [
         "retroarch:mednafen_pce",
-        "retroarch:mednafen_pce_fast"
+        "retroarch:mednafen_pce_fast",
+        "ares"
       ]
     },
     {
@@ -1289,9 +1301,11 @@
         ]
       },
       "engines": [
+        "ymir",
         "retroarch:mednafen_saturn",
         "retroarch:yabasanshiro"
-      ]
+      ],
+      "recommendedReason": "accuracy"
     },
     {
       "id": "pcecd",
@@ -1333,7 +1347,8 @@
       },
       "engines": [
         "retroarch:mednafen_pce",
-        "retroarch:mednafen_pce_fast"
+        "retroarch:mednafen_pce_fast",
+        "ares"
       ]
     },
     {
@@ -1522,7 +1537,8 @@
         }
       ],
       "engines": [
-        "retroarch:picodrive"
+        "retroarch:picodrive",
+        "ares"
       ]
     },
     {
@@ -1546,7 +1562,8 @@
         "multivision"
       ],
       "engines": [
-        "retroarch:genesis_plus_gx"
+        "retroarch:genesis_plus_gx",
+        "ares"
       ]
     },
     {
@@ -1655,8 +1672,10 @@
         "atarijaguar"
       ],
       "engines": [
+        "bigpemu",
         "retroarch:virtualjaguar"
-      ]
+      ],
+      "recommendedReason": "compatibility"
     },
     {
       "id": "virtualboy",
@@ -1707,7 +1726,8 @@
         "wonderswancolor"
       ],
       "engines": [
-        "retroarch:mednafen_wswan"
+        "retroarch:mednafen_wswan",
+        "ares"
       ]
     },
     {
@@ -1735,7 +1755,8 @@
         "neogeo pocket color"
       ],
       "engines": [
-        "retroarch:mednafen_ngp"
+        "retroarch:mednafen_ngp",
+        "ares"
       ]
     },
     {
@@ -1763,8 +1784,11 @@
         "microsoft msx2"
       ],
       "engines": [
-        "retroarch:bluemsx"
-      ]
+        "openmsx",
+        "retroarch:bluemsx",
+        "ares"
+      ],
+      "recommendedReason": "accuracy"
     },
     {
       "id": "coleco",
@@ -1786,7 +1810,8 @@
       ],
       "engines": [
         "retroarch:bluemsx",
-        "retroarch:gearcoleco"
+        "retroarch:gearcoleco",
+        "ares"
       ]
     },
     {
@@ -1965,6 +1990,7 @@
         ]
       },
       "engines": [
+        "flycast",
         "retroarch:flycast"
       ]
     },

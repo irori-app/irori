@@ -738,7 +738,11 @@ fn pce_supports_hucards_supergrafx_and_defaults_to_mednafen_pce() {
     let pce = get("pce").unwrap();
     assert_eq!(
         pce.engines,
-        ["retroarch:mednafen_pce", "retroarch:mednafen_pce_fast"]
+        [
+            "retroarch:mednafen_pce",
+            "retroarch:mednafen_pce_fast",
+            "ares"
+        ]
     );
 
     let _ = crate::test_root("pce-sgx");
@@ -748,7 +752,11 @@ fn pce_supports_hucards_supergrafx_and_defaults_to_mednafen_pce() {
         .collect();
     assert_eq!(
         choices,
-        ["retroarch:mednafen_pce", "retroarch:mednafen_pce_fast"]
+        [
+            "retroarch:mednafen_pce",
+            "retroarch:mednafen_pce_fast",
+            "ares"
+        ]
     );
     assert_eq!(
         crate::default_choice("pce", None, |_| true)
