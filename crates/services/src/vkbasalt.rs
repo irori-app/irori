@@ -11,6 +11,8 @@ use irori_core::process::CancellationToken;
 use irori_core::{GameId, Paths, VkBasaltSettings};
 use irori_reshade::GraphicsMod;
 use irori_reshade::shader_packs::{self, ShaderPackId};
+use irori_runtime::env::HostEnv;
+use irori_runtime::graphics::implicit_layer_dirs;
 
 use crate::Backend;
 
@@ -31,45 +33,43 @@ pub struct VkBasaltStatus {
     pub fx_effects: Vec<String>,
 }
 
-/// Probe standard Vulkan implicit layer directories (plus MAKO Renderer's
-/// bundled vkBasalt manifest) for `vkBasalt`. Blocking; call off UI thread.
+/// Probe Vulkan implicit layer directories (plus MAKO Renderer's bundled
+/// vkBasalt manifest) for `vkBasalt`. Blocking; call off UI thread.
 pub fn detect_vkbasalt() -> VkBasaltAvailability {
     if !cfg!(target_os = "linux") {
         return VkBasaltAvailability::default();
     }
-    let home = dirs::home_dir();
-    let xdg_data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|h| h.join(".local/share")));
+    detect_vkbasalt_in(&HostEnv::current(), &irori_runtime::locations::home())
+}
 
-    let mut candidates: Vec<(PathBuf, bool)> = Vec::new();
-    for dir in [
-        PathBuf::from("/usr/share/vulkan/implicit_layer.d"),
-        PathBuf::from("/usr/local/share/vulkan/implicit_layer.d"),
-    ] {
-        candidates.push((dir.join("vkBasalt.json"), false));
-        candidates.push((dir.join("vkBasalt.x86_64.json"), false));
-    }
-    if let Some(data) = &xdg_data {
-        let user_dir = data.join("vulkan/implicit_layer.d");
-        candidates.push((user_dir.join("vkBasalt.json"), false));
-        candidates.push((user_dir.join("vkBasalt.x86_64.json"), false));
-        // MAKO Renderer ships a private bundled vkBasalt layer activated via ENABLE_VKBASALT=1.
-        candidates.push((
-            data.join("mako-render/vulkan/vkbasalt.d/vkBasalt.json"),
-            true,
-        ));
-    }
-
-    for (path, via_mako) in candidates {
-        if path.is_file() {
-            return VkBasaltAvailability {
-                available: true,
-                via_mako,
-                manifest: Some(path),
-            };
+fn detect_vkbasalt_in(host: &HostEnv, home: &Path) -> VkBasaltAvailability {
+    for dir in implicit_layer_dirs(host, home) {
+        for manifest in ["vkBasalt.json", "vkBasalt.x86_64.json"] {
+            let path = dir.join(manifest);
+            if path.is_file() {
+                return VkBasaltAvailability {
+                    available: true,
+                    via_mako: false,
+                    manifest: Some(path),
+                };
+            }
         }
     }
+
+    // MAKO Renderer ships a private bundled vkBasalt layer activated via ENABLE_VKBASALT=1.
+    let data_home = host
+        .get("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| home.join(".local/share"), PathBuf::from);
+    let mako_manifest = data_home.join("mako-render/vulkan/vkbasalt.d/vkBasalt.json");
+    if mako_manifest.is_file() {
+        return VkBasaltAvailability {
+            available: true,
+            via_mako: true,
+            manifest: Some(mako_manifest),
+        };
+    }
+
     VkBasaltAvailability::default()
 }
 
@@ -306,5 +306,131 @@ mod tests {
         assert!(conf.contains(&format!("Vibrance = \"{}\"", vib.to_string_lossy())));
         assert!(conf.contains("effects = smaa:cas:dls:Vibrance"));
         assert!(!conf.contains("MissingShader"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn detects_vkbasalt_in_xdg_data_dirs() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let empty = dir.path().join("empty");
+        let nix_share = dir.path().join("profiles/per-user/alice/share");
+        let manifest = nix_share.join("vulkan/implicit_layer.d/vkBasalt.json");
+        fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        fs::write(&manifest, b"{}").unwrap();
+
+        let data_dirs = format!("{}:{}", empty.display(), nix_share.display());
+        let host = HostEnv::from_pairs([
+            ("XDG_CONFIG_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_CONFIG_DIRS", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_DIRS", data_dirs.as_str()),
+        ]);
+
+        assert_eq!(
+            detect_vkbasalt_in(&host, &home),
+            VkBasaltAvailability {
+                available: true,
+                via_mako: false,
+                manifest: Some(manifest),
+            }
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn detects_vkbasalt_x86_64_and_vk_add_implicit_layer_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let empty = dir.path().join("empty");
+        let extra = dir.path().join("extra-layers");
+        let manifest = extra.join("vkBasalt.x86_64.json");
+        fs::create_dir_all(&extra).unwrap();
+        fs::write(&manifest, b"{}").unwrap();
+
+        let host = HostEnv::from_pairs([
+            ("XDG_CONFIG_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_CONFIG_DIRS", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_DIRS", empty.to_string_lossy().as_ref()),
+            (
+                "VK_ADD_IMPLICIT_LAYER_PATH",
+                extra.to_string_lossy().as_ref(),
+            ),
+        ]);
+
+        assert_eq!(
+            detect_vkbasalt_in(&host, &home),
+            VkBasaltAvailability {
+                available: true,
+                via_mako: false,
+                manifest: Some(manifest),
+            }
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn detects_mako_fallback_and_prefers_standard_implicit_layer() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let empty = dir.path().join("empty");
+        let mako_manifest = home.join(".local/share/mako-render/vulkan/vkbasalt.d/vkBasalt.json");
+        fs::create_dir_all(mako_manifest.parent().unwrap()).unwrap();
+        fs::write(&mako_manifest, b"{}").unwrap();
+
+        // Empty XDG_DATA_HOME must fall back to `$HOME/.local/share`.
+        let host = HostEnv::from_pairs([
+            ("XDG_CONFIG_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_CONFIG_DIRS", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_HOME", ""),
+            ("XDG_DATA_DIRS", empty.to_string_lossy().as_ref()),
+        ]);
+        assert_eq!(
+            detect_vkbasalt_in(&host, &home),
+            VkBasaltAvailability {
+                available: true,
+                via_mako: true,
+                manifest: Some(mako_manifest),
+            }
+        );
+
+        let std_share = dir.path().join("std-share");
+        let std_manifest = std_share.join("vulkan/implicit_layer.d/vkBasalt.json");
+        fs::create_dir_all(std_manifest.parent().unwrap()).unwrap();
+        fs::write(&std_manifest, b"{}").unwrap();
+
+        let host_with_std = HostEnv::from_pairs([
+            ("XDG_CONFIG_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_CONFIG_DIRS", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_HOME", ""),
+            ("XDG_DATA_DIRS", std_share.to_string_lossy().as_ref()),
+        ]);
+        assert_eq!(
+            detect_vkbasalt_in(&host_with_std, &home),
+            VkBasaltAvailability {
+                available: true,
+                via_mako: false,
+                manifest: Some(std_manifest),
+            }
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn returns_unavailable_when_no_vkbasalt_manifest_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let empty = dir.path().join("empty");
+        let host = HostEnv::from_pairs([
+            ("XDG_CONFIG_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_CONFIG_DIRS", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_HOME", empty.to_string_lossy().as_ref()),
+            ("XDG_DATA_DIRS", empty.to_string_lossy().as_ref()),
+        ]);
+        assert_eq!(
+            detect_vkbasalt_in(&host, &home),
+            VkBasaltAvailability::default()
+        );
     }
 }
