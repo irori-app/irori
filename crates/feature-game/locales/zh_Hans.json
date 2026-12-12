@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "无法移除 {title}",
   "game.uninstall.romm_safe_title": "仅删除本地 ROM 副本",
   "game.uninstall.romm_safe_body": "卸载仅会删除此电脑上已下载的 ROM 副本。ROM 仍保留在你的 RomM 服务器上，之后可以重新安装。",
-  "game.aurelia.login_button": "登录 Aurelia"
+  "game.aurelia.login_button": "登录 Aurelia",
+  "game.play_with.recommended": "推荐",
+  "game.play_with.closed_source": "闭源",
+  "game.play_with.experimental": "实验性",
+  "game.play_with.recommended_default": "{system} 推荐",
+  "game.play_with.recommended_accuracy": "{system} 推荐 · 最高精度",
+  "game.play_with.recommended_compatibility": "{system} 推荐 · 最佳兼容性",
+  "game.play_with.recommended_performance": "{system} 推荐 · 最佳性能",
+  "game.play_with.recommended_features": "{system} 推荐 · 功能最全"
 }

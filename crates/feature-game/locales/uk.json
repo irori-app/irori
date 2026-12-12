@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "Не вдалося прибрати {title}",
   "game.uninstall.romm_safe_title": "Видаляється лише локальна копія ROM",
   "game.uninstall.romm_safe_body": "Видалення стирає лише завантажену копію ROM на цьому комп’ютері. ROM залишається на вашому сервері RomM, тож ви зможете перевстановити його пізніше.",
-  "game.aurelia.login_button": "Увійти в Aurelia"
+  "game.aurelia.login_button": "Увійти в Aurelia",
+  "game.play_with.recommended": "Рекомендовано",
+  "game.play_with.closed_source": "Закритий код",
+  "game.play_with.experimental": "Експериментальний",
+  "game.play_with.recommended_default": "Рекомендовано для {system}",
+  "game.play_with.recommended_accuracy": "Рекомендовано для {system} · найкраща точність",
+  "game.play_with.recommended_compatibility": "Рекомендовано для {system} · найкраща сумісність",
+  "game.play_with.recommended_performance": "Рекомендовано для {system} · найкраща продуктивність",
+  "game.play_with.recommended_features": "Рекомендовано для {system} · найбільше функцій"
 }

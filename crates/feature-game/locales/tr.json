@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "{title} kaldırılamadı",
   "game.uninstall.romm_safe_title": "Yalnızca yerel ROM kopyası silinir",
   "game.uninstall.romm_safe_body": "Kaldırma işlemi yalnızca bu bilgisayardaki indirilmiş ROM kopyasını siler. ROM, RomM sunucunuzda kalır ve daha sonra yeniden yükleyebilirsiniz.",
-  "game.aurelia.login_button": "Aurelia'da oturum aç"
+  "game.aurelia.login_button": "Aurelia'da oturum aç",
+  "game.play_with.recommended": "Önerilen",
+  "game.play_with.closed_source": "Kapalı kaynak",
+  "game.play_with.experimental": "Deneysel",
+  "game.play_with.recommended_default": "{system} için önerilen",
+  "game.play_with.recommended_accuracy": "{system} için önerilen · en yüksek doğruluk",
+  "game.play_with.recommended_compatibility": "{system} için önerilen · en yüksek uyumluluk",
+  "game.play_with.recommended_performance": "{system} için önerilen · en iyi performans",
+  "game.play_with.recommended_features": "{system} için önerilen · en fazla özellik"
 }

@@ -56,3 +56,34 @@ fn systems_attention_ignores_systems_without_games() {
     assert!(system_needs_attention(2, true, true));
     assert!(!system_needs_attention(2, true, false));
 }
+
+#[test]
+fn recommendation_reason_text_localizes_every_variant_with_system_name() {
+    crate::i18n::register();
+    for reason in [
+        irori_engines::RecommendationReason::Default,
+        irori_engines::RecommendationReason::Accuracy,
+        irori_engines::RecommendationReason::Compatibility,
+        irori_engines::RecommendationReason::Performance,
+        irori_engines::RecommendationReason::Features,
+    ] {
+        let text = platform_dialog::recommendation_reason_text(reason, "Sega Saturn");
+        assert!(
+            text.contains("Sega Saturn"),
+            "missing system name in {text:?} for {reason:?}"
+        );
+        assert!(
+            !text.contains("{system}"),
+            "unexpanded placeholder in {text:?} for {reason:?}"
+        );
+    }
+}
+
+#[test]
+fn closed_source_metadata_distinguishes_freeware_from_duckstation() {
+    let dreamm = built_in_manifest("dreamm");
+    assert!(dreamm.is_closed_source());
+    let duckstation = built_in_manifest("duckstation");
+    assert!(!duckstation.is_closed_source());
+    assert_eq!(duckstation.license, "CC-BY-NC-ND-4.0");
+}

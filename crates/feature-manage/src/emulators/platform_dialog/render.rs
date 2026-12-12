@@ -1,13 +1,48 @@
 //! Rendering helpers and Render implementation for the platform emulator dialog.
 
+use irori_engines::RecommendationReason;
+
 use super::*;
 
+pub(crate) fn recommendation_reason_text(
+    reason: RecommendationReason,
+    system_name: &str,
+) -> SharedString {
+    match reason {
+        RecommendationReason::Default => t_args(
+            "manage.emulators.recommended.default",
+            &[("system", system_name)],
+        ),
+        RecommendationReason::Accuracy => t_args(
+            "manage.emulators.recommended.accuracy",
+            &[("system", system_name)],
+        ),
+        RecommendationReason::Compatibility => t_args(
+            "manage.emulators.recommended.compatibility",
+            &[("system", system_name)],
+        ),
+        RecommendationReason::Performance => t_args(
+            "manage.emulators.recommended.performance",
+            &[("system", system_name)],
+        ),
+        RecommendationReason::Features => t_args(
+            "manage.emulators.recommended.features",
+            &[("system", system_name)],
+        ),
+    }
+}
+
+pub(super) struct RowFlags {
+    pub(super) ix: usize,
+    pub(super) inst: bool,
+    pub(super) def: bool,
+    pub(super) recommended: bool,
+}
+
 pub(super) fn render_row_tags(
-    ix: usize,
     choice: &EngineRef,
     m: &EngineManifest,
-    is_inst: bool,
-    is_def: bool,
+    flags: RowFlags,
     row_ctx: &RowCtx<'_>,
     cx: &App,
 ) -> gpui_kit::Div {
@@ -18,21 +53,28 @@ pub(super) fn render_row_tags(
             .truncate()
             .child(choice_name(choice)),
     );
-    if is_def {
+    if flags.def {
         row = row.child(
             Tag::success()
                 .xsmall()
                 .child(t("manage.emulators.tag.default")),
         );
     }
-    if ix == 0 && !is_inst {
+    if flags.recommended {
         row = row.child(
             Tag::primary()
                 .xsmall()
                 .child(t("manage.emulators.platform.recommended")),
         );
     }
-    if m.installable_via_flatpak(row_ctx.host, row_ctx.has_fp) && !is_inst {
+    if m.is_closed_source() {
+        row = row.child(
+            Tag::secondary()
+                .xsmall()
+                .child(t("manage.emulators.tag.closed_source")),
+        );
+    }
+    if m.installable_via_flatpak(row_ctx.host, row_ctx.has_fp) && !flags.inst {
         row = row.child(
             Tag::secondary()
                 .xsmall()
@@ -54,7 +96,7 @@ pub(super) fn render_row_tags(
         );
     }
     if cheevos::SUPPORTED.contains(&m.id.as_str()) {
-        row = row.child(cheevos_badge(&format!("dlg-{ix}-{}", m.id), cx));
+        row = row.child(cheevos_badge(&format!("dlg-{}-{}", flags.ix, m.id), cx));
     }
     row
 }
@@ -272,12 +314,16 @@ impl Render for PlatformDialog {
             )
             .child(div().flex_shrink_0().child(header_action));
 
+        let host = Host::current();
+        let has_fp = irori_engines::flatpak::is_available();
         let row_ctx = RowCtx {
+            system,
             statuses,
             cur_def: cur_def.as_ref(),
+            recommended: system.recommended_engine_for(host, has_fp),
             inst_total,
-            host: Host::current(),
-            has_fp: irori_engines::flatpak::is_available(),
+            host,
+            has_fp,
         };
         let rows: Vec<AnyElement> = choices
             .iter()

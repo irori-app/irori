@@ -503,9 +503,12 @@
         "pc engine",
         "tg16",
         "turbografx",
-        "turbografx-16"
+        "turbografx-16",
+        "supergrafx",
+        "pc engine supergrafx"
       ],
       "engines": [
+        "retroarch:mednafen_pce",
         "retroarch:mednafen_pce_fast"
       ]
     },

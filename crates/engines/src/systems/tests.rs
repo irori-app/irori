@@ -319,6 +319,7 @@ fn es_de_folder_names_name_their_systems() {
     for (folder, system) in [
         ("pcenginecd", "pcecd"),
         ("tg-cd", "pcecd"),
+        ("supergrafx", "pce"),
         ("cdimono1", "cdi"),
         ("megadrivejp", "genesis"),
         ("megacdjp", "segacd"),
@@ -698,4 +699,65 @@ fn excludes_compound_archives_and_requires_iso_gz_for_ps2() {
             "{name} in PS2 folder"
         );
     }
+}
+
+#[test]
+fn pce_supports_hucards_supergrafx_and_defaults_to_mednafen_pce() {
+    for folder in [
+        "supergrafx",
+        "PC Engine SuperGrafx",
+        "NEC - PC Engine SuperGrafx",
+        "pcengine",
+    ] {
+        assert_eq!(
+            by_folder(folder).map(|s| s.id.as_str()),
+            Some("pce"),
+            "folder {folder}"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let pce_rom = dir.path().join("Bonk's Adventure (USA).pce");
+    let sgx_rom = dir.path().join("Ghouls'n Ghosts (Japan).sgx");
+    let sgx_zip = dir.path().join("Aldynes (Japan).zip");
+    std::fs::write(&pce_rom, b"x").unwrap();
+    std::fs::write(&sgx_rom, b"x").unwrap();
+    std::fs::write(&sgx_zip, b"PK").unwrap();
+
+    assert_eq!(detect(&pce_rom, None).map(|s| s.id.as_str()), Some("pce"));
+    assert_eq!(detect(&sgx_rom, None).map(|s| s.id.as_str()), Some("pce"));
+    assert_eq!(
+        detect(&sgx_rom, by_folder("supergrafx")).map(|s| s.id.as_str()),
+        Some("pce")
+    );
+    assert_eq!(
+        detect(&sgx_zip, by_folder("supergrafx")).map(|s| s.id.as_str()),
+        Some("pce")
+    );
+
+    let pce = get("pce").unwrap();
+    assert_eq!(
+        pce.engines,
+        ["retroarch:mednafen_pce", "retroarch:mednafen_pce_fast"]
+    );
+
+    let _ = crate::test_root("pce-sgx");
+    let choices: Vec<String> = crate::choices_for("pce")
+        .iter()
+        .map(|r| r.to_string())
+        .collect();
+    assert_eq!(
+        choices,
+        ["retroarch:mednafen_pce", "retroarch:mednafen_pce_fast"]
+    );
+    assert_eq!(
+        crate::default_choice("pce", None, |_| true)
+            .map(|c| c.to_string())
+            .as_deref(),
+        Some("retroarch:mednafen_pce")
+    );
+
+    let ra = crate::engine("retroarch").unwrap();
+    let core_ids: Vec<&str> = ra.cores_for("pce").iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(core_ids, ["mednafen_pce", "mednafen_pce_fast"]);
 }

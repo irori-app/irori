@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "Kan {title} niet verwijderen",
   "game.uninstall.romm_safe_title": "Alleen de lokale ROM-kopie wordt verwijderd",
   "game.uninstall.romm_safe_body": "Verwijderen wist alleen de gedownloade ROM-kopie op deze computer. De ROM blijft op je RomM-server staan zodat je die later opnieuw kunt installeren.",
-  "game.aurelia.login_button": "Aanmelden bij Aurelia"
+  "game.aurelia.login_button": "Aanmelden bij Aurelia",
+  "game.play_with.recommended": "Aanbevolen",
+  "game.play_with.closed_source": "Gesloten bron",
+  "game.play_with.experimental": "Experimenteel",
+  "game.play_with.recommended_default": "Aanbevolen voor {system}",
+  "game.play_with.recommended_accuracy": "Aanbevolen voor {system} · beste nauwkeurigheid",
+  "game.play_with.recommended_compatibility": "Aanbevolen voor {system} · beste compatibiliteit",
+  "game.play_with.recommended_performance": "Aanbevolen voor {system} · beste prestaties",
+  "game.play_with.recommended_features": "Aanbevolen voor {system} · meeste functies"
 }

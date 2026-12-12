@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{total} 件中 {enabled} 件が有効",
   "manage.romm.platforms.empty": "この RomM サーバーにプラットフォームが見つかりません。",
   "manage.romm.platforms.unmapped": "未割り当て",
-  "manage.romm.platforms.save_failed": "RomM プラットフォーム設定を保存できませんでした"
+  "manage.romm.platforms.save_failed": "RomM プラットフォーム設定を保存できませんでした",
+  "manage.emulators.platform.recommended": "推奨",
+  "manage.emulators.tag.closed_source": "クローズドソース",
+  "manage.emulators.recommended.default": "{system}に推奨",
+  "manage.emulators.recommended.accuracy": "{system}に推奨 · 最高精度",
+  "manage.emulators.recommended.compatibility": "{system}に推奨 · 最高互換性",
+  "manage.emulators.recommended.performance": "{system}に推奨 · 最高パフォーマンス",
+  "manage.emulators.recommended.features": "{system}に推奨 · 多機能"
 }

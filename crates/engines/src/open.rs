@@ -14,7 +14,9 @@ use irori_core::process::CommandSpec;
 use serde_json::Value;
 
 use crate::discovery::{Installation, Origin};
-use crate::launch::{Vars, program_of, sync_portable_marker, xdg_data};
+use crate::launch::{
+    Vars, flatpak_sandbox_dirs, program_of, sync_portable_marker, xdg_config, xdg_data,
+};
 use crate::manifest::{EngineKind, EngineManifest};
 
 /// Whether `manifest` has a window of its own to open. Engines that only
@@ -43,14 +45,19 @@ pub fn command(
         .clone()
         .or_else(|| installation.program.parent().map(Path::to_path_buf))
         .unwrap_or_default();
+    let user_home = dirs::home_dir().unwrap_or_default();
+    let (_, flatpak_data, flatpak_config) = flatpak_sandbox_dirs(installation, &user_home);
     let vars = Vars {
         rom: String::new(),
         rom_dir: String::new(),
         rom_dir_name: String::new(),
-        home: dirs::home_dir().unwrap_or_default().display().to_string(),
+        home: user_home.display().to_string(),
         engine_home: home.display().to_string(),
         engine_dir: engine_dir.display().to_string(),
         xdg_data: xdg_data(),
+        xdg_config: xdg_config(),
+        flatpak_data,
+        flatpak_config,
     };
 
     let mut args: Vec<OsString> = Vec::new();

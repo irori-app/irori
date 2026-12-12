@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{enabled} din {total} activate",
   "manage.romm.platforms.empty": "Nu s-au găsit platforme pe acest server RomM.",
   "manage.romm.platforms.unmapped": "Neasociată",
-  "manage.romm.platforms.save_failed": "Nu s-au putut salva setările platformelor RomM"
+  "manage.romm.platforms.save_failed": "Nu s-au putut salva setările platformelor RomM",
+  "manage.emulators.platform.recommended": "Recomandat",
+  "manage.emulators.tag.closed_source": "Sursă închisă",
+  "manage.emulators.recommended.default": "Recomandat pentru {system}",
+  "manage.emulators.recommended.accuracy": "Recomandat pentru {system} · cea mai bună precizie",
+  "manage.emulators.recommended.compatibility": "Recomandat pentru {system} · cea mai bună compatibilitate",
+  "manage.emulators.recommended.performance": "Recomandat pentru {system} · cea mai bună performanță",
+  "manage.emulators.recommended.features": "Recomandat pentru {system} · cele mai multe funcții"
 }

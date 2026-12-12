@@ -91,6 +91,30 @@ pub struct BiosSpec {
     pub files: Vec<BiosFile>,
 }
 
+/// Why a system's default engine is recommended, mapped to a localized
+/// one-line reason in the UI (never hardcoded English prose in JSON).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RecommendationReason {
+    /// Generic recommendation ("Recommended for {system}").
+    #[default]
+    Default,
+    /// Best hardware accuracy.
+    Accuracy,
+    /// Broadest game compatibility.
+    Compatibility,
+    /// Fast and lightweight default.
+    Performance,
+    /// Most complete standalone feature set.
+    Features,
+}
+
+impl RecommendationReason {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Default
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct System {
@@ -119,6 +143,10 @@ pub struct System {
     pub bios: BiosSpec,
     /// Engines that play it, best first (`engine` or `retroarch:<core>`).
     pub engines: Vec<String>,
+    /// Localizable category explaining why the lead engine in `engines` is
+    /// recommended for this system.
+    #[serde(default, skip_serializing_if = "RecommendationReason::is_default")]
+    pub recommended_reason: RecommendationReason,
     /// Games come on discs: `.cue` sheets own their `.bin` tracks.
     #[serde(default)]
     pub disc_images: bool,
@@ -203,6 +231,45 @@ impl System {
 
     pub fn needs_bios(&self) -> bool {
         self.bios.rule != BiosRule::Optional && !self.bios.files.is_empty()
+    }
+
+    /// The primary recommended engine for this system on the current host:
+    /// the first non-experimental choice that Irori can install here, else
+    /// the first non-experimental choice, else the first choice.
+    pub fn recommended_engine(&self) -> Option<crate::EngineRef> {
+        self.recommended_engine_for(crate::Host::current(), crate::flatpak::is_available())
+    }
+
+    /// Deterministic host-aware version of [`System::recommended_engine`].
+    pub fn recommended_engine_for(
+        &self,
+        host: crate::Host,
+        has_flatpak: bool,
+    ) -> Option<crate::EngineRef> {
+        let choices = crate::choices_for(&self.id);
+        crate::pick_recommended(&choices, host, has_flatpak)
+    }
+
+    /// Whether `choice` is the recommended engine for this system on the
+    /// current host.
+    pub fn is_recommended_choice(&self, choice: &crate::EngineRef) -> bool {
+        self.recommended_engine().as_ref() == Some(choice)
+    }
+
+    /// The recommendation reason for `choice` on this system: returns
+    /// [`System::recommended_reason`] when `choice` is the catalog lead
+    /// engine, else [`RecommendationReason::Default`] so host fallbacks use
+    /// the generic `"Recommended for {system}"` template.
+    pub fn recommendation_reason_for(&self, choice: &crate::EngineRef) -> RecommendationReason {
+        let lead = self
+            .engines
+            .first()
+            .and_then(|e| crate::EngineRef::parse(e));
+        if lead.as_ref() == Some(choice) {
+            self.recommended_reason
+        } else {
+            RecommendationReason::Default
+        }
     }
 }
 

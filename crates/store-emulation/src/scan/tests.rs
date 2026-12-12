@@ -677,3 +677,37 @@ fn stale_cache_reclassifies_amstrad_cpc_disks_under_new_detection_rules() {
     assert_eq!(found.entries[0].system, "amstradcpc");
     assert_eq!(found.cache[&disk].rules, DETECTION_RULES);
 }
+
+#[test]
+fn scans_pce_hucards_and_supergrafx_roms_including_es_de_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let roms = dir.path().join("roms");
+    touch(&roms.join("pcengine/Bonk's Adventure (USA).pce"), b"x");
+    touch(&roms.join("supergrafx/Ghouls'n Ghosts (Japan).sgx"), b"x");
+    touch(&roms.join("supergrafx/Aldynes (Japan).zip"), b"PK");
+    touch(&roms.join("loose/1941 - Counter Attack (Japan).sgx"), b"x");
+
+    let found = scan(
+        std::slice::from_ref(&roms),
+        &no_overrides(),
+        &ScanCache::new(),
+        &dir.path().join("playlists"),
+        &|_| {},
+    );
+    let mut got: Vec<(&str, &str)> = found
+        .entries
+        .iter()
+        .map(|e| (e.system.as_str(), e.title.as_str()))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            ("pce", "1941 - Counter Attack"),
+            ("pce", "Aldynes"),
+            ("pce", "Bonk's Adventure"),
+            ("pce", "Ghouls'n Ghosts"),
+        ]
+    );
+    assert_eq!(found.unrecognized, 0);
+}

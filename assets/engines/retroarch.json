@@ -70,8 +70,8 @@
       "systems": ["sms", "genesis", "gamegear", "segacd", "sg1000"]
     },
     { "id": "picodrive", "name": "PicoDrive", "license": "MAME-like (non-commercial)", "systems": ["32x"] },
-    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
     { "id": "mednafen_pce", "name": "Beetle PCE", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
+    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
     { "id": "mednafen_saturn", "name": "Beetle Saturn", "license": "GPL-2.0", "systems": ["saturn"] },
     { "id": "yabasanshiro", "name": "YabaSanshiro", "license": "GPL-2.0", "systems": ["saturn"] },
     { "id": "opera", "name": "Opera", "license": "LGPL-2.1", "systems": ["3do"] },

@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{enabled} van {total} ingeschakeld",
   "manage.romm.platforms.empty": "Geen platforms gevonden op deze RomM-server.",
   "manage.romm.platforms.unmapped": "Niet gekoppeld",
-  "manage.romm.platforms.save_failed": "Kan RomM-platforminstellingen niet opslaan"
+  "manage.romm.platforms.save_failed": "Kan RomM-platforminstellingen niet opslaan",
+  "manage.emulators.platform.recommended": "Aanbevolen",
+  "manage.emulators.tag.closed_source": "Gesloten bron",
+  "manage.emulators.recommended.default": "Aanbevolen voor {system}",
+  "manage.emulators.recommended.accuracy": "Aanbevolen voor {system} · beste nauwkeurigheid",
+  "manage.emulators.recommended.compatibility": "Aanbevolen voor {system} · beste compatibiliteit",
+  "manage.emulators.recommended.performance": "Aanbevolen voor {system} · beste prestaties",
+  "manage.emulators.recommended.features": "Aanbevolen voor {system} · meeste functies"
 }

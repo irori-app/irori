@@ -60,8 +60,8 @@ use serde_json::Value;
 pub use discovery::{Installation, Origin};
 pub use host::{Host, Os};
 pub use launch::{BiosMissing, EngineMissing, EngineUnavailable, GameFile, Unavailable};
-pub use manifest::{EngineKind, EngineManifest, EngineOption, OptionKind};
-pub use systems::System;
+pub use manifest::{BiosLayout, EngineKind, EngineManifest, EngineOption, OptionKind};
+pub use systems::{RecommendationReason, System};
 
 /// The manifests shipped with Irori, by id.
 pub const BUILT_IN: &[(&str, &str)] = &[
@@ -293,10 +293,29 @@ pub fn choices_for(system: &str) -> Vec<EngineRef> {
 /// The emulator a game of `system` plays with when it names none:
 /// `chosen` (the user's default for the system) while Irori knows it, else
 /// the first recommended choice that `plays` accepts, else the first
-/// recommended; experimental engines only when nothing else is offered.
+/// recommended choice Irori can install on this host (managed download or
+/// Flathub), else the first recommended; experimental engines only when
+/// nothing else is offered.
 pub fn default_choice(
     system: &str,
     chosen: Option<&str>,
+    plays: impl Fn(&EngineRef) -> bool,
+) -> Option<EngineRef> {
+    default_choice_for_host(
+        system,
+        chosen,
+        Host::current(),
+        flatpak::is_available(),
+        plays,
+    )
+}
+
+/// Deterministic host-aware version of [`default_choice`].
+pub fn default_choice_for_host(
+    system: &str,
+    chosen: Option<&str>,
+    host: Host,
+    has_flatpak: bool,
     plays: impl Fn(&EngineRef) -> bool,
 ) -> Option<EngineRef> {
     if let Some(chosen) = chosen
@@ -306,14 +325,41 @@ pub fn default_choice(
         return Some(chosen);
     }
     let choices = choices_for(system);
-    let experimental = |c: &EngineRef| engine(&c.engine).is_some_and(|m| m.experimental);
+    pick_default_choice(&choices, host, has_flatpak, plays, engine)
+}
+
+/// Primary catalog recommendation among `choices` for `host` (ignoring
+/// installation state): prefers the first non-experimental choice that Irori
+/// can install on `host`, falling back to the first non-experimental choice.
+pub(crate) fn pick_recommended(
+    choices: &[EngineRef],
+    host: Host,
+    has_flatpak: bool,
+) -> Option<EngineRef> {
+    pick_default_choice(choices, host, has_flatpak, |_| false, engine)
+}
+
+pub(crate) fn pick_default_choice(
+    choices: &[EngineRef],
+    host: Host,
+    has_flatpak: bool,
+    plays: impl Fn(&EngineRef) -> bool,
+    lookup: impl Fn(&str) -> Option<Arc<EngineManifest>>,
+) -> Option<EngineRef> {
+    let experimental = |c: &EngineRef| lookup(&c.engine).is_some_and(|m| m.experimental);
+    let installable =
+        |c: &EngineRef| lookup(&c.engine).is_some_and(|m| m.installable_on(host, has_flatpak));
     // Experimental engines are a last resort, never the pick while an
-    // established one plays the system.
+    // established one plays the system. Among uninstalled choices, prefer one
+    // Irori can install on this host so new users aren't stuck on a
+    // Flatpak/Path/Windows-only lead engine that cannot be installed here.
     choices
         .iter()
         .find(|c| plays(c) && !experimental(c))
+        .or_else(|| choices.iter().find(|c| installable(c) && !experimental(c)))
         .or_else(|| choices.iter().find(|c| !experimental(c)))
         .or_else(|| choices.iter().find(|c| plays(c)))
+        .or_else(|| choices.iter().find(|c| installable(c)))
         .or_else(|| choices.first())
         .cloned()
 }

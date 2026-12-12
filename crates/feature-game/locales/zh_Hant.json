@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "無法移除 {title}",
   "game.uninstall.romm_safe_title": "僅刪除本機 ROM 複本",
   "game.uninstall.romm_safe_body": "解除安裝只會刪除此電腦上下載的 ROM 複本。ROM 仍保留在您的 RomM 伺服器上，之後可重新安裝。",
-  "game.aurelia.login_button": "登入 Aurelia"
+  "game.aurelia.login_button": "登入 Aurelia",
+  "game.play_with.recommended": "推薦",
+  "game.play_with.closed_source": "閉源",
+  "game.play_with.experimental": "實驗性",
+  "game.play_with.recommended_default": "{system} 推薦",
+  "game.play_with.recommended_accuracy": "{system} 推薦 · 最高精度",
+  "game.play_with.recommended_compatibility": "{system} 推薦 · 最佳相容性",
+  "game.play_with.recommended_performance": "{system} 推薦 · 最佳效能",
+  "game.play_with.recommended_features": "{system} 推薦 · 功能最全"
 }
