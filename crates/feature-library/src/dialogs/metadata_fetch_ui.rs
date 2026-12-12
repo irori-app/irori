@@ -1,12 +1,14 @@
 //! GPUI presentation for [`super::metadata_fetch::MetadataFetcher`]:
-//! Step 1 (search & pick candidate across Steam / IGDB / SteamGridDB with
-//! direct Web fallback) and Step 2 (Playnite-style preview with `Fill missing`
-//! / `Replace all`, selectable metadata rows, and visual artwork strip).
+//! Step 1 (search & pick candidate across Libretro / LaunchBox / Steam / IGDB /
+//! SteamGridDB, with an inline console system picker in Emulator mode and an
+//! inline Web images fallback when structured sources return no matches) and
+//! Step 2 (Playnite-style preview with selectable metadata rows and artwork strip).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::select::Select;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -16,12 +18,14 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Window, div, rems, transparent_black,
 };
+use irori_extras::web_images::WebImage;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
 use irori_ui::surface::hairline_color;
 
 use super::collection_look::capsule_input;
+use super::metadata_fetch::web_fallback::WebSlot;
 use super::metadata_fetch::{
     ART_SLOTS, Candidate, FetchSource, FetchedArt, FetcherMode, FetcherStep, MetadataFetchEvent,
     MetadataFetcher, ResolvedBundle,
@@ -42,6 +46,8 @@ fn slot_short_label(kind: ArtKind) -> SharedString {
 fn source_label(source: FetchSource) -> SharedString {
     match source {
         FetchSource::All => t("library.art.source_all"),
+        FetchSource::Libretro => "Libretro".into(),
+        FetchSource::LaunchBox => "LaunchBox".into(),
         FetchSource::Steam => "Steam".into(),
         FetchSource::Igdb => "IGDB".into(),
         FetchSource::SteamGridDb => "SGDB".into(),
@@ -51,6 +57,7 @@ fn source_label(source: FetchSource) -> SharedString {
 fn source_badge(source: FetchSource, cx: &App) -> AnyElement {
     let theme = cx.theme();
     let tone = match source {
+        FetchSource::Libretro | FetchSource::LaunchBox => theme.chart_5,
         FetchSource::Steam => theme.info,
         FetchSource::Igdb | FetchSource::SteamGridDb => theme.primary,
         FetchSource::All => theme.muted_foreground,
@@ -88,13 +95,7 @@ fn tag_pill(text: impl Into<SharedString>, cx: &App) -> AnyElement {
 
 impl MetadataFetcher {
     fn render_source_rail(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut options = vec![FetchSource::All, FetchSource::Steam];
-        if self.has_igdb {
-            options.push(FetchSource::Igdb);
-        }
-        if self.has_sgdb {
-            options.push(FetchSource::SteamGridDb);
-        }
+        let options = self.available_sources();
         let theme = cx.theme();
         let active_bg = theme.primary.opacity(0.16);
         let active_border = theme.primary.opacity(0.55);
@@ -147,6 +148,76 @@ impl MetadataFetcher {
                     .child(source_label(src))
             }))
             .into_any_element()
+    }
+
+    fn render_system_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let select = self.rom_system_select.as_ref()?;
+        let missing_system = self.selected_rom_system(cx).is_none();
+        let theme = cx.theme();
+        let icon_color = legible(
+            theme.chart_5,
+            &[theme.background, theme.secondary],
+            irori_ui::style::ICON_CONTRAST,
+            cx,
+        );
+        let muted = theme.muted_foreground;
+        let fg = theme.foreground;
+
+        Some(
+            h_flex()
+                .id("meta-fetch-system-bar")
+                .w_full()
+                .items_center()
+                .flex_wrap()
+                .gap_2()
+                .px_2p5()
+                .py_1p5()
+                .rounded_lg()
+                .bg(theme.secondary.opacity(0.4))
+                .border_1()
+                .border_color(if missing_system {
+                    theme.primary.opacity(0.45)
+                } else {
+                    hairline_color(cx)
+                })
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
+                        .flex_shrink_0()
+                        .child(
+                            Icon::new(IconName::Gamepad2)
+                                .xsmall()
+                                .text_color(icon_color),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(fg)
+                                .child(t("library.sideload.field.system")),
+                        ),
+                )
+                .child(
+                    div().w(rems(15.5)).flex_shrink_0().child(
+                        Select::new(select)
+                            .small()
+                            .placeholder(t("library.sideload.system_placeholder")),
+                    ),
+                )
+                .when(missing_system, |row| {
+                    row.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(t("library.meta_fetch.pick_system_hint")),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     fn render_candidate(
@@ -263,11 +334,13 @@ impl MetadataFetcher {
             .text_color(muted_fg)
             .into_any_element();
         let source_rail = self.render_source_rail(cx);
+        let system_bar = self.render_system_bar(cx);
         let search_bar = h_flex()
             .w_full()
             .items_center()
+            .flex_wrap()
             .gap_2()
-            .child(div().flex_1().min_w_0().child(capsule_input(
+            .child(div().flex_1().min_w(rems(12.)).child(capsule_input(
                 &self.search,
                 Some(search_icon),
                 true,
@@ -313,6 +386,8 @@ impl MetadataFetcher {
                         })),
                 )
                 .into_any_element()
+        } else if self.candidates.is_empty() && self.searched_once {
+            self.render_web_fallback(window, cx)
         } else if self.candidates.is_empty() {
             v_flex()
                 .py_8()
@@ -323,17 +398,6 @@ impl MetadataFetcher {
                         .text_sm()
                         .text_color(muted_fg)
                         .child(t("library.meta_fetch.no_matches")),
-                )
-                .child(
-                    Button::new("meta-fetch-web-empty")
-                        .small()
-                        .rounded_full()
-                        .icon(IconName::Globe)
-                        .label(t("library.meta_fetch.search_web"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let q = this.query_text(cx);
-                            cx.emit(MetadataFetchEvent::SearchWeb(q));
-                        })),
                 )
                 .into_any_element()
         } else {
@@ -352,10 +416,17 @@ impl MetadataFetcher {
                 .into_any_element()
         };
 
+        let web_picked = self.web_selected_count();
+        let web_apply_label = t_args(
+            "library.meta_fetch.apply_count",
+            &[("count", &web_picked.to_string())],
+        );
+
         v_flex()
             .w_full()
             .gap_3()
             .child(search_bar)
+            .children(system_bar)
             .child(body)
             .child(
                 h_flex()
@@ -378,13 +449,30 @@ impl MetadataFetcher {
                             })),
                     )
                     .child(
-                        Button::new("meta-fetch-back")
-                            .small()
-                            .rounded_full()
-                            .label(t("library.common.cancel"))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(MetadataFetchEvent::Cancelled);
-                            })),
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                Button::new("meta-fetch-back")
+                                    .small()
+                                    .rounded_full()
+                                    .label(t("library.common.cancel"))
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(MetadataFetchEvent::Cancelled);
+                                    })),
+                            )
+                            .when(web_picked > 0, |row| {
+                                row.child(
+                                    Button::new("meta-fetch-web-apply")
+                                        .primary()
+                                        .small()
+                                        .rounded_full()
+                                        .icon(IconName::Check)
+                                        .label(web_apply_label)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.apply_web_selected(cx);
+                                        })),
+                                )
+                            }),
                     ),
             )
             .into_any_element()
@@ -393,6 +481,8 @@ impl MetadataFetcher {
 
 #[path = "metadata_fetch_preview.rs"]
 mod preview;
+#[path = "metadata_fetch_web_ui.rs"]
+mod web_ui;
 
 impl Render for MetadataFetcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

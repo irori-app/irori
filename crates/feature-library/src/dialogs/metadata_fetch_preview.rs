@@ -5,9 +5,21 @@ use super::*;
 impl MetadataFetcher {
     pub(super) fn pick_slot_art(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let kind = ART_SLOTS[ix];
-        let query = match &self.step {
+        let base_query = match &self.step {
             FetcherStep::Preview(b) if !b.title.is_empty() => b.title.clone(),
             _ => self.query_text(cx),
+        };
+        let query = match self.selected_system_name(cx) {
+            Some(sys)
+                if self.existing.emulated
+                    && !base_query.is_empty()
+                    && !base_query
+                        .to_ascii_lowercase()
+                        .contains(&sys.to_ascii_lowercase()) =>
+            {
+                format!("{base_query} {sys}")
+            }
+            _ => base_query,
         };
         let start_web =
             !self.has_sgdb && !matches!(kind, ArtKind::Cover | ArtKind::Wide | ArtKind::Background);

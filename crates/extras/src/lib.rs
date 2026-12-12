@@ -20,6 +20,7 @@ pub mod image_size;
 pub mod known_fixes;
 pub mod launchbox;
 pub mod launchers_detect;
+pub mod libretro_thumbs;
 pub mod logs;
 pub mod lutris_import;
 pub mod news_feeds;

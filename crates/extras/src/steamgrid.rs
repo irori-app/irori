@@ -43,6 +43,18 @@ impl ApiKey {
 pub struct SgdbGame {
     pub id: u64,
     pub name: String,
+    /// Unix timestamp of the release date, when SteamGridDB provides one.
+    #[serde(default)]
+    pub release_date: Option<i64>,
+}
+
+impl SgdbGame {
+    /// Four-digit release year derived from [`Self::release_date`].
+    pub fn release_year(&self) -> Option<u32> {
+        let ts = self.release_date?;
+        let dt = time::OffsetDateTime::from_unix_timestamp(ts).ok()?;
+        u32::try_from(dt.year()).ok().filter(|&y| y > 0)
+    }
 }
 
 /// An artwork asset.
@@ -233,7 +245,7 @@ mod tests {
     #[test]
     fn envelopes() {
         let games: Vec<SgdbGame> = unwrap_envelope(
-            br#"{"success":true,"data":[{"id":1,"name":"Doom","types":["steam"],"verified":true}]}"#,
+            br#"{"success":true,"data":[{"id":1,"name":"Doom","release_date":755481600,"types":["steam"],"verified":true}]}"#,
             "search",
         )
         .unwrap();
@@ -241,9 +253,11 @@ mod tests {
             games,
             [SgdbGame {
                 id: 1,
-                name: "Doom".into()
+                name: "Doom".into(),
+                release_date: Some(755481600),
             }]
         );
+        assert_eq!(games[0].release_year(), Some(1993));
         let imgs: Vec<SgdbImage> = unwrap_envelope(
             br#"{"success":true,"data":[{"id":5,"url":"https://x/a.png","thumb":"https://x/t.png","style":"alternate"}]}"#,
             "grids",

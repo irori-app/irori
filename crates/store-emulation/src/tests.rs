@@ -368,6 +368,10 @@ async fn covers_are_launchboxs_box_of_the_games_region() {
     let found = s.search_launchbox(&other.app_name, "mario").await.unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].name, "Super Mario Bros. 3");
+    let by_sys = s.search_launchbox_system("nes", "mario").await.unwrap();
+    assert_eq!(by_sys.len(), 1);
+    assert_eq!(by_sys[0].name, "Super Mario Bros. 3");
+    assert_eq!(by_sys[0].boxes[0].file, "us-box.jpg");
     assert!(s.launchbox_game(&other.app_name).is_none());
 
     // A week isn't over: a rescan asks nothing.

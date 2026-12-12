@@ -76,6 +76,16 @@ impl SideloadDialog {
                         }
                     }
                     cx.notify();
+                } else if this.emulated
+                    && text(&this.title, cx).is_empty()
+                    && let Some(stem) = Path::new(&raw).file_stem().and_then(|s| s.to_str())
+                {
+                    let parsed = irori_emulation::parse_name(stem);
+                    if !parsed.title.is_empty() {
+                        this.title
+                            .update(cx, |s, cx| s.set_value(parsed.title, window, cx));
+                        cx.notify();
+                    }
                 }
             });
         }));
@@ -97,13 +107,28 @@ impl SideloadDialog {
         let title = optional_text(&self.title, cx);
         let cover = optional_text(&self.cover, cx);
         let background = optional_text(&self.background, cx);
+        let icon = optional_text(&self.icon, cx);
+        let developer = optional_text(&self.developer, cx);
+        let genres: Vec<String> = text(&self.genres, cx)
+            .split(',')
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let pending_steam_link = self.pending_steam_link;
+        let pending_igdb_id = self.pending_igdb_id;
         let b = irori_ui::backend(cx);
         self.saving = true;
         self.error = None;
         cx.notify();
         let task = irori_ui::run(cx, async move {
             let id = store.add_game(&path, system.as_deref(), title).await?;
-            if cover.is_some() || background.is_some() {
+            if cover.is_some()
+                || background.is_some()
+                || icon.is_some()
+                || developer.is_some()
+                || !genres.is_empty()
+            {
                 let mut o = b
                     .userdata
                     .snapshot()
@@ -117,7 +142,22 @@ impl SideloadDialog {
                 if let Some(bg) = background {
                     o.art_background = Some(bg);
                 }
+                if let Some(ic) = icon {
+                    o.art_icon = Some(ic);
+                }
+                if let Some(dev) = developer {
+                    o.developer = Some(dev);
+                }
+                if !genres.is_empty() {
+                    o.genres = Some(genres);
+                }
                 b.userdata.set_overrides(&id, o);
+            }
+            if let Some(app_id) = pending_steam_link {
+                b.set_steam_link(&id, Some(app_id.to_string()));
+            }
+            if let Some(igdb_id) = pending_igdb_id {
+                b.set_igdb_match(&id, Some(igdb_id.to_string()));
             }
             Ok(id)
         });
