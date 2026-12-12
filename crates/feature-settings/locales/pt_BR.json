@@ -3502,5 +3502,10 @@
   "settings.nav.highlight_changed": "Destacar alteradas",
   "settings.nav.highlight_changed_tip": "Destaca configurações que diferem dos padrões do Irori",
   "settings.nav.highlight_changed_none": "Todas as configurações estão no padrão",
-  "settings.nav.highlight_changed_count": "Destacando {count} configurações alteradas do padrão"
+  "settings.nav.highlight_changed_count": "Destacando {count} configurações alteradas do padrão",
+  "settings.hud.mode.irori_profile_linux": "Perfil do Irori",
+  "settings.hud.mode.user_config": "Config do MangoHud",
+  "settings.hud.mode.user_config_note": "O MangoHud está ativado usando sua própria configuração ({path}), configs por jogo e presets.conf. Mude para Perfil do Irori para editar o layout aqui.",
+  "settings.game_defaults.performance.hud_active_user_config": "O MangoHud está ativado globalmente usando o seu próprio MangoHud.conf.",
+  "settings.game_defaults.pill.stats_user_config": "Overlay de FPS: Config do MangoHud"
 }

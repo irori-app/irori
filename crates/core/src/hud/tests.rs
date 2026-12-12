@@ -395,3 +395,61 @@ fn fps_color_thresholds_default_clamp_and_respect_per_game_scope() {
     // Global remains untouched.
     assert_eq!(global.mangohud.effective_fps_color_thresholds(), (60, 120));
 }
+
+#[test]
+fn mangohud_user_config_mode_round_trips_and_resolves() {
+    let global = GlobalHudSettings {
+        mode: GlobalHudMode::MangoHudUserConfig,
+        ..Default::default()
+    };
+    let json = serde_json::to_string(&global).unwrap();
+    assert!(json.contains("\"mangoHudUserConfig\""), "json: {json}");
+    let decoded: GlobalHudSettings = serde_json::from_str(&json).unwrap();
+    assert_eq!(decoded.mode, GlobalHudMode::MangoHudUserConfig);
+
+    // Legacy `systemDefault` alias still loads as `IroriProfile`.
+    let legacy: GlobalHudSettings = serde_json::from_str(r#"{"mode":"systemDefault"}"#).unwrap();
+    assert_eq!(legacy.mode, GlobalHudMode::IroriProfile);
+
+    let inherit = GameHudSettings::default();
+    assert_eq!(
+        resolve_effective_hud(&global, &inherit, false, false, HudBackend::MangoHud),
+        ResolvedHud::MangoHudUserConfig
+    );
+    assert_eq!(
+        resolve_effective_hud(&global, &inherit, true, false, HudBackend::MangoHud),
+        ResolvedHud::MangoHudUserConfig
+    );
+
+    // Per-game overrides still win over global MangoHudUserConfig.
+    let disabled = GameHudSettings {
+        mode: GameHudMode::Disabled,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_effective_hud(&global, &disabled, false, false, HudBackend::MangoHud),
+        ResolvedHud::Disabled
+    );
+    let custom = GameHudSettings {
+        mode: GameHudMode::Custom,
+        ..Default::default()
+    };
+    assert!(matches!(
+        resolve_effective_hud(&global, &custom, false, false, HudBackend::MangoHud),
+        ResolvedHud::MangoHudProfile(_)
+    ));
+
+    // Non-Linux backends treat MangoHudUserConfig as Off (honoring legacy show_fps on Metal).
+    assert_eq!(
+        resolve_effective_hud(&global, &inherit, false, false, HudBackend::MetalHud),
+        ResolvedHud::Off
+    );
+    assert_eq!(
+        resolve_effective_hud(&global, &inherit, false, true, HudBackend::MetalHud),
+        ResolvedHud::MetalHud(global.metal.clone())
+    );
+    assert_eq!(
+        resolve_effective_hud(&global, &inherit, false, false, HudBackend::Unsupported),
+        ResolvedHud::Off
+    );
+}

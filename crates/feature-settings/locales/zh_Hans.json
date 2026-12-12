@@ -3502,5 +3502,10 @@
   "settings.nav.highlight_changed": "高亮已更改项",
   "settings.nav.highlight_changed_tip": "高亮显示与 Irori 默认值不同的设置",
   "settings.nav.highlight_changed_none": "所有设置均为默认值",
-  "settings.nav.highlight_changed_count": "正在高亮显示 {count} 项已偏离默认值的设置"
+  "settings.nav.highlight_changed_count": "正在高亮显示 {count} 项已偏离默认值的设置",
+  "settings.hud.mode.irori_profile_linux": "Irori 配置",
+  "settings.hud.mode.user_config": "MangoHud 配置",
+  "settings.hud.mode.user_config_note": "MangoHud 已启用并使用您自己的配置文件（{path}）、各游戏配置和 presets.conf。切换到 Irori 配置即可在此编辑布局。",
+  "settings.game_defaults.performance.hud_active_user_config": "MangoHud 已使用您自己的 MangoHud.conf 全局启用。",
+  "settings.game_defaults.pill.stats_user_config": "FPS 悬浮窗：MangoHud 配置"
 }

@@ -3502,5 +3502,10 @@
   "settings.nav.highlight_changed": "変更済みを強調表示",
   "settings.nav.highlight_changed_tip": "Irori の既定値から変更された設定を強調表示します",
   "settings.nav.highlight_changed_none": "すべての設定が既定値です",
-  "settings.nav.highlight_changed_count": "既定値から変更された {count} 件の設定を強調表示しています"
+  "settings.nav.highlight_changed_count": "既定値から変更された {count} 件の設定を強調表示しています",
+  "settings.hud.mode.irori_profile_linux": "Irori プロファイル",
+  "settings.hud.mode.user_config": "MangoHud 設定",
+  "settings.hud.mode.user_config_note": "MangoHud はご自身の設定ファイル ({path})、ゲーム別設定、presets.conf を使って有効になっています。ここでレイアウトを編集するには Irori プロファイルに切り替えてください。",
+  "settings.game_defaults.performance.hud_active_user_config": "MangoHud はご自身の MangoHud.conf を使用してグローバルに有効です。",
+  "settings.game_defaults.pill.stats_user_config": "FPS オーバーレイ: MangoHud 設定"
 }

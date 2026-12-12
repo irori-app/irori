@@ -65,7 +65,7 @@ use crate::widgets::muted;
 pub(super) use self::helpers::ColorSlot;
 use self::helpers::{
     COLOR_SLOTS, CachedDisplay, DisplayInputs, HudOption, build_cached_display, build_gpu_options,
-    effective_mangohud_profile, effective_metal_settings, global_hud_on, gpu_selection_key,
+    effective_global_mode, effective_mangohud_profile, effective_metal_settings, gpu_selection_key,
     hud_conf_name, legacy_hud_toggle, parse_gpu_selection_key, read_hud_settings,
     resolve_hud_for_scope, slider_event_value,
 };
@@ -728,14 +728,26 @@ impl HudPanel {
 
     fn is_editing_profile(&self) -> bool {
         match &self.scope {
-            HudPanelScope::Global => self.global_on(),
-            HudPanelScope::PerGame { .. } => self.game.mode != GameHudMode::Disabled,
+            HudPanelScope::Global => self.effective_global_mode() == GlobalHudMode::IroriProfile,
+            HudPanelScope::PerGame { .. } => match self.game.mode {
+                GameHudMode::Custom => true,
+                GameHudMode::Disabled => false,
+                GameHudMode::InheritGlobal => {
+                    self.effective_global_mode() != GlobalHudMode::MangoHudUserConfig
+                }
+            },
         }
     }
 
-    /// Whether the global mode counts as "On", including the legacy toggle.
+    /// Effective global HUD mode for the active backend, including the legacy toggle.
+    pub(super) fn effective_global_mode(&self) -> GlobalHudMode {
+        effective_global_mode(&self.global, self.legacy_on, self.backend)
+    }
+
+    /// Whether the global mode counts as active, including the legacy toggle.
+    #[cfg(test)]
     fn global_on(&self) -> bool {
-        global_hud_on(&self.global, self.legacy_on)
+        self.effective_global_mode() != GlobalHudMode::Off
     }
 
     fn active_mangohud(&self) -> &MangoHudProfile {
@@ -1110,13 +1122,14 @@ impl HudPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let clears_legacy = mode == GlobalHudMode::Off && self.legacy_on;
+        let clears_legacy = mode != GlobalHudMode::IroriProfile && self.legacy_on;
         if self.global.mode == mode && !clears_legacy {
             return;
         }
         self.global.mode = mode;
         if clears_legacy {
-            // Off must match what games show, so the legacy toggle goes off too.
+            // Leaving the managed profile clears the legacy toggle so Off or
+            // MangoHudUserConfig matches what games actually launch with.
             let metal = self.backend == HudBackend::MetalHud;
             backend(cx).settings.update_app(|a| {
                 a.game.show_mangohud = false;

@@ -79,6 +79,9 @@ pub enum GlobalHudMode {
     /// Older settings saved as `systemDefault` load as this mode.
     #[serde(alias = "systemDefault")]
     IroriProfile,
+    /// Linux: enable MangoHud using the user's own config files
+    /// (`~/.config/MangoHud/MangoHud.conf`, `<game>.conf`, `presets.conf`).
+    MangoHudUserConfig,
 }
 
 /// Per-game HUD override mode.
@@ -1176,6 +1179,9 @@ pub enum ResolvedHud {
     Disabled,
     /// Linux: enable MangoHud with a specific Irori-managed profile.
     MangoHudProfile(Box<MangoHudProfile>),
+    /// Linux: enable MangoHud using the user's own config files without
+    /// writing or exporting `MANGOHUD_CONFIGFILE` / `MANGOHUD_PRESETSFILE`.
+    MangoHudUserConfig,
     /// macOS: enable Metal Performance HUD with the selected corner alignment.
     MetalHud(MetalHudSettings),
 }
@@ -1208,6 +1214,7 @@ pub fn resolve_effective_hud(
                     global.hydrate_profile(&mut profile);
                     ResolvedHud::MangoHudProfile(Box::new(profile))
                 }
+                GlobalHudMode::MangoHudUserConfig => ResolvedHud::MangoHudUserConfig,
                 // The legacy `showMangohud` toggle counts as "On".
                 GlobalHudMode::Off if legacy_show_mangohud => {
                     let mut profile = global.mangohud.clone();
@@ -1227,10 +1234,10 @@ pub fn resolve_effective_hud(
             GameHudMode::InheritGlobal => match global.mode {
                 GlobalHudMode::IroriProfile => ResolvedHud::MetalHud(global.metal.clone()),
                 // The legacy `showFps` toggle counts as "On".
-                GlobalHudMode::Off if legacy_show_fps => {
+                GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig if legacy_show_fps => {
                     ResolvedHud::MetalHud(global.metal.clone())
                 }
-                GlobalHudMode::Off => ResolvedHud::Off,
+                GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig => ResolvedHud::Off,
             },
         },
     }

@@ -69,6 +69,7 @@ pub(super) struct CachedDisplay {
     pub(super) background_alpha: SharedString,
     pub(super) alpha: SharedString,
     pub(super) inherit_summary: SharedString,
+    pub(super) user_config_note: SharedString,
     pub(super) steam_snippet: Option<SharedString>,
     pub(super) custom_swatches: [Hsla; 11],
     /// `(enabled, total)` counts per metric band (GPU, CPU, FPS, runtime).
@@ -102,12 +103,35 @@ pub(super) struct CachedDisplay {
     pub(super) log_output_display: SharedString,
 }
 
-/// Whether the global mode counts as "On" (the legacy toggle turns Off into On).
-pub(super) fn global_hud_on(global: &GlobalHudSettings, legacy_on: bool) -> bool {
+/// Effective global HUD mode for `hud_backend`, accounting for the legacy toggle.
+pub(super) fn effective_global_mode(
+    global: &GlobalHudSettings,
+    legacy_on: bool,
+    hud_backend: HudBackend,
+) -> GlobalHudMode {
     match global.mode {
-        GlobalHudMode::IroriProfile => true,
-        GlobalHudMode::Off => legacy_on,
+        GlobalHudMode::IroriProfile => GlobalHudMode::IroriProfile,
+        GlobalHudMode::MangoHudUserConfig if hud_backend == HudBackend::MangoHud => {
+            GlobalHudMode::MangoHudUserConfig
+        }
+        GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig if legacy_on => {
+            GlobalHudMode::IroriProfile
+        }
+        GlobalHudMode::Off | GlobalHudMode::MangoHudUserConfig => GlobalHudMode::Off,
     }
+}
+
+fn format_user_mangohud_config_path() -> String {
+    let host = irori_runtime::env::HostEnv::current();
+    let Some(path) = irori_runtime::hud::launch_env::user_mangohud_config_path(&host) else {
+        return "~/.config/MangoHud/MangoHud.conf".to_string();
+    };
+    if let Some(home) = host.get("HOME").filter(|h| !h.is_empty())
+        && let Ok(rel) = path.strip_prefix(home)
+    {
+        return format!("~/{}", rel.display());
+    }
+    path.display().to_string()
 }
 
 /// Legacy HUD toggle for `scope`: `showMangohud` on Linux, `showFps` on macOS.
@@ -426,14 +450,25 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         labels,
     } = inputs;
     let profile = effective_mangohud_profile(scope, global, game);
-    let global_mode_label = if global_hud_on(global, legacy_on) {
-        labels.mode_irori_profile.as_ref()
-    } else {
-        labels.mode_off.as_ref()
+    let global_mode_label = match effective_global_mode(global, legacy_on, hud_backend) {
+        GlobalHudMode::IroriProfile => {
+            if hud_backend == HudBackend::MangoHud {
+                labels.mode_irori_profile_linux.as_ref()
+            } else {
+                labels.mode_irori_profile.as_ref()
+            }
+        }
+        GlobalHudMode::MangoHudUserConfig => labels.mode_user_config.as_ref(),
+        GlobalHudMode::Off => labels.mode_off.as_ref(),
     };
     let inherit_summary = t_args(
         "settings.hud.mode.inherit_summary",
         &[("mode", global_mode_label)],
+    );
+    let user_config_path = format_user_mangohud_config_path();
+    let user_config_note = t_args(
+        "settings.hud.mode.user_config_note",
+        &[("path", user_config_path.as_str())],
     );
 
     let steam_snippet = if matches!(
@@ -635,6 +670,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
         )),
         alpha: SharedString::from(format!("{}%", (profile.alpha * 100.0).round() as u32)),
         inherit_summary,
+        user_config_note,
         steam_snippet,
         custom_swatches,
         band_counts: counts,

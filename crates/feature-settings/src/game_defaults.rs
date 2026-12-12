@@ -403,8 +403,12 @@ impl SettingsView {
 
     fn render_performance_hud_banner(&self, cx: &mut Context<Self>) -> AnyElement {
         let app = backend(cx).settings.app();
-        let hud_on = app.hud.mode == GlobalHudMode::IroriProfile;
         let is_linux = cfg!(target_os = "linux");
+        let hud_on = match app.hud.mode {
+            GlobalHudMode::IroriProfile => true,
+            GlobalHudMode::MangoHudUserConfig => is_linux,
+            GlobalHudMode::Off => false,
+        };
         let mangohud_missing = is_linux && mangohud_installed() == Some(false);
 
         let title = if is_linux {
@@ -430,26 +434,34 @@ impl SettingsView {
         let mut summary = if mangohud_missing {
             t("settings.game_defaults.performance.hud_missing_help").to_string()
         } else if is_linux {
-            if hud_on {
-                let profile = &app.hud.mangohud;
-                match (profile.fps_limit.filter(|&fps| fps > 0), profile.no_display) {
-                    (Some(fps), true) => t_args(
-                        "settings.game_defaults.performance.hud_active_hidden_cap",
-                        &[("fps", &fps.to_string())],
-                    )
-                    .to_string(),
-                    (Some(fps), false) => t_args(
-                        "settings.game_defaults.performance.hud_active_cap",
-                        &[("fps", &fps.to_string())],
-                    )
-                    .to_string(),
-                    (None, true) => {
-                        t("settings.game_defaults.performance.hud_active_hidden").to_string()
-                    }
-                    (None, false) => t("settings.game_defaults.performance.hud_active").to_string(),
+            match app.hud.mode {
+                GlobalHudMode::MangoHudUserConfig => {
+                    t("settings.game_defaults.performance.hud_active_user_config").to_string()
                 }
-            } else {
-                t("settings.game_defaults.performance.hud_off_help_linux").to_string()
+                GlobalHudMode::IroriProfile => {
+                    let profile = &app.hud.mangohud;
+                    match (profile.fps_limit.filter(|&fps| fps > 0), profile.no_display) {
+                        (Some(fps), true) => t_args(
+                            "settings.game_defaults.performance.hud_active_hidden_cap",
+                            &[("fps", &fps.to_string())],
+                        )
+                        .to_string(),
+                        (Some(fps), false) => t_args(
+                            "settings.game_defaults.performance.hud_active_cap",
+                            &[("fps", &fps.to_string())],
+                        )
+                        .to_string(),
+                        (None, true) => {
+                            t("settings.game_defaults.performance.hud_active_hidden").to_string()
+                        }
+                        (None, false) => {
+                            t("settings.game_defaults.performance.hud_active").to_string()
+                        }
+                    }
+                }
+                GlobalHudMode::Off => {
+                    t("settings.game_defaults.performance.hud_off_help_linux").to_string()
+                }
             }
         } else if hud_on {
             t("settings.game_defaults.performance.hud_active_metal").to_string()
@@ -588,21 +600,26 @@ impl SettingsView {
 }
 
 fn stats_pill_summary(app: &irori_core::settings::AppSettings) -> (SharedString, bool) {
-    let hud_on = app.hud.mode == GlobalHudMode::IroriProfile;
     if cfg!(target_os = "linux") {
-        if hud_on {
-            let profile = &app.hud.mangohud;
-            if let Some(fps) = profile.fps_limit.filter(|&fps| fps > 0) {
-                let key = if profile.no_display {
-                    "settings.game_defaults.pill.fps_cap"
-                } else {
-                    "settings.game_defaults.pill.stats_fps"
-                };
-                return (t_args(key, &[("fps", &fps.to_string())]), true);
+        match app.hud.mode {
+            GlobalHudMode::MangoHudUserConfig => {
+                return (t("settings.game_defaults.pill.stats_user_config"), true);
             }
-            return (t("settings.game_defaults.pill.stats_on"), true);
+            GlobalHudMode::IroriProfile => {
+                let profile = &app.hud.mangohud;
+                if let Some(fps) = profile.fps_limit.filter(|&fps| fps > 0) {
+                    let key = if profile.no_display {
+                        "settings.game_defaults.pill.fps_cap"
+                    } else {
+                        "settings.game_defaults.pill.stats_fps"
+                    };
+                    return (t_args(key, &[("fps", &fps.to_string())]), true);
+                }
+                return (t("settings.game_defaults.pill.stats_on"), true);
+            }
+            GlobalHudMode::Off => {}
         }
-    } else if hud_on {
+    } else if app.hud.mode == GlobalHudMode::IroriProfile {
         return (t("settings.game_defaults.pill.stats_on"), true);
     }
 
@@ -645,6 +662,15 @@ mod tests {
         assert!(active);
         if cfg!(target_os = "linux") {
             assert!(hidden_cap.contains("120"), "{hidden_cap}");
+        }
+
+        app.hud.mode = GlobalHudMode::MangoHudUserConfig;
+        let (user_cfg, active) = stats_pill_summary(&app);
+        if cfg!(target_os = "linux") {
+            assert!(active);
+            assert!(user_cfg.contains("MangoHud"), "{user_cfg}");
+        } else {
+            assert!(!active);
         }
 
         app.hud.mode = GlobalHudMode::Off;
