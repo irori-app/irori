@@ -43,11 +43,15 @@ impl SettingsView {
         let sub = cx.subscribe_in(
             &search,
             window,
-            |this, state, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::Change) {
+            |this, state, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
                     let q = state.read(cx).value().to_string();
                     this.set_query(q, window, cx);
                 }
+                InputEvent::PressEnter { .. } => {
+                    this.open_first_search_match(window, cx);
+                }
+                _ => {}
             },
         );
         let app_form = cx.new(|cx| {
@@ -67,7 +71,7 @@ impl SettingsView {
                 m.defaults_tab,
                 m.advanced_tab,
             ),
-            None => ("basics", "overview", default_defaults_tab, "artwork"),
+            None => ("app", "overview", default_defaults_tab, "artwork"),
         };
         let initial_changed_index = {
             let app = settings_model.read(cx).app.clone();
@@ -83,7 +87,7 @@ impl SettingsView {
             advanced_tab,
             search,
             query: String::new(),
-            app_form,
+            app_form: app_form.clone(),
             defaults_form: None,
             hud: None,
             log: None,
@@ -103,6 +107,13 @@ impl SettingsView {
             // the Advanced summary strip and sub-tab count pills live.
             _subscriptions: vec![
                 sub,
+                cx.subscribe_in(
+                    &app_form,
+                    window,
+                    |this, _, ev: &crate::form::JumpToField, window, cx| {
+                        this.open_field(ev.0.path, window, cx);
+                    },
+                ),
                 cx.observe(&settings_model, |this, _, cx| {
                     this.refresh_changed_index(cx);
                     cx.notify();
@@ -152,6 +163,13 @@ impl SettingsView {
             form.set_compact(true, cx);
             form
         });
+        self._subscriptions.push(cx.subscribe_in(
+            &form,
+            window,
+            |this, _, ev: &crate::form::JumpToField, window, cx| {
+                this.open_field(ev.0.path, window, cx);
+            },
+        ));
         self.defaults_form = Some(form.clone());
         form
     }
@@ -167,6 +185,13 @@ impl SettingsView {
         let hud = cx.new(|cx| {
             HudPanel::new(HudPanelScope::Global, None, window, cx).with_pinned_preview(true)
         });
+        self._subscriptions.push(cx.subscribe_in(
+            &hud,
+            window,
+            |this, _, _: &crate::hud::panel::OpenFpsCap, window, cx| {
+                this.open_field("enableDXVKFpsLimit", window, cx);
+            },
+        ));
         self.hud = Some(hud.clone());
         hud
     }

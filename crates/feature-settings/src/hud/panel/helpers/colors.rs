@@ -12,12 +12,11 @@ pub(crate) enum ColorSlot {
     Ram = 5,
     Engine = 6,
     Frametime = 7,
-    Io = 8,
-    Battery = 9,
-    Accent = 10,
+    Battery = 8,
+    Wine = 9,
 }
 
-pub(in crate::hud::panel) const COLOR_SLOTS: [ColorSlot; 11] = [
+pub(in crate::hud::panel) const COLOR_SLOTS: [ColorSlot; 10] = [
     ColorSlot::Background,
     ColorSlot::Text,
     ColorSlot::Gpu,
@@ -26,9 +25,8 @@ pub(in crate::hud::panel) const COLOR_SLOTS: [ColorSlot; 11] = [
     ColorSlot::Ram,
     ColorSlot::Engine,
     ColorSlot::Frametime,
-    ColorSlot::Io,
     ColorSlot::Battery,
-    ColorSlot::Accent,
+    ColorSlot::Wine,
 ];
 
 impl ColorSlot {
@@ -42,9 +40,8 @@ impl ColorSlot {
             Self::Ram => "hud-color-ram",
             Self::Engine => "hud-color-engine",
             Self::Frametime => "hud-color-frametime",
-            Self::Io => "hud-color-io",
             Self::Battery => "hud-color-battery",
-            Self::Accent => "hud-color-accent",
+            Self::Wine => "hud-color-wine",
         }
     }
 
@@ -58,9 +55,8 @@ impl ColorSlot {
             Self::Ram => "hud-color-popover-ram",
             Self::Engine => "hud-color-popover-engine",
             Self::Frametime => "hud-color-popover-frametime",
-            Self::Io => "hud-color-popover-io",
             Self::Battery => "hud-color-popover-battery",
-            Self::Accent => "hud-color-popover-accent",
+            Self::Wine => "hud-color-popover-wine",
         }
     }
 
@@ -74,9 +70,8 @@ impl ColorSlot {
             Self::Ram => "hud-color-trigger-ram",
             Self::Engine => "hud-color-trigger-engine",
             Self::Frametime => "hud-color-trigger-frametime",
-            Self::Io => "hud-color-trigger-io",
             Self::Battery => "hud-color-trigger-battery",
-            Self::Accent => "hud-color-trigger-accent",
+            Self::Wine => "hud-color-trigger-wine",
         }
     }
 
@@ -90,9 +85,8 @@ impl ColorSlot {
             Self::Ram => &c.ram_color,
             Self::Engine => &c.engine_color,
             Self::Frametime => &c.frametime_color,
-            Self::Io => &c.io_color,
             Self::Battery => &c.battery_color,
-            Self::Accent => &c.accent_color,
+            Self::Wine => &c.accent_color,
         }
     }
 
@@ -106,9 +100,8 @@ impl ColorSlot {
             Self::Ram => c.ram_color = value,
             Self::Engine => c.engine_color = value,
             Self::Frametime => c.frametime_color = value,
-            Self::Io => c.io_color = value,
             Self::Battery => c.battery_color = value,
-            Self::Accent => c.accent_color = value,
+            Self::Wine => c.accent_color = value,
         }
     }
 
@@ -122,9 +115,8 @@ impl ColorSlot {
             Self::Ram => "C26693",
             Self::Engine => "EB5B5B",
             Self::Frametime => "00FF00",
-            Self::Io => "A491D3",
             Self::Battery => "FF9078",
-            Self::Accent => "EB5B5B",
+            Self::Wine => "EB5B5B",
         }
     }
 }

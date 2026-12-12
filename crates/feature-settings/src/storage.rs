@@ -6,8 +6,8 @@
 //! thread and cached on disk; opening the section reuses the cache and
 //! Rescan measures again. Each cleanup lists what it deletes with a box per
 //! item, and asks before deleting, naming how much goes and whether it goes
-//! to the trash. The game list sorts installed games by size or by when they
-//! were last played, and opens or uninstalls each.
+//! to the trash. The game list sorts installed games by size, last played, or
+//! name, and opens or uninstalls each.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -32,15 +32,19 @@ use crate::i18n::LanguageStamp;
 use crate::widgets::muted;
 
 /// Maximum width of the Storage content column in `SettingsView`.
-pub(crate) const STORAGE_MAX_WIDTH_REM: f32 = 74.;
+pub(crate) const STORAGE_MAX_WIDTH_REM: f32 = 104.;
 /// Games drawn as their own treemap tile per disk; the rest share one.
 const TREEMAP_TILES: usize = 30;
 /// Bounded decoded-image cache for treemap tiles and visible storage rows.
 const STORAGE_IMAGE_CACHE_CAPACITY: usize = 36;
 /// The treemap's width over its height, for the tiles' shapes.
 const TREEMAP_ASPECT: f64 = 3.1;
-/// Height of the treemap, in rem.
+/// Height of the treemap on desktop viewports, in rem.
 const TREEMAP_REM: f32 = 14.;
+/// Compact height of the treemap on Steam Deck / narrow viewports, in rem.
+const TREEMAP_COMPACT_REM: f32 = 11.5;
+/// Viewport width threshold (in rem) below which compact layout adjustments apply.
+const COMPACT_VIEWPORT_REM: f32 = 72.;
 /// Tiles narrower or shorter than this share of the treemap carry no label.
 const LABEL_MIN: (f32, f32) = (0.095, 0.19);
 /// Width of the art thumbnails in treemap tiles and list rows, in pixels.
@@ -48,13 +52,13 @@ const TILE_ART_PX: u32 = 480;
 const THUMB_ART_PX: u32 = 160;
 /// Smallest share of a disk's games shown as its own tile before grouping the tail.
 const CLUSTER_MIN_SHARE: f64 = 0.036;
-/// Items of a cleanup listed before "and N more".
-const LISTED_ITEMS: usize = 8;
+/// Items shown initially before the "Show all (N)" expansion control.
+const INITIAL_LISTED_ITEMS: usize = 8;
 /// Rows of the game list shown before it scrolls.
 const GAME_ROWS: usize = 9;
 /// Height of a game list row, in rem.
 const GAME_ROW_REM: f32 = 3.5;
-/// A game not played for this many days is marked as one to consider.
+/// A game not played for this many days is highlighted as idle.
 const IDLE_DAYS: i64 = 182;
 /// Percentage at or above which a drive usage pill uses the warning tone.
 const DRIVE_WARN_PERCENT: u64 = 70;
@@ -99,7 +103,7 @@ pub(crate) struct StoragePanel {
     cleaning: bool,
     cleaning_kind: Option<CleanupKind>,
     expanded: HashSet<CleanupKind>,
-    already_clean_open: bool,
+    expanded_all: HashSet<CleanupKind>,
     highlighted_cleanup: Option<CleanupKind>,
     images: Entity<LruImageCache>,
     language: LanguageStamp,
@@ -142,7 +146,7 @@ impl StoragePanel {
             cleaning: false,
             cleaning_kind: None,
             expanded: HashSet::new(),
-            already_clean_open: false,
+            expanded_all: HashSet::new(),
             highlighted_cleanup: None,
             images: LruImageCache::new(STORAGE_IMAGE_CACHE_CAPACITY, cx),
             language: LanguageStamp::new(),
@@ -166,6 +170,10 @@ impl StoragePanel {
         self.cleaning
     }
 
+    pub(crate) fn is_cleanup_tab(&self) -> bool {
+        self.active_tab == StorageTab::Cleanup
+    }
+
     pub(crate) fn selected_cleanup_bytes(&self) -> u64 {
         self.report
             .as_ref()
@@ -186,7 +194,7 @@ impl StoragePanel {
     }
 
     /// Jump directly to Free Up Space, optionally expanding and highlighting a
-    /// category (used by Settings -> Advanced -> Artwork & metadata).
+    /// category (used by Settings -> Advanced -> Artwork & metadata and drive holdings).
     pub(crate) fn open_cleanup_focus(
         &mut self,
         focus: Option<CleanupKind>,
@@ -199,6 +207,22 @@ impl StoragePanel {
             self.highlighted_cleanup = Some(kind);
         }
         self.ensure_loaded(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn step_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
+        const ORDER: [StorageTab; 2] = [StorageTab::Games, StorageTab::Cleanup];
+        let idx = ORDER
+            .iter()
+            .position(|&t| t == self.active_tab)
+            .unwrap_or(0);
+        let len = ORDER.len();
+        let next = if delta >= 0 {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        self.active_tab = ORDER[next];
         cx.notify();
     }
 
@@ -383,25 +407,35 @@ impl Render for StoragePanel {
                 .into_any_element();
         };
         let refreshing = models(cx).library.read(cx).refreshing;
-        let (info, radius) = (cx.theme().info, cx.theme().radius);
+        let info = cx.theme().info;
+        let info_fg = irori_ui::style::legible(
+            info,
+            &[cx.theme().background],
+            irori_ui::style::TEXT_CONTRAST,
+            cx,
+        );
         let tab_body: AnyElement = match self.active_tab {
             StorageTab::Games => v_flex()
                 .id("storage-tab-games")
                 .debug_selector(|| "storage-tab-games".into())
                 .w_full()
                 .gap_4()
+                .when(report.disks.is_empty(), |v| {
+                    v.child(muted(t("settings.storage.no_disks"), cx))
+                })
                 .when(!report.disks.is_empty(), |v| {
-                    v.child(self.render_treemap_card(&report, cx))
+                    v.child(self.render_drives(&report, cx))
+                        .children(self.render_treemap_card(&report, window, cx))
                 })
                 .when(report.disks.iter().any(|d| !d.games.is_empty()), |v| {
-                    v.child(self.render_games(&report, cx))
+                    v.child(self.render_games(&report, window, cx))
                 })
                 .into_any_element(),
             StorageTab::Cleanup => self.render_cleanup_tab(&report, cx),
         };
         v_flex()
             .w_full()
-            .gap_4()
+            .gap_3()
             .children(error)
             .when(refreshing, |v| {
                 v.child(
@@ -409,23 +443,16 @@ impl Render for StoragePanel {
                         .gap_2()
                         .items_center()
                         .px_3()
-                        .py_2()
-                        .rounded(radius)
+                        .py_1p5()
+                        .rounded_full()
                         .bg(info.opacity(0.11))
                         .border_1()
                         .border_color(info.opacity(0.3))
                         .text_xs()
-                        .text_color(info)
+                        .text_color(info_fg)
                         .child(Icon::new(IconName::RefreshCw).small())
                         .child(t("settings.storage.cleanup.refreshing_library")),
                 )
-            })
-            .child(self.render_summary(&report, cx))
-            .when(report.disks.is_empty(), |v| {
-                v.child(muted(t("settings.storage.no_disks"), cx))
-            })
-            .when(!report.disks.is_empty(), |v| {
-                v.child(self.render_drives(&report, cx))
             })
             .child(self.render_tabs(&report, cx))
             .child(tab_body)

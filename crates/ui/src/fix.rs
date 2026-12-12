@@ -192,10 +192,14 @@ pub fn card_action_label(action: &CardAction) -> Option<SharedString> {
             &[("name", &wine.name)],
         )),
         CardAction::CopyCommand(_) => Some(t("ui.diagnostics.fix.copy_command")),
-        CardAction::BundledRedists(paths) => Some(t_args(
-            "ui.diagnostics.fix.bundled_redists",
-            &[("count", &paths.len().to_string())],
-        )),
+        CardAction::BundledRedists(paths) => Some(if paths.len() == 1 {
+            t("ui.diagnostics.fix.bundled_redists_one")
+        } else {
+            t_args(
+                "ui.diagnostics.fix.bundled_redists",
+                &[("count", &paths.len().to_string())],
+            )
+        }),
         CardAction::None => None,
     }
 }

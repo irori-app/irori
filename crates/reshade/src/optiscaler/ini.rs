@@ -1,6 +1,165 @@
-//! Surgical INI patching helpers for OptiScaler and fakenvapi.
+//! Surgical INI patching helpers and low-latency / FSR 4 config types for
+//! OptiScaler and fakenvapi.
 
 use super::*;
+
+/// `[fakenvapi] LowLatencyOutput` selection matching upstream `LowLatencyMode`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LowLatencyOutput {
+    #[default]
+    Auto,
+    /// AMD Anti-Lag Vulkan (`VK_AMD_anti_lag`, value `5`), native on Linux RADV.
+    AntiLagVk,
+    /// AMD Anti-Lag 2 SDK (value `3`), Windows DX11/DX12 on RDNA 1+.
+    AntiLag2,
+    /// Cross-vendor LatencyFlex pacing (value `2`), compatible with native FSR FG.
+    LatencyFlex,
+    /// Intel Xe Low Latency (value `4`).
+    XeLL,
+}
+
+impl LowLatencyOutput {
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            LowLatencyOutput::Auto => "auto",
+            LowLatencyOutput::LatencyFlex => "2",
+            LowLatencyOutput::AntiLag2 => "3",
+            LowLatencyOutput::XeLL => "4",
+            LowLatencyOutput::AntiLagVk => "5",
+        }
+    }
+
+    pub fn from_pref(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "antilagvk" | "anti_lag_vk" | "5" => LowLatencyOutput::AntiLagVk,
+            "antilag2" | "anti_lag_2" | "3" => LowLatencyOutput::AntiLag2,
+            "latencyflex" | "lfx" | "2" => LowLatencyOutput::LatencyFlex,
+            "xell" | "4" => LowLatencyOutput::XeLL,
+            _ => LowLatencyOutput::Auto,
+        }
+    }
+}
+
+/// `[FSR] Fsr4GpuSupport` override matching upstream `FSR4Support` (`0..=4`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fsr4GpuMode {
+    #[default]
+    Auto,
+    /// Native FP8 path (`1`, RDNA 4).
+    Fp8,
+    /// Full INT8 path (`2`, RDNA 3 / RX 7000).
+    Int8,
+    /// INT8 Lite path (`4`, APUs / lower-end GPUs).
+    Int8Lite,
+}
+
+impl Fsr4GpuMode {
+    pub const fn as_ini_value(self) -> &'static str {
+        match self {
+            Fsr4GpuMode::Auto => "auto",
+            Fsr4GpuMode::Fp8 => "1",
+            Fsr4GpuMode::Int8 => "2",
+            Fsr4GpuMode::Int8Lite => "4",
+        }
+    }
+
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Fsr4GpuMode::Fp8,
+            2 | 3 => Fsr4GpuMode::Int8,
+            4 => Fsr4GpuMode::Int8Lite,
+            _ => Fsr4GpuMode::Auto,
+        }
+    }
+
+    pub const fn uses_int8(self) -> bool {
+        matches!(self, Fsr4GpuMode::Int8 | Fsr4GpuMode::Int8Lite)
+    }
+}
+
+impl OptiscalerConfig {
+    /// Build an initial per-game configuration from the global [`irori_core::OptiscalerDefaults`].
+    pub fn from_defaults(defaults: &irori_core::OptiscalerDefaults) -> Self {
+        let channel = if defaults.channel.eq_ignore_ascii_case("nightly") {
+            OptiscalerChannel::Nightly
+        } else {
+            OptiscalerChannel::Stable
+        };
+        let gpu_driver = if defaults.gpu_driver.eq_ignore_ascii_case("nvidia") {
+            GpuDriverMode::Nvidia
+        } else {
+            GpuDriverMode::MesaAuto
+        };
+        let proxy_dll = ProxyDll::from_file_name(defaults.proxy_dll.trim()).unwrap_or_default();
+        let low_latency_output = LowLatencyOutput::from_pref(&defaults.low_latency_output);
+        let fsr4_gpu_mode = Fsr4GpuMode::from_u8(defaults.fsr4_gpu_mode);
+        Self {
+            channel,
+            gpu_driver,
+            proxy_dll,
+            enable_optipatcher: defaults.enable_optipatcher,
+            force_reflex: defaults.force_reflex.min(2),
+            force_latency_flex: defaults.force_latency_flex
+                || low_latency_output == LowLatencyOutput::LatencyFlex,
+            latency_flex_mode: defaults.latency_flex_mode.min(2),
+            force_fsr4_i8: defaults.force_fsr4_i8 || fsr4_gpu_mode.uses_int8(),
+            force_mlfg_rdna3: defaults.force_mlfg_rdna3,
+            low_latency_output,
+            fsr4_gpu_mode,
+            ..Self::default()
+        }
+    }
+
+    /// Whether any setting backed by `OptiScaler.ini` differs from `other`.
+    pub fn ini_differs_from(&self, other: &Self) -> bool {
+        self.gpu_driver != other.gpu_driver
+            || self.enable_optipatcher != other.enable_optipatcher
+            || self.shortcut_key != other.shortcut_key
+            || self.dx12_upscaler != other.dx12_upscaler
+            || self.dx11_upscaler != other.dx11_upscaler
+            || self.spoof_dxgi != other.spoof_dxgi
+            || self.streamline_spoofing != other.streamline_spoofing
+            || self.fg_input != other.fg_input
+            || self.fg_output != other.fg_output
+            || self.force_reflex != other.force_reflex
+            || self.effective_low_latency() != other.effective_low_latency()
+            || self.effective_force_latency_flex() != other.effective_force_latency_flex()
+            || self.latency_flex_mode != other.latency_flex_mode
+            || self.effective_fsr4_mode() != other.effective_fsr4_mode()
+    }
+
+    /// Effective `[fakenvapi] LowLatencyOutput`, respecting legacy
+    /// `force_latency_flex = true` when `low_latency_output` is still `Auto`.
+    pub const fn effective_low_latency(&self) -> LowLatencyOutput {
+        match self.low_latency_output {
+            LowLatencyOutput::Auto if self.force_latency_flex => LowLatencyOutput::LatencyFlex,
+            other => other,
+        }
+    }
+
+    /// Whether LatencyFlex should be forced (`[fakenvapi] ForceLatencyFlex=true`).
+    pub const fn effective_force_latency_flex(&self) -> bool {
+        self.force_latency_flex || matches!(self.low_latency_output, LowLatencyOutput::LatencyFlex)
+    }
+
+    /// Effective `[FSR] Fsr4GpuSupport`, respecting legacy `force_fsr4_i8 = true`
+    /// when `fsr4_gpu_mode` is still `Auto`.
+    pub const fn effective_fsr4_mode(&self) -> Fsr4GpuMode {
+        match self.fsr4_gpu_mode {
+            Fsr4GpuMode::Auto if self.force_fsr4_i8 => Fsr4GpuMode::Int8,
+            other => other,
+        }
+    }
+
+    /// Whether any key managed in standalone `fakenvapi.ini` differs.
+    pub const fn fakenvapi_ini_differs_from(&self, other: &Self) -> bool {
+        self.force_reflex != other.force_reflex
+            || self.effective_force_latency_flex() != other.effective_force_latency_flex()
+            || self.latency_flex_mode != other.latency_flex_mode
+    }
+}
 
 /// Surgically patch INI key/value pairs in `input` while preserving comments,
 /// section order, indentation, spacing around `=`, inline comments, line
@@ -272,22 +431,23 @@ pub(super) fn patch_optiscaler_ini_with_previous(
             2 => "2",
             _ => "0",
         };
-        updates.push(("Reflex", "ForceReflex", val));
+        updates.push(("fakenvapi", "ForceReflex", val));
     }
-    if config.force_latency_flex
-        || previous.is_some_and(|p| p.force_latency_flex != config.force_latency_flex)
-    {
+    let eff_ll = config.effective_low_latency();
+    let prev_ll = previous.map(OptiscalerConfig::effective_low_latency);
+    if eff_ll != LowLatencyOutput::Auto || prev_ll.is_some_and(|p| p != eff_ll) {
+        updates.push(("fakenvapi", "LowLatencyOutput", eff_ll.as_ini_value()));
+    }
+    let eff_lfx = config.effective_force_latency_flex();
+    let prev_lfx = previous.map(OptiscalerConfig::effective_force_latency_flex);
+    if eff_lfx || prev_lfx.is_some_and(|p| p != eff_lfx) {
         updates.push((
-            "Reflex",
+            "fakenvapi",
             "ForceLatencyFlex",
-            if config.force_latency_flex {
-                "true"
-            } else {
-                "false"
-            },
+            if eff_lfx { "true" } else { "false" },
         ));
     }
-    if config.force_latency_flex
+    if eff_lfx
         || config.latency_flex_mode != 0
         || previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
     {
@@ -296,31 +456,12 @@ pub(super) fn patch_optiscaler_ini_with_previous(
             2 => "2",
             _ => "0",
         };
-        updates.push(("Reflex", "LatencyFlexMode", mode));
+        updates.push(("fakenvapi", "LatencyFlexMode", mode));
     }
-    if config.force_fsr4_i8 || previous.is_some_and(|p| p.force_fsr4_i8 != config.force_fsr4_i8) {
-        updates.push((
-            "FSR",
-            "Fsr4Update",
-            if config.force_fsr4_i8 {
-                "true"
-            } else {
-                "false"
-            },
-        ));
-    }
-    if config.force_mlfg_rdna3
-        || previous.is_some_and(|p| p.force_mlfg_rdna3 != config.force_mlfg_rdna3)
-    {
-        updates.push((
-            "FrameGen",
-            "ForceMLFG",
-            if config.force_mlfg_rdna3 {
-                "true"
-            } else {
-                "false"
-            },
-        ));
+    let eff_fsr4 = config.effective_fsr4_mode();
+    let prev_fsr4 = previous.map(OptiscalerConfig::effective_fsr4_mode);
+    if eff_fsr4 != Fsr4GpuMode::Auto || prev_fsr4.is_some_and(|p| p != eff_fsr4) {
+        updates.push(("FSR", "Fsr4GpuSupport", eff_fsr4.as_ini_value()));
     }
 
     patch_ini(input, &updates)
@@ -330,4 +471,44 @@ pub(super) fn patch_optiscaler_ini_with_previous(
 /// overrides. Passing an empty slice preserves the file verbatim.
 pub fn patch_fakenvapi_ini(input: &str, overrides: &[(&str, &str, &str)]) -> String {
     patch_ini(input, overrides)
+}
+
+/// Surgically patch `fakenvapi.ini` (used by standalone/stable `fakenvapi`
+/// companion installs) from `config`. Leaves the file untouched when all
+/// managed keys remain at their defaults and unchanged from `previous`.
+pub fn patch_fakenvapi_ini_for_config(
+    input: &str,
+    previous: Option<&OptiscalerConfig>,
+    config: &OptiscalerConfig,
+) -> String {
+    let mut updates: Vec<(&str, &str, &str)> = Vec::with_capacity(3);
+    let eff_lfx = config.effective_force_latency_flex();
+    let prev_lfx = previous.map(OptiscalerConfig::effective_force_latency_flex);
+    if eff_lfx || prev_lfx.is_some_and(|p| p != eff_lfx) {
+        updates.push((
+            "fakenvapi",
+            "force_latencyflex",
+            if eff_lfx { "1" } else { "0" },
+        ));
+    }
+    if eff_lfx
+        || config.latency_flex_mode != 0
+        || previous.is_some_and(|p| p.latency_flex_mode != config.latency_flex_mode)
+    {
+        let mode = match config.latency_flex_mode {
+            1 => "1",
+            2 => "2",
+            _ => "0",
+        };
+        updates.push(("fakenvapi", "latencyflex_mode", mode));
+    }
+    if config.force_reflex != 0 || previous.is_some_and(|p| p.force_reflex != config.force_reflex) {
+        let val = match config.force_reflex {
+            1 => "1",
+            2 => "2",
+            _ => "0",
+        };
+        updates.push(("fakenvapi", "force_reflex", val));
+    }
+    patch_ini(input, &updates)
 }

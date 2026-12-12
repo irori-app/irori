@@ -1,6 +1,6 @@
-//! The Wine manager's Prefixes view: every Wine prefix with the installed
-//! games running in it, from [`Backend::wine_prefixes`]. A prefix a game
-//! made per title can number in the hundreds, so the list is virtual.
+//! The Wine & Proton manager's `Prefixes` tab: every Wine prefix with the
+//! installed games running in it, from [`Backend::wine_prefixes`], plus direct
+//! safe Trash removal for unused prefixes.
 //!
 //! [`Backend::wine_prefixes`]: irori_services::Backend::wine_prefixes
 
@@ -9,7 +9,6 @@ use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
@@ -17,23 +16,29 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     SharedString, Size, StatefulInteractiveElement as _, Styled as _, Window, div, px, rems, size,
 };
 use irori_services::prefixes::PrefixEntry;
 use irori_ui::Route;
 use irori_ui::components::EmptyState;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, hover_wash};
 
 use super::WineManagerView;
 use super::installed::shorten_home;
-use super::ui::{PillTone, eid, icon_tile, muted_color, muted_xs, pill, seg_button, seg_group};
-use crate::common::{card, plain_tooltip};
+use super::ui::{
+    PillTone, circle_halo, danger_ghost_button, eid, muted_color, muted_xs, pill, seg_button,
+    seg_group, wine_capsule_input,
+};
+use crate::common::{info_tip, plain_tooltip};
 
-/// Height of one row in rem: name + status pills, path, and clickable game chips.
+/// Height of one row in rem: name + status pills, path, and optional single-line game chips.
 const ROW_REMS: f32 = 5.75;
-/// Maximum game chips displayed directly on one prefix row before collapsing overflow.
-const MAX_INLINE_GAME_CHIPS: usize = 3;
+/// Maximum game chips displayed inline on desktop vs compact/Deck widths.
+const MAX_INLINE_GAME_CHIPS_WIDE: usize = 3;
+const MAX_INLINE_GAME_CHIPS_NARROW: usize = 2;
+const PREFIX_NARROW_WIDTH_REM: f32 = 58.;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PrefixFilter {
@@ -89,24 +94,26 @@ pub(super) fn filter_prefixes(
         .collect()
 }
 
-/// Who uses a prefix, in one line: the installed games, else what it was.
-pub(super) fn used_by(entry: &PrefixEntry) -> SharedString {
-    let names: Vec<&str> = entry.games.iter().map(|(_, t)| t.as_str()).collect();
-    match names.as_slice() {
-        [] if entry.is_launcher || entry.is_default => t("manage.wine.prefixes.no_games"),
-        [] if !entry.former.is_empty() => t_args(
+/// Optional text subtitle for a prefix with no currently installed games.
+/// Omits redundant subtitles already communicated by status pills (`Default`,
+/// `Launcher`, `Unused`).
+pub(super) fn former_subtitle(entry: &PrefixEntry) -> Option<SharedString> {
+    if entry.games.is_empty() && !entry.former.is_empty() {
+        Some(t_args(
             "manage.wine.prefixes.former",
             &[("games", &entry.former.join(", "))],
-        ),
-        [] => t("manage.wine.prefixes.unused"),
-        [one] => t_args("manage.wine.prefixes.used_by", &[("games", one)]),
-        many => t_args(
-            "manage.wine.prefixes.used_by_many",
-            &[
-                ("count", &many.len().to_string()),
-                ("games", &many.join(", ")),
-            ],
-        ),
+        ))
+    } else {
+        None
+    }
+}
+
+/// Format a segmented filter label without rendering noisy `(0)` counts.
+pub(super) fn filter_tab_label(label: SharedString, count: usize) -> SharedString {
+    if count > 0 {
+        format!("{label} ({count})").into()
+    } else {
+        label
     }
 }
 
@@ -125,7 +132,6 @@ impl WineManagerView {
     /// query and status filter.
     pub(super) fn refresh_prefix_filter(&mut self, cx: &mut Context<Self>) {
         let query = self.prefix_search.read(cx).value().to_string();
-        let filter = self.prefix_filter;
         if let Some(PrefixState::Loaded {
             list,
             visible,
@@ -133,14 +139,18 @@ impl WineManagerView {
             row_height,
         }) = &mut self.prefixes
         {
-            let indices = filter_prefixes(list, &query, filter);
+            let unused_count = list.iter().filter(|e| e.unused()).count();
+            if unused_count == 0 && self.prefix_filter == PrefixFilter::Unused {
+                self.prefix_filter = PrefixFilter::All;
+            }
+            let indices = filter_prefixes(list, &query, self.prefix_filter);
             *sizes = Rc::new(vec![size(px(0.), *row_height); indices.len()]);
             *visible = Rc::new(indices);
             cx.notify();
         }
     }
 
-    /// Read the prefixes again (on open, Refresh, and library or settings changes).
+    /// Read the prefixes again (on open, Refresh, trash, and library/settings changes).
     pub(super) fn load_prefixes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.prefixes.is_none() {
             self.prefixes = Some(PrefixState::Loading);
@@ -149,10 +159,14 @@ impl WineManagerView {
         let backend = irori_ui::backend(cx);
         let task =
             irori_ui::state::run_infallible(cx, async move { backend.wine_prefixes().await });
-        cx.spawn_in(window, async move |this, cx| {
+        self.prefixes_task = Some(cx.spawn_in(window, async move |this, cx| {
             let list = task.await.unwrap_or_default();
             let _ = this.update_in(cx, |this, window, cx| {
                 let row_height = window.rem_size() * ROW_REMS;
+                let unused_count = list.iter().filter(|e| e.unused()).count();
+                if unused_count == 0 && this.prefix_filter == PrefixFilter::Unused {
+                    this.prefix_filter = PrefixFilter::All;
+                }
                 let query = this.prefix_search.read(cx).value().to_string();
                 let indices = filter_prefixes(&list, &query, this.prefix_filter);
                 let sizes = Rc::new(vec![size(px(0.), row_height); indices.len()]);
@@ -164,32 +178,252 @@ impl WineManagerView {
                 });
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn render_prefix_rows(
         &mut self,
         range: Range<usize>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let Some(PrefixState::Loaded { list, visible, .. }) = &self.prefixes else {
             return Vec::new();
         };
+        let measured = self.viewport_size.get().width;
+        let width = if measured > px(0.) {
+            measured
+        } else {
+            irori_ui::style::visible_size(window).width
+        };
+        let max_chips = if width > px(0.) && width / window.rem_size() < PREFIX_NARROW_WIDTH_REM {
+            MAX_INLINE_GAME_CHIPS_NARROW
+        } else {
+            MAX_INLINE_GAME_CHIPS_WIDE
+        };
         let (list, visible) = (list.clone(), visible.clone());
         range
-            .filter_map(|row| Some(prefix_row(row, list.get(*visible.get(row)?)?, cx)))
+            .filter_map(|row| {
+                Some(self.render_prefix_row(row, list.get(*visible.get(row)?)?, max_chips, cx))
+            })
             .collect()
     }
 
-    /// The Prefixes view body, which owns its scrolling.
-    pub(super) fn render_prefixes(&self, cx: &mut Context<Self>) -> AnyElement {
-        let muted = muted_color(cx);
-        let (border, radius_lg, group_box) = {
-            let theme = cx.theme();
-            (theme.border, theme.radius_lg, theme.group_box)
+    fn render_prefix_row(
+        &self,
+        ix: usize,
+        entry: &PrefixEntry,
+        max_chips: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (primary, mono, hairline, hover) = (
+            cx.theme().primary,
+            cx.theme().mono_font_family.clone(),
+            hairline_color(cx),
+            hover_wash(cx),
+        );
+        let unused = entry.unused();
+        let path = entry.path.clone();
+        let trash_path = entry.path.clone();
+        let trash_name = entry.name();
+        let full_path: SharedString = entry.path.display().to_string().into();
+
+        let halo_tone = if entry.is_default {
+            Some(PillTone::Accent)
+        } else if unused {
+            Some(PillTone::Warning)
+        } else {
+            None
         };
+
+        let usage_line: Option<AnyElement> = if !entry.games.is_empty() {
+            let shown = entry.games.iter().take(max_chips);
+            let overflow: Vec<_> = entry.games.iter().skip(max_chips).cloned().collect();
+            Some(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .gap_1p5()
+                    .items_center()
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .gap_1p5()
+                            .items_center()
+                            .overflow_hidden()
+                            .children(shown.enumerate().map(|(gix, (game_id, title))| {
+                                let game_id = game_id.clone();
+                                Button::new(eid("prefix-game", format!("{ix}-{gix}")))
+                                    .outline()
+                                    .xsmall()
+                                    .rounded_full()
+                                    .icon(
+                                        Icon::new(IconName::Gamepad2).xsmall().text_color(primary),
+                                    )
+                                    .label(SharedString::from(title.clone()))
+                                    .on_click(move |_, _, cx| {
+                                        irori_ui::navigate(Route::Game(game_id.clone()), cx)
+                                    })
+                            })),
+                    )
+                    .when(!overflow.is_empty(), |row| {
+                        let extra = overflow.len();
+                        row.child(
+                            div().flex_shrink_0().child(
+                                Button::new(eid("prefix-games-more", ix))
+                                    .debug_selector(move || format!("prefix-games-more-{ix}"))
+                                    .outline()
+                                    .xsmall()
+                                    .rounded_full()
+                                    .label(format!("+{extra}"))
+                                    .dropdown_menu(move |mut menu, _, _| {
+                                        for (game_id, title) in &overflow {
+                                            let game_id = game_id.clone();
+                                            menu = menu.item(
+                                                PopupMenuItem::new(title.clone())
+                                                    .icon(IconName::Gamepad2)
+                                                    .on_click(move |_, _, cx| {
+                                                        irori_ui::navigate(
+                                                            Route::Game(game_id.clone()),
+                                                            cx,
+                                                        )
+                                                    }),
+                                            );
+                                        }
+                                        menu
+                                    }),
+                            ),
+                        )
+                    })
+                    .into_any_element(),
+            )
+        } else {
+            former_subtitle(entry).map(|sub| muted_xs(sub, cx).into_any_element())
+        };
+
+        let hover_full_path = full_path.clone();
+        h_flex()
+            .id(eid("prefix-row", ix))
+            .w_full()
+            .h(rems(ROW_REMS))
+            .gap_3()
+            .px_4()
+            .items_center()
+            .when(ix > 0, |r| r.border_t_1().border_color(hairline))
+            .hover(move |s| s.bg(hover))
+            .child(circle_halo(IconName::Folder, halo_tone, rems(1.8), cx))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .min_w_0()
+                            .items_center()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .truncate()
+                                    .child(entry.name()),
+                            )
+                            .when(entry.is_default, |r| {
+                                r.child(pill(
+                                    t("manage.wine.prefixes.default"),
+                                    PillTone::Accent,
+                                    false,
+                                    cx,
+                                ))
+                            })
+                            .when(entry.is_launcher, |r| {
+                                r.child(pill(
+                                    t("manage.wine.prefixes.launcher"),
+                                    PillTone::Info,
+                                    false,
+                                    cx,
+                                ))
+                            })
+                            .when(unused, |r| {
+                                r.child(pill(
+                                    t("manage.wine.prefixes.tag.unused"),
+                                    PillTone::Warning,
+                                    true,
+                                    cx,
+                                ))
+                            }),
+                    )
+                    .child(
+                        muted_xs(shorten_home(&full_path), cx)
+                            .font_family(mono)
+                            .id(eid("prefix-path", ix))
+                            .tooltip(move |window, cx| {
+                                plain_tooltip(hover_full_path.clone(), window, cx)
+                            }),
+                    )
+                    .children(usage_line),
+            )
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .flex_shrink_0()
+                    .child(
+                        Button::new(eid("prefix-open", ix))
+                            .ghost()
+                            .small()
+                            .rounded_full()
+                            .icon(IconName::FolderOpen)
+                            .label(t("manage.wine.prefixes.open_folder"))
+                            .on_click(move |_, _, cx| cx.open_with_system(&path)),
+                    )
+                    .when(unused, |row| {
+                        row.child(
+                            danger_ghost_button(eid("prefix-trash", ix), cx)
+                                .debug_selector(move || format!("prefix-trash-{ix}"))
+                                .icon(IconName::Trash)
+                                .label(t("manage.wine.prefixes.trash"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.confirm_trash_prefix(
+                                        trash_name.clone(),
+                                        trash_path.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        )
+                    }),
+            )
+            .into_any_element()
+    }
+
+    /// The Prefixes view body, which owns its scrolling.
+    pub(super) fn render_prefixes(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some(PrefixState::Loaded {
+            visible,
+            sizes,
+            row_height,
+            ..
+        }) = &mut self.prefixes
+        {
+            let target_height = window.rem_size() * ROW_REMS;
+            if *row_height != target_height {
+                *row_height = target_height;
+                *sizes = Rc::new(vec![size(px(0.), target_height); visible.len()]);
+            }
+        }
+        let muted = muted_color(cx);
+        let (radius_lg, secondary, hairline) = (
+            cx.theme().radius_lg,
+            cx.theme().secondary,
+            hairline_color(cx),
+        );
         let body: AnyElement = match &self.prefixes {
             None | Some(PrefixState::Loading) => h_flex()
                 .py_4()
@@ -231,81 +465,8 @@ impl WineManagerView {
                             }
                         }),
                     )
-                    .child(format!("{label} ({count})"))
+                    .child(filter_tab_label(label, count))
                 };
-                let hint = if unused == 0 {
-                    t("manage.wine.prefixes.hint")
-                } else {
-                    t_args(
-                        "manage.wine.prefixes.hint_unused",
-                        &[("count", &unused.to_string())],
-                    )
-                };
-                let banner = card(cx).py_3().child(
-                    h_flex()
-                        .gap_3()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_3()
-                                .items_center()
-                                .when(unused > 0, |r| {
-                                    r.child(icon_tile(
-                                        IconName::HardDrive,
-                                        Some(PillTone::Warning),
-                                        cx,
-                                    ))
-                                })
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(hint),
-                                ),
-                        )
-                        .when(unused > 0, |r| {
-                            r.child(
-                                h_flex()
-                                    .gap_2()
-                                    .flex_shrink_0()
-                                    .items_center()
-                                    .when(self.prefix_filter != PrefixFilter::Unused, |a| {
-                                        a.child(
-                                            Button::new("prefixes-view-unused")
-                                                .outline()
-                                                .small()
-                                                .label(t_args(
-                                                    "manage.wine.prefixes.view_unused",
-                                                    &[("count", &unused.to_string())],
-                                                ))
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.prefix_filter = PrefixFilter::Unused;
-                                                    this.refresh_prefix_filter(cx);
-                                                })),
-                                        )
-                                    })
-                                    .child(
-                                        Button::new("prefixes-storage")
-                                            .primary()
-                                            .small()
-                                            .icon(IconName::HardDrive)
-                                            .label(t("manage.wine.prefixes.open_storage"))
-                                            .on_click(|_, _, cx| {
-                                                irori_ui::navigate(
-                                                    Route::Settings("storage".into()),
-                                                    cx,
-                                                )
-                                            }),
-                                    ),
-                            )
-                        }),
-                );
 
                 let filters = seg_group(cx)
                     .child(filter_tab(
@@ -322,46 +483,58 @@ impl WineManagerView {
                         PrefixFilter::InUse,
                         cx,
                     ))
-                    .when(
-                        unused > 0 || self.prefix_filter == PrefixFilter::Unused,
-                        |r| {
-                            r.child(filter_tab(
-                                "prefixes-filter-unused",
-                                t("manage.wine.prefixes.filter.unused"),
-                                unused,
-                                PrefixFilter::Unused,
-                                cx,
-                            ))
-                        },
-                    );
+                    .when(unused > 0, |r| {
+                        r.child(filter_tab(
+                            "prefixes-filter-unused",
+                            t("manage.wine.prefixes.filter.unused"),
+                            unused,
+                            PrefixFilter::Unused,
+                            cx,
+                        ))
+                    });
 
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .gap_4()
-                    .child(banner)
+                    .gap_3()
                     .child(
                         h_flex()
                             .gap_3()
                             .flex_wrap()
                             .items_center()
                             .justify_between()
-                            .child(filters)
                             .child(
-                                div()
-                                    .w(rems(18.))
-                                    .flex_shrink_0()
-                                    .child(Input::new(&self.prefix_search).small()),
-                            ),
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .flex_wrap()
+                                    .child(filters)
+                                    .child(info_tip(
+                                        "wine-prefixes-hint",
+                                        t("manage.wine.prefixes.hint"),
+                                        cx,
+                                    )),
+                            )
+                            .child(div().w(rems(15.)).flex_shrink_0().child(wine_capsule_input(
+                                &self.prefix_search,
+                                true,
+                                true,
+                                false,
+                                window,
+                                cx,
+                            ))),
                     )
                     .child(if visible.is_empty() {
-                        card(cx)
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(muted)
-                                    .child(t("manage.wine.prefixes.no_match")),
-                            )
+                        div()
+                            .w_full()
+                            .p_6()
+                            .rounded(radius_lg)
+                            .border_1()
+                            .border_color(hairline)
+                            .bg(secondary)
+                            .text_sm()
+                            .text_color(muted)
+                            .child(t("manage.wine.prefixes.no_match"))
                             .into_any_element()
                     } else {
                         div()
@@ -370,8 +543,8 @@ impl WineManagerView {
                             .min_h_0()
                             .rounded(radius_lg)
                             .border_1()
-                            .border_color(border)
-                            .bg(group_box)
+                            .border_color(hairline)
+                            .bg(secondary)
                             .overflow_hidden()
                             .child(
                                 v_virtual_list(
@@ -396,136 +569,10 @@ impl WineManagerView {
             .flex_1()
             .min_h_0()
             .px_6()
-            .py_4()
+            .py_3p5()
             .child(body)
             .into_any_element()
     }
-}
-
-fn prefix_row(ix: usize, entry: &PrefixEntry, cx: &App) -> AnyElement {
-    let (border, primary) = (cx.theme().border, cx.theme().primary);
-    let unused = entry.unused();
-    let path = entry.path.clone();
-    let full_path: SharedString = entry.path.display().to_string().into();
-
-    let usage_line: AnyElement = if !entry.games.is_empty() {
-        let shown = entry.games.iter().take(MAX_INLINE_GAME_CHIPS);
-        let overflow: Vec<_> = entry
-            .games
-            .iter()
-            .skip(MAX_INLINE_GAME_CHIPS)
-            .cloned()
-            .collect();
-        h_flex()
-            .gap_1p5()
-            .items_center()
-            .overflow_hidden()
-            .children(shown.enumerate().map(|(gix, (game_id, title))| {
-                let game_id = game_id.clone();
-                Button::new(eid("prefix-game", format!("{ix}-{gix}")))
-                    .outline()
-                    .xsmall()
-                    .icon(Icon::new(IconName::Gamepad2).xsmall().text_color(primary))
-                    .label(SharedString::from(title.clone()))
-                    .on_click(move |_, _, cx| irori_ui::navigate(Route::Game(game_id.clone()), cx))
-            }))
-            .when(!overflow.is_empty(), |row| {
-                let extra = overflow.len();
-                row.child(
-                    Button::new(eid("prefix-games-more", ix))
-                        .outline()
-                        .xsmall()
-                        .label(format!("+{extra}"))
-                        .dropdown_menu(move |mut menu, _, _| {
-                            for (game_id, title) in &overflow {
-                                let game_id = game_id.clone();
-                                menu = menu.item(
-                                    PopupMenuItem::new(title.clone())
-                                        .icon(IconName::Gamepad2)
-                                        .on_click(move |_, _, cx| {
-                                            irori_ui::navigate(Route::Game(game_id.clone()), cx)
-                                        }),
-                                );
-                            }
-                            menu
-                        }),
-                )
-            })
-            .into_any_element()
-    } else {
-        muted_xs(used_by(entry), cx).into_any_element()
-    };
-
-    let hover_full_path = full_path.clone();
-    h_flex()
-        .w_full()
-        .h(rems(ROW_REMS))
-        .gap_3()
-        .px_4()
-        .items_center()
-        .when(ix > 0, |r| r.border_t_1().border_color(border))
-        .child(icon_tile(IconName::Folder, None, cx))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .min_w_0()
-                        .items_center()
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_sm()
-                                .font_semibold()
-                                .truncate()
-                                .child(entry.name()),
-                        )
-                        .when(entry.is_default, |r| {
-                            r.child(pill(
-                                t("manage.wine.prefixes.default"),
-                                PillTone::Accent,
-                                false,
-                                cx,
-                            ))
-                        })
-                        .when(entry.is_launcher, |r| {
-                            r.child(pill(
-                                t("manage.wine.prefixes.launcher"),
-                                PillTone::Info,
-                                false,
-                                cx,
-                            ))
-                        })
-                        .when(unused, |r| {
-                            r.child(pill(
-                                t("manage.wine.prefixes.tag.unused"),
-                                PillTone::Warning,
-                                true,
-                                cx,
-                            ))
-                        }),
-                )
-                .child(
-                    muted_xs(shorten_home(&full_path), cx)
-                        .id(eid("prefix-path", ix))
-                        .tooltip(move |window, cx| {
-                            plain_tooltip(hover_full_path.clone(), window, cx)
-                        }),
-                )
-                .child(usage_line),
-        )
-        .child(
-            Button::new(eid("prefix-open", ix))
-                .ghost()
-                .small()
-                .icon(IconName::FolderOpen)
-                .label(t("manage.wine.prefixes.open_folder"))
-                .on_click(move |_, _, cx| cx.open_with_system(&path)),
-        )
-        .into_any_element()
 }
 
 #[cfg(test)]
@@ -548,27 +595,26 @@ mod tests {
     }
 
     #[test]
-    fn says_who_uses_a_prefix() {
+    fn former_subtitle_omits_redundant_status_lines() {
         crate::i18n::register();
-        assert_eq!(
-            used_by(&entry(&["Hades"], &[])),
-            t_args("manage.wine.prefixes.used_by", &[("games", "Hades")])
-        );
-        assert_eq!(
-            used_by(&entry(&["A", "B"], &["C"])),
-            t_args(
-                "manage.wine.prefixes.used_by_many",
-                &[("count", "2"), ("games", "A, B")]
-            )
-        );
-        assert_eq!(
-            used_by(&entry(&[], &["Old"])),
-            t_args("manage.wine.prefixes.former", &[("games", "Old")])
-        );
-        assert_eq!(used_by(&entry(&[], &[])), t("manage.wine.prefixes.unused"));
-        let mut launcher = entry(&[], &["Old"]);
+        assert_eq!(former_subtitle(&entry(&["Hades"], &[])), None);
+        assert_eq!(former_subtitle(&entry(&[], &[])), None);
+        let mut def = entry(&[], &[]);
+        def.is_default = true;
+        assert_eq!(former_subtitle(&def), None);
+        let mut launcher = entry(&[], &[]);
         launcher.is_launcher = true;
-        assert_eq!(used_by(&launcher), t("manage.wine.prefixes.no_games"));
+        assert_eq!(former_subtitle(&launcher), None);
+        assert_eq!(
+            former_subtitle(&entry(&[], &["Old"])),
+            Some(t_args("manage.wine.prefixes.former", &[("games", "Old")]))
+        );
+    }
+
+    #[test]
+    fn filter_tab_label_omits_zero_count() {
+        assert_eq!(filter_tab_label("All".into(), 0), "All");
+        assert_eq!(filter_tab_label("All".into(), 4), "All (4)");
     }
 
     #[test]

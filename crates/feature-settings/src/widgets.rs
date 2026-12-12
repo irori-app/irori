@@ -2,15 +2,17 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, ClickEvent, Div, ElementId, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px, transparent_black,
+    Styled as _, Window, div, px, rems, transparent_black,
 };
 use irori_ui::i18n::t;
 use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
@@ -35,6 +37,9 @@ pub(crate) struct RowState {
     /// True when the global "Highlight changed settings" mode is on and this
     /// row differs from Irori's default.
     pub changed_from_default: bool,
+    /// Suppress the "Overridden" pill (e.g. inside the Changed overview where
+    /// every row is overridden by definition).
+    pub hide_overridden_pill: bool,
     pub disabled_reason: Option<SharedString>,
     pub error: Option<SharedString>,
     /// Lay the control out under the label (lists, wide editors).
@@ -46,7 +51,9 @@ pub(crate) fn plain_tooltip(text: SharedString, window: &mut Window, cx: &mut Ap
     irori_ui::tooltip::plain(text, window, cx)
 }
 
-fn label_with_tooltip(
+/// Wrapped label with an optional focusable `(i)` tooltip cluster shared by
+/// `field_row`, `paired_field_row`, and custom settings cards.
+pub(crate) fn label_with_tooltip(
     label: SharedString,
     tooltip: Option<(SharedString, SharedString)>,
     muted: Hsla,
@@ -67,17 +74,89 @@ fn label_with_tooltip(
         .ghost()
         .xsmall()
         .compact()
+        .rounded(CAPSULE_RADIUS)
+        .flex_shrink_0()
         .icon(IconName::Info)
         .text_color(muted)
         .accessibility_label(tip);
     h_flex()
         .id(tip_id)
+        .min_w_0()
         .gap_1()
         .items_center()
         .tooltip(move |window, cx| plain_tooltip(hover_tip.clone(), window, cx))
-        .child(div().text_sm().font_medium().child(label))
+        .child(div().min_w_0().text_sm().font_medium().child(label))
         .child(icon)
         .into_any_element()
+}
+
+/// Standalone focusable `(i)` info icon button with wrapped `plain_tooltip`,
+/// for pairing with uppercase section captions.
+pub(crate) fn info_tip_icon(key: &'static str, tip: SharedString, cx: &App) -> AnyElement {
+    let hover_tip = tip.clone();
+    let muted = cx.theme().muted_foreground;
+    h_flex()
+        .id(ElementId::Name(format!("tip-{key}").into()))
+        .flex_shrink_0()
+        .items_center()
+        .tooltip(move |window, cx| plain_tooltip(hover_tip.clone(), window, cx))
+        .child(
+            Button::new(ElementId::Name(format!("tip-icon-{key}").into()))
+                .ghost()
+                .xsmall()
+                .compact()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Info)
+                .text_color(muted)
+                .accessibility_label(tip),
+        )
+        .into_any_element()
+}
+
+/// Capsule hairline shell for `Input::appearance(false)` and `Select::appearance(false)`.
+pub(crate) fn capsule_input_shell(cx: &App) -> Div {
+    div()
+        .px_2()
+        .rounded_full()
+        .bg(cx.theme().background)
+        .border_1()
+        .border_color(irori_ui::surface::hairline_strong(cx))
+}
+
+/// Translucent semantic capsule pill tag (no stark solid fill).
+pub(crate) fn semantic_pill_tag(
+    label: impl Into<SharedString>,
+    tone: gpui_kit::Hsla,
+    cx: &App,
+) -> Tag {
+    let theme = cx.theme();
+    let fg = legible(
+        tone,
+        &[theme.secondary, theme.background],
+        TEXT_CONTRAST,
+        cx,
+    );
+    Tag::custom(tone.opacity(0.14), fg, tone.opacity(0.35))
+        .xsmall()
+        .rounded_full()
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .child(label.into())
+}
+
+/// Neutral hairline capsule qualifier tag (e.g. `Epic`, `Not set`).
+pub(crate) fn neutral_pill_tag(label: impl Into<SharedString>, cx: &App) -> Tag {
+    let theme = cx.theme();
+    Tag::custom(
+        theme.background,
+        theme.muted_foreground,
+        irori_ui::surface::hairline_color(cx),
+    )
+    .xsmall()
+    .rounded_full()
+    .flex_shrink_0()
+    .whitespace_nowrap()
+    .child(label.into())
 }
 
 /// A labelled settings row: label, qualifiers and help on the leading side,
@@ -87,19 +166,17 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
     let muted = theme.muted_foreground;
     let danger = theme.danger;
     let warning = theme.warning;
-    let radius = theme.radius;
+    let info = theme.info;
     let label = h_flex()
         .gap_2()
         .items_center()
         .flex_wrap()
         .child(label_with_tooltip(state.label, state.tooltip, muted))
-        .when_some(state.tag, |this, tag| {
-            this.child(Tag::secondary().xsmall().outline().child(tag))
-        })
+        .when_some(state.tag, |this, tag| this.child(neutral_pill_tag(tag, cx)))
         .when_some(state.status, |this, status| this.child(status))
         .when(
-            state.reset.is_some() && !state.changed_from_default,
-            |this| this.child(Tag::info().xsmall().child(t("settings.field.overridden"))),
+            state.reset.is_some() && !state.changed_from_default && !state.hide_overridden_pill,
+            |this| this.child(semantic_pill_tag(t("settings.field.overridden"), info, cx)),
         );
     let text = v_flex()
         .gap_0p5()
@@ -160,18 +237,20 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
             .child(
                 h_flex()
                     .w_full()
-                    .gap_4()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_4()
+                    .gap_y_2()
                     .justify_between()
-                    .child(text)
+                    .child(text.min_w(rems(12.)))
                     .child(trailing.child(div().flex_shrink_0().child(control))),
             )
             .children(error)
     };
     row.when(state.changed_from_default, |d| {
-        d.rounded(radius)
-            .bg(warning.opacity(0.08))
-            .border_1()
-            .border_color(warning.opacity(0.55))
+        d.bg(warning.opacity(0.08))
+            .border_l_2()
+            .border_color(warning)
     })
 }
 
@@ -198,7 +277,6 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
     let muted_fg = theme.muted_foreground;
     let danger = theme.danger;
     let warning = theme.warning;
-    let radius = theme.radius;
     let text = v_flex()
         .gap_0p5()
         .min_w_0()
@@ -238,10 +316,9 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
         .px_4()
         .py_2()
         .when(pair.changed_from_default, |d| {
-            d.rounded(radius)
-                .bg(warning.opacity(0.08))
-                .border_1()
-                .border_color(warning.opacity(0.55))
+            d.bg(warning.opacity(0.08))
+                .border_l_2()
+                .border_color(warning)
         })
         .child(
             h_flex()
@@ -300,9 +377,159 @@ pub(crate) fn group_panel(cx: &App) -> Div {
     v_flex()
         .w_full()
         .rounded(theme.radius_lg)
+        .overflow_hidden()
         .bg(theme.secondary)
         .border_1()
-        .border_color(theme.border)
+        .border_color(irori_ui::surface::hairline_color(cx))
+}
+
+/// Shared styled confirmation dialog with semantic circular icon halo and
+/// capsule footer buttons (matches Game Settings confirmation modals).
+pub(crate) struct ConfirmDialogSpec {
+    pub id_prefix: &'static str,
+    pub icon: IconName,
+    pub title: SharedString,
+    pub description: SharedString,
+    pub confirm_label: SharedString,
+    pub danger: bool,
+}
+
+pub(crate) fn open_confirm_dialog(
+    spec: ConfirmDialogSpec,
+    on_confirm: impl Fn(&mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let on_confirm = std::rc::Rc::new(on_confirm);
+    let width = window.rem_size() * 28.;
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let theme = cx.theme();
+        let tone = if spec.danger {
+            theme.danger
+        } else {
+            theme.primary
+        };
+        let muted_fg = theme.muted_foreground;
+        let on_confirm = on_confirm.clone();
+        let title_el = h_flex()
+            .items_center()
+            .gap_2p5()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .size(rems(1.9))
+                    .rounded_full()
+                    .bg(tone.opacity(0.14))
+                    .border_1()
+                    .border_color(tone.opacity(0.35))
+                    .child(Icon::new(spec.icon).small().text_color(tone)),
+            )
+            .child(spec.title.clone());
+        let cancel_id = ElementId::Name(format!("{}-cancel", spec.id_prefix).into());
+        let confirm_id = ElementId::Name(format!("{}-confirm", spec.id_prefix).into());
+        let confirm_btn = Button::new(confirm_id)
+            .rounded(CAPSULE_RADIUS)
+            .icon(spec.icon)
+            .label(spec.confirm_label.clone())
+            .when(spec.danger, |b| b.danger())
+            .when(!spec.danger, |b| b.primary())
+            .on_click(move |_, window, cx| {
+                window.close_dialog(cx);
+                let cb = on_confirm.clone();
+                window.defer(cx, move |window, cx| cb(window, cx));
+            });
+        dialog.title(title_el).w(width).child(
+            v_flex()
+                .w_full()
+                .gap_3()
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(muted_fg)
+                        .child(spec.description.clone()),
+                )
+                .child(
+                    DialogFooter::new()
+                        .child(
+                            Button::new(cancel_id)
+                                .ghost()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(t("settings.common.cancel"))
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(confirm_btn),
+                )
+                .into_any_element(),
+        )
+    });
+}
+
+/// Clickable progressive-disclosure row (icon + title + optional summary +
+/// chevron) for collapsing secondary or advanced settings without plain grey
+/// accordions.
+pub(crate) fn disclosure_row(
+    id: impl Into<ElementId>,
+    icon: Option<IconName>,
+    label: impl Into<SharedString>,
+    summary: Option<SharedString>,
+    expanded: bool,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let theme = cx.theme();
+    let hover = irori_ui::surface::hover_wash(cx);
+    let muted_fg = theme.muted_foreground;
+    let fg = theme.foreground;
+    let chevron = if expanded {
+        IconName::ChevronUp
+    } else {
+        IconName::ChevronDown
+    };
+    h_flex()
+        .id(id)
+        .keyboard_focusable(cx)
+        .w_full()
+        .px_4()
+        .py_2p5()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover))
+        .on_click(on_click)
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .when_some(icon, |row, ic| {
+                    row.child(Icon::new(ic).small().flex_shrink_0().text_color(muted_fg))
+                })
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_sm()
+                        .font_medium()
+                        .text_color(fg)
+                        .truncate()
+                        .child(label.into()),
+                ),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .when_some(summary, |row, sum| {
+                    row.child(div().text_xs().text_color(muted_fg).child(sum))
+                })
+                .child(Icon::new(chevron).small().text_color(muted_fg)),
+        )
+        .into_any_element()
 }
 
 /// Heading of a section when several sections are listed (search results,
@@ -317,21 +544,48 @@ pub(crate) fn nav_button(
     icon: IconName,
     label: impl Into<SharedString>,
     selected: bool,
+    cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    nav_button_with_dot(id, icon, label, selected, None, on_click)
+    nav_button_with_dot(id, icon, label, selected, None, cx, on_click)
 }
 
-/// A row in a section navigation column with an optional status dot at the end.
+/// A row in a section navigation column with a tinted circular icon halo when
+/// selected and an optional status dot at the end.
 pub(crate) fn nav_button_with_dot(
     id: impl Into<ElementId>,
     icon: IconName,
     label: impl Into<SharedString>,
     selected: bool,
     dot: Option<gpui_kit::Hsla>,
+    cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     let label = label.into();
+    let theme = cx.theme();
+    let halo_bg = theme
+        .primary
+        .opacity(if theme.mode.is_dark() { 0.18 } else { 0.14 });
+    let halo_fg = legible(
+        theme.primary,
+        &[theme.sidebar, theme.sidebar_accent],
+        irori_ui::style::ICON_CONTRAST,
+        cx,
+    );
+    let idle_icon = theme.muted_foreground;
+    let icon_badge = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size_6()
+        .rounded_full()
+        .when(selected, |d| d.bg(halo_bg))
+        .child(
+            Icon::new(icon)
+                .small()
+                .text_color(if selected { halo_fg } else { idle_icon }),
+        );
     // Button centres its content row, so the icon and label go in a child
     // that fills it and lines them up at the start.
     Button::new(id)
@@ -339,6 +593,7 @@ pub(crate) fn nav_button_with_dot(
         .large()
         .h_9()
         .w_full()
+        .rounded(CAPSULE_RADIUS)
         .accessibility_label(label.clone())
         .child(
             h_flex()
@@ -346,7 +601,7 @@ pub(crate) fn nav_button_with_dot(
                 .min_w_0()
                 .items_center()
                 .gap_2()
-                .child(Icon::new(icon))
+                .child(icon_badge)
                 .child(div().flex_1().min_w_0().text_ellipsis().child(label))
                 .when_some(dot, |row, colour| {
                     row.child(div().flex_none().size_2().rounded_full().bg(colour))
@@ -362,7 +617,7 @@ pub(crate) fn panel(cx: &App) -> Div {
         .w_full()
         .rounded(cx.theme().radius_lg)
         .border_1()
-        .border_color(cx.theme().border)
+        .border_color(irori_ui::surface::hairline_color(cx))
 }
 
 /// Muted explanatory line.
@@ -392,7 +647,7 @@ pub(crate) fn segmented_choice(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
-    choice_rail(options, disabled, true, cx)
+    capsule_choice(options, disabled, cx)
 }
 
 /// Pill-shaped capsule rail for compact multi-mode settings.
@@ -401,37 +656,40 @@ pub(crate) fn capsule_choice(
     disabled: bool,
     cx: &App,
 ) -> AnyElement {
-    choice_rail(options, disabled, true, cx)
+    capsule_choice_gated(options.into_iter().map(|opt| (opt, false)), disabled, cx)
 }
 
-fn choice_rail(
-    options: impl IntoIterator<Item = SegmentedOption>,
+/// Like [`capsule_choice`], with per-option disabled gating so unavailable
+/// backends stay visible with an explanatory tooltip instead of appearing active.
+pub(crate) fn capsule_choice_gated(
+    options: impl IntoIterator<Item = (SegmentedOption, bool)>,
     disabled: bool,
-    capsule: bool,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
-    let (primary, bg, border, fg, muted, hover_bg, radius) = (
+    let (primary, bg, fg, muted, hover_bg) = (
         theme.primary,
         theme.background,
-        theme.border,
         theme.foreground,
         theme.muted_foreground,
         theme.secondary_hover,
-        theme.radius,
     );
+    let border = irori_ui::surface::hairline_strong(cx);
     let active_fg = legible(primary, &[bg, theme.secondary], TEXT_CONTRAST, cx);
 
     h_flex()
-        .when(capsule, |d| d.p_1().rounded_full())
-        .when(!capsule, |d| d.p_0p5().rounded(radius))
+        .max_w_full()
+        .min_w_0()
+        .p_1()
+        .rounded(rems(1.1))
         .gap_1()
         .bg(bg)
         .border_1()
         .border_color(border)
         .flex_wrap()
         .when(disabled, |d| d.opacity(0.5))
-        .children(options.into_iter().map(move |opt| {
+        .children(options.into_iter().map(move |(opt, opt_disabled)| {
+            let item_disabled = disabled || opt_disabled;
             let on_click = opt.on_click;
             let debug_id = opt.debug_id;
             h_flex()
@@ -439,22 +697,27 @@ fn choice_rail(
                 .debug_selector(move || debug_id.clone())
                 .items_center()
                 .justify_center()
-                .when(capsule, |d| d.px_3().py_1().rounded_full())
-                .when(!capsule, |d| d.px_2p5().py_1().rounded_md())
+                .min_w(rems(2.5))
+                .px_3()
+                .py_1()
+                .rounded_full()
                 .border_1()
                 .text_xs()
                 .whitespace_nowrap()
-                .when(!disabled, |d| d.cursor_pointer().keyboard_focusable(cx))
-                .when(opt.selected, |d| {
+                .when(opt_disabled && !disabled, |d| d.opacity(0.42))
+                .when(!item_disabled, |d| {
+                    d.cursor_pointer().keyboard_focusable(cx)
+                })
+                .when(opt.selected && !opt_disabled, |d| {
                     d.bg(primary.opacity(0.18))
                         .border_color(primary)
                         .text_color(active_fg)
                         .font_semibold()
                 })
-                .when(!opt.selected, |d| {
+                .when(!opt.selected || opt_disabled, |d| {
                     d.border_color(transparent_black())
                         .text_color(muted)
-                        .when(!disabled, |d| {
+                        .when(!item_disabled, |d| {
                             d.hover(move |s| s.bg(hover_bg).text_color(fg))
                         })
                 })
@@ -462,7 +725,7 @@ fn choice_rail(
                 .when_some(opt.tooltip, |d, tip| {
                     d.tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
                 })
-                .when(!disabled, |d| {
+                .when(!item_disabled, |d| {
                     d.on_click(move |event, window, cx| on_click(event, window, cx))
                 })
         }))

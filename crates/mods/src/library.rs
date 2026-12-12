@@ -147,11 +147,14 @@ impl ModLibrary {
             Some(ix) => {
                 entry.enabled = list.mods[ix].enabled;
                 let old = std::mem::replace(&mut list.mods[ix], entry);
+                list.disabled_files.remove(&old.id);
+                crate::profiles::sync_active_profile(list);
                 self.save(list)?;
                 self.remove_files(&old.id, app)?;
             }
             None => {
                 list.mods.push(entry);
+                crate::profiles::sync_active_profile(list);
                 self.save(list)?;
             }
         }
@@ -161,6 +164,8 @@ impl ModLibrary {
     /// Remove mod `id` and its files. Saves the list.
     pub fn remove(&self, list: &mut ModList, id: &str, app: &AppSettings) -> Result<()> {
         list.mods.retain(|m| m.id != id);
+        list.disabled_files.remove(id);
+        crate::profiles::sync_active_profile(list);
         self.save(list)?;
         self.remove_files(id, app)
     }

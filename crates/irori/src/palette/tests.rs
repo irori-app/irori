@@ -629,13 +629,50 @@ mod ui {
         }));
 
         // Individual editable setting from irori_settings::registry is reachable.
-        view.update(cx, |v, cx| v.set_query("checkUpdatesInterval", cx));
+        view.update(cx, |v, cx| v.set_query("checkForUpdatesOnStartup", cx));
         assert!(cx.read(|cx| {
-            view.read(cx)
-                .shown_rows()
-                .iter()
-                .any(|r| matches!(r.target, PaletteTarget::OpenSetting("checkUpdatesInterval")))
+            view.read(cx).shown_rows().iter().any(|r| {
+                matches!(
+                    r.target,
+                    PaletteTarget::OpenSetting("checkForUpdatesOnStartup")
+                )
+            })
         }));
+
+        // Storage cleanup, Wine & Proton Settings, and FPS overlay toggle are indexed.
+        view.update(cx, |v, cx| v.set_query("free up space", cx));
+        assert!(cx.read(|cx| {
+            view.read(cx).shown_rows().iter().any(|r| {
+                matches!(
+                    &r.target,
+                    PaletteTarget::Route(Route::Settings(s)) if s.as_ref() == "storage/cleanup"
+                )
+            })
+        }));
+        if irori_settings::SettingsSection::WineManager.supported_on_host() {
+            view.update(cx, |v, cx| v.set_query("wine prefixes", cx));
+            assert!(cx.read(|cx| {
+                view.read(cx).shown_rows().iter().any(|r| {
+                    matches!(
+                        &r.target,
+                        PaletteTarget::Route(Route::Settings(s)) if s.as_ref() == "wine-manager/prefixes"
+                    )
+                })
+            }));
+        }
+        if irori_settings::SettingsSection::PerformanceHud.supported_on_host() {
+            view.update(cx, |v, cx| v.set_query("fps overlay", cx));
+            assert!(cx.read(|cx| {
+                view.read(cx).shown_rows().iter().any(|r| {
+                    matches!(
+                        r.target,
+                        PaletteTarget::OpenSetting(
+                            irori_settings::search_catalog::HUD_ENABLED_PATH
+                        )
+                    )
+                })
+            }));
+        }
     }
 
     #[gpui_kit::test]

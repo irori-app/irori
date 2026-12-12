@@ -5,20 +5,18 @@
 
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Task, Window, div, px, rgb,
+    Subscription, Task, Window, div, px, rems, rgb,
 };
 use irori_ui::components::color_wheel::hsla_to_hex6;
 use irori_ui::components::{
@@ -169,7 +167,7 @@ impl AccentPicker {
         let prefs = ui_prefs(cx);
         let picked = prefs.accent_rgb().is_some();
         let desktop = irori_ui::theme::followed_desktop(cx);
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted = cx.theme().muted_foreground;
 
         if !picked
@@ -186,21 +184,17 @@ impl AccentPicker {
                 .justify_between()
                 .gap_3()
                 .child(
-                    v_flex()
+                    div()
                         .flex_1()
                         .min_w_0()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .child(t("settings.field.ui_system_accent.label")),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t("settings.field.ui_system_accent.help")),
-                        ),
+                        .child(crate::widgets::label_with_tooltip(
+                            t("settings.field.ui_system_accent.label"),
+                            Some((
+                                SharedString::new_static("iroriUi.systemAccent"),
+                                t("settings.field.ui_system_accent.tip"),
+                            )),
+                            muted,
+                        )),
                 )
                 .child(
                     Switch::new("field-iroriUi.systemAccent")
@@ -233,9 +227,6 @@ impl AccentPicker {
 
         div()
             .w_full()
-            .pt_2()
-            .border_t_1()
-            .border_color(border)
             .text_xs()
             .text_color(muted)
             .child(note)
@@ -256,22 +247,16 @@ impl Render for AccentPicker {
         let prefs = ui_prefs(cx);
         let picked_rgb = prefs.accent_rgb();
         let picked = picked_rgb.is_some();
-        let desktop = irori_ui::theme::followed_desktop(cx).filter(|d| *d != Desktop::Wallpaper);
-        let reset_label = if desktop.is_some() {
-            t("settings.accent.use_desktop")
-        } else {
-            t("settings.accent.use_theme")
-        };
 
         let theme = cx.theme();
-        let (primary, bg, sec, border, fg, muted) = (
+        let (primary, bg, sec, fg, muted) = (
             theme.primary,
             theme.background,
             theme.secondary,
-            theme.border,
             theme.foreground,
             theme.muted_foreground,
         );
+        let border = irori_ui::surface::hairline_strong(cx);
         let active_fg = legible(primary, &[sec, bg], TEXT_CONTRAST, cx);
         let hover_bg = theme.secondary_hover;
 
@@ -280,13 +265,15 @@ impl Render for AccentPicker {
             None => t("settings.accent.custom"),
         };
 
+        let chip_height = rems(1.85);
+
         let default_chip = h_flex()
             .id("accent-default-chip")
             .debug_selector(|| "accent-default-chip".into())
+            .h(chip_height)
             .items_center()
-            .px_2p5()
-            .py_1()
-            .rounded_md()
+            .px_3()
+            .rounded_full()
             .border_1()
             .cursor_pointer()
             .keyboard_focusable(cx)
@@ -322,7 +309,8 @@ impl Render for AccentPicker {
             .trigger(
                 Button::new("accent-custom-trigger")
                     .debug_selector(|| "accent-custom-trigger".into())
-                    .small()
+                    .xsmall()
+                    .h(chip_height)
                     .outline()
                     .rounded_full()
                     .selected(picked || self.popover_open)
@@ -332,8 +320,7 @@ impl Render for AccentPicker {
                             .gap_2()
                             .child(
                                 div()
-                                    .w(px(14.))
-                                    .h(px(14.))
+                                    .size(rems(0.75))
                                     .flex_shrink_0()
                                     .rounded_full()
                                     .bg(primary)
@@ -352,8 +339,7 @@ impl Render for AccentPicker {
             let id = ElementId::Name(format!("accent-swatch-{value:06x}").into());
             div()
                 .id(id)
-                .w(px(22.))
-                .h(px(22.))
+                .size(rems(1.35))
                 .flex_shrink_0()
                 .rounded_full()
                 .bg(swatch_color)
@@ -372,6 +358,12 @@ impl Render for AccentPicker {
                 })
         });
 
+        let divider = div()
+            .w(px(1.))
+            .h(rems(1.1))
+            .flex_shrink_0()
+            .bg(irori_ui::surface::hairline_color(cx));
+
         v_flex()
             .w_full()
             .gap_2p5()
@@ -381,8 +373,15 @@ impl Render for AccentPicker {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(default_chip)
-                    .child(custom_popover)
+                    .child(
+                        h_flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(default_chip)
+                            .child(custom_popover),
+                    )
+                    .child(divider)
                     .child(
                         h_flex()
                             .flex_1()
@@ -391,17 +390,6 @@ impl Render for AccentPicker {
                             .items_center()
                             .gap_1p5()
                             .children(swatches),
-                    )
-                    .child(
-                        Button::new("accent-default")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::RotateCcw)
-                            .tooltip(reset_label)
-                            .disabled(!picked)
-                            .on_click(|_, window, cx| {
-                                set_ui(window, cx, |ui| ui.accent_color.clear());
-                            }),
                     ),
             )
             .child(self.render_desktop_note(cx))

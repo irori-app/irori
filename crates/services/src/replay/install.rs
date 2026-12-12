@@ -8,6 +8,7 @@
 use std::sync::OnceLock;
 
 use anyhow::{Result, bail};
+use irori_core::process::CancellationToken;
 
 use crate::Backend;
 use crate::replay::FLATPAK_ID;
@@ -39,10 +40,26 @@ fn detect_flatpak_available() -> bool {
 /// Install `com.dec05eba.gpu_screen_recorder` in `--user` Flatpak scope without
 /// prompting or requiring elevated privileges.
 pub async fn install_recorder_flatpak() -> Result<()> {
+    let _ = install_recorder_flatpak_with_progress(CancellationToken::new(), |_| {}).await?;
+    Ok(())
+}
+
+/// Install `com.dec05eba.gpu_screen_recorder` in `--user` Flatpak scope,
+/// streaming trimmed progress lines to `on_progress` and honouring `cancel`.
+/// Returns `Ok(true)` when installed, `Ok(false)` when cancelled.
+pub async fn install_recorder_flatpak_with_progress(
+    cancel: CancellationToken,
+    on_progress: impl Fn(&str) + Send + Sync + 'static,
+) -> Result<bool> {
     #[cfg(target_os = "linux")]
     {
+        use std::sync::Arc;
+
         use anyhow::Context as _;
         use irori_core::process::{self, CommandSpec, RunOptions};
+
+        let on_progress = Arc::new(on_progress);
+        on_progress("Checking Flathub remote...");
 
         let add_remote = irori_core::host::command(CommandSpec::new("flatpak").args([
             "remote-add",
@@ -51,9 +68,12 @@ pub async fn install_recorder_flatpak() -> Result<()> {
             "flathub",
             FLATHUB_REPO_URL,
         ]));
-        let remote_out = process::run(&add_remote, RunOptions::default())
+        let remote_out = process::run(&add_remote, RunOptions::default().cancel(cancel.clone()))
             .await
             .context("Could not run flatpak remote-add")?;
+        if cancel.is_cancelled() {
+            return Ok(false);
+        }
         if !remote_out.success() {
             bail!(
                 "{}",
@@ -62,6 +82,8 @@ pub async fn install_recorder_flatpak() -> Result<()> {
             );
         }
 
+        on_progress("Downloading gpu-screen-recorder...");
+        let cb = on_progress.clone();
         let install = irori_core::host::command(CommandSpec::new("flatpak").args([
             "install",
             "--user",
@@ -70,11 +92,22 @@ pub async fn install_recorder_flatpak() -> Result<()> {
             "flathub",
             FLATPAK_ID,
         ]));
-        let install_out = process::run(&install, RunOptions::default())
+        let options = RunOptions::default()
+            .cancel(cancel.clone())
+            .on_line(move |_, line| {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    cb(trimmed);
+                }
+            });
+        let install_out = process::run(&install, options)
             .await
             .context("Could not run flatpak install")?;
+        if cancel.is_cancelled() {
+            return Ok(false);
+        }
         if install_out.success() {
-            return Ok(());
+            return Ok(true);
         }
         bail!(
             "{}",
@@ -84,7 +117,7 @@ pub async fn install_recorder_flatpak() -> Result<()> {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (FLATPAK_ID, FLATHUB_REPO_URL);
+        let _ = (FLATPAK_ID, FLATHUB_REPO_URL, cancel, on_progress);
         bail!("gpu-screen-recorder Flatpak installation is only supported on Linux");
     }
 }
@@ -114,6 +147,17 @@ impl Backend {
     /// Install `gpu-screen-recorder` from Flathub in user scope.
     pub async fn install_replay_recorder(&self) -> Result<()> {
         install_recorder_flatpak().await
+    }
+
+    /// Install `gpu-screen-recorder` from Flathub in user scope with progress
+    /// updates and cancellation. Returns `Ok(true)` if installed or `Ok(false)`
+    /// if cancelled.
+    pub async fn install_replay_recorder_with_progress(
+        &self,
+        cancel: CancellationToken,
+        on_progress: impl Fn(&str) + Send + Sync + 'static,
+    ) -> Result<bool> {
+        install_recorder_flatpak_with_progress(cancel, on_progress).await
     }
 }
 

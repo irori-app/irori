@@ -185,7 +185,6 @@ impl Backend {
         let mut network_mode = initial_app.network_mode;
         let mut max_download_speed = initial_app.max_download_speed;
         let mut web_bittorrent = initial_app.web_downloads.bittorrent;
-        let mut web_max_concurrent = initial_app.web_downloads.max_concurrent;
         let b = self.clone();
         self.spawn(async move {
             let mut rx = library_rx;
@@ -254,10 +253,6 @@ impl Backend {
                             } else if web_bittorrent {
                                 b.web_downloads_wake.notify_one();
                             }
-                        }
-                        if app.web_downloads.max_concurrent != web_max_concurrent {
-                            web_max_concurrent = app.web_downloads.max_concurrent;
-                            b.web_downloads_wake.notify_one();
                         }
                         let now = switches(&app);
                         for (runner, (was, is)) in [Runner::Zoom, Runner::Itch, Runner::Xbox]
@@ -388,8 +383,8 @@ impl Backend {
             self.check_app_update_when_due().await;
             self.check_components_when_due().await;
             self.trim_art_cache_when_due().await;
-            let interval =
-                Duration::from_secs(self.settings.app().check_updates_interval.max(5) as u64 * 60);
+            const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+            let interval = UPDATE_CHECK_INTERVAL;
             let reconnected = online && !was_online;
             if online && (since_refresh >= interval || reconnected) {
                 since_refresh = Duration::ZERO;

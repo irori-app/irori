@@ -1,40 +1,67 @@
-//! Quick controller-first Mods panel under `Game Settings > Mods`
-//! (automatically embedded inside Big Picture via `GameSettingsView::embedded`):
-//! toggle installed mods, switch profiles, trigger Play Vanilla, or open the
-//! full PC Mod Store on desktop.
+//! Per-game `Mods` panel under `Game Settings > Mods` (also embedded inside
+//! Big Picture via `GameSettingsView::embedded`): unified Hero status card,
+//! profile switcher/manager, load order with conflict & update visibility,
+//! local archive install (`.zip`/`.7z`/`.rar` + drag-and-drop + FOMOD wizard),
+//! Play Vanilla, and collapsed Deployment & Tools controls.
+
+mod actions;
+mod fomod;
+mod render_deploy;
+mod render_hero;
+mod render_list;
+
+use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div,
+    AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
 };
-use irori_core::GameId;
-use irori_services::ModsView;
-use irori_ui::i18n::{t, t_args};
+use irori_core::{Event, GameId};
+use irori_services::{ModsView, StoreModSource, StoreModUpdateInfo};
+use irori_ui::art::{LruImageCache, art_store};
+use irori_ui::i18n::t;
 use irori_ui::{backend, run};
 
-use crate::widgets::{RowState, field_row, group_panel};
+use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_panel};
 
-enum Load {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ModFilter {
+    All,
+    Active,
+    Conflicts,
+}
+
+pub(super) enum Load {
     Idle,
     Loading,
-    Ready(Box<ModsView>),
+    Ready(Arc<ModsView>),
     Failed(SharedString),
 }
 
 pub(crate) struct ModsQuickPanel {
-    id: GameId,
-    embedded: bool,
-    load: Load,
+    pub(super) id: GameId,
+    pub(super) embedded: bool,
+    pub(super) load: Load,
+    pub(super) filter: ModFilter,
+    pub(super) query: String,
+    pub(super) search_input: Option<Entity<InputState>>,
+    pub(super) new_profile_input: Option<Entity<InputState>>,
+    pub(super) show_new_profile: bool,
+    pub(super) disclosure_open: bool,
+    pub(super) mutating: bool,
+    pub(super) installing: Option<SharedString>,
+    pub(super) checking_updates: bool,
+    pub(super) updates_checked: bool,
+    pub(super) updates: HashMap<String, StoreModUpdateInfo>,
+    pub(super) images: Option<Entity<LruImageCache>>,
+    _events: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl ModsQuickPanel {
@@ -43,6 +70,20 @@ impl ModsQuickPanel {
             id,
             embedded,
             load: Load::Idle,
+            filter: ModFilter::All,
+            query: String::new(),
+            search_input: None,
+            new_profile_input: None,
+            show_new_profile: false,
+            disclosure_open: false,
+            mutating: false,
+            installing: None,
+            checking_updates: false,
+            updates_checked: false,
+            updates: HashMap::new(),
+            images: None,
+            _events: None,
+            _subscriptions: Vec::new(),
         }
     }
 
@@ -51,14 +92,85 @@ impl ModsQuickPanel {
     }
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_initialized(window, cx);
         if matches!(self.load, Load::Idle | Load::Failed(_)) {
             self.reload(window, cx);
         }
     }
 
+    fn ensure_initialized(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self._events.is_some() {
+            return;
+        }
+        let search_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(t("settings.mods_quick.search_placeholder"))
+        });
+        let search_sub = cx.subscribe_in(
+            &search_input,
+            window,
+            |this, state, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.query = state.read(cx).value().to_string();
+                    cx.notify();
+                }
+            },
+        );
+        let new_profile_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("settings.mods_quick.profile_name_placeholder"))
+        });
+        let prof_sub = cx.subscribe_in(
+            &new_profile_input,
+            window,
+            |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.create_profile_from_input(window, cx);
+                }
+            },
+        );
+        let store = art_store(cx);
+        let art_sub = cx.observe(&store, |_, _, cx| cx.notify());
+
+        let mut rx = backend(cx).subscribe();
+        let watched = self.id.clone();
+        let events = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let needs_reload = match rx.recv().await {
+                    Ok(Event::ModsChanged(changed)) if changed == watched => true,
+                    Ok(Event::GameExited { id, .. }) if id == watched => true,
+                    Ok(Event::Status(st)) if st.id == watched => false,
+                    Ok(Event::StatusCleared(id)) if id == watched => false,
+                    Ok(_) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
+                    Err(_) => break,
+                };
+                if this
+                    .update_in(cx, |this, window, cx| {
+                        if needs_reload {
+                            this.reload(window, cx);
+                        } else {
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        self.search_input = Some(search_input);
+        self.new_profile_input = Some(new_profile_input);
+        self.images = Some(LruImageCache::new(32, cx));
+        self._events = Some(events);
+        self._subscriptions = vec![search_sub, prof_sub, art_sub];
+    }
+
     pub(crate) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.load = Load::Loading;
-        cx.notify();
+        if !matches!(self.load, Load::Ready(_)) {
+            self.load = Load::Loading;
+            cx.notify();
+        }
         let b = backend(cx).clone();
         let id = self.id.clone();
         let task = run(cx, async move { b.mods(&id).await });
@@ -66,7 +178,16 @@ impl ModsQuickPanel {
             let res = task.await;
             let _ = this.update_in(cx, |this, _, cx| {
                 this.load = match res {
-                    Ok(v) => Load::Ready(Box::new(v)),
+                    Ok(v) => {
+                        if v.conflicts.is_empty() && this.filter == ModFilter::Conflicts {
+                            this.filter = ModFilter::All;
+                        }
+                        if v.list.mods.len() < 6 {
+                            this.filter = ModFilter::All;
+                            this.query.clear();
+                        }
+                        Load::Ready(Arc::new(v))
+                    }
                     Err(e) => Load::Failed(SharedString::from(format!("{e:#}"))),
                 };
                 cx.notify();
@@ -74,14 +195,39 @@ impl ModsQuickPanel {
         })
         .detach();
     }
+
+    /// Apply an immediate optimistic update to the rendered `ModsView`; the
+    /// subsequent `Event::ModsChanged` / reload replaces it with disk truth.
+    pub(super) fn edit_local(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut ModsView)) {
+        if let Load::Ready(view) = &mut self.load {
+            f(Arc::make_mut(view));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn is_filtered(&self) -> bool {
+        self.filter != ModFilter::All || !self.query.trim().is_empty()
+    }
+}
+
+pub(super) fn source_label(source: &StoreModSource) -> SharedString {
+    match source {
+        StoreModSource::Archive { .. } => t("settings.mods_quick.source_file"),
+        StoreModSource::Thunderstore { .. } => SharedString::new_static("Thunderstore"),
+        StoreModSource::Nexus { .. } => SharedString::new_static("Nexus Mods"),
+        StoreModSource::GameBanana { .. } => SharedString::new_static("GameBanana"),
+        StoreModSource::SteamWorkshop { .. } => SharedString::new_static("Steam Workshop"),
+    }
 }
 
 impl Render for ModsQuickPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_initialized(window, cx);
         let theme = cx.theme();
         let running = backend(cx).is_running(&self.id);
+        let can_drop = !self.embedded && !running;
 
-        match &self.load {
+        let inner = match &self.load {
             Load::Idle | Load::Loading => group_panel(cx)
                 .child(
                     h_flex()
@@ -104,6 +250,7 @@ impl Render for ModsQuickPanel {
                     Button::new("mq-retry")
                         .outline()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .label(t("settings.common.try_again"))
                         .on_click(cx.listener(|this, _, w, cx| this.reload(w, cx)))
                         .into_any_element(),
@@ -111,194 +258,80 @@ impl Render for ModsQuickPanel {
                 ))
                 .into_any_element(),
             Load::Ready(view) => {
-                let mut root = v_flex().w_full().gap_3();
-
-                if running {
-                    root = root.child(Alert::warning(
-                        "mq-running",
-                        t("settings.mods_quick.running_lock"),
-                    ));
-                }
-
-                // Profile switcher & quick actions
-                let mut prof_row = h_flex().gap_1p5().flex_wrap().items_center();
-                if view.list.profiles.is_empty() {
-                    prof_row = prof_row.child(
-                        Tag::secondary()
-                            .xsmall()
-                            .child(t("settings.mods_quick.default_profile")),
-                    );
-                } else {
-                    for (ix, prof) in view.list.profiles.iter().enumerate() {
-                        let active = view.list.active_profile.as_deref() == Some(prof.id.as_str());
-                        let pid = prof.id.clone();
-                        prof_row =
-                            prof_row.child(
-                                Button::new(ElementId::Name(format!("mq-prof-{ix}").into()))
-                                    .xsmall()
-                                    .when(active, |b| b.primary())
-                                    .when(!active, |b| b.outline())
-                                    .disabled(running)
-                                    .label(SharedString::from(prof.name.clone()))
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        let b = backend(cx).clone();
-                                        let gid = this.id.clone();
-                                        let pid = pid.clone();
-                                        let task = run(cx, async move {
-                                            b.switch_mod_profile(&gid, pid).await
-                                        });
-                                        cx.spawn_in(w, async move |this, cx| {
-                                            let res = task.await;
-                                            let _ = this.update_in(cx, |this, w, cx| match res {
-                                                Ok(()) => this.reload(w, cx),
-                                                Err(e) => w.push_notification(
-                                                    Notification::error(format!("{e:#}")),
-                                                    cx,
-                                                ),
-                                            });
-                                        })
-                                        .detach();
-                                    })),
-                            );
-                    }
-                }
-
-                let id_vanilla = self.id.clone();
-                let id_store = self.id.clone();
-                let actions = h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
-                        Button::new("mq-play-vanilla")
-                            .outline()
-                            .small()
-                            .icon(IconName::Play)
-                            .disabled(running)
-                            .label(t("settings.mods_quick.play_vanilla"))
-                            .on_click(move |_, w, cx| {
-                                let b = backend(cx).clone();
-                                let gid = id_vanilla.clone();
-                                let task =
-                                    run(cx, async move { b.launch_game_vanilla(&gid).await });
-                                w.spawn(cx, async move |cx| {
-                                    if let Err(e) = task.await {
-                                        let _ = cx.update(|w, cx| {
-                                            w.push_notification(
-                                                Notification::error(format!("{e:#}")),
-                                                cx,
-                                            );
-                                        });
-                                    }
-                                })
-                                .detach();
-                            }),
-                    )
-                    .when(!self.embedded, |r| {
-                        r.child(
-                            Button::new("mq-browse-store")
-                                .primary()
-                                .small()
-                                .icon(IconName::Store)
-                                .label(t("settings.mods_quick.browse_store"))
-                                .on_click(move |_, w, cx| {
-                                    irori_ui::hooks::open_mod_store(id_store.clone(), w, cx);
-                                }),
-                        )
-                    });
-
-                root = root.child(
-                    group_panel(cx)
-                        .child(field_row(
-                            RowState {
-                                label: t("settings.mods_quick.profiles_label"),
-                                help: t("settings.mods_quick.profiles_help"),
-                                stacked: true,
-                                ..Default::default()
-                            },
-                            prof_row.into_any_element(),
-                            cx,
-                        ))
-                        .child(field_row(
-                            RowState {
-                                label: t("settings.mods_quick.actions_label"),
-                                help: t("settings.mods_quick.actions_help"),
-                                ..Default::default()
-                            },
-                            actions.into_any_element(),
-                            cx,
-                        )),
-                );
-
-                if view.list.mods.is_empty() {
-                    return root
-                        .child(
-                            group_panel(cx).child(
-                                div()
-                                    .p_4()
-                                    .text_sm()
-                                    .text_color(theme.muted_foreground)
-                                    .child(t("settings.mods_quick.empty")),
-                            ),
-                        )
-                        .into_any_element();
-                }
-
-                let mod_rows: Vec<AnyElement> =
-                    view.list
-                        .mods
-                        .iter()
-                        .enumerate()
-                        .map(|(ix, m)| {
-                            let mid = m.id.clone();
-                            let help = match &m.version {
-                                Some(v) if !v.is_empty() => t_args(
-                                    "settings.mods_quick.mod_meta",
-                                    &[("version", v.as_str()), ("files", &m.files.to_string())],
-                                ),
-                                _ => t_args(
-                                    "settings.mods_quick.mod_files_only",
-                                    &[("files", &m.files.to_string())],
-                                ),
-                            };
-                            field_row(
-                                RowState {
-                                    label: SharedString::from(m.name.clone()),
-                                    help,
-                                    ..Default::default()
-                                },
-                                Switch::new(ElementId::Name(format!("mq-en-{ix}").into()))
-                                    .checked(m.enabled)
-                                    .disabled(running)
-                                    .on_click(cx.listener(move |this, checked: &bool, w, cx| {
-                                        let b = backend(cx).clone();
-                                        let gid = this.id.clone();
-                                        let mid = mid.clone();
-                                        let on = *checked;
-                                        let task = run(cx, async move {
-                                            b.set_mod_enabled(&gid, &mid, on).await
-                                        });
-                                        cx.spawn_in(w, async move |this, cx| {
-                                            let res = task.await;
-                                            let _ = this.update_in(cx, |this, w, cx| match res {
-                                                Ok(()) => this.reload(w, cx),
-                                                Err(e) => w.push_notification(
-                                                    Notification::error(format!("{e:#}")),
-                                                    cx,
-                                                ),
-                                            });
-                                        })
-                                        .detach();
-                                    }))
-                                    .into_any_element(),
-                                cx,
-                            )
-                            .into_any_element()
-                        })
-                        .collect();
-
-                root.child(group_panel(cx).children(mod_rows))
+                let view = view.clone();
+                let hero = self.render_hero_card(&view, running, cx);
+                let mods_card = (!view.list.mods.is_empty())
+                    .then(|| self.render_mods_card(&view, running, window, cx));
+                let deployment = self.render_deployment_disclosure(&view, running, cx);
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(hero)
+                    .children(mods_card)
+                    .children(deployment)
                     .into_any_element()
             }
+        };
+
+        let mut root = v_flex().w_full();
+        if let Some(images) = &self.images {
+            root = root.image_cache(images.clone());
         }
+        root.id("mods-quick-root")
+            .when(can_drop, |d| {
+                d.on_drop(cx.listener(Self::on_paths_dropped))
+                    .drag_over::<ExternalPaths>(|style, _, _, cx| {
+                        style
+                            .bg(cx.theme().drop_target)
+                            .rounded(cx.theme().radius_lg)
+                    })
+            })
+            .child(inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_label_maps_all_providers() {
+        assert_eq!(
+            source_label(&StoreModSource::Nexus {
+                domain: "skyrimspecialedition".into(),
+                mod_id: 1,
+                file_id: 2,
+            }),
+            "Nexus Mods"
+        );
+        assert_eq!(
+            source_label(&StoreModSource::Thunderstore {
+                community: "valheim".into(),
+                namespace: "denikson".into(),
+                name: "BepInExPack".into(),
+            }),
+            "Thunderstore"
+        );
+        assert_eq!(
+            source_label(&StoreModSource::GameBanana {
+                game_id: 1,
+                mod_id: 2,
+                file_id: 3,
+            }),
+            "GameBanana"
+        );
+        assert_eq!(
+            source_label(&StoreModSource::SteamWorkshop {
+                app_id: 489830,
+                published_file_id: 99,
+            }),
+            "Steam Workshop"
+        );
+        assert!(
+            !source_label(&StoreModSource::Archive {
+                file_name: "patch.zip".into(),
+            })
+            .is_empty()
+        );
     }
 }

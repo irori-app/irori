@@ -126,7 +126,7 @@ impl SettingsService {
             .network_policy
             .load(std::sync::atomic::Ordering::Relaxed)
         {
-            irori_core::net::configure(app.network_mode, app.network_timeout);
+            irori_core::net::configure(app.network_mode, 0);
         }
     }
 

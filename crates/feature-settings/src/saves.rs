@@ -1,26 +1,28 @@
-//! Per-game "Sync saves now" panel of the Cloud saves section.
+//! Per-game "Sync now" panel of the Cloud saves card: safe 3-way segmented
+//! direction rail (`Auto | Download | Upload`), 1-click `Sync` button, and a
+//! dedicated `•••` overflow menu for destructive force overwrites.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Window, div,
+    Context, ElementId, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, Window, div, rems,
 };
-use irori_core::{GameId, StatusKind, SyncDirection};
+use irori_core::{GameId, InstallPlatform, Runner, StatusKind, SyncDirection};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
 use irori_ui::{backend, models};
 
-use crate::form::ChoiceItem;
-use crate::i18n::LanguageStamp;
+use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, label_with_tooltip};
 
 /// Directions offered, in menu order.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const DIRECTIONS: [SyncDirection; 5] = [
     SyncDirection::Download,
     SyncDirection::Upload,
@@ -29,7 +31,14 @@ pub(crate) const DIRECTIONS: [SyncDirection; 5] = [
     SyncDirection::ForceUpload,
 ];
 
-/// Stable select key of a direction.
+/// Safe directions shown on the 1-click capsule rail.
+const SAFE_DIRECTIONS: [SyncDirection; 3] = [
+    SyncDirection::Auto,
+    SyncDirection::Download,
+    SyncDirection::Upload,
+];
+
+/// Stable key of a direction.
 pub(crate) fn direction_key(d: SyncDirection) -> &'static str {
     match d {
         SyncDirection::Auto => "auto",
@@ -40,11 +49,12 @@ pub(crate) fn direction_key(d: SyncDirection) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn direction_from_key(key: &str) -> Option<SyncDirection> {
     DIRECTIONS.into_iter().find(|d| direction_key(*d) == key)
 }
 
-/// Translation key of a direction's menu label.
+/// Translation key of a direction's full description (used as tooltip).
 pub(crate) fn direction_label(d: SyncDirection) -> &'static str {
     match d {
         SyncDirection::Auto => "settings.saves.direction.auto",
@@ -55,11 +65,14 @@ pub(crate) fn direction_label(d: SyncDirection) -> &'static str {
     }
 }
 
-fn direction_items() -> Vec<ChoiceItem> {
-    DIRECTIONS
-        .iter()
-        .map(|d| ChoiceItem::new(direction_key(*d), t(direction_label(*d))))
-        .collect()
+fn direction_short_label(d: SyncDirection) -> &'static str {
+    match d {
+        SyncDirection::Auto => "settings.saves.direction.auto_short",
+        SyncDirection::Download => "settings.saves.direction.download_short",
+        SyncDirection::Upload => "settings.saves.direction.upload_short",
+        SyncDirection::ForceDownload => "settings.saves.direction.force_download_short",
+        SyncDirection::ForceUpload => "settings.saves.direction.force_upload_short",
+    }
 }
 
 /// Translation key of why a manual sync can't run, or `None` when it can.
@@ -92,50 +105,32 @@ pub(crate) fn summarize_output(output: &str) -> Option<String> {
     Some(s)
 }
 
-/// Manual cloud-save sync of one game with a direction choice.
+/// Manual cloud-save sync of one game with a safe 3-way rail and overflow
+/// force-overwrite menu.
 pub(crate) struct SaveSyncPanel {
     id: GameId,
-    select: Entity<SelectState<Vec<ChoiceItem>>>,
     direction: SyncDirection,
     syncing: bool,
     /// Outcome of the last sync: success flag and message.
     result: Option<(bool, SharedString)>,
-    language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
 impl SaveSyncPanel {
-    pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let items = direction_items();
-        let select =
-            cx.new(|cx| SelectState::new(items, Some(IndexPath::default().row(0)), window, cx));
+    pub(crate) fn new(id: GameId, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         let m = models(cx);
         let (statuses, accounts, library) =
             (m.statuses.clone(), m.accounts.clone(), m.library.clone());
         let subscriptions = vec![
-            cx.subscribe_in(
-                &select,
-                window,
-                |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                    if let SelectEvent::Confirm(Some(key)) = event
-                        && let Some(d) = direction_from_key(key)
-                    {
-                        this.direction = d;
-                        cx.notify();
-                    }
-                },
-            ),
             cx.observe(&statuses, |_, _, cx| cx.notify()),
             cx.observe(&accounts, |_, _, cx| cx.notify()),
             cx.observe(&library, |_, _, cx| cx.notify()),
         ];
         Self {
             id,
-            select,
-            direction: DIRECTIONS[0],
+            direction: SyncDirection::Download,
             syncing: false,
             result: None,
-            language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -148,12 +143,20 @@ impl SaveSyncPanel {
         let store_supports = b
             .store(self.id.runner)
             .is_some_and(|s| s.supports_cloud_saves());
-        sync_unavailable_reason(
+        if let Some(reason) = sync_unavailable_reason(
             game.is_installed,
             store_supports,
             game.cloud_save_enabled,
             models(cx).accounts.read(cx).online,
-        )
+        ) {
+            return Some(reason);
+        }
+        if self.id.runner == Runner::Gog
+            && game.installed_platform() == Some(InstallPlatform::Linux)
+        {
+            return Some("settings.saves.unavailable.game");
+        }
+        None
     }
 
     fn busy(&self, cx: &Context<Self>) -> bool {
@@ -161,9 +164,14 @@ impl SaveSyncPanel {
             || models(cx).statuses.read(cx).kind(&self.id) == Some(StatusKind::SyncingSaves)
     }
 
-    fn request_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.direction != SyncDirection::ForceUpload {
-            return self.confirm_sync(false, window, cx);
+    fn request_sync(
+        &mut self,
+        direction: SyncDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if direction != SyncDirection::ForceUpload {
+            return self.confirm_sync(direction, false, window, cx);
         }
         // A forced upload from a folder without saves deletes the cloud
         // saves, and the question must say so: look at the folder first, off
@@ -177,7 +185,7 @@ impl SaveSyncPanel {
         cx.spawn_in(window, async move |this, cx| {
             let deletes = task.await.unwrap_or(false);
             let _ = this.update_in(cx, |this, window, cx| {
-                this.confirm_sync(deletes, window, cx)
+                this.confirm_sync(direction, deletes, window, cx)
             });
         })
         .detach();
@@ -185,8 +193,13 @@ impl SaveSyncPanel {
 
     /// Ask before a forced sync (`deletes`: a forced upload takes the cloud
     /// saves away), or sync right away.
-    fn confirm_sync(&mut self, deletes: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let direction = self.direction;
+    fn confirm_sync(
+        &mut self,
+        direction: SyncDirection,
+        deletes: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (title, description, ok) = match direction {
             SyncDirection::ForceDownload => (
                 "settings.saves.force_download.title",
@@ -225,8 +238,10 @@ impl SaveSyncPanel {
                 .ok_text(ok.clone())
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
-                    weak.update(cx, |this, cx| this.sync(direction, window, cx))
-                        .ok();
+                    let weak = weak.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _ = weak.update(cx, |this, cx| this.sync(direction, window, cx));
+                    });
                     true
                 })
         });
@@ -275,45 +290,113 @@ impl SaveSyncPanel {
 }
 
 impl Render for SaveSyncPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.language.changed() {
-            cx.defer_in(window, |this, window, cx| {
-                let items = direction_items();
-                this.select
-                    .update(cx, |s, cx| s.set_items(items, window, cx));
-            });
-        }
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted_fg, danger) = (theme.muted_foreground, theme.danger);
+        let muted_fg = theme.muted_foreground;
+        let danger = legible(theme.danger, &[theme.secondary], TEXT_CONTRAST, cx);
         let reason = self.unavailable(cx);
         let busy = self.busy(cx);
         let disabled = reason.is_some() || busy;
+        let entity = cx.entity();
+
+        let options = SAFE_DIRECTIONS.into_iter().map(|dir| {
+            let key = direction_key(dir);
+            let e = entity.clone();
+            SegmentedOption {
+                id: ElementId::Name(format!("save-sync-dir-{key}").into()),
+                debug_id: format!("save-sync-dir-{key}"),
+                label: t(direction_short_label(dir)),
+                tooltip: Some(t(direction_label(dir))),
+                selected: self.direction == dir,
+                on_click: Box::new(move |_, _, cx| {
+                    e.update(cx, |this, cx| {
+                        this.direction = dir;
+                        cx.notify();
+                    });
+                }),
+            }
+        });
+
+        let menu_entity = entity.clone();
+        let force_menu = Button::new("save-sync-force-menu")
+            .ghost()
+            .xsmall()
+            .compact()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::Ellipsis)
+            .tooltip(t("settings.saves.force_more"))
+            .accessibility_label(t("settings.saves.force_more"))
+            .disabled(disabled)
+            .dropdown_menu(move |menu, _, cx| {
+                let dl = menu_entity.clone();
+                let ul = menu_entity.clone();
+                let warn = cx.theme().warning;
+                menu.item(
+                    PopupMenuItem::new(t("settings.saves.direction.force_download_short"))
+                        .icon(Icon::new(IconName::CloudDownload).text_color(warn))
+                        .on_click(move |_, window, cx| {
+                            dl.update(cx, |this, cx| {
+                                this.request_sync(SyncDirection::ForceDownload, window, cx);
+                            });
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(t("settings.saves.direction.force_upload_short"))
+                        .icon(Icon::new(IconName::CloudUpload).text_color(warn))
+                        .on_click(move |_, window, cx| {
+                            ul.update(cx, |this, cx| {
+                                this.request_sync(SyncDirection::ForceUpload, window, cx);
+                            });
+                        }),
+                )
+            });
+
+        let selected_dir = self.direction;
         v_flex()
-            .gap_2()
+            .gap_2p5()
             .w_full()
             .child(
                 h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
                     .gap_2()
+                    .child(label_with_tooltip(
+                        t("settings.saves.sync_now"),
+                        Some((
+                            SharedString::new_static("panel.sync-saves"),
+                            t("settings.field.panel_sync_saves.tip"),
+                        )),
+                        muted_fg,
+                    ))
+                    .child(force_menu),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
                     .child(
-                        Select::new(&self.select)
-                            .id("save-sync-direction")
-                            .accessibility_label(t("settings.saves.direction.label"))
-                            .disabled(disabled)
-                            .w_80(),
+                        div()
+                            .min_w(rems(11.))
+                            .child(capsule_choice(options, disabled, cx)),
                     )
                     .child(
                         Button::new("save-sync-now")
+                            .outline()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::RefreshCw)
                             .label(if busy {
                                 t("settings.saves.syncing")
                             } else {
-                                t("settings.saves.sync_now")
+                                t("settings.saves.sync_btn")
                             })
                             .loading(busy)
                             .disabled(disabled)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.request_sync(window, cx)),
-                            ),
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.request_sync(selected_dir, window, cx);
+                            })),
                     ),
             )
             .when_some(reason, |v, r| {

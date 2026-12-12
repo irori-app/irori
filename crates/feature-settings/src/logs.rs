@@ -1,11 +1,12 @@
-//! Settings -> Logs diagnostic hub: clean sources rail (current & previous
-//! Irori sessions, app crashes, and recent games), compact header with Share
-//! and secondary actions menu, narrow-viewport source selector, and the shared
-//! [`LogViewer`].
+//! Settings -> Logs diagnostic hub: `PageHeader("Logs")` with visible labeled
+//! logging settings, `Share` and secondary actions menu, responsive sources rail
+//! (collapsing to a clean top source picker on Steam Deck / narrow windows),
+//! and the shared [`LogViewer`].
+
+mod sources;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -17,58 +18,33 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, Window, div, px, rems,
+    Anchor, AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, Paths, task::spawn_blocking};
-use irori_ui::game_log::{LogSeveritySummary, rotated_log_path, summarize_log_file};
-use irori_ui::i18n::{t, t_args};
+use irori_ui::components::PageHeader;
+use irori_ui::i18n::t;
 pub use irori_ui::log_viewer::{LogViewer, LogViewerOptions};
-use irori_ui::models;
+use irori_ui::style::{
+    ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible, visible_size,
+};
+use irori_ui::surface::hairline_color;
+use irori_ui::{backend, models};
 
-/// Maximum recent game log files listed in the sidebar rail.
-const MAX_RECENT_GAME_LOGS: usize = 12;
+use crate::widgets::{CAPSULE_RADIUS, ConfirmDialogSpec, open_confirm_dialog};
+use sources::{LogSource, SourceKind, scan_sources, severity_badge};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum SourceKind {
-    AppCurrent,
-    AppPrevious,
-    Crash,
-    Game(Option<GameId>),
-}
+/// Width of the Settings navigation sidebar (`view/sidebar.rs`).
+const SETTINGS_SIDEBAR_REM: f32 = 15.;
+/// Minimum usable panel width (after subtracting the Settings sidebar) to show
+/// the left sources rail alongside [`LogViewer`] without cramping. Collapses to
+/// the top picker on Steam Deck (`1280x800`), stays visible on `16:9` and `21:9`.
+const MIN_RAIL_PANEL_REM: f32 = 58.;
 
-#[derive(Debug, Clone)]
-struct LogSource {
-    id: SharedString,
-    kind: SourceKind,
-    title: SharedString,
-    subtitle: Option<SharedString>,
-    path: PathBuf,
-    upload_name: Option<SharedString>,
-    summary: LogSeveritySummary,
-}
-
-impl LogSource {
-    fn app_current() -> Self {
-        let path = Paths::get().launcher_log_file();
-        Self {
-            id: "app-current".into(),
-            kind: SourceKind::AppCurrent,
-            title: t("settings.logs.source.app_current"),
-            subtitle: None,
-            path,
-            upload_name: Some("Irori log".into()),
-            summary: LogSeveritySummary::default(),
-        }
-    }
-
-    fn game_id(&self) -> Option<GameId> {
-        match &self.kind {
-            SourceKind::Game(id) => id.clone(),
-            _ => None,
-        }
-    }
+/// Whether the left sources rail should appear beside [`LogViewer`].
+pub(crate) fn should_show_sources_rail(visible_width: Pixels, rem_size: Pixels) -> bool {
+    visible_width - rem_size * SETTINGS_SIDEBAR_REM >= rem_size * MIN_RAIL_PANEL_REM
 }
 
 /// Settings -> Logs page: diagnostic hub with sources rail and unified viewer.
@@ -194,6 +170,25 @@ impl LogsHubView {
         });
     }
 
+    fn confirm_delete_crash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "delete-crash-report",
+                icon: IconName::Trash,
+                title: t("settings.crash.delete"),
+                description: t("settings.crash.delete_confirm"),
+                confirm_label: t("settings.crash.delete"),
+                danger: true,
+            },
+            move |window, cx| {
+                let _ = weak.update(cx, |this, cx| this.delete_crash(path.clone(), window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
     fn delete_crash(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let logs_dir = Paths::get().logs_dir();
         let task = irori_ui::run(cx, async move {
@@ -215,74 +210,201 @@ impl LogsHubView {
         .detach();
     }
 
-    fn render_source_picker(&self, cx: &mut Context<Self>) -> AnyElement {
-        let active_label = self
-            .sources
-            .get(self.active)
+    fn render_source_picker_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let (muted_fg, danger, warning) = (theme.muted_foreground, theme.danger, theme.warning);
+        let danger_fg = legible(
+            danger,
+            &[theme.secondary, theme.background],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let warning_fg = legible(
+            warning,
+            &[theme.secondary, theme.background],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let active = self.sources.get(self.active);
+        let active_icon = active.map_or(IconName::Terminal, LogSource::icon);
+        let active_title = active
             .map(|s| s.title.clone())
             .unwrap_or_else(|| t("settings.logs.source.app_current"));
+        let active_sub = active.and_then(|s| s.subtitle.clone());
+        let active_badge =
+            active.and_then(|s| severity_badge(&s.summary, danger, danger_fg, warning, warning_fg));
+
         let hub = cx.entity().clone();
-        Button::new("hub-source-picker-btn")
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("hub-source-picker-btn")
+                    .debug_selector(|| "hub-source-picker-btn".into())
+                    .small()
+                    .outline()
+                    .rounded(CAPSULE_RADIUS)
+                    .max_w_full()
+                    .accessibility_label(active_title.clone())
+                    .child(
+                        h_flex()
+                            .min_w_0()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Icon::new(active_icon)
+                                    .xsmall()
+                                    .flex_shrink_0()
+                                    .text_color(muted_fg),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .font_medium()
+                                    .truncate()
+                                    .child(active_title),
+                            )
+                            .when_some(active_sub, |row, sub| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .text_color(muted_fg)
+                                        .child(sub),
+                                )
+                            })
+                            .when_some(active_badge, |row, (text, bg, fg)| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .bg(bg.opacity(0.15))
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(fg)
+                                        .child(text),
+                                )
+                            })
+                            .child(
+                                Icon::new(IconName::ChevronDown)
+                                    .xsmall()
+                                    .flex_shrink_0()
+                                    .text_color(muted_fg),
+                            ),
+                    )
+                    .dropdown_menu(move |mut menu, _, cx| {
+                        let (sources, active_ix) = {
+                            let h = hub.read(cx);
+                            (h.sources.clone(), h.active)
+                        };
+                        for (ix, src) in sources.into_iter().enumerate() {
+                            let label = match &src.subtitle {
+                                Some(sub) => format!("{} ({sub})", src.title),
+                                None => src.title.to_string(),
+                            };
+                            let hub = hub.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(label)
+                                    .icon(src.icon())
+                                    .checked(ix == active_ix)
+                                    .on_click(move |_, window, cx| {
+                                        hub.update(cx, |h, cx| h.select_source(ix, window, cx));
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            )
+            .into_any_element()
+    }
+
+    fn render_log_settings_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (logs_enabled, warning, muted_fg) = {
+            let app = &models(cx).settings.read(cx).app;
+            let theme = cx.theme();
+            (!app.disable_logs, theme.warning, theme.muted_foreground)
+        };
+        let label = t("settings.logs.logging_button");
+        Button::new("hub-log-settings")
+            .debug_selector(|| "hub-log-settings".into())
             .small()
             .outline()
-            .label(active_label)
-            .icon(IconName::ChevronDown)
-            .dropdown_menu(move |mut menu, _, cx| {
-                let (sources, active) = {
-                    let h = hub.read(cx);
-                    (h.sources.clone(), h.active)
+            .rounded(CAPSULE_RADIUS)
+            .accessibility_label(label.clone())
+            .tooltip(t("settings.group.logging"))
+            .when(!logs_enabled, |b| b.border_color(warning.opacity(0.55)))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(Icon::new(IconName::SlidersHorizontal).xsmall())
+                    .child(div().text_xs().font_medium().child(label))
+                    .when(!logs_enabled, |r| {
+                        r.child(div().flex_none().size_1p5().rounded_full().bg(warning))
+                    })
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .xsmall()
+                            .text_color(muted_fg),
+                    ),
+            )
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                let (logs_enabled, show_on_launch) = {
+                    let app = &models(cx).settings.read(cx).app;
+                    (!app.disable_logs, app.show_log_on_launch)
                 };
-                for (ix, src) in sources.into_iter().enumerate() {
-                    let label = match &src.subtitle {
-                        Some(sub) => format!("{} ({sub})", src.title),
-                        None => src.title.to_string(),
-                    };
-                    let hub = hub.clone();
-                    menu = menu.item(PopupMenuItem::new(label).checked(ix == active).on_click(
-                        move |_, window, cx| {
-                            hub.update(cx, |h, cx| h.select_source(ix, window, cx));
-                        },
-                    ));
-                }
-                menu
+                let launch_label = if logs_enabled {
+                    t("settings.field.show_log_on_launch.label")
+                } else {
+                    t("settings.logs.show_on_launch_disabled")
+                };
+                menu.item(
+                    PopupMenuItem::new(t("settings.logs.write_diagnostic"))
+                        .checked(logs_enabled)
+                        .on_click(|_, _, cx| {
+                            backend(cx)
+                                .settings
+                                .update_app(|s| s.disable_logs = !s.disable_logs);
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(launch_label)
+                        .checked(logs_enabled && show_on_launch)
+                        .disabled(!logs_enabled)
+                        .on_click(|_, _, cx| {
+                            backend(cx).settings.update_app(|s| {
+                                if !s.disable_logs {
+                                    s.show_log_on_launch = !s.show_log_on_launch;
+                                }
+                            });
+                        }),
+                )
             })
             .into_any_element()
     }
 
-    fn render_header(&self, show_rail: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let actions = self
             .viewer
             .update(cx, |v, cx| v.render_header_actions("hub", cx));
-        let picker = (!show_rail && self.sources.len() > 1).then(|| self.render_source_picker(cx));
+        let log_opts = self.render_log_settings_menu(cx);
 
-        h_flex()
-            .w_full()
-            .gap_3()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .child(
-                h_flex()
-                    .min_w_0()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_semibold()
-                            .child(t("settings.page.logs")),
-                    )
-                    .children(picker),
-            )
-            .child(actions)
+        PageHeader::new(t("settings.page.logs"))
+            .action(log_opts)
+            .action(actions)
     }
 
     fn render_sources_rail(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (border, muted_bg, muted_fg, active_bg, hover_bg, danger, warning, radius, radius_lg) = {
+        let border = hairline_color(cx);
+        let (muted_bg, muted_fg, active_bg, hover_bg, danger, warning, radius, radius_lg) = {
             let theme = cx.theme();
             (
-                theme.border,
-                theme.muted,
+                theme.muted.opacity(0.55),
                 theme.muted_foreground,
                 theme.list_active,
                 theme.list_hover,
@@ -292,6 +414,18 @@ impl LogsHubView {
                 theme.radius_lg,
             )
         };
+        let danger_fg = legible(
+            danger,
+            &[cx.theme().secondary, cx.theme().background],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let warning_fg = legible(
+            warning,
+            &[cx.theme().secondary, cx.theme().background],
+            TEXT_CONTRAST,
+            cx,
+        );
 
         let mut app_items = Vec::new();
         let mut crash_items = Vec::new();
@@ -306,6 +440,7 @@ impl LogsHubView {
 
         let mut rail = v_flex()
             .id("logs-sources-rail")
+            .debug_selector(|| "logs-sources-rail".into())
             .w(rems(13.5))
             .flex_shrink_0()
             .h_full()
@@ -318,7 +453,8 @@ impl LogsHubView {
             .bg(muted_bg)
             .overflow_y_scrollbar();
 
-        let render_group = |title: SharedString,
+        let render_group = |icon: IconName,
+                            title: SharedString,
                             items: Vec<(usize, &LogSource)>,
                             first: bool,
                             cx: &mut Context<Self>|
@@ -327,17 +463,24 @@ impl LogsHubView {
                 .gap_0p5()
                 .when(!first, |v| v.pt_2())
                 .child(
-                    div()
+                    h_flex()
                         .px_2()
                         .pb_0p5()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted_fg)
-                        .child(title),
+                        .gap_1p5()
+                        .items_center()
+                        .child(Icon::new(icon).xsmall().text_color(muted_fg))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(muted_fg)
+                                .child(title),
+                        ),
                 )
                 .children(items.into_iter().map(|(ix, src)| {
                     let is_active = ix == self.active;
-                    let badge = severity_badge(&src.summary, danger, warning);
+                    let badge =
+                        severity_badge(&src.summary, danger, danger_fg, warning, warning_fg);
                     h_flex()
                         .id(ElementId::Name(format!("log-src-{}", src.id).into()))
                         .w_full()
@@ -347,6 +490,7 @@ impl LogsHubView {
                         .items_center()
                         .rounded(radius)
                         .cursor_pointer()
+                        .keyboard_focusable(cx)
                         .when(is_active, |d| d.bg(active_bg))
                         .hover(move |s| s.bg(hover_bg))
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -369,17 +513,17 @@ impl LogsHubView {
                                     )
                                 }),
                         )
-                        .when_some(badge, |r, (badge_text, badge_color)| {
+                        .when_some(badge, |r, (badge_text, badge_bg, badge_fg)| {
                             r.child(
                                 div()
                                     .flex_shrink_0()
                                     .px_1p5()
                                     .py_0p5()
-                                    .rounded(px(99.))
-                                    .bg(badge_color.opacity(0.15))
+                                    .rounded_full()
+                                    .bg(badge_bg.opacity(0.15))
                                     .text_xs()
                                     .font_semibold()
-                                    .text_color(badge_color)
+                                    .text_color(badge_fg)
                                     .child(badge_text),
                             )
                         })
@@ -389,6 +533,7 @@ impl LogsHubView {
 
         if !app_items.is_empty() {
             rail = rail.child(render_group(
+                IconName::Terminal,
                 t("settings.logs.group.app"),
                 app_items,
                 true,
@@ -397,6 +542,7 @@ impl LogsHubView {
         }
         if !crash_items.is_empty() {
             rail = rail.child(render_group(
+                IconName::TriangleAlert,
                 t("settings.logs.group.crashes"),
                 crash_items,
                 false,
@@ -405,6 +551,7 @@ impl LogsHubView {
         }
         if !game_items.is_empty() {
             rail = rail.child(render_group(
+                IconName::Gamepad2,
                 t("settings.logs.group.games"),
                 game_items,
                 false,
@@ -420,6 +567,7 @@ impl LogsHubView {
             return None;
         };
         let theme = cx.theme();
+        let warning_icon = legible(theme.warning, &[theme.background], ICON_CONTRAST, cx);
         let review_path = src.path.clone();
         let delete_path = src.path.clone();
         Some(
@@ -436,7 +584,7 @@ impl LogsHubView {
                 .child(
                     Icon::new(IconName::TriangleAlert)
                         .small()
-                        .text_color(theme.warning),
+                        .text_color(warning_icon),
                 )
                 .child(
                     div()
@@ -450,6 +598,7 @@ impl LogsHubView {
                     Button::new("hub-crash-review")
                         .xsmall()
                         .outline()
+                        .rounded(CAPSULE_RADIUS)
                         .label(t("settings.crash.review_action"))
                         .on_click(move |_, window, cx| {
                             crate::open_crash_report_sheet(review_path.clone(), window, cx);
@@ -459,10 +608,12 @@ impl LogsHubView {
                     Button::new("hub-crash-delete")
                         .xsmall()
                         .ghost()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::Trash)
+                        .accessibility_label(t("settings.crash.delete"))
                         .tooltip(t("settings.crash.delete"))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.delete_crash(delete_path.clone(), window, cx);
+                            this.confirm_delete_crash(delete_path.clone(), window, cx);
                         })),
                 )
                 .into_any_element(),
@@ -470,42 +621,19 @@ impl LogsHubView {
     }
 }
 
-fn severity_badge(
-    summary: &LogSeveritySummary,
-    danger: gpui_kit::Hsla,
-    warning: gpui_kit::Hsla,
-) -> Option<(SharedString, gpui_kit::Hsla)> {
-    if summary.errors > 0 {
-        Some((
-            t_args(
-                "settings.logs.badge_err",
-                &[("count", &summary.errors.to_string())],
-            ),
-            danger,
-        ))
-    } else if summary.warnings > 0 {
-        Some((
-            t_args(
-                "settings.logs.badge_warn",
-                &[("count", &summary.warnings.to_string())],
-            ),
-            warning,
-        ))
-    } else {
-        None
-    }
-}
-
 impl Render for LogsHubView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let show_rail = window.viewport_size().width >= window.rem_size() * 58.;
+        let show_rail = should_show_sources_rail(visible_size(window).width, window.rem_size());
+        let picker =
+            (!show_rail && self.sources.len() > 1).then(|| self.render_source_picker_bar(cx));
         v_flex()
             .id("logs-hub")
             .size_full()
             .min_h_0()
             .min_w_0()
             .gap_3()
-            .child(self.render_header(show_rail, cx))
+            .child(self.render_header(cx))
+            .children(picker)
             .child(
                 h_flex()
                     .flex_1()
@@ -536,157 +664,21 @@ impl Render for LogsHubView {
     }
 }
 
-fn scan_sources(
-    logs_dir: &Path,
-    app_log: &Path,
-    game_map: &HashMap<PathBuf, (GameId, SharedString, bool)>,
-    app_current_label: SharedString,
-    app_prev_label: SharedString,
-    install_sub: SharedString,
-) -> Vec<LogSource> {
-    let mut out = vec![LogSource {
-        id: "app-current".into(),
-        kind: SourceKind::AppCurrent,
-        title: app_current_label,
-        subtitle: None,
-        path: app_log.to_path_buf(),
-        upload_name: Some("Irori log".into()),
-        summary: summarize_log_file(app_log),
-    }];
-
-    let old_log = rotated_log_path(app_log);
-    if old_log.is_file() {
-        out.push(LogSource {
-            id: "app-previous".into(),
-            kind: SourceKind::AppPrevious,
-            title: app_prev_label,
-            subtitle: None,
-            summary: summarize_log_file(&old_log),
-            path: old_log,
-            upload_name: Some("Irori previous log".into()),
-        });
-    }
-
-    for (ix, report) in irori_core::crash::list_reports(logs_dir)
-        .into_iter()
-        .enumerate()
-    {
-        let when = crate::crash_report::format_crash_timestamp(report.timestamp)
-            .unwrap_or_else(|| "-".into());
-        let title = report
-            .summary
-            .message
-            .as_deref()
-            .filter(|m| !m.trim().is_empty() && *m != "(no message)")
-            .or(report.summary.location.as_deref())
-            .unwrap_or("Crash report");
-        out.push(LogSource {
-            id: format!("crash-{ix}").into(),
-            kind: SourceKind::Crash,
-            title: SharedString::from(title.to_string()),
-            subtitle: Some(SharedString::from(when)),
-            summary: summarize_log_file(&report.path),
-            path: report.path,
-            upload_name: Some("Irori crash report".into()),
-        });
-    }
-
-    let games_dir = logs_dir.join("games");
-    if let Ok(entries) = std::fs::read_dir(&games_dir) {
-        let mut files: Vec<(SystemTime, PathBuf)> = entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let p = e.path();
-                if p.extension().and_then(|s| s.to_str()) != Some("log") {
-                    return None;
-                }
-                let mtime = e
-                    .metadata()
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                Some((mtime, p))
-            })
-            .collect();
-        irori_core::util::sort_by_key(&mut files, |b| std::cmp::Reverse(b.0));
-        for (ix, (_, path)) in files.into_iter().take(MAX_RECENT_GAME_LOGS).enumerate() {
-            let (id, title, is_install) = if let Some((id, title, is_install)) = game_map.get(&path)
-            {
-                (Some(id.clone()), title.clone(), *is_install)
-            } else {
-                let stem = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("game")
-                    .to_string();
-                let is_install = stem.ends_with(".install");
-                let clean = stem.strip_suffix(".install").unwrap_or(&stem).to_string();
-                (None, SharedString::from(clean), is_install)
-            };
-            let upload_name = format!("Log of {title}").into();
-            out.push(LogSource {
-                id: format!("game-{ix}").into(),
-                kind: SourceKind::Game(id),
-                title,
-                subtitle: is_install.then(|| install_sub.clone()),
-                summary: summarize_log_file(&path),
-                path,
-                upload_name: Some(upload_name),
-            });
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
+    use gpui_kit::px;
+
     use super::*;
 
     #[test]
-    fn scans_app_rotated_crash_and_game_sources() {
-        let dir = tempfile::tempdir().unwrap();
-        let logs = dir.path();
-        let app_log = logs.join("irori.log");
-        let old_log = logs.join("irori.log.old");
-        let games = logs.join("games");
-        std::fs::create_dir_all(&games).unwrap();
-        std::fs::write(&app_log, "2026-11-28T11:32:01.000Z  INFO irori: starting\n").unwrap();
-        std::fs::write(
-            &old_log,
-            "2026-11-28T02:10:01.000Z  WARN irori: old warning\n",
-        )
-        .unwrap();
-        let game_log = games.join("epic-hades2.log");
-        std::fs::write(&game_log, "0124:err:module:import_dll missing\n").unwrap();
-
-        let mut map = HashMap::new();
-        let gid = GameId {
-            runner: irori_core::Runner::Legendary,
-            app_name: "hades2".into(),
-        };
-        map.insert(
-            game_log.clone(),
-            (gid.clone(), SharedString::from("Hades II"), false),
-        );
-
-        let sources = scan_sources(
-            logs,
-            &app_log,
-            &map,
-            "Current".into(),
-            "Previous".into(),
-            "Install".into(),
-        );
-        assert_eq!(sources.len(), 3);
-        assert_eq!(sources[0].kind, SourceKind::AppCurrent);
-        assert!(sources[0].subtitle.is_none());
-        assert_eq!(sources[0].summary.lines, 1);
-        assert_eq!(sources[0].summary.errors, 0);
-        assert_eq!(sources[1].kind, SourceKind::AppPrevious);
-        assert_eq!(sources[1].summary.warnings, 1);
-        assert_eq!(sources[2].kind, SourceKind::Game(Some(gid)));
-        assert_eq!(sources[2].title.as_ref(), "Hades II");
-        assert!(sources[2].subtitle.is_none());
-        assert_eq!(sources[2].summary.errors, 1);
+    fn rail_collapses_on_steam_deck_and_expands_on_desktop_widescreen() {
+        let rem = px(18.);
+        // Steam Deck 1280x800 (with and without 40px CSD shadow): usable panel < 58 rem.
+        assert!(!should_show_sources_rail(px(1240.), rem));
+        assert!(!should_show_sources_rail(px(1280.), rem));
+        // Standard 1440x900, 16:9 1920x1080, and 21:9 2560x1080: usable panel >= 58 rem.
+        assert!(should_show_sources_rail(px(1400.), rem));
+        assert!(should_show_sources_rail(px(1880.), rem));
+        assert!(should_show_sources_rail(px(2520.), rem));
     }
 }

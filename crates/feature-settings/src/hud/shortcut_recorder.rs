@@ -9,14 +9,13 @@
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    App, Context, ElementId, FocusHandle, Focusable, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    rems,
 };
 use irori_core::ModifierSide;
 use irori_runtime::hud::keysym::{
@@ -26,6 +25,7 @@ use irori_runtime::hud::keysym::{
 use irori_ui::i18n::t;
 
 use crate::i18n::LanguageStamp;
+use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice};
 
 struct ShortcutLabels {
     listening: SharedString,
@@ -94,7 +94,6 @@ pub struct ShortcutRecorder {
     show_wayland_note: bool,
     id_recorder: SharedString,
     id_record: SharedString,
-    id_side_group: SharedString,
     id_side_left: SharedString,
     id_side_right: SharedString,
     id_reset: SharedString,
@@ -160,7 +159,6 @@ impl ShortcutRecorder {
             show_wayland_note,
             id_recorder: SharedString::from(format!("{id_prefix}-recorder")),
             id_record: SharedString::from(format!("{id_prefix}-record")),
-            id_side_group: SharedString::from(format!("{id_prefix}-side-group")),
             id_side_left: SharedString::from(format!("{id_prefix}-side-left")),
             id_side_right: SharedString::from(format!("{id_prefix}-side-right")),
             id_reset: SharedString::from(format!("{id_prefix}-reset")),
@@ -277,6 +275,7 @@ impl Render for ShortcutRecorder {
             Button::new(self.id_record.clone())
                 .primary()
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::Keyboard)
                 .label(self.labels.listening.clone())
                 .tooltip(self.labels.click_to_record.clone())
@@ -294,8 +293,8 @@ impl Render for ShortcutRecorder {
                 caps_row = caps_row.child(
                     div()
                         .px_1p5()
-                        .py(px(1.))
-                        .rounded(px(4.))
+                        .py_0p5()
+                        .rounded(rems(0.25))
                         .bg(cap_bg)
                         .font_family(mono_font.clone())
                         .text_xs()
@@ -305,6 +304,7 @@ impl Render for ShortcutRecorder {
             Button::new(self.id_record.clone())
                 .outline()
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::Keyboard)
                 .accessibility_label(self.combo.clone())
                 .tooltip(self.labels.click_to_record.clone())
@@ -315,7 +315,6 @@ impl Render for ShortcutRecorder {
         let left_active = self.modifier_side == Some(ModifierSide::Left);
         let right_active = self.modifier_side == Some(ModifierSide::Right);
         let is_default = self.combo.as_ref() == self.default_combo;
-        let id_side_group = self.id_side_group.clone();
         let id_left = self.id_side_left.clone();
         let id_right = self.id_side_right.clone();
         let id_reset = self.id_reset.clone();
@@ -323,6 +322,7 @@ impl Render for ShortcutRecorder {
         let reset_btn = Button::new(id_reset)
             .ghost()
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .icon(IconName::RotateCcw)
             .disabled(is_default)
             .accessibility_label(self.labels.reset.clone())
@@ -343,28 +343,32 @@ impl Render for ShortcutRecorder {
                     .gap_1p5()
                     .items_center()
                     .when(self.has_modifiers, |row| {
-                        let side_group = ButtonGroup::new(id_side_group)
-                            .outline()
-                            .xsmall()
-                            .child(
-                                Button::new(id_left)
-                                    .label(self.labels.side_left.clone())
-                                    .tooltip(self.labels.side_left_tooltip.clone())
-                                    .selected(left_active),
-                            )
-                            .child(
-                                Button::new(id_right)
-                                    .label(self.labels.side_right.clone())
-                                    .tooltip(self.labels.side_right_tooltip.clone())
-                                    .selected(right_active),
-                            )
-                            .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
-                                match clicked.first().copied() {
-                                    Some(0) => this.choose_side(ModifierSide::Left, window, cx),
-                                    Some(1) => this.choose_side(ModifierSide::Right, window, cx),
-                                    _ => {}
-                                }
-                            }));
+                        let side_group = capsule_choice(
+                            [
+                                SegmentedOption {
+                                    id: ElementId::Name(id_left.clone()),
+                                    debug_id: id_left.to_string(),
+                                    label: self.labels.side_left.clone(),
+                                    tooltip: Some(self.labels.side_left_tooltip.clone()),
+                                    selected: left_active,
+                                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                        this.choose_side(ModifierSide::Left, window, cx);
+                                    })),
+                                },
+                                SegmentedOption {
+                                    id: ElementId::Name(id_right.clone()),
+                                    debug_id: id_right.to_string(),
+                                    label: self.labels.side_right.clone(),
+                                    tooltip: Some(self.labels.side_right_tooltip.clone()),
+                                    selected: right_active,
+                                    on_click: Box::new(cx.listener(|this, _, window, cx| {
+                                        this.choose_side(ModifierSide::Right, window, cx);
+                                    })),
+                                },
+                            ],
+                            false,
+                            cx,
+                        );
                         row.child(side_group)
                     })
                     .child(main_btn)

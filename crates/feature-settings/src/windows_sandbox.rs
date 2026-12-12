@@ -1,11 +1,13 @@
 //! Compact Windows sandbox status and 1-click setup/removal controls shown
 //! under `Settings > Game defaults > Launch > Sandbox` (and per-game Launch >
 //! Sandbox) on Windows. Status checks are read-only and never trigger UAC.
+//!
+//! Global machine-wide controls (`Firewall mode` and `Remove Windows sandbox`)
+//! render only in `Settings -> Game defaults`, never inside one game's settings.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -17,9 +19,11 @@ use irori_core::FirewallMode;
 use irori_services::WindowsSandboxStatus;
 use irori_ui::i18n::t;
 use irori_ui::surface::hairline_color;
-use irori_ui::{backend, models};
+use irori_ui::{Route, backend, models, navigate};
 
-use crate::widgets::{SegmentedOption, muted, segmented_choice};
+use crate::widgets::{
+    CAPSULE_RADIUS, SegmentedOption, muted, neutral_pill_tag, segmented_choice, semantic_pill_tag,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Busy {
@@ -29,6 +33,7 @@ enum Busy {
 }
 
 pub(crate) struct WindowsSandboxPanel {
+    is_game: bool,
     status: Option<WindowsSandboxStatus>,
     busy: Busy,
     updating_firewall: bool,
@@ -43,12 +48,13 @@ fn firewall_mode_help_key(mode: FirewallMode) -> &'static str {
 }
 
 impl WindowsSandboxPanel {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(is_game: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
         let sub = cx.observe_in(&settings, window, |this: &mut Self, _, window, cx| {
             this.refresh(window, cx);
         });
         let mut this = Self {
+            is_game,
             status: None,
             busy: Busy::Idle,
             updating_firewall: false,
@@ -202,45 +208,67 @@ impl WindowsSandboxPanel {
 impl Render for WindowsSandboxPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.busy != Busy::Idle;
+        let theme = cx.theme();
+        let success = theme.success;
+        let warning = theme.warning;
+        let defaults_link = || {
+            Button::new("windows-sandbox-open-defaults")
+                .ghost()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::ArrowRight)
+                .label(t("settings.page.game_defaults"))
+                .on_click(|_, _, cx| navigate(Route::Settings("defaults/launch".into()), cx))
+        };
+
         let status_row = match self.status {
             None => h_flex()
                 .items_center()
                 .gap_2()
                 .child(muted(t("settings.windows_sandbox.checking"), cx)),
-            Some(WindowsSandboxStatus::Ready) => h_flex()
-                .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(
-                    Tag::success()
-                        .xsmall()
-                        .child(t("settings.windows_sandbox.ready")),
-                )
-                .child(
-                    Button::new("windows-sandbox-remove")
-                        .outline()
-                        .small()
-                        .icon(IconName::Trash)
-                        .label(t("settings.windows_sandbox.remove_action"))
-                        .loading(self.busy == Busy::Removing)
-                        .disabled(busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
-                        ),
-                ),
+            Some(WindowsSandboxStatus::Ready) => {
+                let mut row = h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(semantic_pill_tag(
+                        t("settings.windows_sandbox.ready"),
+                        success,
+                        cx,
+                    ));
+                if self.is_game {
+                    row = row.child(defaults_link());
+                } else {
+                    row = row.child(
+                        Button::new("windows-sandbox-remove")
+                            .outline()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Trash)
+                            .label(t("settings.windows_sandbox.remove_action"))
+                            .loading(self.busy == Busy::Removing)
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
+                            ),
+                    );
+                }
+                row
+            }
             Some(WindowsSandboxStatus::CredentialsMissing) => h_flex()
                 .flex_wrap()
                 .items_center()
                 .gap_2()
-                .child(
-                    Tag::warning()
-                        .xsmall()
-                        .child(t("settings.windows_sandbox.credentials_missing")),
-                )
+                .child(semantic_pill_tag(
+                    t("settings.windows_sandbox.credentials_missing"),
+                    warning,
+                    cx,
+                ))
                 .child(
                     Button::new("windows-sandbox-setup")
                         .primary()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::ShieldCheck)
                         .label(t("settings.windows_sandbox.setup_action"))
                         .loading(self.busy == Busy::SettingUp)
@@ -252,15 +280,15 @@ impl Render for WindowsSandboxPanel {
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .child(
-                        Tag::secondary()
-                            .xsmall()
-                            .child(t("settings.windows_sandbox.not_set_up")),
-                    )
+                    .child(neutral_pill_tag(
+                        t("settings.windows_sandbox.not_set_up"),
+                        cx,
+                    ))
                     .child(
                         Button::new("windows-sandbox-setup")
                             .primary()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::ShieldCheck)
                             .label(t("settings.windows_sandbox.setup_action"))
                             .loading(self.busy == Busy::SettingUp)
@@ -269,6 +297,10 @@ impl Render for WindowsSandboxPanel {
                     )
             }
         };
+
+        if self.is_game {
+            return v_flex().w_full().child(status_row);
+        }
 
         let mode = backend(cx).settings.app().firewall_mode;
         let fg = cx.theme().foreground;

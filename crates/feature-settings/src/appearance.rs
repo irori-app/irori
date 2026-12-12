@@ -28,6 +28,28 @@ pub(crate) use look_shortcut::LibraryLookShortcut;
 pub(crate) use preview::AppearancePreview;
 pub(crate) use theme_gallery::ThemeGallery;
 
+/// Visible window width (in rem) at or above which Appearance switches from a
+/// compact collapsible top preview strip to a 2-column split with the live
+/// preview pinned on the right (`16:9` 1920x1080 and `21:9` 2560x1080).
+pub(crate) const APPEARANCE_SPLIT_REM: f32 = 80.0;
+/// Maximum content width of the 2-column Appearance split.
+pub(crate) const APPEARANCE_SPLIT_MAX_W_REM: f32 = 84.0;
+/// Width of the pinned right-hand preview rail in the 2-column split.
+pub(crate) const APPEARANCE_PREVIEW_RAIL_REM: f32 = 24.0;
+/// Maximum content width of the single-column narrow / Steam Deck layout.
+pub(crate) const APPEARANCE_COMPACT_MAX_W_REM: f32 = 64.0;
+
+/// Visible window width in rem (excluding Linux CSD drop shadows).
+pub(crate) fn viewport_rem(window: &Window) -> f32 {
+    let rem = f32::from(window.rem_size()).max(1.0);
+    f32::from(irori_ui::style::visible_size(window).width) / rem
+}
+
+/// Whether the window is wide enough for the 2-column Appearance split.
+pub(crate) fn use_wide_split(window: &Window) -> bool {
+    viewport_rem(window) >= APPEARANCE_SPLIT_REM
+}
+
 /// Accents offered at a glance, both inline and inside the colour wheel: a
 /// spread of hues that each read on Irori's light and dark surfaces once held
 /// legible.
@@ -161,11 +183,13 @@ impl Render for FontPicker {
                 });
             });
         }
-        Select::new(&self.state)
-            .id("field-fontFamily")
-            .accessibility_label(t("settings.field.ui_font_family.label"))
-            .search_placeholder(t("settings.font.search"))
-            .w_64()
+        crate::widgets::capsule_input_shell(cx).w_64().child(
+            Select::new(&self.state)
+                .id("field-fontFamily")
+                .appearance(false)
+                .accessibility_label(t("settings.field.ui_font_family.label"))
+                .search_placeholder(t("settings.font.search")),
+        )
     }
 }
 

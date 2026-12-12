@@ -4,11 +4,11 @@
 use std::path::Path;
 
 use gpui_kit::SharedString;
-use irori_core::{GameInfo, GameOverrides};
+use irori_core::{GameInfo, GameOverrides, Runner};
 use irori_ui::art_picker::ArtSlot;
 use irori_ui::i18n::t;
 
-/// The art this panel replaces, in display order.
+/// The art slots managed by the per-game Artwork panel.
 pub(crate) const SLOTS: [ArtSlot; 5] = [
     ArtSlot::Cover,
     ArtSlot::Wide,
@@ -16,6 +16,53 @@ pub(crate) const SLOTS: [ArtSlot; 5] = [
     ArtSlot::Logo,
     ArtSlot::Icon,
 ];
+
+/// Whether a user screenshot makes sense for `slot`.
+///
+/// Opaque 16:9 screenshots are never usable as transparent Logos or square
+/// desktop Icons, so only Cover, Wide cover, and Background offer the picker.
+pub(crate) fn accepts_screenshot(slot: ArtSlot) -> bool {
+    matches!(slot, ArtSlot::Cover | ArtSlot::Wide | ArtSlot::Background)
+}
+
+/// Whether `runner` comes from local entries rather than an online store
+/// catalog (so reset/cache copy avoids referring to "the store").
+pub(crate) fn is_local_runner(runner: Runner) -> bool {
+    matches!(
+        runner,
+        Runner::Sideload | Runner::Emulation | Runner::Launchers
+    )
+}
+
+/// Clear the five art overrides managed by this panel while keeping title,
+/// square art, game modes, and all other overrides intact.
+pub(crate) fn clear_all_art(overrides: &GameOverrides) -> GameOverrides {
+    let mut next = overrides.clone();
+    next.art_cover = None;
+    next.art_wide = None;
+    next.art_background = None;
+    next.art_logo = None;
+    next.art_icon = None;
+    next
+}
+
+/// Count how many managed art slots currently carry a custom override (`File` or `Web`).
+pub(crate) fn custom_count(
+    overrides: &GameOverrides,
+    store: Option<&GameInfo>,
+    from_exe: bool,
+    has_exe_icon: bool,
+) -> usize {
+    SLOTS
+        .into_iter()
+        .filter(|&slot| {
+            matches!(
+                source_with_exe(overrides, store, slot, from_exe, has_exe_icon),
+                Source::File | Source::Web
+            )
+        })
+        .count()
+}
 
 /// Image formats the art store reads for non-icon slots.
 const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
@@ -182,17 +229,5 @@ pub(crate) fn slot_hint(slot: ArtSlot) -> SharedString {
         ArtSlot::Background => t("settings.art.background_hint"),
         ArtSlot::Logo => t("settings.art.logo_hint"),
         ArtSlot::Icon => t("settings.art.icon_hint"),
-    }
-}
-
-/// Preview size in rem: a 2:3 cover, a wide cover, a wide background, a logo
-/// strip, and a square icon.
-pub(crate) fn preview_size(slot: ArtSlot) -> (f32, f32) {
-    match slot {
-        ArtSlot::Cover => (5.0, 7.5),
-        ArtSlot::Wide => (10.0, 4.67),
-        ArtSlot::Background => (13.33, 7.5),
-        ArtSlot::Logo => (13.33, 7.5),
-        ArtSlot::Icon => (5.0, 5.0),
     }
 }

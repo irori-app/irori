@@ -428,16 +428,12 @@ impl FieldSpec {
         // Windows' own graphics preference stands in for the card chooser
         // there, which only Linux can apply.
         match self.path {
-            "iroriWindowsGpu"
-            | "iroriHideGpu"
-            | "iroriOverlay.backStart"
-            | "panel.windows-sandbox" => {
+            "iroriWindowsGpu" | "iroriHideGpu" | "panel.windows-sandbox" => {
                 return host == HostPlatform::Windows;
             }
             "iroriSandbox.noNetwork" | "iroriSandbox.noHome" | "panel.store-sandbox" => {
                 return matches!(host, HostPlatform::Linux | HostPlatform::Windows);
             }
-            "iroriOverlay.screenshotKey" => return host != HostPlatform::Linux,
             "iroriGpu" if host == HostPlatform::Windows => return false,
             _ => {}
         }
@@ -532,13 +528,37 @@ impl FieldSpec {
                 && !matches!(self.path, "enableDXVKFpsLimit" | "DXVKFpsCap"))
     }
 
-    /// Whether the field still does something for a Steam game. Steam starts
-    /// its games with its own Proton, variables and wrappers, so only what
-    /// Irori does around the launch applies: the arguments it passes, the
-    /// scripts and programs it runs, the replay buffer, Sunshine, save
-    /// backups and art.
+    /// Whether the field applies to a Steam game. On Linux, Performance,
+    /// Gamescope, Frame Rate/VSync, GameMode, GPU selection, and Proton
+    /// Display/Upscaler options are composed into Steam Launch Options
+    /// alongside MangoHud, Frame Generation, vkBasalt, ReShade, OptiScaler,
+    /// and Mods. Wine runner/prefix settings and Irori's process log stay
+    /// exclusive to non-Steam games.
     pub fn applies_to_steam(&self) -> bool {
-        self.path.starts_with("iroriReplay.")
+        let linux_steam_perf = cfg!(target_os = "linux")
+            && (self.path.starts_with("gamescope.")
+                || matches!(
+                    self.path,
+                    "enableDXVKFpsLimit"
+                        | "DXVKFpsCap"
+                        | "iroriFpsLimiter"
+                        | "iroriFpsLimitMethod"
+                        | "iroriVsync"
+                        | "useGameMode"
+                        | "enableWineWayland"
+                        | "enableHDR"
+                        | "enableFSR"
+                        | "maxSharpness"
+                        | "iroriGpu"
+                        | "nvidiaPrime"
+                        | "iroriNvidiaReflex"
+                        | "iroriDlssUpgrade"
+                        | "iroriDlssIndicator"
+                        | "iroriFsr4Upgrade"
+                        | "iroriXessUpgrade"
+                ));
+        linux_steam_perf
+            || self.path.starts_with("iroriReplay.")
             || matches!(
                 self.path,
                 "panel.replay"

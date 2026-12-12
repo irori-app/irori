@@ -5,9 +5,13 @@
 mod key_capture;
 mod packs_card;
 mod render;
+mod steam;
+
+use self::steam::SteamLine;
+#[cfg(test)]
+use self::steam::wanted_line;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
@@ -19,9 +23,10 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_core::process::CancellationToken;
-use irori_reshade::{GraphicsMod, Manifest, ReshadeConfigPatch, ReshadeError, ReshadeKey, Step};
+#[cfg(test)]
+use irori_reshade::Manifest;
+use irori_reshade::{GraphicsMod, ReshadeConfigPatch, ReshadeError, ReshadeKey, Step};
 use irori_services::{ReshadeStatus, reshade_needs_steam_overrides, supports_reshade};
-use irori_steam::{LaunchOptionsState, SteamRunning, SteamStore};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
@@ -55,7 +60,7 @@ pub(crate) struct ReshadePanel {
     pub(super) percent: Option<f32>,
     pub(super) cancel: Option<CancellationToken>,
     /// A Steam game under Proton: Steam's launch options, once read.
-    pub(super) steam: Option<SteamLine>,
+    steam: Option<SteamLine>,
     overlay_key: Entity<ReshadeKeyCapture>,
     effects_key: Entity<ReshadeKeyCapture>,
     preset_select: Entity<SelectState<Vec<ChoiceItem>>>,
@@ -63,43 +68,10 @@ pub(crate) struct ReshadePanel {
     pub(super) shaders_dir: Option<PathBuf>,
     pub(super) installed_packs: Vec<irori_reshade::ShaderPackId>,
     pub(super) installing_pack: Option<irori_reshade::ShaderPackId>,
+    pub(super) packs_open: bool,
     #[cfg(test)]
     force_applies: bool,
     _subscriptions: Vec<Subscription>,
-}
-
-/// Steam's launch options of a game whose ReShade needs them.
-pub(super) struct SteamLine {
-    store: Arc<SteamStore>,
-    pub(super) state: Option<LaunchOptionsState>,
-    /// The DLLs a ReShade that was removed had Steam load, to take out.
-    removed: Vec<String>,
-    /// Bring the line in step on the next read when Steam is closed.
-    follow: bool,
-    pub(super) saving: bool,
-}
-
-/// The launch line ReShade's install wants: its DLLs loaded from the game
-/// folder while it is on and complete, nothing about them otherwise (or
-/// about those of a ReShade just removed). `None` when the line is right.
-pub(super) fn wanted_line(
-    current: Option<&str>,
-    manifest: Option<&Manifest>,
-    removed: &[String],
-) -> Option<Option<String>> {
-    let line = current.unwrap_or_default();
-    let on = manifest.is_some_and(|m| m.enabled && m.complete);
-    let ours: Vec<&str> = manifest
-        .map(|m| m.overrides.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-    let unset: Vec<&str> = ours
-        .iter()
-        .copied()
-        .chain(removed.iter().map(String::as_str))
-        .collect();
-    let set: &[&str] = if on { &ours } else { &[] };
-    let next = irori_steam::with_dll_overrides(line, set, &unset);
-    (next != line.trim()).then(|| (!next.is_empty()).then_some(next))
 }
 
 fn error_text(e: &anyhow::Error) -> SharedString {
@@ -195,6 +167,7 @@ impl ReshadePanel {
             shaders_dir: None,
             installed_packs: Vec::new(),
             installing_pack: None,
+            packs_open: false,
             #[cfg(test)]
             force_applies: false,
             _subscriptions: subs,
@@ -250,136 +223,6 @@ impl ReshadePanel {
             }
         });
         self.syncing_controls = false;
-    }
-
-    /// Read Steam's launch options, then write the line ReShade wants when
-    /// a change asked to and Steam is closed.
-    fn read_steam_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(steam) = &self.steam else { return };
-        let store = steam.store.clone();
-        let app = self.id.app_name.to_string();
-        let task = irori_ui::run(cx, async move { store.launch_options(&app).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                let Some(steam) = &mut this.steam else { return };
-                match result {
-                    Ok(state) => steam.state = Some(state),
-                    Err(e) => tracing::info!("Steam's launch options: {e:#}"),
-                }
-                let follow = std::mem::take(&mut steam.follow);
-                let closed = steam.state.as_ref().is_some_and(|s| !s.steam_running);
-                if follow && closed && this.steam_change().is_some() {
-                    this.write_steam_line(false, window, cx);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// The line to write into Steam, when it differs from Steam's.
-    pub(super) fn steam_change(&self) -> Option<Option<String>> {
-        let steam = self.steam.as_ref()?;
-        let state = steam.state.as_ref()?;
-        let manifest = self.status().and_then(|s| s.manifest.as_ref());
-        wanted_line(state.line.as_deref(), manifest, &steam.removed)
-    }
-
-    /// Update Steam's launch options, asking to close Steam when it runs.
-    pub(super) fn update_steam_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(state) = self.steam.as_ref().and_then(|s| s.state.as_ref()) else {
-            return;
-        };
-        if !state.steam_running {
-            self.write_steam_line(false, window, cx);
-            return;
-        }
-        if !state.can_close_steam {
-            window.push_notification(
-                Notification::error(t("settings.steam_launch.session"))
-                    .title(t("settings.steam_launch.save_failed")),
-                cx,
-            );
-            return;
-        }
-        let title = self.title(cx);
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t_args(
-                    "settings.steam_launch.close.title",
-                    &[("title", &title)],
-                ))
-                .description(t("settings.steam_launch.close.description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.steam_launch.close.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.write_steam_line(true, window, cx))
-                        .ok();
-                    true
-                })
-        });
-    }
-
-    fn write_steam_line(&mut self, close_steam: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(line) = self.steam_change() else {
-            return;
-        };
-        let Some(steam) = &mut self.steam else { return };
-        if steam.saving {
-            return;
-        }
-        steam.saving = true;
-        let store = steam.store.clone();
-        let app = self.id.app_name.to_string();
-        let task = irori_ui::run(cx, async move {
-            if close_steam {
-                store.close_steam().await?;
-            }
-            store.set_launch_options(&app, line).await
-        });
-        let title = self.title(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                if let Some(steam) = &mut this.steam {
-                    steam.saving = false;
-                    if result.is_ok() {
-                        steam.removed.clear();
-                    }
-                }
-                match result {
-                    Ok(()) => window.push_notification(
-                        Notification::success(t_args(
-                            "settings.reshade.steam.updated",
-                            &[("title", &title)],
-                        )),
-                        cx,
-                    ),
-                    Err(e) if e.downcast_ref::<SteamRunning>().is_some() => {}
-                    Err(e) => window.push_notification(
-                        Notification::error(format!("{e:#}"))
-                            .title(t("settings.steam_launch.save_failed")),
-                        cx,
-                    ),
-                }
-                this.read_steam_line(window, cx);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn follow_in_steam(&mut self) {
-        if let Some(steam) = &mut self.steam {
-            steam.follow = true;
-        }
     }
 
     pub(super) fn applies(&self, cx: &Context<Self>) -> bool {
@@ -445,6 +288,33 @@ impl ReshadePanel {
         match &self.load {
             Load::Ready(s) => Some(s),
             _ => None,
+        }
+    }
+
+    /// Whether ReShade is currently installed, complete, and enabled.
+    pub(crate) fn is_active(&self) -> bool {
+        self.status()
+            .and_then(|s| s.manifest.as_ref())
+            .is_some_and(|m| m.enabled && m.complete)
+    }
+
+    /// Active ReShade overlay shortcut label (`Home` by default).
+    pub(crate) fn overlay_key_label(&self) -> String {
+        self.status()
+            .and_then(|s| s.config.as_ref())
+            .and_then(|c| c.overlay_key)
+            .unwrap_or(ReshadeKey::HOME)
+            .display_label()
+    }
+
+    /// Turn ReShade back on when requested from a sibling panel (such as RenoDX).
+    pub(crate) fn enable_from_sibling(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .status()
+            .and_then(|s| s.manifest.as_ref())
+            .is_some_and(|m| !m.enabled && m.complete)
+        {
+            self.set_enabled(true, window, cx);
         }
     }
 

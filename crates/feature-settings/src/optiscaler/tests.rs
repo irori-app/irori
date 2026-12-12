@@ -25,24 +25,17 @@ fn sample_manifest(config: OptiscalerConfig) -> Manifest {
 }
 
 #[test]
-fn key_conversions_round_trip() {
-    assert_eq!(
-        channel_from_key(channel_key(OptiscalerChannel::Stable)),
-        OptiscalerChannel::Stable
-    );
-    assert_eq!(
-        channel_from_key(channel_key(OptiscalerChannel::Nightly)),
-        OptiscalerChannel::Nightly
-    );
-    assert_eq!(
-        driver_from_key(driver_key(GpuDriverMode::MesaAuto)),
-        GpuDriverMode::MesaAuto
-    );
-    assert_eq!(
-        driver_from_key(driver_key(GpuDriverMode::Nvidia)),
-        GpuDriverMode::Nvidia
-    );
+fn proxy_items_and_helper_exe_heuristic() {
     assert_eq!(proxy_items().len(), ProxyDll::ALL.len());
+    assert!(looks_like_helper_exe(Path::new(
+        "/games/bdk/battlenet.overlay.runtime.exe"
+    )));
+    assert!(looks_like_helper_exe(Path::new(
+        "/games/Foo/CrashReporter.exe"
+    )));
+    assert!(!looks_like_helper_exe(Path::new(
+        "/games/Diablo IV/Diablo IV.exe"
+    )));
 }
 
 #[test]
@@ -78,11 +71,9 @@ fn pending_changes_tracks_config_and_executable() {
 }
 
 #[test]
-fn target_summary_prefers_chosen_then_detected_then_auto() {
-    crate::i18n::register();
-    let auto = t("settings.optiscaler.target.auto");
+fn target_parts_prefers_chosen_then_detected() {
     let mut status = OptiscalerStatus::default();
-    assert_eq!(target_summary(&status, None, &auto), auto);
+    assert!(target_parts(&status, None).is_none());
 
     status.detected = Some(Detection {
         exe: PathBuf::from("/games/Foo/Binaries/Win64/Foo.exe"),
@@ -93,14 +84,15 @@ fn target_summary_prefers_chosen_then_detected_then_auto() {
         searched: false,
         banned: None,
     });
-    let detected = target_summary(&status, None, &auto);
-    assert!(detected.contains("Foo.exe"), "{detected}");
-    assert!(detected.contains("/games/Foo/Binaries/Win64"), "{detected}");
+    let (program, folder, is_helper) = target_parts(&status, None).expect("detected");
+    assert_eq!(program, "Foo.exe");
+    assert_eq!(folder, "/games/Foo/Binaries/Win64");
+    assert!(!is_helper);
 
     let chosen = PathBuf::from("/games/Foo/Custom/Alt.exe");
-    let summary = target_summary(&status, Some(&chosen), &auto);
-    assert!(summary.contains("Alt.exe"), "{summary}");
-    assert!(summary.contains("/games/Foo/Custom"), "{summary}");
+    let (program, folder, _) = target_parts(&status, Some(&chosen)).expect("chosen");
+    assert_eq!(program, "Alt.exe");
+    assert_eq!(folder, "/games/Foo/Custom");
 }
 
 #[test]
@@ -117,32 +109,38 @@ fn installed_help_mentions_dll_overrides_and_catalog_errors() {
         catalog_error: Some("offline".into()),
         ..Default::default()
     };
-    let help = installed_help(&status, &manifest, Runner::Sideload, None);
+    let help = installed_help(&status, &manifest, None);
     assert!(help.contains("dxgi.dll"), "{help}");
-    assert!(help.contains("Foo-Win64-Shipping.exe"), "{help}");
     assert!(help.contains("Delete"), "{help}");
     assert!(help.contains("offline"), "{help}");
+
+    let runtime_note = installed_runtime_note(&manifest, Runner::Sideload).unwrap_or_default();
     if !cfg!(target_os = "windows") {
-        assert!(help.contains("dxgi.dll, nvapi64.dll"), "{help}");
+        assert!(
+            runtime_note.contains("dxgi.dll, nvapi64.dll"),
+            "{runtime_note}"
+        );
     }
     if cfg!(target_os = "linux") {
-        assert!(help.contains("PROTON_ENABLE_NVAPI=1"), "{help}");
+        assert!(
+            runtime_note.contains("PROTON_ENABLE_NVAPI=1"),
+            "{runtime_note}"
+        );
     }
 
-    let steam_help = installed_help(&status, &manifest, Runner::Steam, None);
+    let steam_note = installed_runtime_note(&manifest, Runner::Steam).unwrap_or_default();
     if !cfg!(target_os = "windows") {
-        assert!(steam_help.contains("Proton"), "{steam_help}");
+        assert!(steam_note.contains("Proton"), "{steam_note}");
         assert!(
-            !steam_help.contains("PROTON_ENABLE_NVAPI=1"),
-            "{steam_help}"
+            !steam_note.contains("PROTON_ENABLE_NVAPI=1"),
+            "{steam_note}"
         );
     }
 
     // Inherited global shortcut key is shown when manifest has no per-game override.
     let mut inherited_manifest = manifest;
     inherited_manifest.optiscaler.as_mut().unwrap().shortcut_key = None;
-    let inherited_help =
-        installed_help(&status, &inherited_manifest, Runner::Sideload, Some("0x24"));
+    let inherited_help = installed_help(&status, &inherited_manifest, Some("0x24"));
     assert!(inherited_help.contains("Home"), "{inherited_help}");
 }
 
@@ -227,8 +225,11 @@ fn not_installed_help_follows_active_shortcut_key() {
 #[test]
 fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
     assert_eq!(
-        crate::game_view::GameSection::from_id("optiscaler"),
-        Some(crate::game_view::GameSection::Optiscaler)
+        crate::game_view::GameSection::parse_route("optiscaler"),
+        Some((
+            crate::game_view::GameSection::UpscalingFrameGen,
+            Some("optiscaler")
+        ))
     );
     assert_eq!(
         crate::game_view::GameSection::from_id("replay"),

@@ -1,4 +1,4 @@
-//! Storage summary, drive cards, tabs bar, and treemap rendering for `StoragePanel`.
+//! Storage tabs bar, compact drive cards, and synced treemap rendering for `StoragePanel`.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -7,185 +7,56 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, div, px, relative, rems,
+    StyledImage as _, Window, div, relative, rems,
 };
 use irori_core::util::format_bytes;
 use irori_services::storage::{DiskUsage, Holding, StorageReport};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, caption};
+use irori_ui::style::{KeyboardFocusable as _, caption, visible_size};
 use irori_ui::{Route, models, navigate};
 
 use crate::treemap;
-use crate::widgets::{muted, plain_tooltip};
+use crate::widgets::{CAPSULE_RADIUS, plain_tooltip};
 
 use super::model::*;
 use super::rows::{tile_frame, tile_label, wrap_tile};
 use super::{
-    DRIVE_WARN_PERCENT, LABEL_MIN, StoragePanel, StorageTab, TILE_ART_PX, TREEMAP_ASPECT,
-    TREEMAP_REM,
+    COMPACT_VIEWPORT_REM, DRIVE_WARN_PERCENT, LABEL_MIN, StoragePanel, StorageTab, TILE_ART_PX,
+    TREEMAP_ASPECT, TREEMAP_COMPACT_REM, TREEMAP_REM,
 };
 
 impl StoragePanel {
-    pub(super) fn render_summary(
-        &self,
-        report: &StorageReport,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = Palette::of(cx);
-        let games: u64 = report.disks.iter().map(DiskUsage::games_bytes).sum();
+    pub(super) fn render_tabs(&self, report: &StorageReport, cx: &mut Context<Self>) -> AnyElement {
         let game_count: usize = report.disks.iter().map(|d| d.games.len()).sum();
-        let support: u64 = report.disks.iter().map(DiskUsage::support_bytes).sum();
-        let (freeable, chosen_count, total_offered) = self.cleanup_totals(report);
-        let optional_bytes = total_offered.saturating_sub(freeable);
-        let (never_bytes, never_count) = report
-            .disks
-            .iter()
-            .flat_map(|d| d.games.iter())
-            .filter(|g| g.last_played.is_none())
-            .fold((0u64, 0usize), |(b, n), g| (b + g.bytes, n + 1));
-        let games_sub = if report.disks.len() == 1 {
-            t_args(
-                "settings.storage.kpi.games_sub_one_drive",
-                &[("games", &game_count.to_string())],
-            )
-        } else {
-            t_args(
-                "settings.storage.kpi.games_sub",
-                &[
-                    ("games", &game_count.to_string()),
-                    ("drives", &report.disks.len().to_string()),
-                ],
-            )
-        };
-        let freeable_sub = if freeable > 0 {
-            count_text(
-                chosen_count,
-                "settings.storage.kpi.freeable_ready_one",
-                "settings.storage.kpi.freeable_ready",
-            )
-        } else if optional_bytes > 0 {
-            t_args(
-                "settings.storage.kpi.freeable_optional",
-                &[("size", &format_bytes(optional_bytes))],
-            )
-        } else {
-            t("settings.storage.kpi.freeable_none")
-        };
-        let never_sub = count_text(
-            never_count,
-            "settings.storage.kpi.never_played_sub_one",
-            "settings.storage.kpi.never_played_sub_other",
-        );
-        let kpi = |id, dot, label, val: String, sub, hi, active| {
-            v_flex()
-                .id(id)
-                .flex_1()
-                .min_w(rems(13.))
-                .p_3p5()
-                .gap_1()
-                .rounded(p.radius_lg)
-                .bg(if hi {
-                    p.primary.opacity(0.08)
-                } else {
-                    p.secondary
-                })
-                .border_1()
-                .border_color(if active {
-                    p.primary
-                } else if hi {
-                    p.primary.opacity(0.36)
-                } else {
-                    p.border
-                })
-                .child(
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .child(div().size_2().rounded_full().bg(dot).flex_shrink_0())
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.muted_fg)
-                                .truncate()
-                                .child(label),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_xl()
-                        .font_semibold()
-                        .when(hi, |d| d.text_color(p.primary))
-                        .child(val),
-                )
-                .child(div().text_xs().text_color(p.muted_fg).truncate().child(sub))
-        };
-        let to_cleanup = cx.listener(|this, _, _, cx| {
-            this.active_tab = StorageTab::Cleanup;
-            cx.notify();
-        });
-        h_flex()
+        let chosen_bytes = self.selected_cleanup_bytes();
+        let games_badge: Option<SharedString> =
+            (game_count > 0).then(|| game_count.to_string().into());
+        let cleanup_badge: Option<SharedString> =
+            (chosen_bytes > 0).then(|| SharedString::from(format_bytes(chosen_bytes)));
+        div()
             .w_full()
-            .flex_wrap()
-            .gap_3()
-            .child(kpi(
-                "storage-kpi-games",
-                p.charts[0],
-                t("settings.storage.games"),
-                format_bytes(games),
-                games_sub,
-                false,
-                false,
-            ))
             .child(
-                kpi(
-                    "storage-kpi-support",
-                    p.charts[1],
-                    t("settings.storage.support"),
-                    format_bytes(support),
-                    t("settings.storage.kpi.support_sub"),
-                    false,
-                    false,
-                )
-                .keyboard_focusable(cx)
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.active_tab = StorageTab::Cleanup;
-                    cx.notify();
-                })),
-            )
-            .child(
-                kpi(
-                    "storage-kpi-freeable",
-                    if freeable > 0 { p.primary } else { p.success },
-                    t("settings.storage.freeable"),
-                    format_bytes(freeable),
-                    freeable_sub,
-                    freeable > 0,
-                    false,
-                )
-                .keyboard_focusable(cx)
-                .cursor_pointer()
-                .on_click(to_cleanup),
-            )
-            .child(
-                kpi(
-                    "storage-kpi-never",
-                    p.warning,
-                    t("settings.storage.kpi.never_played"),
-                    format_bytes(never_bytes),
-                    never_sub,
-                    false,
-                    self.only_never_played,
-                )
-                .keyboard_focusable(cx)
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.only_never_played = !this.only_never_played;
-                    this.active_tab = StorageTab::Games;
-                    this.rebuild_game_rows(cx);
-                    cx.notify();
-                })),
+                CapsuleTabs::new("storage-tabs")
+                    .selected_index(usize::from(self.active_tab == StorageTab::Cleanup))
+                    .child(
+                        CapsuleTab::new(t("settings.storage.tab.games"))
+                            .icon(IconName::Gamepad2)
+                            .opt_badge(games_badge),
+                    )
+                    .child(
+                        CapsuleTab::new(t("settings.storage.tab.cleanup"))
+                            .icon(IconName::BrushCleaning)
+                            .opt_badge(cleanup_badge),
+                    )
+                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                        this.active_tab = if *ix == 1 {
+                            StorageTab::Cleanup
+                        } else {
+                            StorageTab::Games
+                        };
+                        cx.notify();
+                    })),
             )
             .into_any_element()
     }
@@ -196,38 +67,42 @@ impl StoragePanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = Palette::of(cx);
-        let filter_info: AnyElement = match self.selected_drive.and_then(|ix| report.disks.get(ix))
-        {
-            Some(disk) => h_flex()
-                .gap_2()
-                .items_center()
-                .child(div().text_xs().text_color(p.muted_fg).child(t_args(
-                    "settings.storage.filtering_drive",
-                    &[("drive", &disk.drive.label())],
-                )))
-                .child(
-                    Button::new("storage-show-all-drives")
-                        .outline()
-                        .xsmall()
-                        .label(t("settings.storage.show_all_drives"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.selected_drive = None;
-                            this.rebuild_game_rows(cx);
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-            None => div()
-                .text_xs()
-                .text_color(p.muted_fg)
-                .child(t("settings.storage.drives_hint"))
-                .into_any_element(),
-        };
+        let mapped_ix = self.active_treemap_drive(report);
+        let multi_drive = report.disks.len() > 1;
+        let filter_info: Option<AnyElement> = self
+            .selected_drive
+            .and_then(|ix| report.disks.get(ix))
+            .map(|disk| {
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().text_xs().text_color(p.muted_fg).child(t_args(
+                        "settings.storage.filtering_drive",
+                        &[("drive", &disk.drive.label())],
+                    )))
+                    .child(
+                        Button::new("storage-show-all-drives")
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t("settings.storage.show_all_drives"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.selected_drive = None;
+                                this.rebuild_game_rows(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .into_any_element()
+            });
         let cards: Vec<AnyElement> = report
             .disks
             .iter()
             .enumerate()
-            .map(|(ix, disk)| self.render_disk(ix, disk, report, cx))
+            .map(|(ix, disk)| {
+                let show_mapped_cue =
+                    multi_drive && self.selected_drive.is_none() && ix == mapped_ix;
+                self.render_disk(ix, disk, show_mapped_cue, report, cx)
+            })
             .collect();
         v_flex()
             .w_full()
@@ -240,7 +115,7 @@ impl StoragePanel {
                     .flex_wrap()
                     .gap_2()
                     .child(caption(t("settings.storage.drives"), cx))
-                    .child(filter_info),
+                    .children(filter_info),
             )
             .child(
                 h_flex()
@@ -257,6 +132,7 @@ impl StoragePanel {
         &self,
         ix: usize,
         disk: &DiskUsage,
+        show_mapped_cue: bool,
         report: &StorageReport,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -280,8 +156,8 @@ impl StoragePanel {
         let total = drive.total.max(1) as f32;
         let bar = h_flex()
             .w_full()
-            .h(px(9.))
-            .rounded(px(5.))
+            .h(rems(0.45))
+            .rounded_full()
             .overflow_hidden()
             .bg(p.track)
             .children(parts.iter().filter(|(_, b, _)| *b > 0).map(|(_, b, c)| {
@@ -290,81 +166,88 @@ impl StoragePanel {
                     .w(relative((*b as f32 / total).clamp(0., 1.)))
                     .bg(*c)
             }));
-        let legend_item = |dot: gpui_kit::Div, what: &str, bytes: u64| {
-            h_flex().gap_1p5().items_center().child(dot).child(t_args(
-                "settings.storage.legend",
-                &[("what", what), ("size", &format_bytes(bytes))],
-            ))
-        };
         let legend = h_flex()
             .flex_wrap()
             .gap_x_3()
             .gap_y_1()
             .text_xs()
             .text_color(p.muted_fg)
-            .children(
-                parts
-                    .iter()
-                    .filter(|(_, b, _)| *b > 0)
-                    .map(|(l, b, c)| legend_item(div().size_2().rounded_full().bg(*c), l, *b)),
-            )
-            .child(legend_item(
-                div()
-                    .size_2()
-                    .rounded_full()
-                    .bg(p.track)
-                    .border_1()
-                    .border_color(p.muted_fg),
-                &t("settings.storage.free"),
-                drive.free,
-            ));
+            .children(parts.iter().filter(|(_, b, _)| *b > 0).map(|(l, b, c)| {
+                h_flex()
+                    .gap_1p5()
+                    .items_center()
+                    .child(div().size_2().rounded_full().bg(*c))
+                    .child(t_args(
+                        "settings.storage.legend",
+                        &[("what", l), ("size", &format_bytes(*b))],
+                    ))
+            }));
         let support: Vec<AnyElement> = Holding::SUPPORT
             .into_iter()
             .filter_map(|h| Some((h, *disk.support.get(&h)?)))
             .filter(|(_, bytes)| *bytes > 0)
             .map(|(holding, bytes)| {
-                let target = holding_cleanup_target(holding)
-                    .filter(|k| report.cleanup(*k).is_some_and(|c| !c.items.is_empty()));
-                let chip = h_flex()
-                    .id(ElementId::Name(
-                        format!("storage-holding-{ix}-{holding:?}").into(),
-                    ))
-                    .gap_1p5()
+                let target = holding_cleanup_target(holding).and_then(|kind| {
+                    let clean_bytes = report.cleanup(kind).map(|c| c.bytes()).unwrap_or(0);
+                    (clean_bytes > 0).then_some((kind, clean_bytes))
+                });
+                let base_entry = h_flex()
+                    .gap_1()
                     .items_center()
-                    .px_2()
-                    .py_0p5()
-                    .rounded(p.radius)
-                    .border_1()
                     .text_xs()
-                    .bg(if target.is_some() {
-                        p.primary.opacity(0.09)
-                    } else {
-                        p.bg
-                    })
-                    .border_color(if target.is_some() {
-                        p.primary.opacity(0.32)
-                    } else {
-                        p.border
-                    })
-                    .when(target.is_some(), |c| c.cursor_pointer())
+                    .text_color(p.muted_fg)
                     .child(holding_label(holding))
-                    .child(div().font_medium().child(format_bytes(bytes)))
-                    .when(target.is_some(), |c| {
-                        c.child(
-                            div()
-                                .text_color(p.primary)
-                                .font_semibold()
-                                .child(t("settings.storage.cleanable_badge")),
-                        )
-                    });
+                    .child(
+                        div()
+                            .font_medium()
+                            .text_color(p.fg)
+                            .child(format_bytes(bytes)),
+                    );
                 match target {
-                    Some(kind) => chip
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.open_cleanup_focus(Some(kind), window, cx);
-                        }))
-                        .into_any_element(),
-                    None => chip.into_any_element(),
+                    Some((kind, clean_bytes)) => {
+                        let tip = t_args(
+                            "settings.storage.holding_clean_tip",
+                            &[
+                                ("category", &kind_title(kind)),
+                                ("size", &format_bytes(clean_bytes)),
+                            ],
+                        );
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .child(base_entry)
+                            .child(
+                                h_flex()
+                                    .id(ElementId::Name(
+                                        format!("storage-holding-{ix}-{holding:?}").into(),
+                                    ))
+                                    .keyboard_focusable(cx)
+                                    .cursor_pointer()
+                                    .gap_1()
+                                    .items_center()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(p.primary.opacity(0.11))
+                                    .text_xs()
+                                    .font_medium()
+                                    .text_color(p.primary_fg)
+                                    .tooltip(move |window, cx| {
+                                        plain_tooltip(tip.clone(), window, cx)
+                                    })
+                                    .child(t_args(
+                                        "settings.storage.holding_clean_action",
+                                        &[("size", &format_bytes(clean_bytes))],
+                                    ))
+                                    .child(Icon::new(IconName::ArrowRight).xsmall())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.open_cleanup_focus(Some(kind), window, cx);
+                                    })),
+                            )
+                            .into_any_element()
+                    }
+                    None => base_entry.into_any_element(),
                 }
             })
             .collect();
@@ -372,9 +255,10 @@ impl StoragePanel {
             .id(ElementId::Name(format!("storage-disk-{ix}").into()))
             .debug_selector(move || format!("storage-disk-{ix}"))
             .flex_1()
-            .min_w(rems(25.))
-            .p_4()
-            .gap_3()
+            .min_w(rems(18.))
+            .max_w_full()
+            .p_3p5()
+            .gap_2p5()
             .rounded(p.radius_lg)
             .bg(if selected {
                 p.primary.opacity(0.05)
@@ -404,11 +288,13 @@ impl StoragePanel {
                             .gap_2()
                             .items_center()
                             .min_w_0()
-                            .child(
-                                Icon::new(IconName::HardDrive)
-                                    .small()
-                                    .text_color(if selected { p.primary } else { p.muted_fg }),
-                            )
+                            .child(Icon::new(IconName::HardDrive).small().text_color(
+                                if selected || show_mapped_cue {
+                                    p.primary_fg
+                                } else {
+                                    p.muted_fg
+                                },
+                            ))
                             .child(
                                 div()
                                     .min_w_0()
@@ -427,7 +313,14 @@ impl StoragePanel {
                                     PillTone::Muted
                                 },
                                 p,
-                            )),
+                            ))
+                            .when(show_mapped_cue, |row| {
+                                row.child(pill_badge(
+                                    t("settings.storage.mapped_drive"),
+                                    PillTone::Info,
+                                    p,
+                                ))
+                            }),
                     )
                     .child(div().text_xs().text_color(p.muted_fg).child(t_args(
                         "settings.storage.disk_summary",
@@ -443,7 +336,9 @@ impl StoragePanel {
                 card.child(
                     h_flex()
                         .flex_wrap()
-                        .gap_1p5()
+                        .items_center()
+                        .gap_x_3()
+                        .gap_y_1p5()
                         .pt_2()
                         .border_t_1()
                         .border_color(p.border)
@@ -453,89 +348,63 @@ impl StoragePanel {
             .into_any_element()
     }
 
-    pub(super) fn render_tabs(&self, report: &StorageReport, cx: &mut Context<Self>) -> AnyElement {
-        let game_count: usize = report.disks.iter().map(|d| d.games.len()).sum();
-        let chosen_bytes = self.selected_cleanup_bytes();
-        let games_label: SharedString =
-            format!("{} ({game_count})", t("settings.storage.tab.games")).into();
-        let cleanup_badge: Option<SharedString> =
-            (chosen_bytes > 0).then(|| SharedString::from(format_bytes(chosen_bytes)));
-        div()
-            .w_full()
-            .child(
-                CapsuleTabs::new("storage-tabs")
-                    .selected_index(usize::from(self.active_tab == StorageTab::Cleanup))
-                    .child(CapsuleTab::new(games_label).icon(IconName::HardDrive))
-                    .child(
-                        CapsuleTab::new(t("settings.storage.tab.cleanup"))
-                            .icon(IconName::BrushCleaning)
-                            .opt_badge(cleanup_badge),
-                    )
-                    .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                        this.active_tab = if *ix == 1 {
-                            StorageTab::Cleanup
-                        } else {
-                            StorageTab::Games
-                        };
-                        cx.notify();
-                    })),
-            )
-            .into_any_element()
+    fn active_treemap_drive(&self, report: &StorageReport) -> usize {
+        self.selected_drive
+            .unwrap_or(self.treemap_drive)
+            .min(report.disks.len().saturating_sub(1))
     }
 
     pub(super) fn render_treemap_card(
         &self,
         report: &StorageReport,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let active_ix = self
-            .selected_drive
-            .unwrap_or(self.treemap_drive)
-            .min(report.disks.len().saturating_sub(1));
-        let Some(disk) = report.disks.get(active_ix) else {
-            return div().into_any_element();
-        };
+    ) -> Option<AnyElement> {
+        let active_ix = self.active_treemap_drive(report);
+        let disk = report.disks.get(active_ix)?;
+        if disk.games.is_empty() {
+            return None;
+        }
         let p = Palette::of(cx);
+        let compact = visible_size(window).width < window.rem_size() * COMPACT_VIEWPORT_REM;
         let drive_label = disk.drive.label();
-        let summary = if disk.games.len() == 1 {
+        let summary = if report.disks.len() > 1 {
+            if disk.games.len() == 1 {
+                t_args(
+                    "settings.storage.treemap_summary_one",
+                    &[
+                        ("drive", &drive_label),
+                        ("size", &format_bytes(disk.games_bytes())),
+                    ],
+                )
+            } else {
+                t_args(
+                    "settings.storage.treemap_summary",
+                    &[
+                        ("drive", &drive_label),
+                        ("size", &format_bytes(disk.games_bytes())),
+                        ("count", &disk.games.len().to_string()),
+                    ],
+                )
+            }
+        } else if disk.games.len() == 1 {
             t_args(
-                "settings.storage.treemap_summary_one",
-                &[
-                    ("drive", &drive_label),
-                    ("size", &format_bytes(disk.games_bytes())),
-                ],
+                "settings.storage.treemap_summary_single_one",
+                &[("size", &format_bytes(disk.games_bytes()))],
             )
         } else {
             t_args(
-                "settings.storage.treemap_summary",
+                "settings.storage.treemap_summary_single",
                 &[
-                    ("drive", &drive_label),
                     ("size", &format_bytes(disk.games_bytes())),
                     ("count", &disk.games.len().to_string()),
                 ],
             )
         };
-        let drive_pills = (report.disks.len() > 1).then(|| {
-            seg_bar(p).children(report.disks.iter().enumerate().map(|(ix, d)| {
-                Button::new(ElementId::Name(format!("storage-tm-drive-{ix}").into()))
-                    .xsmall()
-                    .when(ix == active_ix, |b| b.primary())
-                    .when(ix != active_ix, |b| b.ghost())
-                    .label(d.drive.label())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.treemap_drive = ix;
-                        if this.selected_drive.is_some() {
-                            this.selected_drive = Some(ix);
-                            this.rebuild_game_rows(cx);
-                        }
-                        cx.notify();
-                    }))
-            }))
-        });
         let header = h_flex()
             .w_full()
             .px_4()
-            .py_3()
+            .py_2p5()
             .justify_between()
             .items_center()
             .flex_wrap()
@@ -557,36 +426,26 @@ impl StoragePanel {
                     .child(div().text_xs().text_color(p.muted_fg).child(summary)),
             )
             .child(
-                h_flex().gap_2().items_center().children(drive_pills).child(
-                    Button::new("storage-toggle-treemap")
-                        .ghost()
-                        .small()
-                        .icon(if self.treemap_collapsed {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronUp
-                        })
-                        .label(t(if self.treemap_collapsed {
-                            "settings.storage.show_map"
-                        } else {
-                            "settings.storage.hide_map"
-                        }))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.treemap_collapsed = !this.treemap_collapsed;
-                            cx.notify();
-                        })),
-                ),
+                Button::new("storage-toggle-treemap")
+                    .ghost()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(if self.treemap_collapsed {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronUp
+                    })
+                    .label(t(if self.treemap_collapsed {
+                        "settings.storage.show_map"
+                    } else {
+                        "settings.storage.hide_map"
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.treemap_collapsed = !this.treemap_collapsed;
+                        cx.notify();
+                    })),
             );
-        let body = if self.treemap_collapsed {
-            None
-        } else if disk.games.is_empty() {
-            Some(
-                div()
-                    .p_4()
-                    .child(muted(t("settings.storage.no_games_match"), cx))
-                    .into_any_element(),
-            )
-        } else {
+        let body = (!self.treemap_collapsed).then(|| {
             let (major, minor) = partition_treemap(&disk.games);
             let minor_bytes: u64 = minor.iter().map(|g| g.bytes).sum();
             let mut values: Vec<f64> = major.iter().map(|g| g.bytes as f64).collect();
@@ -647,6 +506,9 @@ impl StoragePanel {
                     "settings.storage.smaller_games",
                     &[("count", &minor.len().to_string())],
                 );
+                let size_str = format_bytes(minor_bytes);
+                let tip: SharedString = format!("{label} · {size_str}").into();
+                let show_full = rect.w >= LABEL_MIN.0 && rect.h >= LABEL_MIN.1;
                 let cluster = tile_frame(p.radius, p.track)
                     .id(ElementId::Name(
                         format!("storage-cluster-{active_ix}").into(),
@@ -655,17 +517,31 @@ impl StoragePanel {
                     .border_color(p.border)
                     .keyboard_focusable(cx)
                     .cursor_pointer()
+                    .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .p_2()
-                    .child(div().text_xs().font_semibold().truncate().child(label))
+                    .p_1p5()
+                    .when(show_full, |d| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .max_w_full()
+                                .text_xs()
+                                .font_semibold()
+                                .truncate()
+                                .child(label),
+                        )
+                    })
                     .child(
                         div()
+                            .min_w_0()
+                            .max_w_full()
                             .text_xs()
                             .text_color(p.muted_fg)
-                            .child(format_bytes(minor_bytes)),
+                            .truncate()
+                            .child(size_str),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected_drive = Some(active_ix);
@@ -675,20 +551,22 @@ impl StoragePanel {
                     }));
                 tiles.push(wrap_tile(*rect, cluster.into_any_element()));
             }
-            Some(
-                div()
-                    .p_3()
-                    .child(
-                        div()
-                            .image_cache(self.images.clone())
-                            .relative()
-                            .w_full()
-                            .h(rems(TREEMAP_REM))
-                            .children(tiles),
-                    )
-                    .into_any_element(),
-            )
-        };
-        card_box(p).child(header).children(body).into_any_element()
+            div()
+                .p_3()
+                .child(
+                    div()
+                        .image_cache(self.images.clone())
+                        .relative()
+                        .w_full()
+                        .h(rems(if compact {
+                            TREEMAP_COMPACT_REM
+                        } else {
+                            TREEMAP_REM
+                        }))
+                        .children(tiles),
+                )
+                .into_any_element()
+        });
+        Some(card_box(p).child(header).children(body).into_any_element())
     }
 }

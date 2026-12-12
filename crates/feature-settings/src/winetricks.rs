@@ -15,10 +15,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -31,10 +30,15 @@ use irori_core::prefix_profiles::{
 use irori_core::process::{self, CancellationToken, CommandSpec};
 use irori_core::{GameId, Paths, StatusKind};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
-use crate::widgets::{CAPSULE_RADIUS, muted, panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, SegmentedOption, capsule_choice, capsule_input_shell, group_panel, muted,
+    neutral_pill_tag, semantic_pill_tag,
+};
 
 /// Most frequently needed game runtimes surfaced as 1-click capsule chips above
 /// the full winetricks search list.
@@ -47,7 +51,7 @@ const QUICK_VERBS: [(&str, &str); 5] = [
 ];
 
 /// Most rows rendered at once; the search narrows the rest.
-const MAX_ROWS: usize = 50;
+const MAX_ROWS: usize = 15;
 
 /// Winetricks verb categories offered for installation (benchmarks, games
 /// and prefix verbs are left out).
@@ -183,7 +187,7 @@ pub fn clear_catalog_cache() {
     }
 }
 
-fn cached_catalog() -> Option<Arc<Vec<WinetricksVerb>>> {
+pub(crate) fn cached_catalog() -> Option<Arc<Vec<WinetricksVerb>>> {
     CATALOG.lock().ok().and_then(|c| c.clone())
 }
 
@@ -191,7 +195,7 @@ fn cached_catalog() -> Option<Arc<Vec<WinetricksVerb>>> {
 ///
 /// Errors carry `messages` (already translated, since this runs off the UI
 /// thread): `[unavailable, timeout, failed, empty]`.
-async fn list_verbs(messages: [SharedString; 4]) -> Result<Arc<Vec<WinetricksVerb>>> {
+pub(crate) async fn list_verbs(messages: [SharedString; 4]) -> Result<Arc<Vec<WinetricksVerb>>> {
     if let Some(c) = cached_catalog() {
         return Ok(c);
     }
@@ -466,12 +470,13 @@ impl WinetricksPanel {
 
     fn render_rows(&self, verbs: &[WinetricksVerb], cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let (muted_fg, success) = (theme.muted_foreground, theme.success);
+        let border = hairline_color(cx);
         let mono = theme.mono_font_family.clone();
         let busy = self.busy(cx);
         let installed: HashSet<&str> = self.installed.iter().map(String::as_str).collect();
         if self.filtered.is_empty() {
-            return panel(cx).child(div().p_3().child(muted(
+            return group_panel(cx).child(div().p_3().child(muted(
                 t_args(
                     "settings.winetricks.no_match",
                     &[("query", self.query.trim())],
@@ -484,15 +489,13 @@ impl WinetricksPanel {
             .iter()
             .take(MAX_ROWS)
             .enumerate()
-            .fold(panel(cx), |list, (row, &ix)| {
+            .fold(group_panel(cx), |list, (row, &ix)| {
                 let verb = &verbs[ix];
                 let name = verb.name.clone();
                 let is_installed = installed.contains(verb.name.as_str());
                 let installing = self.installing.as_deref() == Some(verb.name.as_str());
                 let action = if is_installed && !installing {
-                    Tag::success()
-                        .xsmall()
-                        .child(t("settings.winetricks.installed"))
+                    semantic_pill_tag(t("settings.winetricks.installed"), success, cx)
                         .into_any_element()
                 } else {
                     Button::new(ElementId::Name(format!("winetricks-install-{name}").into()))
@@ -512,11 +515,11 @@ impl WinetricksPanel {
                         .id(ElementId::Name(format!("winetricks-row-{ix}").into()))
                         .gap_3()
                         .px_3()
-                        .py_1()
+                        .py_1p5()
                         .when(row > 0, |r| r.border_t_1().border_color(border))
                         .child(
                             div()
-                                .w_40()
+                                .w_32()
                                 .flex_shrink_0()
                                 .truncate()
                                 .text_sm()
@@ -533,12 +536,7 @@ impl WinetricksPanel {
                                 .child(verb.description.clone()),
                         )
                         .when(all, |r| {
-                            r.child(
-                                Tag::secondary()
-                                    .xsmall()
-                                    .outline()
-                                    .child(verb.category.label()),
-                            )
+                            r.child(neutral_pill_tag(verb.category.label(), cx))
                         })
                         .child(div().flex_shrink_0().child(action)),
                 )
@@ -556,6 +554,32 @@ impl Render for WinetricksPanel {
             });
         }
         let busy = self.busy(cx);
+        let theme = cx.theme();
+        let success = theme.success;
+        let success_fg = legible(
+            success,
+            &[theme.secondary, theme.background],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let checked_pill = |label: SharedString| {
+            h_flex()
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(success.opacity(0.14))
+                .border_1()
+                .border_color(success.opacity(0.35))
+                .text_xs()
+                .text_color(success_fg)
+                .child(Icon::new(IconName::Check).xsmall())
+                .child(label)
+                .into_any_element()
+        };
         let installed_set: HashSet<&str> = self.installed.iter().map(String::as_str).collect();
         let quick_runtimes = v_flex()
             .w_full()
@@ -571,51 +595,51 @@ impl Render for WinetricksPanel {
                 h_flex()
                     .gap_1p5()
                     .flex_wrap()
+                    .items_center()
                     .debug_selector(|| "winetricks-quick-runtimes".into())
                     .children(QUICK_VERBS.into_iter().map(|(verb, label_key)| {
                         let is_installed = installed_set.contains(verb);
                         let is_installing = self.installing.as_deref() == Some(verb);
                         let verb_owned = verb.to_string();
-                        let btn = if is_installed && !is_installing {
-                            Button::new(ElementId::Name(format!("winetricks-quick-{verb}").into()))
-                                .primary()
-                                .icon(IconName::Check)
-                                .disabled(true)
+                        if is_installed && !is_installing {
+                            checked_pill(t(label_key))
                         } else {
                             Button::new(ElementId::Name(format!("winetricks-quick-{verb}").into()))
                                 .outline()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
                                 .loading(is_installing)
                                 .disabled(busy)
-                        };
-                        btn.xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(t(label_key))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.install(verb_owned.clone(), window, cx);
-                            }))
+                                .label(t(label_key))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.install(verb_owned.clone(), window, cx);
+                                }))
+                                .into_any_element()
+                        }
                     })),
             );
-        let categories = h_flex()
-            .gap_1()
-            .flex_wrap()
-            .child(
-                Button::new("winetricks-cat-all")
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(t("settings.common.all"))
-                    .selected(self.category.is_none())
-                    .on_click(cx.listener(|this, _, _, cx| this.set_category(None, cx))),
-            )
-            .children(VerbCategory::ALL.map(|c| {
-                Button::new(ElementId::Name(format!("winetricks-cat-{c:?}").into()))
-                    .ghost()
-                    .xsmall()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(c.label())
-                    .selected(self.category == Some(c))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_category(Some(c), cx)))
-            }));
+        let cat_opts = std::iter::once(SegmentedOption {
+            id: "winetricks-cat-all".into(),
+            debug_id: "winetricks-cat-all".into(),
+            label: t("settings.common.all"),
+            tooltip: None,
+            selected: self.category.is_none(),
+            on_click: Box::new(cx.listener(|this, _, _, cx| this.set_category(None, cx))),
+        })
+        .chain(VerbCategory::ALL.into_iter().map(|c| {
+            let id = format!("winetricks-cat-{c:?}");
+            SegmentedOption {
+                id: ElementId::Name(id.clone().into()),
+                debug_id: id,
+                label: c.label(),
+                tooltip: None,
+                selected: self.category == Some(c),
+                on_click: Box::new(
+                    cx.listener(move |this, _, _, cx| this.set_category(Some(c), cx)),
+                ),
+            }
+        }));
+        let categories = capsule_choice(cat_opts, false, cx);
         let installed_line = if self.installed.is_empty() {
             t("settings.winetricks.installed_none")
         } else {
@@ -626,25 +650,11 @@ impl Render for WinetricksPanel {
         };
         let profile = self.target_profile(cx);
         let missing = missing_verbs(&profile.verbs, &self.installed);
-        let busy = self.busy(cx);
         let profile_chip = if missing.is_empty() && !self.applying_profile {
-            h_flex()
-                .gap_2()
-                .items_center()
-                .flex_wrap()
-                .child(
-                    Tag::success().small().rounded_full().child(
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(Icon::new(IconName::Check).xsmall())
-                            .child(t_args(
-                                "settings.winetricks.profile_applied_chip",
-                                &[("profile", &profile.name)],
-                            )),
-                    ),
-                )
-                .into_any_element()
+            checked_pill(t_args(
+                "settings.winetricks.profile_applied_chip",
+                &[("profile", &profile.name)],
+            ))
         } else {
             let pid = profile.id.clone();
             let pname = profile.name.clone();
@@ -767,11 +777,14 @@ impl Render for WinetricksPanel {
             )
             .children(progress)
             .child(
-                Input::new(&self.search)
-                    .id("winetricks-search")
-                    .aria_label(t("settings.winetricks.search_label"))
-                    .prefix(Icon::new(IconName::Search).small())
-                    .cleanable(true),
+                capsule_input_shell(cx).w_full().child(
+                    Input::new(&self.search)
+                        .id("winetricks-search")
+                        .appearance(false)
+                        .aria_label(t("settings.winetricks.search_label"))
+                        .prefix(Icon::new(IconName::Search).small())
+                        .cleanable(true),
+                ),
             )
             .child(categories)
             .child(body)

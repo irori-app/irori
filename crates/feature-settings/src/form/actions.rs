@@ -1,16 +1,15 @@
 use std::path::PathBuf;
 
-use anyhow::Context as _;
+use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, Task, Window};
 use irori_core::Paths;
-use irori_core::settings::AppSettings;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 
 use crate::registry::ActionKind;
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 use super::SettingsForm;
 
@@ -69,21 +68,21 @@ impl SettingsForm {
         match action {
             ActionKind::ResetSettings => {
                 let weak = cx.entity().downgrade();
-                window.open_alert_dialog(cx, move |alert, _, _| {
-                    let weak = weak.clone();
-                    alert
-                        .title(t("settings.reset_settings.title"))
-                        .description(t("settings.reset_settings.description"))
-                        .show_cancel(true)
-                        .cancel_text(t("settings.common.cancel"))
-                        .ok_text(t("settings.reset_settings.confirm"))
-                        .ok_variant(ButtonVariant::Danger)
-                        .on_ok(move |_, window, cx| {
-                            weak.update(cx, |this, cx| this.reset_settings(window, cx))
-                                .ok();
-                            true
-                        })
-                });
+                open_confirm_dialog(
+                    ConfirmDialogSpec {
+                        id_prefix: "reset-all-settings",
+                        icon: IconName::RotateCcw,
+                        title: t("settings.reset_settings.title"),
+                        description: t("settings.reset_settings.description"),
+                        confirm_label: t("settings.reset_settings.confirm"),
+                        danger: true,
+                    },
+                    move |window, cx| {
+                        let _ = weak.update(cx, |this, cx| this.reset_settings(window, cx));
+                    },
+                    window,
+                    cx,
+                );
             }
             ActionKind::OpenWindowsFiles => self.open_windows_files(window, cx),
         }
@@ -114,19 +113,7 @@ impl SettingsForm {
 
     fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.busy.insert(ActionKind::ResetSettings);
-        let b = backend(cx);
-        let task = irori_ui::run(cx, async move {
-            // Both calls write files synchronously.
-            let b_sync = b.clone();
-            irori_core::task::spawn_blocking(move || {
-                b_sync.settings.replace_app(AppSettings::default());
-                b_sync.settings.reset_all_games();
-            })
-            .await
-            .context("resetting settings")?;
-            b.set_steamgrid_api_key(None).await?;
-            b.set_github_api_token(None).await
-        });
+        let task = crate::backup::spawn_reset_all_settings(cx);
         self.finish_action(
             ActionKind::ResetSettings,
             task,

@@ -17,7 +17,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.presets",
         Panel(PanelKind::LaunchPresets),
     )
-    .help("settings.field.panel_launch_presets.help")
     .tooltip("settings.field.panel_launch_presets.tip")
     .keywords(&[
         "preset",
@@ -36,7 +35,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.command",
         Text(TextKind::Plain),
     )
-    .help("settings.field.launcher_args.help")
     .tooltip("settings.field.launcher_args.tip")
     .placeholder(Verbatim("-nolauncher"))
     .keywords(&["arguments", "args", "parameters", "command line"]),
@@ -47,7 +45,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.command",
         Panel(PanelKind::HowItStarts),
     )
-    .help("settings.field.panel_how_it_starts.help")
+    .tooltip("settings.field.panel_how_it_starts.help")
     .keywords(&[
         "how it starts",
         "command",
@@ -99,7 +97,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.command",
         Text(TextKind::File),
     )
-    .help("settings.field.target_exe.help")
     .tooltip("settings.field.target_exe.tip")
     .placeholder(Key("settings.field.target_exe.placeholder"))
     .keywords(&["exe", "executable", "override", "alternative"]),
@@ -110,7 +107,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.command",
         Text(TextKind::Plain),
     )
-    .help("settings.field.language.help")
     .tooltip("settings.field.language.tip")
     .placeholder(Key("settings.field.language.placeholder"))
     .keywords(&["language", "locale", "translation"]),
@@ -121,7 +117,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.command",
         Custom(CustomKind::ControllerProfile),
     )
-    .help("settings.field.controller_profile.help")
+    .tooltip("settings.field.controller_profile.help")
     .keywords(&[
         "controller",
         "gamepad",
@@ -139,7 +135,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         // An app id, or `none` for a game Steam doesn't sell.
         Text(TextKind::Plain),
     )
-    .help("settings.field.steam_app_id.help")
     .tooltip("settings.field.steam_app_id.tip")
     .placeholder(Key("settings.field.steam_app_id.placeholder"))
     .keywords(&[
@@ -160,7 +155,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.streaming",
         Toggle,
     )
-    .help("settings.field.in_sunshine.help")
     .tooltip("settings.field.in_sunshine.tip")
     .keywords(&[
         "sunshine",
@@ -177,7 +171,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.integrations",
         Toggle,
     )
-    .help("settings.field.discord_presence.help")
     .tooltip("settings.field.discord_presence.tip")
     .keywords(&["discord", "presence", "rpc", "rich presence", "hide"]),
     game_only(
@@ -196,7 +189,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.native_linux",
         Choice(STEAM_RUNTIME),
     )
-    .help("settings.field.steam_runtime.help")
     .tooltip("settings.field.steam_runtime.tip")
     .keywords(&[
         "runtime",
@@ -216,7 +208,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tag(Verbatim("macOS"))
-    .help("settings.field.rosetta.help")
+    .tooltip("settings.field.rosetta.help")
     .keywords(&["rosetta", "intel", "x86", "apple silicon", "arch", "mac"])
     .native_only(),
     game(
@@ -226,7 +218,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.wrappers_and_environment",
         Custom(CustomKind::Wrappers),
     )
-    .help("settings.field.wrapper_options.help")
     .tooltip("settings.field.wrapper_options.tip")
     .keywords(&["wrapper", "prefix command", "strace", "obs-gamecapture"]),
     game(
@@ -254,7 +245,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.scripts",
         Toggle,
     )
-    .help("settings.field.before_launch_script_alongside.help")
     .tooltip("settings.field.before_launch_script_alongside.tip")
     .keywords(&[
         "script",
@@ -281,7 +271,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.actions",
         Panel(PanelKind::UserActions),
     )
-    .help("settings.field.panel_actions.help")
+    .tooltip("settings.field.panel_actions.help")
     .keywords(&[
         "action",
         "actions",
@@ -299,7 +289,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.programs",
         Panel(PanelKind::LaunchPrograms),
     )
-    .help("settings.field.panel_launch_programs.help")
     .tooltip("settings.field.panel_launch_programs.tip")
     .keywords(&[
         "program",
@@ -320,7 +309,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tag(Verbatim("Epic"))
-    .help("settings.field.offline_mode.help")
     .tooltip("settings.field.offline_mode.tip")
     .keywords(&["offline", "network", "internet"]),
     game_only(
@@ -330,7 +318,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.online",
         Toggle,
     )
-    .help("settings.field.ignore_game_updates.help")
     .tooltip("settings.field.ignore_game_updates.tip")
     .keywords(&["update", "ignore", "pin", "version"]),
     game(
@@ -340,7 +327,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.sandbox",
         Panel(PanelKind::WindowsSandbox),
     )
-    .help("settings.field.windows_sandbox.help")
     .tooltip("settings.field.windows_sandbox.tip")
     .keywords(&[
         "sandbox",
@@ -362,7 +348,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.sandbox",
         Toggle,
     )
-    .help("settings.field.sandbox_no_network.help")
     .tooltip("settings.field.sandbox_no_network.tip")
     .keywords(&[
         "sandbox",
@@ -382,7 +367,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.sandbox",
         Toggle,
     )
-    .help("settings.field.sandbox_no_home.help")
     .tooltip("settings.field.sandbox_no_home.tip")
     .keywords(&[
         "sandbox",
@@ -403,7 +387,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.sandbox",
         Panel(PanelKind::StoreSandbox),
     )
-    .help("settings.field.store_sandbox.help")
     .tooltip("settings.field.store_sandbox.tip")
     .keywords(&[
         "sandbox",
@@ -424,7 +407,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.logging",
         Toggle,
     )
-    .help("settings.field.verbose_logs.help")
     .tooltip("settings.field.verbose_logs.tip")
     .keywords(&["log", "verbose", "debug"]),
     // ---- Cloud saves ----
@@ -435,7 +417,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.save_sync",
         Toggle,
     )
-    .help("settings.field.auto_sync_saves.help")
     .tooltip("settings.field.auto_sync_saves.tip")
     .keywords(&["cloud", "save", "sync"]),
     game_only(
@@ -466,7 +447,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.sync_now",
         Panel(PanelKind::SaveSync),
     )
-    .help("settings.field.panel_sync_saves.help")
     .tooltip("settings.field.panel_sync_saves.tip")
     .keywords(&["cloud", "save", "sync", "upload", "download", "force"]),
     game(
@@ -477,7 +457,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tag(Verbatim("Ludusavi"))
-    .help("settings.field.ludusavi_auto_backup.help")
     .tooltip("settings.field.ludusavi_auto_backup.tip")
     .keywords(&["ludusavi", "backup", "save", "session", "exit"]),
     game(
@@ -488,7 +467,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Choice(LUDUSAVI_INTERVAL),
     )
     .tag(Verbatim("Ludusavi"))
-    .help("settings.field.ludusavi_interval.help")
     .tooltip("settings.field.ludusavi_interval.tip")
     .keywords(&[
         "ludusavi", "backup", "save", "periodic", "interval", "minutes",
@@ -500,7 +478,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.ludusavi",
         Panel(PanelKind::SaveBackups),
     )
-    .help("settings.field.panel_save_backups.help")
     .tooltip("settings.field.panel_save_backups.tip")
     .keywords(&["ludusavi", "backup", "restore", "save", "prefix"]),
     // ---- Artwork ----
@@ -511,7 +488,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.custom_art",
         Panel(PanelKind::Artwork),
     )
-    .help("settings.field.panel_artwork.help")
     .tooltip("settings.field.panel_artwork.tip")
     .keywords(&[
         "art",

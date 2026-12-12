@@ -1111,7 +1111,7 @@ impl GogStore {
     ) -> irori_depot::Options {
         let settings = (self.settings)();
         irori_depot::Options {
-            workers: settings.max_workers as usize,
+            workers: 0,
             max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
             journal,
             signer: signer.map(|c| irori_depot::Signer(Arc::new(gplan::Signer::new(c.clone())))),

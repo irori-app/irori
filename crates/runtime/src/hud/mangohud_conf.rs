@@ -189,13 +189,13 @@ pub fn render_mangohud_conf(profile: &MangoHudProfile, ctx: &ConfRenderContext) 
         );
         let _ = writeln!(
             out,
-            "io_color={}",
-            sanitize_hex6(&colors.io_color, &defaults.io_color)
+            "battery_color={}",
+            sanitize_hex6(&colors.battery_color, &defaults.battery_color)
         );
         let _ = writeln!(
             out,
-            "battery_color={}",
-            sanitize_hex6(&colors.battery_color, &defaults.battery_color)
+            "wine_color={}",
+            sanitize_hex6(&colors.accent_color, &defaults.accent_color)
         );
     }
     if profile.fps_color_change {

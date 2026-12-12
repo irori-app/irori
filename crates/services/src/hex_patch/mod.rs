@@ -143,6 +143,27 @@ use journal::{
     reapply_file_in, restore_file_in, save_manifest, validate_target_inside_root,
 };
 
+/// Default byte window read when previewing an offset before replacement bytes are entered.
+pub const DEFAULT_OFFSET_PREVIEW_BYTES: usize = 8;
+
+/// Compute the byte length to inspect at `offset` given an optional replacement pattern.
+pub(crate) fn preview_offset_len(
+    path: &std::path::Path,
+    offset: u64,
+    replace: &str,
+) -> Result<usize> {
+    if !replace.trim().is_empty() {
+        return Ok(parse_hex_pattern(replace)?.len());
+    }
+    let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let remaining = size.saturating_sub(offset);
+    if remaining == 0 {
+        // Let `pattern::preview_offset` return the canonical EOF error.
+        return Ok(1);
+    }
+    Ok(remaining.min(DEFAULT_OFFSET_PREVIEW_BYTES as u64) as usize)
+}
+
 impl Backend {
     fn hex_patch_game_root(&self, id: &GameId) -> Result<(std::sync::Arc<GameInfo>, PathBuf)> {
         let game = self.installed_game(id)?;
@@ -203,6 +224,7 @@ impl Backend {
     }
 
     /// Preview current bytes at a hexadecimal offset inside `target`.
+    /// When `replace` is empty, reads up to `DEFAULT_OFFSET_PREVIEW_BYTES` bytes.
     pub async fn hex_patch_preview_offset(
         &self,
         id: &GameId,
@@ -214,8 +236,8 @@ impl Backend {
         irori_core::task::spawn_blocking(move || {
             let (canon, _) = validate_target_inside_root(&game_root, &target)?;
             let offset = parse_offset(&offset_hex)?;
-            let rep = parse_hex_pattern(&replace)?;
-            pattern::preview_offset(&canon, offset, rep.len())
+            let len = preview_offset_len(&canon, offset, &replace)?;
+            pattern::preview_offset(&canon, offset, len)
         })
         .await?
     }
@@ -401,5 +423,19 @@ mod tests {
             },
         );
         assert!(mismatch.is_err());
+    }
+
+    #[test]
+    fn preview_offset_len_defaults_to_8_bytes_and_clamps_near_eof() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin.exe");
+        fs::write(&bin, vec![0xAAu8; 20]).unwrap();
+
+        assert_eq!(
+            preview_offset_len(&bin, 0, "").unwrap(),
+            DEFAULT_OFFSET_PREVIEW_BYTES
+        );
+        assert_eq!(preview_offset_len(&bin, 17, "   ").unwrap(), 3);
+        assert_eq!(preview_offset_len(&bin, 0, "39 8E E3 3F").unwrap(), 4);
     }
 }

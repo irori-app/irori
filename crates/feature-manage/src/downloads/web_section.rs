@@ -139,8 +139,7 @@ impl DownloadsView {
             .read(cx)
             .app
             .web_downloads
-            .max_concurrent
-            .clamp(1, 5);
+            .clamped_max_concurrent();
         let globally_paused = web.paused;
         let rows: Vec<AnyElement> = web
             .active

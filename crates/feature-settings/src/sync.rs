@@ -8,9 +8,10 @@ mod devices;
 
 use std::collections::HashMap;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{WindowExt as _, v_flex};
+use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _,
@@ -25,7 +26,8 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::save_backups::LudusaviPanel;
 use irori_ui::{backend, models};
 
-use crate::widgets::group_header;
+use crate::i18n::LanguageStamp;
+use crate::widgets::{ConfirmDialogSpec, info_tip_icon, open_confirm_dialog};
 
 /// Events emitted from [`SyncPanel`] to its parent [`crate::backup::BackupPanel`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +49,7 @@ pub(crate) struct SyncSummary {
 /// The Sync tab's state.
 pub struct SyncPanel {
     pub(super) ludusavi: Entity<LudusaviPanel>,
+    ludusavi_sub: Subscription,
     pub(super) url: Entity<InputState>,
     pub(super) username: Entity<InputState>,
     pub(super) password: Entity<InputState>,
@@ -70,6 +73,7 @@ pub struct SyncPanel {
     /// How much each kind of cloud copy holds, once measured.
     pub(super) sizes: Option<Vec<CopySize>>,
     pub(super) measuring: bool,
+    language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -109,9 +113,9 @@ impl SyncPanel {
                 .placeholder(t("settings.sync.rclone_remote_placeholder"))
                 .default_value(prefs.rclone_remote.clone())
         });
+        let ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
         let settings = models(cx).settings.clone();
         let subscriptions = vec![
-            cx.observe(&ludusavi, |_, _, cx| cx.notify()),
             cx.observe(&settings, |this, _, cx| this.refresh(cx)),
             cx.subscribe_in(
                 &remote,
@@ -144,6 +148,7 @@ impl SyncPanel {
         ];
         let mut this = Self {
             ludusavi,
+            ludusavi_sub,
             url,
             username,
             password,
@@ -160,6 +165,7 @@ impl SyncPanel {
             bringing: None,
             sizes: None,
             measuring: false,
+            language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         };
         if prefs.mode != SyncMode::Off {
@@ -173,7 +179,30 @@ impl SyncPanel {
         this
     }
 
-    /// Lightweight summary for the Saves & backup status card and Saves bridge.
+    /// Keep `SyncPanel` pointing at the refreshed Ludusavi detector owned by
+    /// `BackupPanel`.
+    pub(crate) fn set_ludusavi(&mut self, ludusavi: Entity<LudusaviPanel>, cx: &mut Context<Self>) {
+        self.ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+        self.ludusavi = ludusavi;
+        cx.notify();
+    }
+
+    pub(super) fn retranslate_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let url_ph = t("settings.sync.webdav_url_placeholder");
+        self.url
+            .update(cx, |s, cx| s.set_placeholder(url_ph, window, cx));
+        let user_ph = t("settings.sync.username");
+        self.username
+            .update(cx, |s, cx| s.set_placeholder(user_ph, window, cx));
+        let pass_ph = t("settings.sync.password");
+        self.password
+            .update(cx, |s, cx| s.set_placeholder(pass_ph, window, cx));
+        let remote_ph = t("settings.sync.rclone_remote_placeholder");
+        self.remote
+            .update(cx, |s, cx| s.set_placeholder(remote_ph, window, cx));
+    }
+
+    /// Lightweight summary for the Saves & backup tabs.
     pub(crate) fn summary(&self, cx: &App) -> SyncSummary {
         let prefs = backend(cx).settings.app().sync.clone();
         let devices = self
@@ -201,6 +230,11 @@ impl SyncPanel {
         cx: &mut Context<Self>,
     ) {
         self.set_mode(mode, window, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ludusavi_for_test(&self) -> Entity<LudusaviPanel> {
+        self.ludusavi.clone()
     }
 
     /// Measure how much each kind of cloud copy holds, off the UI thread.
@@ -411,6 +445,25 @@ impl SyncPanel {
             });
         })
         .detach();
+    }
+
+    pub(super) fn confirm_forget_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "sync-forget-login",
+                icon: IconName::Trash,
+                title: t("settings.sync.forget_login_title"),
+                description: t("settings.sync.forget_login_description"),
+                confirm_label: t("settings.sync.forget_login"),
+                danger: true,
+            },
+            move |window, cx| {
+                let _ = weak.update(cx, |this, cx| this.forget_login(window, cx));
+            },
+            window,
+            cx,
+        );
     }
 
     pub(super) fn forget_login(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -643,7 +696,12 @@ pub(super) fn kind_label(kind: CopyKind) -> SharedString {
 }
 
 impl Render for SyncPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            cx.defer_in(window, |this, window, cx| {
+                this.retranslate_inputs(window, cx);
+            });
+        }
         let prefs = backend(cx).settings.app().sync.clone();
         let mode = prefs.mode;
         let busy = self.busy || self.status.running;
@@ -652,7 +710,19 @@ impl Render for SyncPanel {
         v_flex()
             .w_full()
             .gap_1()
-            .child(group_header(t("settings.sync.title"), None, true, cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .pb_1()
+                    .gap_1()
+                    .items_center()
+                    .child(irori_ui::style::caption(t("settings.sync.title"), cx))
+                    .child(info_tip_icon(
+                        "sync-overview-desc",
+                        t("settings.sync.description"),
+                        cx,
+                    )),
+            )
             .child(self.render_connection_card(&prefs, busy, cx))
             .when(mode != SyncMode::Off, |col| {
                 col.child(self.render_copies_section(cx))

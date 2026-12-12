@@ -1,43 +1,66 @@
-//! Linux `vkBasalt` Vulkan post-processing panel: built-in effect strengths
-//! (`CAS`, `FXAA`, `SMAA`, `DLS`), 1-click curated ReShade shader packs, a
-//! searchable 2-column `.fx` toggle grid, live `vkBasalt.conf` sync, and the
-//! shared unified Steam Launch Options bar.
+//! Linux `vkBasalt` Vulkan post-processing panel: unified single-card layout
+//! with built-in filters (`CAS`, `DLS`, `FXAA`, `SMAA`), X11 toggle-key picker,
+//! ordered pipeline chips, virtualized `.fx` list, and collapsible shared
+//! ReShade shader packs.
+
+mod render;
+mod render_fx;
 
 use std::sync::Arc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
+    AppContext as _, Context, Entity, SharedString, Subscription, UniformListScrollHandle, Window,
 };
 use irori_core::process::CancellationToken;
-use irori_core::{GameId, Runner, VkBasaltSettings};
-use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId};
-use irori_services::steam_launch_compose::SteamLaunchScope;
+use irori_core::{GameId, VkBasaltSettings};
+use irori_reshade::shader_packs::ShaderPackId;
 use irori_services::vkbasalt::VkBasaltStatus;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
-use crate::steam_launch_bar::render_steam_launch_bar;
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use crate::form::ChoiceItem;
+
+/// Common X11 keysyms accepted by `vkBasalt.conf` (`toggleKey`).
+pub(super) const VKB_TOGGLE_KEYS: &[&str] = &[
+    "Home",
+    "End",
+    "Insert",
+    "Pause",
+    "Scroll_Lock",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
+];
 
 pub struct VkBasaltPanel {
-    id: GameId,
-    status: Option<VkBasaltStatus>,
-    loading: bool,
-    installing_pack: Option<ShaderPackId>,
-    search: Entity<InputState>,
-    query: String,
-    _sub: Subscription,
+    pub(super) id: GameId,
+    pub(super) status: Option<VkBasaltStatus>,
+    pub(super) loading: bool,
+    pub(super) installing_pack: Option<ShaderPackId>,
+    pub(super) search: Entity<InputState>,
+    pub(super) query: String,
+    pub(super) active_only: bool,
+    pub(super) toggle_key_select: Entity<SelectState<Vec<ChoiceItem>>>,
+    pub(super) syncing_key: bool,
+    pub(super) fx_scroll: UniformListScrollHandle,
+    pub(super) packs_open: bool,
+    _subs: Vec<Subscription>,
+}
+
+fn toggle_key_items(current: &str) -> Vec<ChoiceItem> {
+    let mut keys: Vec<String> = VKB_TOGGLE_KEYS.iter().map(|s| (*s).to_string()).collect();
+    let trimmed = current.trim();
+    if !trimmed.is_empty() && !keys.iter().any(|k| k == trimmed) {
+        keys.insert(0, trimmed.to_string());
+    }
+    keys.into_iter()
+        .map(|k| ChoiceItem::new(k.clone(), k))
+        .collect()
 }
 
 impl VkBasaltPanel {
@@ -45,12 +68,42 @@ impl VkBasaltPanel {
         let search = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("settings.postfx.vkbasalt.search_fx"))
         });
-        let sub = cx.subscribe_in(&search, window, |this, state, ev: &InputEvent, _, cx| {
+        let initial_key = {
+            let k = backend(cx).settings.game(&id).vkbasalt.toggle_key;
+            if k.trim().is_empty() {
+                "Home".to_string()
+            } else {
+                k
+            }
+        };
+        let key_items = toggle_key_items(&initial_key);
+        let toggle_key_select = cx.new(|cx| {
+            let mut sel = SelectState::new(key_items, None, window, cx);
+            sel.set_selected_value(&SharedString::from(initial_key), window, cx);
+            sel
+        });
+        let search_sub = cx.subscribe_in(&search, window, |this, state, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.query = state.read(cx).value().to_string();
+                this.fx_scroll
+                    .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
                 cx.notify();
             }
         });
+        let key_sub = cx.subscribe_in(
+            &toggle_key_select,
+            window,
+            |this, _, ev: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
+                if this.syncing_key {
+                    return;
+                }
+                let SelectEvent::Confirm(Some(key)) = ev else {
+                    return;
+                };
+                let next = key.to_string();
+                this.update_settings(cx, |s| s.toggle_key = next);
+            },
+        );
         Self {
             id,
             status: None,
@@ -58,7 +111,12 @@ impl VkBasaltPanel {
             installing_pack: None,
             search,
             query: String::new(),
-            _sub: sub,
+            active_only: false,
+            toggle_key_select,
+            syncing_key: false,
+            fx_scroll: UniformListScrollHandle::new(),
+            packs_open: false,
+            _subs: vec![search_sub, key_sub],
         }
     }
 
@@ -66,9 +124,37 @@ impl VkBasaltPanel {
         if self.status.is_none() && !self.loading {
             self.reload(window, cx);
         }
+        self.sync_toggle_key_select(window, cx);
     }
 
-    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn set_toggle_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = key.to_string();
+        self.update_settings(cx, |s| s.toggle_key = next);
+        self.sync_toggle_key_select(window, cx);
+    }
+
+    pub(super) fn sync_toggle_key_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cur = backend(cx).settings.game(&self.id).vkbasalt.toggle_key;
+        let effective = if cur.trim().is_empty() {
+            "Home".to_string()
+        } else {
+            cur
+        };
+        let items = toggle_key_items(&effective);
+        self.syncing_key = true;
+        self.toggle_key_select.update(cx, |sel, cx| {
+            sel.set_items(items, window, cx);
+            sel.set_selected_value(&SharedString::from(effective), window, cx);
+        });
+        self.syncing_key = false;
+    }
+
+    pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = true;
         let b = backend(cx);
         let task = irori_ui::run(cx, async move { Ok(b.vkbasalt_status().await) });
@@ -85,7 +171,7 @@ impl VkBasaltPanel {
         cx.notify();
     }
 
-    fn update_settings(
+    pub(super) fn update_settings(
         &mut self,
         cx: &mut Context<Self>,
         edit: impl FnOnce(&mut VkBasaltSettings),
@@ -103,7 +189,47 @@ impl VkBasaltPanel {
         cx.notify();
     }
 
-    fn install_pack(&mut self, pack: ShaderPackId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.active_only = false;
+        self.update_settings(cx, |s| *s = VkBasaltSettings::default());
+        self.sync_toggle_key_select(window, cx);
+    }
+
+    pub(super) fn move_effect(&mut self, name: &str, delta: isize, cx: &mut Context<Self>) {
+        let target = name.to_string();
+        self.update_settings(cx, |s| {
+            let Some(idx) = s.effects.iter().position(|e| e == &target) else {
+                return;
+            };
+            let next = idx as isize + delta;
+            if next >= 0 && (next as usize) < s.effects.len() {
+                s.effects.swap(idx, next as usize);
+            }
+        });
+    }
+
+    pub(super) fn open_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let cur = b.settings.game(&self.id).vkbasalt;
+        let gid = self.id.clone();
+        let task = irori_ui::run(
+            cx,
+            async move { b.sync_vkbasalt_config(Some(&gid), cur).await },
+        );
+        cx.spawn_in(window, async move |_, cx| {
+            if let Ok(path) = task.await {
+                let _ = cx.update(|_, cx| cx.open_with_system(&path));
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn install_pack(
+        &mut self,
+        pack: ShaderPackId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.installing_pack.is_some() {
             return;
         }
@@ -144,392 +270,5 @@ impl VkBasaltPanel {
         })
         .detach();
         cx.notify();
-    }
-
-    fn render_strength_row(
-        &self,
-        slug: &'static str,
-        label: SharedString,
-        current: u8,
-        on_set: impl Fn(&mut Self, u8, &mut Context<Self>) + Copy + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let levels: [(SharedString, u8); 6] = [
-            (t("settings.framegen.method.none"), 0),
-            ("20%".into(), 20),
-            ("40%".into(), 40),
-            ("60%".into(), 60),
-            ("80%".into(), 80),
-            ("100%".into(), 100),
-        ];
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(div().text_xs().font_semibold().child(label))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .children(levels.into_iter().map(|(text, val)| {
-                        let active = current == val;
-                        let id = ElementId::Name(format!("vkb-{slug}-{val}").into());
-                        let btn = if active {
-                            Button::new(id).primary()
-                        } else {
-                            Button::new(id).outline()
-                        };
-                        btn.xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(text)
-                            .on_click(cx.listener(move |this, _, _, cx| on_set(this, val, cx)))
-                    })),
-            )
-            .into_any_element()
-    }
-}
-
-impl Render for VkBasaltPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !cfg!(target_os = "linux") {
-            return div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(t("settings.needs.linux"))
-                .into_any_element();
-        }
-        let settings = backend(cx).settings.game(&self.id).vkbasalt;
-        let (muted_fg, primary, border, secondary_bg, radius) = {
-            let th = cx.theme();
-            (
-                th.muted_foreground,
-                th.primary,
-                th.border,
-                th.secondary,
-                th.radius,
-            )
-        };
-
-        let status_tag = match &self.status {
-            None => Tag::secondary().xsmall().outline().child("..."),
-            Some(s) if s.availability.available && s.availability.via_mako => Tag::primary()
-                .xsmall()
-                .child(t("settings.postfx.vkbasalt.via_mako")),
-            Some(s) if s.availability.available => Tag::primary()
-                .xsmall()
-                .child(t("settings.postfx.vkbasalt.ready")),
-            Some(_) => Tag::danger()
-                .xsmall()
-                .child(t("settings.postfx.vkbasalt.missing")),
-        };
-
-        let shaders_dir = self
-            .status
-            .as_ref()
-            .map(|s| s.shaders_dir.clone())
-            .unwrap_or_else(|| irori_core::Paths::get().vkbasalt_shaders_dir());
-
-        let header_card = group_panel(cx).p_4().child(
-            h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w(rems(14.))
-                        .gap_1()
-                        .child(
-                            h_flex()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(SharedString::new_static("vkBasalt")),
-                                )
-                                .child(status_tag),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted_fg)
-                                .child(t("settings.postfx.vkbasalt.subtitle")),
-                        ),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            Button::new("vkb-open-shaders")
-                                .outline()
-                                .small()
-                                .rounded(CAPSULE_RADIUS)
-                                .icon(IconName::FolderOpen)
-                                .label(t("settings.postfx.open_shaders"))
-                                .on_click(move |_, _, cx| cx.open_with_system(&shaders_dir)),
-                        )
-                        .child(
-                            Switch::new("vkb-enabled")
-                                .checked(settings.enabled)
-                                .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                    this.update_settings(cx, |s| s.enabled = *on);
-                                })),
-                        ),
-                ),
-        );
-
-        let builtins_card = group_panel(cx).p_4().child(
-            v_flex()
-                .w_full()
-                .gap_2p5()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(IconName::Sparkles).small().text_color(primary))
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("settings.postfx.vkbasalt.builtins")),
-                        ),
-                )
-                .child(self.render_strength_row(
-                    "cas",
-                    t("settings.postfx.vkbasalt.effect.cas"),
-                    settings.cas,
-                    |this, v, cx| this.update_settings(cx, |s| s.cas = v),
-                    cx,
-                ))
-                .child(self.render_strength_row(
-                    "fxaa",
-                    t("settings.postfx.vkbasalt.effect.fxaa"),
-                    settings.fxaa,
-                    |this, v, cx| this.update_settings(cx, |s| s.fxaa = v),
-                    cx,
-                ))
-                .child(self.render_strength_row(
-                    "smaa",
-                    t("settings.postfx.vkbasalt.effect.smaa"),
-                    settings.smaa,
-                    |this, v, cx| this.update_settings(cx, |s| s.smaa = v),
-                    cx,
-                ))
-                .child(self.render_strength_row(
-                    "dls",
-                    t("settings.postfx.vkbasalt.effect.dls"),
-                    settings.dls,
-                    |this, v, cx| this.update_settings(cx, |s| s.dls = v),
-                    cx,
-                )),
-        );
-
-        let installed_packs = self
-            .status
-            .as_ref()
-            .map(|s| s.installed_packs.as_slice())
-            .unwrap_or(&[]);
-        let busy_pack = self.installing_pack;
-
-        let packs_card = group_panel(cx).p_4().child(
-            v_flex()
-                .w_full()
-                .gap_2p5()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_semibold()
-                        .child(t("settings.postfx.packs.title")),
-                )
-                .children(SHADER_PACKS.iter().map(|spec| {
-                    let installed = installed_packs.contains(&spec.id);
-                    let pack_id = spec.id;
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .rounded(radius)
-                        .border_1()
-                        .border_color(border)
-                        .bg(secondary_bg.opacity(0.3))
-                        .px_3()
-                        .py_2()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w(rems(12.))
-                                .gap_0p5()
-                                .child(
-                                    h_flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(div().text_xs().font_semibold().child(spec.name))
-                                        .child(if installed {
-                                            Tag::primary()
-                                                .xsmall()
-                                                .child(t("settings.postfx.pack.installed"))
-                                        } else {
-                                            Tag::secondary()
-                                                .xsmall()
-                                                .outline()
-                                                .child(t("settings.postfx.pack.not_installed"))
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child(t(spec.description_key)),
-                                ),
-                        )
-                        .child(
-                            Button::new(ElementId::Name(format!("vkb-pack-{}", spec.slug).into()))
-                                .outline()
-                                .xsmall()
-                                .rounded(CAPSULE_RADIUS)
-                                .label(if installed {
-                                    t("settings.postfx.pack.reinstall")
-                                } else {
-                                    t("settings.postfx.pack.install")
-                                })
-                                .loading(busy_pack == Some(pack_id))
-                                .disabled(busy_pack.is_some())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.install_pack(pack_id, window, cx)
-                                })),
-                        )
-                })),
-        );
-
-        let query = self.query.trim().to_ascii_lowercase();
-        let all_fx: Vec<String> = self
-            .status
-            .as_ref()
-            .map(|s| {
-                s.fx_effects
-                    .iter()
-                    .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        let half = all_fx.len().div_ceil(2);
-        let (left_fx, right_fx) = all_fx.split_at(half.min(all_fx.len()));
-
-        let make_fx_col = |items: &[String], col_ix: usize, cx: &mut Context<Self>| {
-            v_flex()
-                .flex_1()
-                .min_w(rems(14.))
-                .gap_1p5()
-                .children(items.iter().enumerate().map(|(ix, name)| {
-                    let active = settings.effects.iter().any(|e| e == name);
-                    let effect_name = name.clone();
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .rounded(radius)
-                        .border_1()
-                        .border_color(if active {
-                            primary.opacity(0.45)
-                        } else {
-                            border
-                        })
-                        .bg(if active {
-                            primary.opacity(0.08)
-                        } else {
-                            secondary_bg.opacity(0.25)
-                        })
-                        .px_3()
-                        .py_1p5()
-                        .child(div().text_xs().truncate().child(name.clone()))
-                        .child(
-                            Switch::new(ElementId::Name(format!("vkb-fx-{col_ix}-{ix}").into()))
-                                .checked(active)
-                                .on_change(cx.listener(move |this, on: &bool, _, cx| {
-                                    let n = effect_name.clone();
-                                    let on = *on;
-                                    this.update_settings(cx, |s| {
-                                        s.effects.retain(|e| e != &n);
-                                        if on {
-                                            s.effects.push(n);
-                                        }
-                                    });
-                                })),
-                        )
-                }))
-        };
-
-        let fx_card = group_panel(cx).p_4().child(
-            v_flex()
-                .w_full()
-                .gap_3()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("settings.postfx.vkbasalt.fx_title")),
-                        )
-                        .child(
-                            div()
-                                .w(rems(16.))
-                                .child(Input::new(&self.search).small().cleanable(true)),
-                        ),
-                )
-                .child(if all_fx.is_empty() {
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.postfx.vkbasalt.fx_empty"))
-                        .into_any_element()
-                } else {
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_start()
-                        .gap_3()
-                        .child(make_fx_col(left_fx, 0, cx))
-                        .child(make_fx_col(right_fx, 1, cx))
-                        .into_any_element()
-                }),
-        );
-
-        let steam_bar = (self.id.runner == Runner::Steam).then(|| {
-            render_steam_launch_bar(
-                "vkbasalt-steam",
-                SteamLaunchScope::PerGame(self.id.clone()),
-                &[],
-                cx,
-            )
-        });
-
-        v_flex()
-            .id("vkbasalt-panel")
-            .w_full()
-            .gap_3()
-            .child(header_card)
-            .child(builtins_card)
-            .child(packs_card)
-            .child(fx_card)
-            .children(steam_bar.flatten())
-            .into_any_element()
     }
 }

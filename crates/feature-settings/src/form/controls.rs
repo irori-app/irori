@@ -5,32 +5,18 @@ use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::{AnyView, App, AppContext as _, Context, Focusable as _, SharedString, Window};
+use gpui_kit::{App, AppContext as _, Context, Focusable as _, SharedString, Window};
 use irori_core::Runner;
 use irori_core::settings::AppSettings;
 use irori_ui::backend;
 use irori_ui::i18n::t;
 use serde_json::Value;
 
-use crate::appearance::{AccentPicker, FontPicker, LibraryLookShortcut, ThemeGallery};
-use crate::artwork::ArtworkPanel;
-use crate::controller_map::ButtonMapPanel;
-use crate::controllers::ControllersPanel;
-use crate::hud::{HudPanel, HudPanelScope};
-use crate::igdb::IgdbPanel;
-use crate::launch_presets::LaunchPresetsPanel;
-use crate::launch_programs::LaunchProgramsPanel;
-use crate::optiscaler::OptiscalerPanel;
-use crate::overlay::OverlayPanel;
+use crate::appearance::{AccentPicker, FontPicker, ThemeGallery};
 use crate::registry::{
     self, ChoiceOption, CustomKind, FieldKind, FieldSection, FieldSpec, NeedContext, PanelKind,
     TextKind,
 };
-use crate::replay::ReplayPanel;
-use crate::saves::SaveSyncPanel;
-use crate::sunshine::SunshinePanel;
-use crate::umu::UmuPanel;
-use crate::user_actions::UserActionsPanel;
 use crate::value::{bool_at, effective_overrides, get_path, value_to_text};
 
 pub(super) use super::control_helpers::{choice_items, hide_gpu_items, slider_json};
@@ -70,6 +56,15 @@ impl SettingsForm {
             {
                 return false;
             }
+            // Per-game frame generation is owned by the dedicated `FrameGenPanel`
+            // (LSFG-VK, MAKO, AFMF, Smooth Motion); keep the registry rows only on
+            // `Settings -> Game defaults -> Graphics` while keeping them in
+            // `self.fields` so `unmatched_overridden_keys()` routes overrides to `Changed`.
+            if matches!(self.target, FormTarget::Game(_))
+                && f.group == "settings.group.frame_generation"
+            {
+                return false;
+            }
             // The defaults reach native builds too, so only a game that isn't
             // one leaves native-only fields out.
             if f.native_only && matches!(self.target, FormTarget::Game(_)) && !self.native {
@@ -103,9 +98,34 @@ impl SettingsForm {
                     {
                         return false;
                     }
+                    if matches!(self.target, FormTarget::Game(_))
+                        && matches!(f.path, "iroriUmuId" | "panel.umu")
+                        && self.bool_value("disableUMU")
+                    {
+                        return false;
+                    }
+                    if let FormTarget::Game(id) = &self.target
+                        && !self.is_overridden(f)
+                        && (self.hardware_blocked(f)
+                            || super::control_helpers::hidden_for_saves_context(
+                                f,
+                                id.runner,
+                                self.supports_cloud_saves,
+                                self.offers_save_backups,
+                            )
+                            || super::control_helpers::hidden_for_game_context(
+                                f,
+                                id.runner,
+                                self.native,
+                                &self.effective.wine_version,
+                                &self.snapshot,
+                            ))
+                    {
+                        return false;
+                    }
                     !(self.compact && crate::layout::is_hidden_by_parent(f, &self.snapshot))
                 }
-                FormFilter::Query(q) => f.matches(q),
+                FormFilter::Query(q) => self.matches_search_query(f, q),
                 FormFilter::Changed => self.is_overridden(f),
             }
         })
@@ -136,6 +156,14 @@ impl SettingsForm {
                     .as_deref()
                     .is_some_and(irori_services::supports_reshade);
                 self.steam_aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
+                self.supports_cloud_saves = super::control_helpers::game_supports_cloud_saves(
+                    id.runner,
+                    game.as_deref(),
+                    b.store(id.runner).is_some_and(|s| s.supports_cloud_saves()),
+                );
+                self.offers_save_backups = game
+                    .as_deref()
+                    .is_none_or(irori_ui::save_backups::offers_backups);
                 let overrides = b.settings.overrides(id);
                 self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();
@@ -218,13 +246,21 @@ impl SettingsForm {
                         &state,
                         window,
                         move |this, _, event: &InputEvent, window, cx| match event {
-                            InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                                this.commit_text(path, window, cx)
+                            InputEvent::PressEnter { .. } => this.commit_text(path, window, cx),
+                            InputEvent::Blur => {
+                                // Credential rows with explicit Save / Check & save buttons
+                                // commit on Enter or button click so clicking the button
+                                // never races with blur clearing the input.
+                                if !matches!(path, "steamGridDbApiKey" | "githubApiToken") {
+                                    this.commit_text(path, window, cx);
+                                }
                             }
                             InputEvent::Change => {
                                 let mut notify = this.errors.remove(path).is_some();
                                 if path == "githubApiToken" {
                                     this.github_test = super::github::GithubTokenTest::Idle;
+                                    notify = true;
+                                } else if path == "steamGridDbApiKey" {
                                     notify = true;
                                 }
                                 if notify {
@@ -265,190 +301,27 @@ impl SettingsForm {
                     self.choices.insert(spec.path, state);
                 }
                 FieldKind::Custom(kind) => self.build_custom(spec, kind, window, cx),
-                FieldKind::Panel(kind) => self.build_panel(spec, kind, window, cx),
+                FieldKind::Panel(kind) => {
+                    // Defer heavy Controller/Overlay panels until the Controller
+                    // section is actually visited, avoiding 3x ButtonMapPanel
+                    // allocation and SVG rasterization on every Settings open.
+                    if !matches!(
+                        kind,
+                        PanelKind::Controllers
+                            | PanelKind::ButtonMap
+                            | PanelKind::GameRemaps
+                            | PanelKind::ControllerTest
+                            | PanelKind::Overlay
+                    ) {
+                        self.build_panel(spec, kind, window, cx);
+                    }
+                }
                 FieldKind::Toggle | FieldKind::Action(_) => {}
             }
         }
     }
 
-    fn build_panel(
-        &mut self,
-        spec: &'static FieldSpec,
-        kind: PanelKind,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let view: Option<AnyView> = match kind {
-            PanelKind::Controllers => Some(cx.new(ControllersPanel::new).into()),
-            PanelKind::ButtonMap => {
-                Some(cx.new(|cx| ButtonMapPanel::new_overview(window, cx)).into())
-            }
-            PanelKind::GameRemaps => {
-                Some(cx.new(|cx| ButtonMapPanel::new_games(window, cx)).into())
-            }
-            PanelKind::ControllerTest => {
-                let entity = cx.new(|cx| ButtonMapPanel::new_test(window, cx));
-                self.controller_test_panel = Some(entity.clone());
-                Some(entity.into())
-            }
-            PanelKind::Overlay => Some(cx.new(OverlayPanel::new).into()),
-            PanelKind::UserActions => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| UserActionsPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
-            PanelKind::LaunchPrograms => {
-                let target = self.target.clone();
-                Some(
-                    cx.new(|cx| LaunchProgramsPanel::new(target, window, cx))
-                        .into(),
-                )
-            }
-            PanelKind::LaunchPresets => {
-                let target = self.target.clone();
-                Some(
-                    cx.new(|cx| LaunchPresetsPanel::new(target, window, cx))
-                        .into(),
-                )
-            }
-            PanelKind::SaveSync => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| SaveSyncPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
-            PanelKind::Artwork => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| ArtworkPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
-            PanelKind::Ludusavi => Some(
-                cx.new(|cx| irori_ui::save_backups::LudusaviPanel::new(window, cx))
-                    .into(),
-            ),
-            PanelKind::SaveBackups => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(
-                        cx.new(|cx| irori_ui::save_backups::SaveBackupsPanel::new(id, window, cx))
-                            .into(),
-                    )
-                }
-                _ => None,
-            },
-            PanelKind::Replay => {
-                let game = match &self.target {
-                    FormTarget::Game(id) => Some(id.clone()),
-                    _ => None,
-                };
-                Some(cx.new(|cx| ReplayPanel::new(game, cx)).into())
-            }
-            PanelKind::PerformanceHud => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    let is_native_linux = self.native;
-                    let is_steam = id.runner == Runner::Steam;
-                    Some(
-                        cx.new(|cx| {
-                            HudPanel::new(
-                                HudPanelScope::PerGame {
-                                    id,
-                                    is_native_linux,
-                                    is_steam,
-                                },
-                                None,
-                                window,
-                                cx,
-                            )
-                        })
-                        .into(),
-                    )
-                }
-                _ => None,
-            },
-            PanelKind::Optiscaler => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    let entity = cx.new(|cx| OptiscalerPanel::new(id, window, cx));
-                    self.optiscaler_panel = Some(entity.clone());
-                    Some(entity.into())
-                }
-                FormTarget::App | FormTarget::Defaults => None,
-            },
-            PanelKind::Sunshine => Some(cx.new(|cx| SunshinePanel::new(window, cx)).into()),
-            PanelKind::QuickLaunch => {
-                Some(cx.new(crate::quick_launch::QuickLaunchPanel::new).into())
-            }
-            PanelKind::Igdb => Some(cx.new(|cx| IgdbPanel::new(window, cx)).into()),
-            PanelKind::LibraryFolders => Some(
-                cx.new(|cx| crate::library_folders::LibraryFoldersPanel::new(window, cx))
-                    .into(),
-            ),
-            PanelKind::LibraryLookShortcut => Some(cx.new(LibraryLookShortcut::new).into()),
-            PanelKind::AchievementDetails => Some(
-                cx.new(crate::general_widgets::AchievementDetailsPanel::new)
-                    .into(),
-            ),
-            PanelKind::WindowsSandbox => Some(
-                cx.new(|cx| crate::windows_sandbox::WindowsSandboxPanel::new(window, cx))
-                    .into(),
-            ),
-            PanelKind::StoreSandbox => matches!(self.target, FormTarget::Defaults)
-                .then(|| cx.new(crate::store_sandbox::StoreSandboxPanel::new).into()),
-            PanelKind::LaunchBox => crate::stores::emulation(cx).map(|store| {
-                let entity = cx.new(|cx| crate::launchbox::LaunchBoxPanel::new(store, cx));
-                self.launchbox_visible = entity.read(cx).has_visible_content(cx);
-                self._subscriptions
-                    .push(cx.observe(&entity, |this, panel, cx| {
-                        let visible = panel.read(cx).has_visible_content(cx);
-                        if this.launchbox_visible != visible {
-                            this.launchbox_visible = visible;
-                            cx.notify();
-                        }
-                    }));
-                entity.into()
-            }),
-            PanelKind::SteamLaunchOptions => match &self.target {
-                FormTarget::Game(id) if id.runner == Runner::Steam => {
-                    crate::stores::steam(cx).map(|steam| {
-                        let id = id.clone();
-                        cx.new(|cx| {
-                            crate::steam_launch::SteamLaunchPanel::new(id, steam, window, cx)
-                        })
-                        .into()
-                    })
-                }
-                _ => None,
-            },
-            PanelKind::HowItStarts => match &self.target {
-                FormTarget::Game(id) if id.runner.manages_installs() => {
-                    let id = id.clone();
-                    Some(
-                        cx.new(|cx| crate::how_it_starts::HowItStartsPanel::new(id, window, cx))
-                            .into(),
-                    )
-                }
-                _ => None,
-            },
-            PanelKind::Umu => match &self.target {
-                FormTarget::Game(id) => {
-                    let id = id.clone();
-                    Some(cx.new(|cx| UmuPanel::new(id, window, cx)).into())
-                }
-                _ => None,
-            },
-        };
-        if let Some(view) = view {
-            self.panels.insert(spec.path, view);
-        }
-    }
-
-    fn placeholder(&self, spec: &FieldSpec, cx: &App) -> SharedString {
+    pub(super) fn placeholder(&self, spec: &FieldSpec, cx: &App) -> SharedString {
         match spec.kind {
             FieldKind::Text(TextKind::Secret)
                 if (spec.path == "steamGridDbApiKey"
@@ -553,6 +426,7 @@ impl SettingsForm {
                         kind,
                         first,
                         second,
+                        adding: false,
                         editing: None,
                         error: None,
                         text: None,
@@ -729,40 +603,6 @@ impl SettingsForm {
                     slider.update(cx, |s, cx| s.set_value(v, window, cx));
                 }
             }
-        }
-        self.sync_wine_select(window, cx);
-        self.sync_gpu_select(window, cx);
-        self.sync_hide_gpu_select(window, cx);
-        cx.notify();
-    }
-
-    /// Rebuild the retained text (placeholders, select items) in the
-    /// current interface language.
-    pub(super) fn retranslate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for (path, input) in &self.texts {
-            if let Some(spec) = registry::find(path) {
-                let placeholder = self.placeholder(spec, cx);
-                input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
-            }
-        }
-        for editor in self.pairs.values() {
-            let (first, second) = PairEditor::placeholders(editor.kind);
-            editor
-                .first
-                .update(cx, |s, cx| s.set_placeholder(first, window, cx));
-            editor
-                .second
-                .update(cx, |s, cx| s.set_placeholder(second, window, cx));
-        }
-        for (path, state) in &self.choices {
-            let items = match registry::find(path).map(|f| f.kind) {
-                Some(FieldKind::Choice(options)) => choice_items(options),
-                Some(FieldKind::Custom(CustomKind::ToolVersion(_) | CustomKind::DxmtVersion)) => {
-                    self.tool_version_items(path)
-                }
-                _ => continue,
-            };
-            state.update(cx, |s, cx| s.set_items(items, window, cx));
         }
         self.sync_wine_select(window, cx);
         self.sync_gpu_select(window, cx);

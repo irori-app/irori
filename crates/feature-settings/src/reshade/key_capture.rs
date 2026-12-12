@@ -17,6 +17,8 @@ use irori_reshade::ReshadeKey;
 use irori_reshade::optiscaler_keys::is_modifier_key;
 use irori_ui::i18n::{t, t_args};
 
+use crate::widgets::CAPSULE_RADIUS;
+
 /// Emitted when the user captures a new key or resets/clears the binding.
 pub(super) struct ReshadeKeyCaptured(pub(super) Option<ReshadeKey>);
 
@@ -166,6 +168,7 @@ impl Render for ReshadeKeyCapture {
 
         let mut capture_btn = Button::new(btn_id)
             .small()
+            .rounded(CAPSULE_RADIUS)
             .icon(IconName::Keyboard)
             .label(label)
             .disabled(disabled)
@@ -195,6 +198,7 @@ impl Render for ReshadeKeyCapture {
                         Button::new(reset_id)
                             .ghost()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .label(reset_label)
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),

@@ -14,7 +14,6 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -23,18 +22,19 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, IntoElement,
     ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div, px, rems,
+    div, rems,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, Runner};
 use irori_reshade::optiscaler::{
-    FgInput, FgOutput, GpuDriverMode, OptiscalerChannel, OptiscalerConfig, ProxyDll,
-    UpscalerChoice, default_shortcut_from,
+    FgInput, FgOutput, Fsr4GpuMode, GpuDriverMode, LowLatencyOutput, OptiscalerChannel,
+    OptiscalerConfig, ProxyDll, UpscalerChoice, default_shortcut_from,
 };
 use irori_reshade::optiscaler_keys::vk_display_name;
 use irori_reshade::{ExistingDllKind, GraphicsMod, Manifest, ReshadeError, Step};
 use irori_services::{OptiscalerInstallParams, OptiscalerStatus, supports_reshade};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
 use crate::form::ChoiceItem;
@@ -44,13 +44,14 @@ use crate::graphics_mods::{
 use crate::i18n::LanguageStamp;
 use crate::optiscaler_key::{KeyCaptured, OptiscalerKeyCapture};
 use crate::widgets::{
-    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_panel, muted,
+    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, capsule_input_shell, field_row,
+    group_panel, label_with_tooltip, muted, neutral_pill_tag, semantic_pill_tag,
 };
 
-const CHANNEL_STABLE: &str = "stable";
-const CHANNEL_NIGHTLY: &str = "nightly";
-const DRIVER_MESA_AUTO: &str = "mesa_auto";
-const DRIVER_NVIDIA: &str = "nvidia";
+fn error_text(e: &anyhow::Error) -> SharedString {
+    graphics_mods::error_text(e, GraphicsMod::Optiscaler)
+}
+
 const OPTIPATCHER_SUPPORTED_GAMES_URL: &str =
     "https://github.com/optiscaler/OptiPatcher/blob/main/GameSupport.md";
 
@@ -68,418 +69,8 @@ enum Busy {
     Removing,
 }
 
-/// Cached UI labels in the current interface language, refreshed only when
-/// [`LanguageStamp`] reports a language change.
-struct Labels {
-    label: SharedString,
-    unsupported: SharedString,
-    checking: SharedString,
-    install: SharedString,
-    apply: SharedString,
-    enabled: SharedString,
-    incomplete: SharedString,
-    remove: SharedString,
-    cancel: SharedString,
-    try_again: SharedString,
-    step_checking: SharedString,
-    channel_label: SharedString,
-    channel_help: SharedString,
-    channel_stable: SharedString,
-    channel_nightly: SharedString,
-    driver_label: SharedString,
-    driver_help: SharedString,
-    driver_mesa_auto: SharedString,
-    driver_nvidia: SharedString,
-    proxy_label: SharedString,
-    proxy_help: SharedString,
-    optipatcher_label: SharedString,
-    optipatcher_help: SharedString,
-    optipatcher_supported_games: SharedString,
-    target_label: SharedString,
-    target_auto: SharedString,
-    choose_program: SharedString,
-    choose_prompt: SharedString,
-    open_folder: SharedString,
-    shortcut_label: SharedString,
-    shortcut_help: SharedString,
-    shortcut_apply_all: SharedString,
-    shortcut_apply_all_tip: SharedString,
-    status_installed: SharedString,
-    status_not_installed: SharedString,
-    status_incomplete: SharedString,
-    card_main: SharedString,
-    card_upscaler: SharedString,
-    card_framegen: SharedString,
-    dx12_upscaler_label: SharedString,
-    dx12_upscaler_help: SharedString,
-    dx11_upscaler_label: SharedString,
-    dx11_upscaler_help: SharedString,
-    upscaler_auto: SharedString,
-    upscaler_xess: SharedString,
-    upscaler_fsr21: SharedString,
-    upscaler_fsr22: SharedString,
-    upscaler_fsr31: SharedString,
-    upscaler_dlss: SharedString,
-    spoof_dxgi_label: SharedString,
-    spoof_dxgi_help: SharedString,
-    fsr4_upgrade_label: SharedString,
-    fsr4_upgrade_help: SharedString,
-    fg_input_label: SharedString,
-    fg_input_help: SharedString,
-    fg_output_label: SharedString,
-    fg_output_help: SharedString,
-    fg_auto: SharedString,
-    fg_nofg: SharedString,
-    fg_dlssg: SharedString,
-    fg_fsrfg: SharedString,
-    fg_xefg: SharedString,
-    fg_optifg: SharedString,
-    fg_nukems: SharedString,
-    streamline_label: SharedString,
-    streamline_help: SharedString,
-    tri_auto: SharedString,
-    tri_on: SharedString,
-    tri_off: SharedString,
-}
+use self::labels::*;
 
-impl Labels {
-    fn load() -> Self {
-        Self {
-            label: t("settings.optiscaler.label"),
-            unsupported: t("settings.optiscaler.unsupported"),
-            checking: t("settings.optiscaler.checking"),
-            install: t("settings.optiscaler.install"),
-            apply: t("settings.optiscaler.apply"),
-            enabled: t("settings.optiscaler.enabled"),
-            incomplete: t("settings.optiscaler.incomplete"),
-            remove: t("settings.common.remove"),
-            cancel: t("settings.common.cancel"),
-            try_again: t("settings.common.try_again"),
-            step_checking: t("settings.reshade.step.checking"),
-            channel_label: t("settings.optiscaler.channel.label"),
-            channel_help: t("settings.optiscaler.channel.help"),
-            channel_stable: t("settings.optiscaler.channel.stable"),
-            channel_nightly: t("settings.optiscaler.channel.nightly"),
-            driver_label: t("settings.optiscaler.gpu_driver.label"),
-            driver_help: t("settings.optiscaler.gpu_driver.help"),
-            driver_mesa_auto: t("settings.optiscaler.gpu_driver.mesa_auto"),
-            driver_nvidia: t("settings.optiscaler.gpu_driver.nvidia"),
-            proxy_label: t("settings.optiscaler.proxy_dll.label"),
-            proxy_help: t("settings.optiscaler.proxy_dll.help"),
-            optipatcher_label: t("settings.optiscaler.optipatcher.label"),
-            optipatcher_help: t("settings.optiscaler.optipatcher.help"),
-            optipatcher_supported_games: t("settings.optiscaler.optipatcher.supported_games"),
-            target_label: t("settings.optiscaler.target.label"),
-            target_auto: t("settings.optiscaler.target.auto"),
-            choose_program: t("settings.optiscaler.choose_program"),
-            choose_prompt: t("settings.optiscaler.choose_prompt"),
-            open_folder: t("settings.optiscaler.open_folder"),
-            shortcut_label: t("settings.optiscaler.shortcut.label"),
-            shortcut_help: t("settings.optiscaler.shortcut.help"),
-            shortcut_apply_all: t("settings.optiscaler.shortcut.apply_all"),
-            shortcut_apply_all_tip: t("settings.optiscaler.defaults.shortcut_help"),
-            status_installed: t("settings.optiscaler.status.installed"),
-            status_not_installed: t("settings.optiscaler.status.not_installed"),
-            status_incomplete: t("settings.optiscaler.status.incomplete"),
-            card_main: t("settings.optiscaler.card.main"),
-            card_upscaler: t("settings.optiscaler.card.upscaler"),
-            card_framegen: t("settings.optiscaler.card.framegen"),
-            dx12_upscaler_label: t("settings.optiscaler.dx12_upscaler.label"),
-            dx12_upscaler_help: t("settings.optiscaler.dx12_upscaler.help"),
-            dx11_upscaler_label: t("settings.optiscaler.dx11_upscaler.label"),
-            dx11_upscaler_help: t("settings.optiscaler.dx11_upscaler.help"),
-            upscaler_auto: t("settings.optiscaler.upscaler.auto"),
-            upscaler_xess: t("settings.optiscaler.upscaler.xess"),
-            upscaler_fsr21: t("settings.optiscaler.upscaler.fsr21"),
-            upscaler_fsr22: t("settings.optiscaler.upscaler.fsr22"),
-            upscaler_fsr31: t("settings.optiscaler.upscaler.fsr31"),
-            upscaler_dlss: t("settings.optiscaler.upscaler.dlss"),
-            spoof_dxgi_label: t("settings.optiscaler.spoof_dxgi.label"),
-            spoof_dxgi_help: t("settings.optiscaler.spoof_dxgi.help"),
-            fsr4_upgrade_label: t("settings.optiscaler.fsr4_upgrade.label"),
-            fsr4_upgrade_help: t("settings.optiscaler.fsr4_upgrade.help"),
-            fg_input_label: t("settings.optiscaler.fg_input.label"),
-            fg_input_help: t("settings.optiscaler.fg_input.help"),
-            fg_output_label: t("settings.optiscaler.fg_output.label"),
-            fg_output_help: t("settings.optiscaler.fg_output.help"),
-            fg_auto: t("settings.optiscaler.fg.auto"),
-            fg_nofg: t("settings.optiscaler.fg.nofg"),
-            fg_dlssg: t("settings.optiscaler.fg.dlssg"),
-            fg_fsrfg: t("settings.optiscaler.fg.fsrfg"),
-            fg_xefg: t("settings.optiscaler.fg.xefg"),
-            fg_optifg: t("settings.optiscaler.fg.optifg"),
-            fg_nukems: t("settings.optiscaler.fg.nukems"),
-            streamline_label: t("settings.optiscaler.streamline.label"),
-            streamline_help: t("settings.optiscaler.streamline.help"),
-            tri_auto: t("settings.optiscaler.tri.auto"),
-            tri_on: t("settings.optiscaler.tri.on"),
-            tri_off: t("settings.optiscaler.tri.off"),
-        }
-    }
-}
-
-fn error_text(e: &anyhow::Error) -> SharedString {
-    graphics_mods::error_text(e, GraphicsMod::Optiscaler)
-}
-
-fn channel_key(channel: OptiscalerChannel) -> &'static str {
-    match channel {
-        OptiscalerChannel::Stable => CHANNEL_STABLE,
-        OptiscalerChannel::Nightly => CHANNEL_NIGHTLY,
-    }
-}
-
-fn channel_from_key(key: &str) -> OptiscalerChannel {
-    match key {
-        CHANNEL_NIGHTLY => OptiscalerChannel::Nightly,
-        _ => OptiscalerChannel::Stable,
-    }
-}
-
-fn driver_key(driver: GpuDriverMode) -> &'static str {
-    match driver {
-        GpuDriverMode::MesaAuto => DRIVER_MESA_AUTO,
-        GpuDriverMode::Nvidia => DRIVER_NVIDIA,
-    }
-}
-
-fn driver_from_key(key: &str) -> GpuDriverMode {
-    match key {
-        DRIVER_NVIDIA => GpuDriverMode::Nvidia,
-        _ => GpuDriverMode::MesaAuto,
-    }
-}
-
-fn channel_items(labels: &Labels) -> Vec<ChoiceItem> {
-    vec![
-        ChoiceItem::new(
-            SharedString::new_static(CHANNEL_STABLE),
-            labels.channel_stable.clone(),
-        ),
-        ChoiceItem::new(
-            SharedString::new_static(CHANNEL_NIGHTLY),
-            labels.channel_nightly.clone(),
-        ),
-    ]
-}
-
-fn driver_items(labels: &Labels) -> Vec<ChoiceItem> {
-    vec![
-        ChoiceItem::new(
-            SharedString::new_static(DRIVER_MESA_AUTO),
-            labels.driver_mesa_auto.clone(),
-        ),
-        ChoiceItem::new(
-            SharedString::new_static(DRIVER_NVIDIA),
-            labels.driver_nvidia.clone(),
-        ),
-    ]
-}
-
-fn proxy_items() -> Vec<ChoiceItem> {
-    ProxyDll::ALL
-        .iter()
-        .map(|dll| {
-            let name = SharedString::new_static(dll.file_name());
-            ChoiceItem::new(name.clone(), name)
-        })
-        .collect()
-}
-
-fn upscaler_label(choice: UpscalerChoice, labels: &Labels) -> SharedString {
-    match choice {
-        UpscalerChoice::Auto => labels.upscaler_auto.clone(),
-        UpscalerChoice::Xess => labels.upscaler_xess.clone(),
-        UpscalerChoice::Fsr21 => labels.upscaler_fsr21.clone(),
-        UpscalerChoice::Fsr22 => labels.upscaler_fsr22.clone(),
-        UpscalerChoice::Fsr31 => labels.upscaler_fsr31.clone(),
-        UpscalerChoice::Dlss => labels.upscaler_dlss.clone(),
-    }
-}
-
-fn dx12_upscaler_items(labels: &Labels) -> Vec<ChoiceItem> {
-    UpscalerChoice::ALL_DX12
-        .iter()
-        .map(|&c| {
-            ChoiceItem::new(
-                SharedString::new_static(c.as_ini_value()),
-                upscaler_label(c, labels),
-            )
-        })
-        .collect()
-}
-
-fn dx11_upscaler_items(labels: &Labels) -> Vec<ChoiceItem> {
-    UpscalerChoice::ALL_DX11_VK
-        .iter()
-        .map(|&c| {
-            ChoiceItem::new(
-                SharedString::new_static(c.as_ini_value()),
-                upscaler_label(c, labels),
-            )
-        })
-        .collect()
-}
-
-fn fg_input_items(labels: &Labels) -> Vec<ChoiceItem> {
-    FgInput::ALL
-        .iter()
-        .map(|&c| {
-            let label = match c {
-                FgInput::Auto => labels.fg_auto.clone(),
-                FgInput::NoFg => labels.fg_nofg.clone(),
-                FgInput::Dlssg => labels.fg_dlssg.clone(),
-                FgInput::FsrFg => labels.fg_fsrfg.clone(),
-                FgInput::XeFg => labels.fg_xefg.clone(),
-                FgInput::Nukems => labels.fg_nukems.clone(),
-            };
-            ChoiceItem::new(SharedString::new_static(c.as_ini_value()), label)
-        })
-        .collect()
-}
-
-fn fg_output_items(labels: &Labels) -> Vec<ChoiceItem> {
-    FgOutput::ALL
-        .iter()
-        .map(|&c| {
-            let label = match c {
-                FgOutput::Auto => labels.fg_auto.clone(),
-                FgOutput::NoFg => labels.fg_nofg.clone(),
-                FgOutput::OptiFg => labels.fg_optifg.clone(),
-                FgOutput::FsrFg => labels.fg_fsrfg.clone(),
-                FgOutput::Nukems => labels.fg_nukems.clone(),
-            };
-            ChoiceItem::new(SharedString::new_static(c.as_ini_value()), label)
-        })
-        .collect()
-}
-
-/// Summary text under the not-installed OptiScaler row, interpolating the
-/// active menu shortcut key so it never contradicts `Menu shortcut key`.
-pub(crate) fn not_installed_help(
-    status: &OptiscalerStatus,
-    config: &OptiscalerConfig,
-    global_shortcut: Option<&str>,
-) -> String {
-    let shortcut = config
-        .shortcut_key
-        .as_deref()
-        .or(global_shortcut)
-        .unwrap_or("");
-    let key_name = vk_display_name(shortcut);
-    let mut help = t_args("settings.optiscaler.help", &[("key", key_name.as_ref())]).to_string();
-    if let Some(error) = &status.catalog_error {
-        help.push('\n');
-        help.push_str(&t_args(
-            "settings.optiscaler.catalog_failed",
-            &[("error", error)],
-        ));
-    }
-    help
-}
-
-/// Summary text under the installed OptiScaler row.
-pub(crate) fn installed_help(
-    status: &OptiscalerStatus,
-    manifest: &Manifest,
-    runner: Runner,
-    global_shortcut: Option<&str>,
-) -> String {
-    let program = manifest
-        .exe
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let shortcut = manifest
-        .optiscaler
-        .as_ref()
-        .and_then(|c| c.shortcut_key.as_deref())
-        .or(global_shortcut)
-        .unwrap_or("");
-    let key_name = vk_display_name(shortcut);
-    let mut lines = vec![
-        t_args(
-            "settings.optiscaler.installed_help",
-            &[
-                ("dll", &manifest.dll),
-                ("program", &program),
-                ("key", key_name.as_ref()),
-            ],
-        )
-        .to_string(),
-    ];
-    if !cfg!(target_os = "windows") && !manifest.overrides.is_empty() {
-        if runner == Runner::Steam {
-            lines.push(t("settings.optiscaler.steam_note").to_string());
-        } else {
-            let dlls = manifest
-                .overrides
-                .iter()
-                .map(|d| format!("{d}.dll"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            lines.push(t_args("settings.optiscaler.wine_note", &[("dlls", &dlls)]).to_string());
-        }
-    }
-    if cfg!(target_os = "linux")
-        && runner != Runner::Steam
-        && manifest
-            .optiscaler
-            .as_ref()
-            .is_some_and(|c| c.gpu_driver == GpuDriverMode::Nvidia)
-    {
-        lines.push(t("settings.optiscaler.nvidia_note").to_string());
-    }
-    if let Some(error) = &status.catalog_error {
-        lines.push(t_args("settings.optiscaler.catalog_failed", &[("error", error)]).to_string());
-    }
-    lines.join("\n")
-}
-
-/// Summary of the executable and folder OptiScaler targets.
-pub(crate) fn target_summary(
-    status: &OptiscalerStatus,
-    chosen_exe: Option<&Path>,
-    auto_label: &SharedString,
-) -> SharedString {
-    let exe = chosen_exe.or_else(|| status.target_exe());
-    let Some(exe) = exe else {
-        return auto_label.clone();
-    };
-    let program = exe
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| exe.display().to_string());
-    let folder = chosen_exe
-        .and_then(Path::parent)
-        .or_else(|| status.target_dir())
-        .or_else(|| exe.parent())
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
-    t_args(
-        "settings.optiscaler.target.detected",
-        &[("program", &program), ("folder", &folder)],
-    )
-}
-
-/// Whether the user changed options or chose another executable compared to
-/// the currently installed manifest.
-pub(crate) fn has_pending_changes(
-    status: &OptiscalerStatus,
-    config: &OptiscalerConfig,
-    chosen_exe: Option<&Path>,
-) -> bool {
-    let Some(manifest) = &status.manifest else {
-        return false;
-    };
-    let config_changed = status
-        .installed_config()
-        .is_some_and(|installed| installed != config);
-    let exe_changed = chosen_exe.is_some_and(|exe| exe != manifest.exe.as_path());
-    config_changed || exe_changed
-}
-
-/// The OptiScaler rows of one game.
 pub(crate) struct OptiscalerPanel {
     id: GameId,
     load: Load,
@@ -495,9 +86,9 @@ pub(crate) struct OptiscalerPanel {
     global_shortcut: Option<String>,
     /// True once loaded from an installed manifest or modified by the user.
     config_initialized: bool,
+    /// Progressive disclosure of configuration cards before OptiScaler is installed.
+    pre_install_open: bool,
     chosen_exe: Option<PathBuf>,
-    channel_select: Entity<SelectState<Vec<ChoiceItem>>>,
-    driver_select: Entity<SelectState<Vec<ChoiceItem>>>,
     proxy_select: Entity<SelectState<Vec<ChoiceItem>>>,
     dx12_upscaler_select: Entity<SelectState<Vec<ChoiceItem>>>,
     dx11_upscaler_select: Entity<SelectState<Vec<ChoiceItem>>>,
@@ -534,24 +125,6 @@ impl OptiscalerPanel {
         let global_shortcut = default_shortcut_from(&defaults);
         let config = global_config.clone();
 
-        let channel_select = cx.new(|cx| {
-            let mut s = SelectState::new(channel_items(&labels), None, window, cx);
-            s.set_selected_value(
-                &SharedString::new_static(channel_key(config.channel)),
-                window,
-                cx,
-            );
-            s
-        });
-        let driver_select = cx.new(|cx| {
-            let mut s = SelectState::new(driver_items(&labels), None, window, cx);
-            s.set_selected_value(
-                &SharedString::new_static(driver_key(config.gpu_driver)),
-                window,
-                cx,
-            );
-            s
-        });
         let proxy_select = cx.new(|cx| {
             let mut s = SelectState::new(proxy_items(), None, window, cx);
             s.set_selected_value(
@@ -606,37 +179,6 @@ impl OptiscalerPanel {
             )
         });
 
-        let sub_channel = cx.subscribe_in(
-            &channel_select,
-            window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, window, cx| {
-                let SelectEvent::Confirm(key) = event;
-                if let Some(key) = key {
-                    let next = channel_from_key(key.as_ref());
-                    if this.config.channel != next {
-                        this.config.channel = next;
-                        this.config_initialized = true;
-                        if !matches!(this.load, Load::Idle) && this.busy.is_none() {
-                            this.reload(window, cx);
-                        } else {
-                            cx.notify();
-                        }
-                    }
-                }
-            },
-        );
-        let sub_driver = cx.subscribe_in(
-            &driver_select,
-            window,
-            |this, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                let SelectEvent::Confirm(key) = event;
-                if let Some(key) = key {
-                    this.config.gpu_driver = driver_from_key(key.as_ref());
-                    this.config_initialized = true;
-                    cx.notify();
-                }
-            },
-        );
         let sub_proxy = cx.subscribe_in(
             &proxy_select,
             window,
@@ -735,9 +277,8 @@ impl OptiscalerPanel {
             global_config,
             global_shortcut,
             config_initialized: false,
+            pre_install_open: true,
             chosen_exe: None,
-            channel_select,
-            driver_select,
             proxy_select,
             dx12_upscaler_select,
             dx11_upscaler_select,
@@ -747,8 +288,6 @@ impl OptiscalerPanel {
             labels,
             language: LanguageStamp::new(),
             _subscriptions: vec![
-                sub_channel,
-                sub_driver,
                 sub_proxy,
                 sub_dx12_upscaler,
                 sub_dx11_upscaler,
@@ -758,6 +297,33 @@ impl OptiscalerPanel {
                 sub_settings,
             ],
         }
+    }
+
+    pub(super) fn set_channel(
+        &mut self,
+        next: OptiscalerChannel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.config.channel == next {
+            return;
+        }
+        self.config.channel = next;
+        self.config_initialized = true;
+        if !matches!(self.load, Load::Idle) && self.busy.is_none() {
+            self.reload(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn set_driver(&mut self, next: GpuDriverMode, cx: &mut Context<Self>) {
+        if self.config.gpu_driver == next {
+            return;
+        }
+        self.config.gpu_driver = next;
+        self.config_initialized = true;
+        cx.notify();
     }
 
     fn sync_global_defaults(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -813,17 +379,11 @@ impl OptiscalerPanel {
     }
 
     fn sync_selects(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let channel = SharedString::new_static(channel_key(self.config.channel));
-        let driver = SharedString::new_static(driver_key(self.config.gpu_driver));
         let proxy = SharedString::new_static(self.config.proxy_dll.file_name());
         let dx12_up = SharedString::new_static(self.config.dx12_upscaler.as_ini_value());
         let dx11_up = SharedString::new_static(self.config.dx11_upscaler.as_dx11_vk_ini_value());
         let fg_in = SharedString::new_static(self.config.fg_input.as_ini_value());
         let fg_out = SharedString::new_static(self.config.fg_output.as_ini_value());
-        self.channel_select
-            .update(cx, |s, cx| s.set_selected_value(&channel, window, cx));
-        self.driver_select
-            .update(cx, |s, cx| s.set_selected_value(&driver, window, cx));
         self.proxy_select
             .update(cx, |s, cx| s.set_selected_value(&proxy, window, cx));
         self.dx12_upscaler_select
@@ -841,26 +401,14 @@ impl OptiscalerPanel {
 
     fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.labels = Labels::load();
-        let ch_items = channel_items(&self.labels);
-        let dr_items = driver_items(&self.labels);
         let dx12_items = dx12_upscaler_items(&self.labels);
         let dx11_items = dx11_upscaler_items(&self.labels);
         let fg_in_items = fg_input_items(&self.labels);
         let fg_out_items = fg_output_items(&self.labels);
-        let channel = SharedString::new_static(channel_key(self.config.channel));
-        let driver = SharedString::new_static(driver_key(self.config.gpu_driver));
         let dx12_up = SharedString::new_static(self.config.dx12_upscaler.as_ini_value());
         let dx11_up = SharedString::new_static(self.config.dx11_upscaler.as_dx11_vk_ini_value());
         let fg_in = SharedString::new_static(self.config.fg_input.as_ini_value());
         let fg_out = SharedString::new_static(self.config.fg_output.as_ini_value());
-        self.channel_select.update(cx, |s, cx| {
-            s.set_items(ch_items, window, cx);
-            s.set_selected_value(&channel, window, cx);
-        });
-        self.driver_select.update(cx, |s, cx| {
-            s.set_items(dr_items, window, cx);
-            s.set_selected_value(&driver, window, cx);
-        });
         self.dx12_upscaler_select.update(cx, |s, cx| {
             s.set_items(dx12_items, window, cx);
             s.set_selected_value(&dx12_up, window, cx);
@@ -971,371 +519,11 @@ impl OptiscalerPanel {
             .or_else(|| status.target_dir().map(Path::to_path_buf))
             .or_else(|| backend(cx).game(&self.id).and_then(|g| g.install_path()))
     }
-
-    /// Install, after asking when the game has anticheat.
-    fn ask_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let anticheat = self
-            .status()
-            .map(|s| s.anticheat.join(", "))
-            .unwrap_or_default();
-        let installed = self.status().is_some_and(|s| s.manifest.is_some());
-        if anticheat.is_empty() || installed {
-            self.install(window, cx);
-            return;
-        }
-        let title = self.title(cx);
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t_args(
-                    "settings.optiscaler.anticheat.title",
-                    &[("title", &title)],
-                ))
-                .description(t_args(
-                    "settings.optiscaler.anticheat.description",
-                    &[("title", &title), ("anticheat", &anticheat)],
-                ))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.optiscaler.anticheat.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.install(window, cx)).ok();
-                    true
-                })
-        });
-    }
-
-    fn choose_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(self.labels.choose_prompt.clone()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await
-                && let Some(exe) = paths.into_iter().next()
-            {
-                this.update(cx, |this, cx| {
-                    this.chosen_exe = Some(exe);
-                    cx.notify();
-                })
-                .ok();
-            }
-        })
-        .detach();
-    }
-
-    fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_change(true, false, window, cx);
-    }
-
-    fn apply_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_change(false, false, window, cx);
-    }
-
-    fn set_busy(&mut self, busy: Option<Busy>, cx: &mut Context<Self>) {
-        self.busy = busy;
-        let disabled = busy.is_some();
-        self.key_capture
-            .update(cx, |k, cx| k.set_disabled(disabled, cx));
-    }
-
-    /// Ask the user in a prominent centered AlertDialog whether to overwrite an
-    /// unmanaged DLL already occupying the target proxy slot.
-    fn confirm_overwrite_proxy(
-        &mut self,
-        file: String,
-        kind: ExistingDllKind,
-        update_version: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let title = self.title(cx);
-        let desc_key = match kind {
-            ExistingDllKind::Optiscaler => "settings.optiscaler.overwrite.description_optiscaler",
-            ExistingDllKind::Reshade => "settings.optiscaler.overwrite.description_reshade",
-            ExistingDllKind::Unknown => "settings.optiscaler.overwrite.description_unknown",
-        };
-        let description = t_args(desc_key, &[("file", &file), ("title", &title)]);
-        let dialog_title = t_args("settings.optiscaler.overwrite.title", &[("file", &file)]);
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, cx| {
-            let this = this.clone();
-            let warning = cx.theme().warning;
-            alert
-                .icon(Icon::new(IconName::TriangleAlert).text_color(warning))
-                .title(dialog_title.clone())
-                .description(description.clone())
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.optiscaler.overwrite.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let this = this.clone();
-                    let handle = window.window_handle();
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let _ = this.update(cx, |this, cx| {
-                                this.run_change(update_version, true, window, cx)
-                            });
-                        });
-                    });
-                    true
-                })
-        });
-    }
-
-    fn run_change(
-        &mut self,
-        update_version: bool,
-        overwrite_proxy: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy.is_some() {
-            return;
-        }
-        self.set_busy(Some(Busy::Installing), cx);
-        self.step = None;
-        self.percent = None;
-        let cancel = CancellationToken::new();
-        self.cancel = Some(cancel.clone());
-        let (step, progress, mut rx) = progress_channel();
-        let b = backend(cx);
-        let id = self.id.clone();
-        let chosen_for_inspect = self.chosen_exe.clone();
-        let params = OptiscalerInstallParams {
-            config: self.config.clone(),
-            chosen_exe: self.chosen_exe.clone(),
-            overwrite_proxy,
-        };
-        let task = irori_ui::run(cx, async move {
-            if update_version {
-                b.install_optiscaler(&id, params, step, progress, cancel)
-                    .await
-            } else {
-                b.configure_optiscaler(&id, params, step, progress, cancel)
-                    .await
-            }
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(report) = rx.recv().await {
-                let alive = this.update(cx, |this, cx| {
-                    match report {
-                        Report::Step(s) => {
-                            this.step = Some(s);
-                            this.percent = None;
-                        }
-                        Report::Percent(p) => this.percent = p,
-                    }
-                    cx.notify();
-                });
-                if alive.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-        let title = self.title(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.set_busy(None, cx);
-                this.cancel = None;
-                this.step = None;
-                match result {
-                    Ok(_) => {
-                        this.chosen_exe = None;
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "settings.optiscaler.installed_notice",
-                                &[("title", &title)],
-                            )),
-                            cx,
-                        );
-                    }
-                    Err(e) if irori_runtime::is_cancelled(&e) => window.push_notification(
-                        Notification::info(t("settings.optiscaler.cancelled")),
-                        cx,
-                    ),
-                    Err(e)
-                        if !overwrite_proxy
-                            && matches!(
-                                ReshadeError::of(&e),
-                                Some(ReshadeError::DllTaken { .. })
-                            ) =>
-                    {
-                        let file = match ReshadeError::of(&e) {
-                            Some(ReshadeError::DllTaken { name }) => name.clone(),
-                            _ => this.config.proxy_dll.file_name().to_string(),
-                        };
-                        let b = backend(cx);
-                        let id = this.id.clone();
-                        let chosen = chosen_for_inspect.clone();
-                        let file_for_inspect = file.clone();
-                        let inspect = irori_ui::run(cx, async move {
-                            Ok(
-                                b.inspect_optiscaler_conflict(&id, &file_for_inspect, chosen)
-                                    .await,
-                            )
-                        });
-                        cx.spawn_in(window, async move |this, cx| {
-                            let kind = inspect.await.unwrap_or(ExistingDllKind::Unknown);
-                            let _ = this.update_in(cx, |this, window, cx| {
-                                this.confirm_overwrite_proxy(
-                                    file,
-                                    kind,
-                                    update_version,
-                                    window,
-                                    cx,
-                                );
-                            });
-                        })
-                        .detach();
-                        return;
-                    }
-                    Err(e) => window.push_notification(
-                        Notification::error(error_text(&e))
-                            .title(t("settings.optiscaler.install_failed")),
-                        cx,
-                    ),
-                }
-                if update_version {
-                    this.reload(window, cx);
-                } else {
-                    this.reload_local(window, cx);
-                }
-                cx.emit(GraphicsModsChanged);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn set_enabled(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() {
-            return;
-        }
-        self.set_busy(Some(Busy::Toggling), cx);
-        let b = backend(cx);
-        let id = self.id.clone();
-        let task = irori_ui::run(
-            cx,
-            async move { b.set_optiscaler_enabled(&id, enabled).await },
-        );
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.set_busy(None, cx);
-                if let Err(e) = result {
-                    window.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.optiscaler.failed")),
-                        cx,
-                    );
-                }
-                this.reload_local(window, cx);
-                cx.emit(GraphicsModsChanged);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn confirm_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.title(cx);
-        let this = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t_args(
-                    "settings.optiscaler.remove.title",
-                    &[("title", &title)],
-                ))
-                .description(t("settings.optiscaler.remove.description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.optiscaler.remove.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.remove(window, cx)).ok();
-                    true
-                })
-        });
-    }
-
-    fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() {
-            return;
-        }
-        self.set_busy(Some(Busy::Removing), cx);
-        let b = backend(cx);
-        let id = self.id.clone();
-        let title = self.title(cx);
-        let task = irori_ui::run(cx, async move { b.remove_optiscaler(&id).await });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.set_busy(None, cx);
-                match result {
-                    Ok(report) => {
-                        this.chosen_exe = None;
-                        let removed =
-                            t_args("settings.optiscaler.removed_notice", &[("title", &title)]);
-                        window.push_notification(removed_notification(removed, &report), cx);
-                    }
-                    Err(e) => window.push_notification(
-                        Notification::error(error_text(&e)).title(t("settings.optiscaler.failed")),
-                        cx,
-                    ),
-                }
-                this.reload_local(window, cx);
-                cx.emit(GraphicsModsChanged);
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn apply_shortcut_to_all_games(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next_opt = self.config.shortcut_key.clone();
-        let next_str = next_opt.clone().unwrap_or_default();
-        let b = backend(cx);
-        b.settings
-            .update_app(|app| app.game.optiscaler.shortcut_key = next_str);
-        self.global_shortcut = next_opt.clone();
-        self.key_capture
-            .update(cx, |k, cx| k.set_inherited(next_opt.clone(), cx));
-        let key_name = vk_display_name(next_opt.as_deref().unwrap_or(""));
-        let task = irori_ui::run(cx, async move {
-            b.sync_global_optiscaler_shortcut(next_opt).await
-        });
-        cx.spawn_in(window, async move |_, cx| {
-            let result = task.await;
-            let _ = cx.update(|window, cx| match result {
-                Ok(_) => window.push_notification(
-                    Notification::success(t_args(
-                        "settings.optiscaler.shortcut.applied_all",
-                        &[("key", key_name.as_ref())],
-                    )),
-                    cx,
-                ),
-                Err(e) => window.push_notification(
-                    Notification::error(error_text(&e)).title(t("settings.optiscaler.failed")),
-                    cx,
-                ),
-            });
-        })
-        .detach();
-        cx.notify();
-    }
 }
 
+mod actions;
+mod labels;
+mod render_framegen;
 mod render_latency;
 mod render_ready;
 mod render_status;

@@ -3,36 +3,36 @@
 //! Ludusavi's status for the settings page. The game page shows the panel as a sheet and the game's
 //! settings embed it, so both live here.
 
+mod history;
+mod render;
+
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription,
-    UniformListScrollHandle, Window, div, rems, uniform_list,
+    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
+    PathPromptOptions, Render, SharedString, Styled as _, Subscription, UniformListScrollHandle,
+    Window, div, px, rems,
 };
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, GameInfo, Runner, util};
-use irori_services::ludusavi::{
-    Change, INSTALL_URL, Source, TitleMatch, can_install, is_install_cancelled,
-};
+use irori_services::ludusavi::{Change, INSTALL_URL, Source, TitleMatch, is_install_cancelled};
 use irori_services::{BackupItem, GameBackups, LudusaviInfo, RestorePlan, SavesKeeper};
 use serde_json::Value;
 
 use crate::i18n::{t, t_args};
 use crate::state::{backend, run, run_infallible};
+use crate::surface::hairline_strong;
 use crate::{models, web_url};
+use render::render_missing;
 
 /// Rows of the backups list shown before it scrolls.
 const VISIBLE_ROWS: usize = 6;
@@ -296,6 +296,9 @@ pub struct SaveBackupsPanel {
     search: Entity<InputState>,
     results: Option<Vec<TitleMatch>>,
     searching: bool,
+    /// Embedded inside `Game Settings -> Saves` (hides the duplicated
+    /// after-session switch and renders flush edge-to-edge card rows).
+    embedded: bool,
     scroll: UniformListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -343,11 +346,46 @@ impl SaveBackupsPanel {
             search,
             results: None,
             searching: false,
+            embedded: false,
             scroll: UniformListScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.reload(window, cx);
         this
+    }
+
+    /// Embedded inside `Game Settings -> Saves`: hides the duplicated
+    /// after-session switch and aligns padding with `group_panel` rows.
+    pub fn embedded(mut self, embedded: bool) -> Self {
+        self.embedded = embedded;
+        self
+    }
+
+    /// Whether Ludusavi is missing on this machine.
+    pub fn is_missing(&self) -> bool {
+        matches!(self.load, Load::Missing)
+    }
+
+    /// Whether Ludusavi matched a title for this game.
+    pub fn is_matched(&self) -> bool {
+        matches!(&self.load, Load::Ready(b) if b.title.is_some())
+    }
+
+    /// Whether at least one backup or an undoable restore exists.
+    pub fn has_history(&self) -> bool {
+        matches!(&self.load, Load::Ready(b) if !b.backups.is_empty() || b.undo.is_some())
+    }
+
+    /// Number of stored backups for this game (`0` while loading or missing).
+    pub fn backup_count(&self) -> usize {
+        match &self.load {
+            Load::Ready(b) => b.backups.len(),
+            _ => 0,
+        }
+    }
+
+    pub(super) fn is_busy(&self) -> bool {
+        self.backing_up || self.restoring.is_some() || self.editing.is_some() || self.undoing
     }
 
     fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -773,627 +811,6 @@ impl SaveBackupsPanel {
     }
 }
 
-fn section_title(title: SharedString, cx: &App) -> AnyElement {
-    div()
-        .text_sm()
-        .font_semibold()
-        .text_color(cx.theme().muted_foreground)
-        .child(title)
-        .into_any_element()
-}
-
-/// Ludusavi isn't installed: what it is and how to get it.
-fn render_missing(
-    installing: bool,
-    on_install: impl Fn(&mut Window, &mut App) + 'static,
-    on_found: impl Fn(&mut Window, &mut App) + Clone + 'static,
-    cx: &App,
-) -> AnyElement {
-    let retry = on_found.clone();
-    let offer_install = can_install();
-    let description = if offer_install {
-        t("ui.backups.missing_description_install")
-    } else {
-        t("ui.backups.missing_description")
-    };
-    let buttons = if offer_install {
-        h_flex()
-            .gap_2()
-            .flex_wrap()
-            .child(
-                Button::new("ludusavi-install")
-                    .primary()
-                    .icon(IconName::Download)
-                    .label(if installing {
-                        t("ui.backups.installing")
-                    } else {
-                        t("ui.backups.install_ludusavi")
-                    })
-                    .loading(installing)
-                    .disabled(installing)
-                    .on_click(move |_, window, cx| on_install(window, cx)),
-            )
-            .child(
-                Button::new("ludusavi-choose")
-                    .outline()
-                    .icon(IconName::FolderOpen)
-                    .label(t("ui.backups.choose_program"))
-                    .disabled(installing)
-                    .on_click(move |_, window, cx| choose_program(window, cx, on_found.clone())),
-            )
-            .child(
-                Button::new("ludusavi-retry")
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .label(t("ui.backups.check_again"))
-                    .disabled(installing)
-                    .on_click(move |_, window, cx| retry(window, cx)),
-            )
-            .child(
-                Button::new("ludusavi-get")
-                    .ghost()
-                    .icon(IconName::ExternalLink)
-                    .label(t("ui.backups.website"))
-                    .disabled(installing)
-                    .on_click(|_, window, cx| open_install_page(window, cx)),
-            )
-    } else {
-        h_flex()
-            .gap_2()
-            .flex_wrap()
-            .child(
-                Button::new("ludusavi-get")
-                    .primary()
-                    .icon(IconName::ExternalLink)
-                    .label(t("ui.backups.get_ludusavi"))
-                    .on_click(|_, window, cx| open_install_page(window, cx)),
-            )
-            .child(
-                Button::new("ludusavi-choose")
-                    .outline()
-                    .icon(IconName::FolderOpen)
-                    .label(t("ui.backups.choose_program"))
-                    .on_click(move |_, window, cx| choose_program(window, cx, on_found.clone())),
-            )
-            .child(
-                Button::new("ludusavi-retry")
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .label(t("ui.backups.check_again"))
-                    .on_click(move |_, window, cx| retry(window, cx)),
-            )
-    };
-    v_flex()
-        .gap_3()
-        .child(Alert::info("ludusavi-missing", description).title(t("ui.backups.missing_title")))
-        .child(buttons)
-        .child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .child(t("ui.backups.missing_help")),
-        )
-        .into_any_element()
-}
-
-impl SaveBackupsPanel {
-    fn is_busy(&self) -> bool {
-        self.backing_up || self.restoring.is_some() || self.editing.is_some() || self.undoing
-    }
-
-    fn render_match(&self, backups: &GameBackups, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let (name, how) = match &backups.title {
-            Some(title) if backups.chosen => (title.clone(), t("ui.backups.match_chosen")),
-            Some(title) => (title.clone(), t("ui.backups.match_automatic")),
-            None => (
-                t("ui.backups.no_match").to_string(),
-                t("ui.backups.no_match_help"),
-            ),
-        };
-        let mut col = v_flex()
-            .gap_2()
-            .child(section_title(t("ui.backups.match"), cx))
-            .child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().font_semibold().truncate().child(name))
-                            .child(div().text_xs().text_color(muted).child(how)),
-                    )
-                    .child(
-                        Button::new("ludusavi-change-title")
-                            .outline()
-                            .small()
-                            .icon(IconName::Search)
-                            .label(t("ui.backups.change_match"))
-                            .selected(self.picking)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.picking = !this.picking;
-                                if this.picking && this.results.is_none() {
-                                    this.run_search(window, cx);
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            );
-        if backups.title.is_none() {
-            col = col.child(Alert::warning(
-                "ludusavi-no-match",
-                t("ui.backups.no_match_alert"),
-            ));
-        }
-        if self.picking {
-            col = col.child(self.render_picker(backups.chosen, cx));
-        }
-        col.into_any_element()
-    }
-
-    fn render_picker(&self, chosen: bool, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let results = self.results.clone().unwrap_or_default();
-        let list = if self.searching {
-            div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("ui.backups.searching"))
-                .into_any_element()
-        } else if self.results.is_some() && results.is_empty() {
-            div()
-                .text_sm()
-                .text_color(muted)
-                .child(t("ui.backups.no_results"))
-                .into_any_element()
-        } else {
-            v_flex()
-                .gap_0p5()
-                .children(results.into_iter().enumerate().map(|(i, found)| {
-                    let label = match found.score {
-                        Some(score) => t_args(
-                            "ui.backups.result_score",
-                            &[
-                                ("title", &found.title),
-                                ("score", &format!("{:.0}", score * 100.0)),
-                            ],
-                        ),
-                        None => found.title.clone().into(),
-                    };
-                    let title = found.title.clone();
-                    Button::new(("ludusavi-result", i))
-                        .ghost()
-                        .small()
-                        .w_full()
-                        .justify_start()
-                        .label(label)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.choose_title(Some(title.clone()), window, cx)
-                        }))
-                }))
-                .into_any_element()
-        };
-        v_flex()
-            .gap_2()
-            .p_3()
-            .rounded(cx.theme().radius)
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.search).small()),
-                    )
-                    .child(
-                        Button::new("ludusavi-search")
-                            .outline()
-                            .small()
-                            .icon(IconName::Search)
-                            .label(t("ui.backups.search"))
-                            .loading(self.searching)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.run_search(window, cx)),
-                            ),
-                    ),
-            )
-            .child(list)
-            .when(chosen, |col| {
-                col.child(
-                    h_flex().child(
-                        Button::new("ludusavi-automatic")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Undo2)
-                            .label(t("ui.backups.use_automatic"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.choose_title(None, window, cx)
-                            })),
-                    ),
-                )
-            })
-            .into_any_element()
-    }
-
-    fn render_list(&self, backups: &GameBackups, cx: &mut Context<Self>) -> AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let header = section_title(
-            t_args(
-                "ui.backups.list_title",
-                &[("count", &backups.backups.len().to_string())],
-            ),
-            cx,
-        );
-        if backups.backups.is_empty() {
-            return v_flex()
-                .gap_2()
-                .child(header)
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(t("ui.backups.none_yet")),
-                )
-                .into_any_element();
-        }
-        let items = backups.backups.clone();
-        let count = items.len();
-        let this = cx.entity();
-        let restoring = self.restoring.clone();
-        let editing = self.editing.clone();
-        let busy = self.is_busy();
-        let (border, mono) = (cx.theme().border, cx.theme().mono_font_family.clone());
-        let list = uniform_list("ludusavi-backups", count, move |range, _, _| {
-            range
-                .filter_map(|i| items.get(i).map(|b| (i, b.clone())))
-                .map(|(i, backup)| {
-                    let mut detail = vec![util::format_bytes(backup.bytes)];
-                    detail.push(if backup.differential {
-                        t("ui.backups.differential").to_string()
-                    } else {
-                        t("ui.backups.full").to_string()
-                    });
-                    if let Some(comment) = &backup.comment {
-                        detail.push(comment.clone());
-                    }
-                    let loading = restoring.as_deref() == Some(backup.id.as_str());
-                    let edited = editing.as_deref() == Some(backup.id.as_str());
-                    let legacy = backup.id == ".";
-                    let this = this.clone();
-                    let (lock_this, rename_this, delete_this) =
-                        (this.clone(), this.clone(), this.clone());
-                    let (lock_id, rename_backup, delete_backup) =
-                        (backup.id.clone(), backup.clone(), backup.clone());
-                    let locked = backup.locked;
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .py_2()
-                        .items_center()
-                        .border_b_1()
-                        .border_color(border)
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    h_flex()
-                                        .gap_1()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_semibold()
-                                                .truncate()
-                                                .child(when_label(&backup.when)),
-                                        )
-                                        .when(backup.locked, |row| {
-                                            row.child(
-                                                Icon::new(IconName::Lock)
-                                                    .xsmall()
-                                                    .text_color(muted),
-                                            )
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(detail.join(" · ")),
-                                ),
-                        )
-                        .child(
-                            Button::new(("ludusavi-lock", i))
-                                .ghost()
-                                .small()
-                                .icon(if locked {
-                                    IconName::LockOpen
-                                } else {
-                                    IconName::Lock
-                                })
-                                .accessibility_label(if locked {
-                                    t("ui.backups.unlock")
-                                } else {
-                                    t("ui.backups.lock")
-                                })
-                                .tooltip(if locked {
-                                    t("ui.backups.unlock")
-                                } else {
-                                    t("ui.backups.lock_help")
-                                })
-                                .loading(edited)
-                                .disabled(busy || legacy)
-                                .on_click(move |_, window, cx| {
-                                    let id = lock_id.clone();
-                                    lock_this
-                                        .update(cx, |p, cx| p.set_locked(id, !locked, window, cx));
-                                }),
-                        )
-                        .child(
-                            Button::new(("ludusavi-rename", i))
-                                .ghost()
-                                .small()
-                                .icon(IconName::Pencil)
-                                .accessibility_label(t("ui.backups.rename"))
-                                .tooltip(t("ui.backups.rename"))
-                                .disabled(busy || legacy)
-                                .on_click(move |_, window, cx| {
-                                    let backup = rename_backup.clone();
-                                    rename_this
-                                        .update(cx, |p, cx| p.request_rename(backup, window, cx));
-                                }),
-                        )
-                        .child(
-                            Button::new(("ludusavi-delete", i))
-                                .ghost()
-                                .small()
-                                .icon(IconName::Trash)
-                                .accessibility_label(t("ui.backups.delete"))
-                                .tooltip(if locked {
-                                    t("ui.backups.delete_locked")
-                                } else {
-                                    t("ui.backups.delete")
-                                })
-                                .disabled(busy || legacy || locked)
-                                .on_click(move |_, window, cx| {
-                                    let backup = delete_backup.clone();
-                                    delete_this
-                                        .update(cx, |p, cx| p.request_delete(backup, window, cx));
-                                }),
-                        )
-                        .child(
-                            Button::new(("ludusavi-restore", i))
-                                .outline()
-                                .small()
-                                .icon(IconName::ArchiveRestore)
-                                .label(t("ui.backups.restore"))
-                                .loading(loading)
-                                .disabled(busy)
-                                .on_click(move |_, window, cx| {
-                                    let backup = backup.clone();
-                                    this.update(cx, |p, cx| p.request_restore(backup, window, cx));
-                                }),
-                        )
-                })
-                .collect()
-        })
-        .track_scroll(&self.scroll)
-        .h(rems(3.75 * count.min(VISIBLE_ROWS) as f32));
-        let folder = backups.folder.clone();
-        v_flex()
-            .gap_2()
-            .child(header)
-            .child(list)
-            .when_some(folder, |col, folder| {
-                col.child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .font_family(mono)
-                        .truncate()
-                        .child(folder.display().to_string()),
-                )
-            })
-            .into_any_element()
-    }
-}
-
-impl Render for SaveBackupsPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = match &self.load {
-            Load::Loading => div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(t("ui.backups.loading"))
-                .into_any_element(),
-            Load::Missing => {
-                let this = cx.entity().downgrade();
-                let install_this = this.clone();
-                render_missing(
-                    self.installing,
-                    move |window, cx| {
-                        if let Some(this) = install_this.upgrade() {
-                            this.update(cx, |p, cx| p.install(window, cx));
-                        }
-                    },
-                    move |window, cx| {
-                        if let Some(this) = this.upgrade() {
-                            this.update(cx, |p, cx| {
-                                p.load = Load::Loading;
-                                p.reload(window, cx);
-                                cx.notify();
-                            });
-                        }
-                    },
-                    cx,
-                )
-            }
-            Load::Failed(error) => v_flex()
-                .gap_2()
-                .child(
-                    Alert::error("ludusavi-failed", error.clone())
-                        .title(t("ui.backups.load_failed")),
-                )
-                .child(
-                    h_flex().child(
-                        Button::new("ludusavi-reload")
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(t("ui.backups.check_again"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.load = Load::Loading;
-                                this.reload(window, cx);
-                                cx.notify();
-                            })),
-                    ),
-                )
-                .into_any_element(),
-            Load::Ready(backups) => {
-                let backups = backups.clone();
-                self.render_ready(&backups, cx)
-            }
-        };
-        v_flex().w_full().gap_6().py_2().child(content)
-    }
-}
-
-impl SaveBackupsPanel {
-    fn render_ready(&self, backups: &GameBackups, cx: &mut Context<Self>) -> AnyElement {
-        let b = backend(cx);
-        let keeper = b.saves_keeper(&self.id);
-        let after_session = b.settings.game(&self.id).ludusavi_auto_backup;
-        let muted = cx.theme().muted_foreground;
-        let mono = cx.theme().mono_font_family.clone();
-        let matched = backups.title.is_some();
-        let busy = self.is_busy();
-        let folder = backups.folder.clone();
-        v_flex()
-            .gap_6()
-            .child(self.render_match(backups, cx))
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(section_title(t("ui.backups.keeper"), cx))
-                    .child(div().text_sm().child(keeper_text(keeper)))
-                    .when_some(backups.wine_prefix.clone(), |col, prefix| {
-                        col.child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t("ui.backups.prefix"))
-                                .child(
-                                    div()
-                                        .font_family(mono.clone())
-                                        .truncate()
-                                        .child(prefix.display().to_string()),
-                                ),
-                        )
-                    }),
-            )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
-                        Button::new("ludusavi-back-up")
-                            .primary()
-                            .icon(IconName::DatabaseBackup)
-                            .label(if self.backing_up {
-                                t("ui.backups.backing_up")
-                            } else {
-                                t("ui.backups.back_up_now")
-                            })
-                            .loading(self.backing_up)
-                            .disabled(busy || !matched)
-                            .on_click(cx.listener(|this, _, window, cx| this.back_up(window, cx))),
-                    )
-                    .child(
-                        Button::new("ludusavi-open-folder")
-                            .outline()
-                            .icon(IconName::FolderOpen)
-                            .label(t("ui.backups.open_folder"))
-                            .disabled(folder.is_none())
-                            .on_click(move |_, window, cx| {
-                                if let Some(folder) = folder.clone() {
-                                    open_folder(folder, window, cx);
-                                }
-                            }),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(
-                        Switch::new("ludusavi-after-session")
-                            .label(t("ui.backups.after_session"))
-                            .checked(after_session)
-                            .disabled(!matched)
-                            .on_change(
-                                cx.listener(|this, v: &bool, _, cx| this.set_after_session(*v, cx)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("ui.backups.after_session_help")),
-                    ),
-            )
-            .when_some(backups.undo.clone(), |col, (when, _)| {
-                col.child(
-                    h_flex()
-                        .gap_3()
-                        .items_center()
-                        .child(div().flex_1().min_w_0().text_sm().child(t_args(
-                            "ui.backups.undo_offer",
-                            &[("when", &when_label(&when))],
-                        )))
-                        .child(
-                            Button::new("ludusavi-undo")
-                                .outline()
-                                .small()
-                                .icon(IconName::Undo2)
-                                .label(t("ui.backups.undo"))
-                                .loading(self.undoing)
-                                .disabled(busy)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.request_undo(when.clone(), window, cx)
-                                })),
-                        ),
-                )
-            })
-            .when(backups.wine_prefix.is_some(), |col| {
-                col.child(
-                    v_flex()
-                        .gap_1()
-                        .child(
-                            Switch::new("ludusavi-restore-registry")
-                                .label(t("ui.backups.restore_registry"))
-                                .checked(self.restore_registry)
-                                .on_change(cx.listener(|this, on: &bool, _, cx| {
-                                    this.restore_registry = *on;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(muted)
-                                .child(t("ui.backups.restore_registry_help")),
-                        ),
-                )
-            })
-            .child(self.render_list(backups, cx))
-            .into_any_element()
-    }
-}
-
 /// Ludusavi's status on the settings page: where it was found and its
 /// version, or how to get it; and optionally the default for backing up after
 /// each session.
@@ -1550,6 +967,7 @@ impl Render for LudusaviPanel {
                         Button::new("ludusavi-refresh")
                             .ghost()
                             .small()
+                            .rounded(gpui_kit::px(999.))
                             .icon(IconName::RefreshCw)
                             .accessibility_label(t("ui.backups.check_again"))
                             .tooltip(t("ui.backups.check_again"))
@@ -1640,18 +1058,28 @@ impl Render for RenameForm {
                     .text_color(cx.theme().muted_foreground)
                     .child(t("ui.backups.rename_help")),
             )
-            .child(Input::new(&self.input))
+            .child(
+                div()
+                    .px_2()
+                    .rounded_full()
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(hairline_strong(cx))
+                    .child(Input::new(&self.input).appearance(false)),
+            )
             .child(
                 DialogFooter::new()
                     .child(
                         Button::new("ludusavi-rename-cancel")
                             .ghost()
+                            .rounded(px(999.))
                             .label(t("ui.backups.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("ludusavi-rename-save")
                             .primary()
+                            .rounded(px(999.))
                             .label(t("ui.backups.save_name"))
                             .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),

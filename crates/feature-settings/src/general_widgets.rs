@@ -1,19 +1,20 @@
-//! General settings widgets: compact achievement card detail chips and
-//! subtle cross-links for options that live on other Settings pages.
+//! General settings widgets: compact achievement card detail chips with a
+//! live mini-toast preview.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Window, div,
+    Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::settings::AchievementToastPrefs;
 use irori_ui::i18n::t;
-use irori_ui::{backend, models};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::{Route, backend, models, navigate};
 
-use crate::view::SettingsSection;
+use crate::widgets::{CAPSULE_RADIUS, label_with_tooltip};
 
 #[derive(Clone, Copy)]
 struct DetailChip {
@@ -56,8 +57,8 @@ const DETAIL_CHIPS: &[DetailChip] = &[
     },
 ];
 
-/// Compact row of toggle chips controlling which extra lines appear on an
-/// achievement unlock card.
+/// Compact row of translucent capsule toggle chips controlling which extra
+/// lines appear on an achievement card, paired with a live mini toast preview.
 pub(crate) struct AchievementDetailsPanel {
     _sub: Subscription,
 }
@@ -73,8 +74,59 @@ impl AchievementDetailsPanel {
 
 impl Render for AchievementDetailsPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let prefs = models(cx).settings.read(cx).app.achievement_toast.clone();
-        h_flex()
+        let (notices_on, prefs) = {
+            let app = &models(cx).settings.read(cx).app;
+            (app.achievement_notices, app.achievement_toast.clone())
+        };
+        let theme = cx.theme();
+        let (primary, bg, fg, muted_fg, hover_bg) = (
+            theme.primary,
+            theme.background,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.secondary_hover,
+        );
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let active_fg = legible(primary, &[bg, theme.secondary], TEXT_CONTRAST, cx);
+
+        let retro_link = h_flex()
+            .w_full()
+            .when(notices_on, |r| r.pt_2().border_t_1().border_color(hairline))
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .flex_wrap()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted_fg)
+                    .child(t("settings.achievement_details.retro_hint")),
+            )
+            .child(
+                Button::new("achievement-retroachievements-link")
+                    .debug_selector(|| "achievement-retroachievements-link".into())
+                    .ghost()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::ExternalLink)
+                    .label(t("settings.achievement_details.retro_link"))
+                    .on_click(|_, _, cx| navigate(Route::Emulators, cx)),
+            );
+
+        if !notices_on {
+            return v_flex().w_full().child(retro_link);
+        }
+
+        let heading = label_with_tooltip(
+            t("settings.field.panel_achievement_details.label"),
+            Some((
+                SharedString::new_static("panel.achievement-details"),
+                t("settings.field.achievement_toast_line.help"),
+            )),
+            muted_fg,
+        );
+
+        let chips = h_flex()
             .id("panel-achievement-details")
             .debug_selector(|| "panel-achievement-details".into())
             .flex_wrap()
@@ -83,166 +135,148 @@ impl Render for AchievementDetailsPanel {
                 let on = (chip.get)(&prefs);
                 let set = chip.set;
                 let id = chip.id;
-                Button::new(ElementId::Name(id.into()))
+                h_flex()
+                    .id(ElementId::Name(id.into()))
                     .debug_selector(move || id.into())
-                    .xsmall()
-                    .when(on, |b| b.primary().icon(IconName::Check))
-                    .when(!on, |b| b.outline())
-                    .label(t(chip.label_key))
+                    .keyboard_focusable(cx)
+                    .cursor_pointer()
+                    .items_center()
+                    .gap_1()
+                    .px_2p5()
+                    .py_1()
+                    .rounded_full()
+                    .border_1()
+                    .text_xs()
+                    .when(on, |d| {
+                        d.bg(primary.opacity(0.16))
+                            .border_color(primary.opacity(0.55))
+                            .text_color(active_fg)
+                            .font_medium()
+                            .child(Icon::new(IconName::Check).xsmall().text_color(active_fg))
+                    })
+                    .when(!on, |d| {
+                        d.bg(bg)
+                            .border_color(hairline)
+                            .text_color(muted_fg)
+                            .hover(move |s| s.bg(hover_bg).text_color(fg))
+                    })
+                    .child(t(chip.label_key))
                     .on_click(move |_, _, cx| {
                         backend(cx)
                             .settings
                             .update_app(|s| set(&mut s.achievement_toast, !on));
                     })
-            }))
-    }
-}
+            }));
 
-#[derive(Clone, Copy)]
-enum FooterTarget {
-    Section(SettingsSection),
-    SettingsRoute(&'static str, SettingsSection),
-    Stores,
-}
-
-impl FooterTarget {
-    fn supported_on_host(self) -> bool {
-        match self {
-            FooterTarget::Section(s) | FooterTarget::SettingsRoute(_, s) => s.supported_on_host(),
-            FooterTarget::Stores => true,
-        }
-    }
-
-    fn icon(self) -> IconName {
-        match self {
-            FooterTarget::Section(s) | FooterTarget::SettingsRoute(_, s) => s.icon(),
-            FooterTarget::Stores => IconName::Store,
-        }
-    }
-
-    fn label(self) -> SharedString {
-        match self {
-            FooterTarget::Section(s) | FooterTarget::SettingsRoute(_, s) => s.label(),
-            FooterTarget::Stores => t("settings.page.stores"),
-        }
-    }
-}
-
-struct FooterLink {
-    target: FooterTarget,
-    hint_key: &'static str,
-}
-
-fn footer_links(tab: &str) -> Vec<FooterLink> {
-    match tab {
-        "basics" => vec![
-            FooterLink {
-                target: FooterTarget::SettingsRoute("advanced/compat", SettingsSection::Advanced),
-                hint_key: "settings.general_footer.advanced_paths",
-            },
-            FooterLink {
-                target: FooterTarget::Section(SettingsSection::Storage),
-                hint_key: "settings.general_footer.storage",
-            },
-        ],
-        "library" => vec![
-            FooterLink {
-                target: FooterTarget::Stores,
-                hint_key: "settings.general_footer.accounts",
-            },
-            FooterLink {
-                target: FooterTarget::Section(SettingsSection::Appearance),
-                hint_key: "settings.general_footer.appearance",
-            },
-        ],
-        "window" => vec![
-            FooterLink {
-                target: FooterTarget::SettingsRoute(
-                    "controller/big-picture",
-                    SettingsSection::Controller,
-                ),
-                hint_key: "settings.general_footer.controller_big_picture",
-            },
-            FooterLink {
-                target: FooterTarget::Section(SettingsSection::Logs),
-                hint_key: "settings.general_footer.logs",
-            },
-        ],
-        "integrations" => {
-            let mut links = vec![FooterLink {
-                target: FooterTarget::Stores,
-                hint_key: "settings.general_footer.accounts",
-            }];
-            if cfg!(target_os = "linux") {
-                links.push(FooterLink {
-                    target: FooterTarget::SettingsRoute(
-                        "advanced/compat",
-                        SettingsSection::Advanced,
-                    ),
-                    hint_key: "settings.general_footer.advanced_windows_files",
-                });
-            }
-            links
-        }
-        _ => Vec::new(),
-    }
-}
-
-/// Subtle footer strip pointing users to options that live on other Settings
-/// pages or the top-level Stores page.
-pub(crate) fn render_general_footer(
-    tab: &str,
-    cx: &mut Context<crate::view::SettingsView>,
-) -> Option<AnyElement> {
-    let links: Vec<FooterLink> = footer_links(tab)
-        .into_iter()
-        .filter(|link| link.target.supported_on_host())
-        .collect();
-    if links.is_empty() {
-        return None;
-    }
-    let theme = cx.theme();
-    let (border, muted_fg) = (theme.border, theme.muted_foreground);
-    Some(
-        h_flex()
-            .id(ElementId::Name(format!("general-footer-{tab}").into()))
-            .debug_selector(|| "general-footer".into())
+        // Live mini-wireframe preview reflecting which details are enabled.
+        let show_meta = prefs.show_rarity || prefs.show_points;
+        let preview = h_flex()
             .w_full()
-            .flex_wrap()
+            .max_w(rems(22.))
+            .px_3()
+            .py_2()
+            .gap_2p5()
             .items_center()
-            .gap_2()
-            .pt_4()
-            .mt_3()
-            .border_t_1()
-            .border_color(border)
+            .rounded(theme.radius_lg)
+            .bg(bg)
+            .border_1()
+            .border_color(hairline)
             .child(
                 div()
-                    .text_xs()
-                    .text_color(muted_fg)
-                    .child(t("settings.general_footer.looking_for")),
+                    .flex()
+                    .flex_none()
+                    .size_8()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(primary.opacity(0.16))
+                    .border_1()
+                    .border_color(primary.opacity(0.4))
+                    .child(Icon::new(IconName::Trophy).small().text_color(active_fg)),
             )
-            .children(links.into_iter().enumerate().map(|(ix, link)| {
-                let target = link.target;
-                let label = format!("{} · {}", target.label(), t(link.hint_key));
-                Button::new(ElementId::Name(
-                    format!("general-footer-link-{tab}-{ix}").into(),
-                ))
-                .outline()
-                .xsmall()
-                .icon(target.icon())
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| match target {
-                    FooterTarget::Section(section) => {
-                        this.open_section_from_footer(section, window, cx)
-                    }
-                    FooterTarget::SettingsRoute(route_id, _) => {
-                        this.set_section(route_id, window, cx)
-                    }
-                    FooterTarget::Stores => {
-                        irori_ui::nav::navigate(irori_ui::nav::Route::Stores, cx)
-                    }
-                }))
-            }))
-            .into_any_element(),
-    )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .gap_1()
+                    .when(prefs.show_game, |col| {
+                        col.child(
+                            div()
+                                .w(rems(5.5))
+                                .max_w_full()
+                                .h(rems(0.22))
+                                .rounded_full()
+                                .bg(muted_fg.opacity(0.35)),
+                        )
+                    })
+                    .child(
+                        div()
+                            .w(rems(9.5))
+                            .max_w_full()
+                            .h(rems(0.32))
+                            .rounded_full()
+                            .bg(fg.opacity(0.75)),
+                    )
+                    .when(prefs.show_description, |col| {
+                        col.child(
+                            div()
+                                .w(rems(12.))
+                                .max_w_full()
+                                .h(rems(0.22))
+                                .rounded_full()
+                                .bg(muted_fg.opacity(0.28)),
+                        )
+                    })
+                    .when(prefs.show_progress, |col| {
+                        col.child(
+                            div()
+                                .w_full()
+                                .h(rems(0.18))
+                                .rounded_full()
+                                .overflow_hidden()
+                                .bg(muted_fg.opacity(0.2))
+                                .child(
+                                    div()
+                                        .w(rems(8.))
+                                        .max_w_full()
+                                        .h_full()
+                                        .rounded_full()
+                                        .bg(primary.opacity(0.8)),
+                                ),
+                        )
+                    }),
+            )
+            .when(show_meta, |row| {
+                row.child(
+                    v_flex()
+                        .flex_shrink_0()
+                        .items_end()
+                        .gap_1()
+                        .when(prefs.show_rarity, |col| {
+                            col.child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(primary.opacity(0.14))
+                                    .text_xs()
+                                    .text_color(active_fg)
+                                    .child("4.2%"),
+                            )
+                        })
+                        .when(prefs.show_points, |col| {
+                            col.child(div().text_xs().text_color(muted_fg).child("50 G"))
+                        }),
+                )
+            });
+
+        v_flex()
+            .w_full()
+            .gap_2p5()
+            .child(heading)
+            .child(chips)
+            .child(preview)
+            .child(retro_link)
+    }
 }

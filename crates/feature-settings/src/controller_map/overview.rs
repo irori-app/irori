@@ -1,25 +1,27 @@
 //! Unified `Settings -> Controller -> Overview` screen:
 //!
-//! 1. Single top card with live controller status, `Buttons drawn as`, and
-//!    `Confirm button` (with inline colored face-button badge).
-//! 2. Context pill bar: `In a game`, `Outside games`, `Overlay open`, and
-//!    `Big Picture`.
-//! 3. Consistent airy interactive controller diagram across all four contexts,
-//!    with GPU-drawn dotted callout lines anchored to each button perimeter and
-//!    pointing to clickable shortcut pills.
-//! 4. Unified Action table below the diagram (`Action | Controller | Keyboard`
-//!    on `In a game`; `Action | Controller` on `Outside games`, `Overlay open`,
-//!    and `Big Picture`), with inline overlay-off banner + `Turn on the overlay`
-//!    button, inline `2% / 5% / 10%` volume step pills, and the Steam Guide note.
+//! 1. Compact connected-controller selector strip + `Buttons` (glyph family)
+//!    and `Confirm` button preferences inside one unified top card.
+//! 2. Two-context segmented pill bar: `Big Picture` and `Overlay open` (no
+//!    `PrevTab`/`NextTab` hijack so LB/RB stay bound to the top sub-tab bar).
+//! 3. Purely visual controller diagram with dotted callouts synchronized on
+//!    hover with the navigation table below.
+//! 4. Unified `Action | Controller` table rendered in `group_panel(cx)` for
+//!    rebinding Irori navigation buttons.
 
 mod diagram_stage;
 mod diagram_views;
-mod table_in_game;
 mod table_nav;
 mod top_card;
 
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+#[cfg(test)]
+pub(super) use diagram_stage::{arrange_pill_tops, stage_height_for_pills};
+#[cfg(test)]
+pub(super) const TEST_PILL_H_REM: f32 = PILL_H_REM;
+#[cfg(test)]
+pub(super) const TEST_SVG_Y_REM: f32 = SVG_Y_REM;
+
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, v_flex};
 use gpui_kit::{
     AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
     SharedString, Styled as _, div, rems, rgb,
@@ -27,59 +29,30 @@ use gpui_kit::{
 use irori_bigpicture::gamepad::bindings::ButtonMap;
 use irori_bigpicture::gamepad::drawing::{self, Shape};
 use irori_bigpicture::gamepad::{self, ControllerKind, GamepadInput, PadButton};
-use irori_core::settings::{HoldButton, OverlayChordAction, OverlayPrefs, VolumeChordMode};
-use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
+use irori_ui::i18n::t;
+use irori_ui::models;
+
+use crate::controllers::connected_controllers;
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::{ButtonMapPanel, Job};
 
-/// Context pills shown on `Settings -> Controller -> Overview`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OverviewContext {
-    InGame,
-    OutsideGames,
-    OverlayOpen,
-    BigPicture,
-}
-
-impl OverviewContext {
-    pub(crate) const ALL: [Self; 4] = [
-        Self::InGame,
-        Self::OutsideGames,
-        Self::OverlayOpen,
-        Self::BigPicture,
-    ];
-
-    pub(crate) fn label(self) -> SharedString {
-        t(match self {
-            Self::InGame => "settings.controller_map.ctx.in_game",
-            Self::OutsideGames => "settings.controller_map.ctx.outside_games",
-            Self::OverlayOpen => "settings.controller_map.ctx.overlay_open",
-            Self::BigPicture => "settings.controller_map.ctx.big_picture",
-        })
-    }
-
-    pub(crate) fn hint(self) -> SharedString {
-        t(match self {
-            Self::InGame => "settings.controller_map.ctx.hint_in_game",
-            Self::OutsideGames => "settings.controller_map.ctx.hint_outside_games",
-            Self::OverlayOpen => "settings.controller_map.ctx.hint_overlay_open",
-            Self::BigPicture => "settings.controller_map.ctx.hint_big_picture",
-        })
-    }
-}
-
-/// Which shortcut or binding pill is currently hovered in the Overview diagram.
+/// Which navigation binding is currently hovered in the Overview diagram or table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HoveredShortcut {
-    GuideTop,
-    Single(OverlayChordAction),
-    Volume,
-    HoldBigPicture,
+    SwitchTop,
     Nav(Job),
 }
 
-const VOLUME_STEP_PRESETS: [u32; 3] = [2, 5, 10];
+/// Family-appropriate label for the `Select + Start` in-game Big Picture switch chord.
+pub(super) fn select_start_label(shown: ControllerKind) -> SharedString {
+    format!(
+        "{} + {}",
+        shown.button_label(PadButton::Select),
+        shown.button_label(PadButton::Start),
+    )
+    .into()
+}
 
 // Fixed logical geometry (in rem) for the centered dotted-callout diagram stage.
 const STAGE_W_REM: f32 = 47.5;
@@ -91,7 +64,7 @@ const STAGE_H_REM: f32 = SVG_Y_REM + SVG_H_REM + 0.5;
 const PILL_W_REM: f32 = 12.8;
 const PILL_H_REM: f32 = 2.05;
 const RIGHT_PILL_X_REM: f32 = STAGE_W_REM - PILL_W_REM;
-const TOP_PILL_W_REM: f32 = 16.4;
+const TOP_PILL_W_REM: f32 = 23.0;
 const TOP_PILL_Y_REM: f32 = 0.25;
 
 /// Semantic accent color for a face button according to controller family.
@@ -119,7 +92,7 @@ fn face_button_accent(button: PadButton, shown: ControllerKind) -> Option<(Hsla,
 
 /// Compact badge for any physical button: colored circle for Xbox/PlayStation
 /// face buttons, crisp rounded keycap for shoulders, system buttons, or D-pad.
-pub(super) fn render_button_badge(
+pub(crate) fn render_button_badge(
     button: PadButton,
     shown: ControllerKind,
     cx: &App,
@@ -141,7 +114,7 @@ pub(super) fn render_button_badge(
             .flex_shrink_0()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(CAPSULE_RADIUS)
             .bg(bg)
             .border_1()
             .border_color(border)
@@ -155,7 +128,7 @@ pub(super) fn render_button_badge(
 }
 
 /// Compact dark rounded keycap pill (`Guide`, `RB`, `↑↓`, `Ctrl+Shift+O`, etc.).
-fn render_text_keycap(label: impl Into<SharedString>, cx: &App) -> AnyElement {
+pub(crate) fn render_text_keycap(label: impl Into<SharedString>, cx: &App) -> AnyElement {
     let theme = cx.theme();
     div()
         .h_5()
@@ -165,7 +138,7 @@ fn render_text_keycap(label: impl Into<SharedString>, cx: &App) -> AnyElement {
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(CAPSULE_RADIUS)
         .bg(theme.muted.opacity(0.85))
         .border_1()
         .border_color(theme.border)
@@ -176,80 +149,12 @@ fn render_text_keycap(label: impl Into<SharedString>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn volume_mode_glyph(mode: VolumeChordMode, shown: ControllerKind) -> SharedString {
-    match mode {
-        VolumeChordMode::DPadVertical => "↑↓".into(),
-        VolumeChordMode::DPadHorizontal => "←→".into(),
-        VolumeChordMode::Shoulders => format!(
-            "{} / {}",
-            shown.button_label(PadButton::LeftShoulder),
-            shown.button_label(PadButton::RightShoulder)
-        )
-        .into(),
-    }
-}
-
-fn volume_mode_menu_label(mode: VolumeChordMode, shown: ControllerKind) -> SharedString {
-    match mode {
-        VolumeChordMode::DPadVertical => t("settings.controller_map.overview.volume_dpad_vertical"),
-        VolumeChordMode::DPadHorizontal => {
-            t("settings.controller_map.overview.volume_dpad_horizontal")
-        }
-        VolumeChordMode::Shoulders => t_args(
-            "settings.controller_map.overview.volume_shoulders",
-            &[
-                ("left", shown.button_label(PadButton::LeftShoulder)),
-                ("right", shown.button_label(PadButton::RightShoulder)),
-            ],
-        ),
-    }
-}
-
-fn hold_button_label(choice: HoldButton, shown: ControllerKind) -> SharedString {
-    match choice {
-        HoldButton::Off => t("settings.controller_map.overview.off"),
-        HoldButton::Start => shown.button_label(PadButton::Start).into(),
-        HoldButton::Select => shown.button_label(PadButton::Select).into(),
-    }
-}
-
-fn chord_action_label(action: OverlayChordAction) -> SharedString {
-    t(match action {
-        OverlayChordAction::Screenshot => "settings.controller_map.overview.action_screenshot",
-        OverlayChordAction::Clip => "settings.controller_map.overview.action_replay",
-        OverlayChordAction::Moment => "settings.controller_map.overview.action_moment",
-    })
-}
-
-/// One navigation binding shown on `Overlay open` or `Big Picture`.
+/// One Big Picture navigation binding shown in Overview.
 #[derive(Clone, Copy)]
-struct NavBindingRow {
-    job: Job,
-    label_key: &'static str,
+pub(super) struct NavBindingRow {
+    pub(super) job: Job,
+    pub(super) label_key: &'static str,
 }
-
-const OVERLAY_NAV_ROWS: &[NavBindingRow] = &[
-    NavBindingRow {
-        job: Job::Input(GamepadInput::PrevPage),
-        label_key: "settings.controller_map.overview.overlay_prev_tab",
-    },
-    NavBindingRow {
-        job: Job::Move,
-        label_key: "settings.controller_map.overview.overlay_move",
-    },
-    NavBindingRow {
-        job: Job::Input(GamepadInput::NextPage),
-        label_key: "settings.controller_map.overview.overlay_next_tab",
-    },
-    NavBindingRow {
-        job: Job::Input(GamepadInput::Back),
-        label_key: "settings.controller_map.overview.overlay_back",
-    },
-    NavBindingRow {
-        job: Job::Input(GamepadInput::Confirm),
-        label_key: "settings.controller_map.overview.overlay_select",
-    },
-];
 
 const BIG_PICTURE_NAV_ROWS: &[NavBindingRow] = &[
     NavBindingRow {
@@ -286,21 +191,48 @@ const BIG_PICTURE_NAV_ROWS: &[NavBindingRow] = &[
     },
 ];
 
-fn save_overlay(cx: &mut App, update: impl FnOnce(&mut OverlayPrefs)) {
-    backend(cx).settings.update_app(|s| update(&mut s.overlay));
-}
-
 impl ButtonMapPanel {
-    pub(super) fn set_overview_ctx(&mut self, ctx: OverviewContext, cx: &mut Context<Self>) {
-        if self.overview_ctx == ctx {
-            return;
+    /// Resolve the active hover highlight for `Overview` from either table/pill
+    /// hover (`hovered_shortcut`) or direct SVG button hover (`hovered_part`).
+    pub(super) fn resolved_overview_hover(
+        &self,
+        rows: &[NavBindingRow],
+        map: &ButtonMap,
+        actual: ControllerKind,
+    ) -> Option<HoveredShortcut> {
+        if self.hovered_shortcut.is_some() {
+            return self.hovered_shortcut;
         }
-        self.overview_ctx = ctx;
-        self.hovered_shortcut = None;
-        self.hovered_job = None;
-        self.hovered_part = None;
-        self.stop_editing(cx);
-        cx.notify();
+        let part = self.hovered_part?;
+        for &row in rows {
+            match row.job {
+                Job::Move => {
+                    if matches!(
+                        part,
+                        irori_bigpicture::gamepad::drawing::Part::LeftStick
+                            | irori_bigpicture::gamepad::drawing::Part::Button(
+                                PadButton::DPadUp
+                                    | PadButton::DPadDown
+                                    | PadButton::DPadLeft
+                                    | PadButton::DPadRight
+                            )
+                    ) {
+                        return Some(HoveredShortcut::Nav(Job::Move));
+                    }
+                }
+                Job::Input(input) => {
+                    if map.button_for(input, actual).is_some_and(|b| {
+                        irori_bigpicture::gamepad::drawing::Part::Button(b) == part
+                    }) {
+                        return Some(HoveredShortcut::Nav(row.job));
+                    }
+                }
+            }
+        }
+        if part == irori_bigpicture::gamepad::drawing::Part::Button(PadButton::Select) {
+            return Some(HoveredShortcut::SwitchTop);
+        }
+        None
     }
 
     /// Render the complete `Settings -> Controller -> Overview` view.
@@ -309,150 +241,47 @@ impl ButtonMapPanel {
         window: &gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let content_rem = (f32::from(window.viewport_size().width) / f32::from(window.rem_size())
+        let content_rem = (f32::from(irori_ui::style::visible_size(window).width)
+            / f32::from(window.rem_size())
             - 22.0)
             .max(0.0);
         let compact_stage = content_rem < STAGE_W_REM;
         let app_settings = models(cx).settings.read(cx).app.clone();
         let prefs = &app_settings.controller;
-        let overlay = &app_settings.overlay;
-        let hold_button = app_settings.ui.big_picture_hold_button;
 
         let map = ButtonMap::from_prefs(prefs);
         let actual = Self::actual_kind(cx);
         let shown = map.display_kind(actual);
-        let controllers = gamepad::model(cx)
-            .map(|m| m.read(cx).controllers().to_vec())
-            .unwrap_or_else(gamepad::controllers);
-        let primary_pad = gamepad::model(cx)
-            .and_then(|m| m.read(cx).primary().cloned())
-            .or_else(|| controllers.first().cloned());
-        let game_pad = Self::active_game_pad(shown, cx);
+        let controllers = connected_controllers(cx);
         let live_snap = gamepad::model(cx)
             .map(|m| m.read(cx).telemetry().clone())
             .unwrap_or_default();
 
-        let top_card = self.render_overview_top_card(
-            prefs,
-            &map,
-            &controllers,
-            primary_pad.as_ref(),
-            actual,
-            shown,
-            cx,
-        );
-        let context_bar = self.render_overview_context_bar(cx);
+        let top_card = self.render_overview_top_card(prefs, &map, &controllers, actual, shown, cx);
         let hint_line = div()
             .text_xs()
             .text_color(cx.theme().muted_foreground)
-            .child(self.overview_ctx.hint());
+            .child(t("settings.controller_map.ctx.hint_big_picture"));
 
-        let (stage_el, bottom_el): (AnyElement, AnyElement) = match self.overview_ctx {
-            OverviewContext::InGame => (
-                self.render_in_game_diagram(overlay, shown, &live_snap, compact_stage, cx),
-                self.render_in_game_table(overlay, shown, cx),
-            ),
-            OverviewContext::OutsideGames => (
-                self.render_outside_games_diagram(
-                    hold_button,
-                    shown,
-                    &live_snap,
-                    compact_stage,
-                    cx,
-                ),
-                self.render_outside_games_table(hold_button, shown, cx),
-            ),
-            OverviewContext::OverlayOpen => (
-                self.render_nav_diagram(
-                    OVERLAY_NAV_ROWS,
-                    "settings.controller_map.overview.tap_close_overlay",
-                    !overlay.enabled,
-                    &map,
-                    actual,
-                    shown,
-                    &live_snap,
-                    compact_stage,
-                    cx,
-                ),
-                self.render_nav_table(
-                    OVERLAY_NAV_ROWS,
-                    "settings.controller_map.overview.action_close_overlay",
-                    Some(overlay),
-                    prefs,
-                    &map,
-                    &game_pad,
-                    actual,
-                    shown,
-                    cx,
-                ),
-            ),
-            OverviewContext::BigPicture => (
-                self.render_nav_diagram(
-                    BIG_PICTURE_NAV_ROWS,
-                    "settings.controller_map.overview.tap_big_picture_guide",
-                    false,
-                    &map,
-                    actual,
-                    shown,
-                    &live_snap,
-                    compact_stage,
-                    cx,
-                ),
-                self.render_nav_table(
-                    BIG_PICTURE_NAV_ROWS,
-                    "settings.controller_map.overview.action_big_picture_guide",
-                    None,
-                    prefs,
-                    &map,
-                    &game_pad,
-                    actual,
-                    shown,
-                    cx,
-                ),
-            ),
-        };
+        let stage_el = self.render_nav_diagram(
+            BIG_PICTURE_NAV_ROWS,
+            "settings.controller_map.overview.tap_big_picture_guide",
+            &map,
+            actual,
+            shown,
+            &live_snap,
+            compact_stage,
+            cx,
+        );
+        let bottom_el = self.render_nav_table(BIG_PICTURE_NAV_ROWS, prefs, &map, actual, shown, cx);
 
         v_flex()
             .w_full()
             .min_w_0()
             .gap_3()
             .track_focus(&self.focus)
-            .on_action(
-                cx.listener(|this, _: &irori_ui::focus_zones::PrevTab, _, cx| {
-                    let idx = OverviewContext::ALL
-                        .iter()
-                        .position(|&c| c == this.overview_ctx)
-                        .unwrap_or(0);
-                    let prev = (idx + OverviewContext::ALL.len() - 1) % OverviewContext::ALL.len();
-                    this.set_overview_ctx(OverviewContext::ALL[prev], cx);
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &irori_ui::focus_zones::NextTab, _, cx| {
-                    let idx = OverviewContext::ALL
-                        .iter()
-                        .position(|&c| c == this.overview_ctx)
-                        .unwrap_or(0);
-                    let next = (idx + 1) % OverviewContext::ALL.len();
-                    this.set_overview_ctx(OverviewContext::ALL[next], cx);
-                }),
-            )
-            .when(
-                self.editing_job.is_some() || self.editing_game_btn.is_some(),
-                |el| el.capture_key_down(cx.listener(Self::on_key_down)),
-            )
             .child(top_card)
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .gap_3()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .child(context_bar)
-                    .child(hint_line),
-            )
+            .child(hint_line)
             .child(stage_el)
             .child(bottom_el)
             .into_any_element()

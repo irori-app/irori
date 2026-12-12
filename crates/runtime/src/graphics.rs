@@ -154,7 +154,7 @@ impl HostGraphics {
         Self::probe_parts(
             app,
             host,
-            !settings.gpu.trim().is_empty(),
+            !settings.gpu.trim().is_empty() || settings.nvidia_prime,
             settings.lsfg.enabled || settings.afmf.enabled,
         )
     }
@@ -478,11 +478,9 @@ fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// Variables of the GPU and frame generation options, for a Linux launch:
-/// the chosen graphics card, Smooth Motion and lsfg-vk. Variables the user
-/// set for the game are left out, so theirs win; the host environment's do
-/// not, because these options are chosen per game.
-pub fn graphics_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap {
+/// Environment variables that route OpenGL and Vulkan to the selected GPU
+/// adapter (explicit `iroriGpu` slot or discrete-GPU `nvidiaPrime` offload).
+pub fn gpu_selection_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap {
     let mut env = EnvMap::new();
     let slot = settings.gpu.trim();
     if !slot.is_empty() {
@@ -490,29 +488,36 @@ pub fn graphics_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap 
             Some(card) => env.extend(select_card(card, &graphics.adapters)),
             None => tracing::warn!("graphics card {slot} not found; the system picks one"),
         }
+    } else if settings.nvidia_prime
+        && let Some(card) = graphics.adapters.iter().find(|a| !a.boot_vga)
+    {
+        env.extend(select_card(card, &graphics.adapters));
     }
+    env
+}
+
+/// Variables of the GPU and frame generation options, for a Linux launch:
+/// the chosen graphics card, Smooth Motion and lsfg-vk. Variables the user
+/// set for the game are left out, so theirs win; the host environment's do
+/// not, because these options are chosen per game.
+pub fn graphics_env(settings: &GameSettings, graphics: &HostGraphics) -> EnvMap {
+    let mut env = gpu_selection_env(settings, graphics);
     if settings.smooth_motion {
         env.insert("NVPRESENT_ENABLE_SMOOTH_MOTION".into(), "1".into());
+        if settings.smooth_motion_graphics_queue {
+            env.insert("NVPRESENT_QUEUE_FAMILY".into(), "1".into());
+        }
     }
     if settings.afmf.enabled {
         crate::afmf_env::apply_afmf_env(&settings.afmf, &mut env);
     }
     let lsfg = &settings.lsfg;
-    let flow_scale = (f64::from(lsfg.flow_scale.clamp(25, 100)) / 100.0).to_string();
     if lsfg.active_layer() == Some(FrameGenLayer::Mako) {
         crate::mako_env::apply_mako_env(lsfg, &mut env);
     } else if lsfg.active_layer() == Some(FrameGenLayer::LsfgVk) {
         // An environment profile: lsfg-vk ignores its configuration file's
         // profiles for this game.
-        env.insert("LSFGVK_ENV".into(), "1".into());
-        env.insert(
-            "LSFGVK_MULTIPLIER".into(),
-            lsfg.multiplier.clamp(2, 20).to_string(),
-        );
-        env.insert("LSFGVK_FLOW_SCALE".into(), flow_scale);
-        if lsfg.performance_mode {
-            env.insert("LSFGVK_PERFORMANCE_MODE".into(), "1".into());
-        }
+        crate::mako_env::apply_lsfg_vk_env(lsfg, &mut env);
         if let Some(dll) = graphics.lsfg.as_ref().and_then(|l| l.dll.as_ref()) {
             env.insert("LSFGVK_DLL_PATH".into(), dll.to_string_lossy().into_owned());
         }

@@ -56,6 +56,7 @@ pub(crate) fn preselect(status: &RenodxStatus, picked: Option<&str>) -> Option<S
 
 /// The help under the not-installed row: what RenoDX is, what installing
 /// changes about ReShade, and how the list matched the game.
+#[cfg(test)]
 pub(crate) fn not_installed_help(status: &RenodxStatus) -> String {
     let mut lines = vec![t("settings.renodx.help").to_string()];
     if status.reshade.as_ref().is_some_and(|m| !m.addon) {
@@ -87,6 +88,8 @@ pub(crate) struct RenodxPanel {
     select: Entity<SelectState<Vec<ChoiceItem>>>,
     /// The mod picked in the list.
     picked: Option<String>,
+    /// Cached ReShade overlay shortcut label (`ReShade.ini` `[INPUT] KeyOverlay`).
+    overlay_key: SharedString,
     /// Whether the manual mod picker drawer is expanded under a 1-click hero card.
     show_picker: bool,
     #[cfg(test)]
@@ -94,7 +97,11 @@ pub(crate) struct RenodxPanel {
     _subscriptions: Vec<Subscription>,
 }
 
+/// Emitted when the user clicks `Turn on` inside RenoDX's "ReShade is off" bar.
+pub(crate) struct EnableReshadeRequested;
+
 impl EventEmitter<GraphicsModsChanged> for RenodxPanel {}
+impl EventEmitter<EnableReshadeRequested> for RenodxPanel {}
 
 impl RenodxPanel {
     pub(crate) fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -119,6 +126,7 @@ impl RenodxPanel {
             cancel: None,
             select,
             picked: None,
+            overlay_key: irori_reshade::ReshadeKey::HOME.display_label().into(),
             show_picker: false,
             #[cfg(test)]
             force_applies: false,
@@ -175,12 +183,25 @@ impl RenodxPanel {
         self.load = Load::Loading;
         let b = backend(cx);
         let id = self.id.clone();
-        let task = irori_ui::run(cx, async move { b.renodx_status(&id).await });
+        let task = irori_ui::run(cx, async move {
+            let status = b.renodx_status(&id).await?;
+            let overlay_key: SharedString = status
+                .reshade
+                .as_ref()
+                .or(status.manifest.as_ref())
+                .and_then(|m| irori_reshade::reshade_ini::read_config(&m.dir).ok())
+                .and_then(|cfg| cfg.overlay_key)
+                .unwrap_or(irori_reshade::ReshadeKey::HOME)
+                .display_label()
+                .into();
+            Ok((status, overlay_key))
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
             this.update_in(cx, |this, window, cx| {
                 match result {
-                    Ok(status) => {
+                    Ok((status, overlay_key)) => {
+                        this.overlay_key = overlay_key;
                         this.fill_list(&status, window, cx);
                         this.load = Load::Ready(Box::new(status));
                     }

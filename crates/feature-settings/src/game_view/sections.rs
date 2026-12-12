@@ -1,0 +1,162 @@
+//! Section definitions, route aliases, and search page metadata for
+//! `GameSettingsView`.
+
+use gpui_kit::SharedString;
+use gpui_kit::assets::IconName;
+use irori_ui::i18n::t;
+
+/// Sections of a game's settings page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GameSection {
+    /// What the game changes from the defaults, from every section.
+    Changed,
+    Wine,
+    Launch,
+    /// Display & GPU, Frame Rate & Sync, and Gamescope sub-tabs.
+    DisplayPerformance,
+    PerformanceHud,
+    /// OptiScaler and Frame Generation sub-tabs.
+    UpscalingFrameGen,
+    /// ReShade & RenoDX HDR and vkBasalt sub-tabs.
+    ShadersHdr,
+    Replay,
+    Mods,
+    HexPatches,
+    CloudSaves,
+    Artwork,
+    Log,
+}
+
+impl GameSection {
+    pub const ALL: [GameSection; 13] = [
+        GameSection::Changed,
+        GameSection::Wine,
+        GameSection::Launch,
+        GameSection::DisplayPerformance,
+        GameSection::PerformanceHud,
+        GameSection::UpscalingFrameGen,
+        GameSection::ShadersHdr,
+        GameSection::Replay,
+        GameSection::Mods,
+        GameSection::HexPatches,
+        GameSection::CloudSaves,
+        GameSection::Artwork,
+        GameSection::Log,
+    ];
+
+    /// Route id of the section.
+    pub fn id(self) -> &'static str {
+        match self {
+            GameSection::Changed => "changed",
+            GameSection::Wine => "wine",
+            GameSection::Launch => "launch",
+            GameSection::DisplayPerformance => "display-performance",
+            GameSection::PerformanceHud => "hud",
+            GameSection::UpscalingFrameGen => "upscaling-frame-gen",
+            GameSection::ShadersHdr => "shaders",
+            GameSection::Replay => "replay",
+            GameSection::Mods => "mods",
+            GameSection::HexPatches => "hex-patches",
+            GameSection::CloudSaves => "saves",
+            GameSection::Artwork => "art",
+            GameSection::Log => "log",
+        }
+    }
+
+    /// Parse a route id into `(section, optional_subtab)`. Unknown ids return `None`.
+    pub fn parse_route(id: &str) -> Option<(Self, Option<&'static str>)> {
+        Some(match id {
+            "changed" | "overrides" => (GameSection::Changed, None),
+            "wine" | "proton" | "compatibility" => (GameSection::Wine, Some("compatibility")),
+            "tools" | "winetricks" | "prefix-tools" => (GameSection::Wine, Some("tools")),
+            "launch" | "advanced" | "actions" => (GameSection::Launch, None),
+            "display-performance" | "display" => (GameSection::DisplayPerformance, None),
+            "gpu" | "graphics" | "display-gpu" => {
+                (GameSection::DisplayPerformance, Some("display-gpu"))
+            }
+            "performance" | "other" | "frame-rate" => {
+                (GameSection::DisplayPerformance, Some("frame-rate"))
+            }
+            "gamescope" => (GameSection::DisplayPerformance, Some("gamescope")),
+            "hud" | "in-game-stats" | "fps-overlay" | "mangohud" => {
+                (GameSection::PerformanceHud, None)
+            }
+            "upscaling-frame-gen" => (GameSection::UpscalingFrameGen, None),
+            "optiscaler" | "upscaling" => (GameSection::UpscalingFrameGen, Some("optiscaler")),
+            "frame-gen" | "frame-generation" | "frame-interpolation" | "mako" | "lsfg" | "afmf" => {
+                (GameSection::UpscalingFrameGen, Some("frame-gen"))
+            }
+            "shaders" | "shaders-hdr" | "reshade" | "renodx" | "hdr" | "post-processing"
+            | "vkbasalt" => (GameSection::ShadersHdr, None),
+            "replay" | "clips" => (GameSection::Replay, None),
+            "mods" | "mod-store" | "profiles" => (GameSection::Mods, None),
+            "hex-patches" | "hex" | "hex-editor" | "ultrawide" => (GameSection::HexPatches, None),
+            "saves" | "sync" | "cloud" => (GameSection::CloudSaves, None),
+            "art" | "artwork" | "metadata" => (GameSection::Artwork, None),
+            "log" | "logs" => (GameSection::Log, None),
+            _ => return None,
+        })
+    }
+
+    /// Parse a route id. Unknown ids open the first section that applies.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::parse_route(id).map(|(section, _)| section)
+    }
+
+    pub(super) fn label_key(self) -> &'static str {
+        match self {
+            GameSection::Changed => "settings.game.section.changed",
+            GameSection::Wine => "settings.game.section.wine",
+            GameSection::Launch => "settings.game.section.launch",
+            GameSection::DisplayPerformance => {
+                if cfg!(windows) {
+                    "settings.game.section.display_gpu"
+                } else {
+                    "settings.game.section.display_perf"
+                }
+            }
+            GameSection::PerformanceHud => "settings.page.performance_hud",
+            GameSection::UpscalingFrameGen => "settings.game.section.upscaling_fg",
+            GameSection::ShadersHdr => "settings.game.section.shaders_hdr",
+            GameSection::Replay => "settings.game.section.clips",
+            GameSection::Mods => "settings.game.section.mods",
+            GameSection::HexPatches => "settings.game.section.hex_patches",
+            GameSection::CloudSaves => "settings.game.section.saves",
+            GameSection::Artwork => "settings.game.section.artwork",
+            GameSection::Log => "settings.game.section.log",
+        }
+    }
+
+    /// Name of the section in the interface language.
+    pub fn label(self) -> SharedString {
+        t(self.label_key())
+    }
+
+    pub(super) fn icon(self) -> IconName {
+        match self {
+            GameSection::Changed => IconName::RotateCcw,
+            GameSection::Wine => IconName::Wine,
+            GameSection::Launch => IconName::Rocket,
+            GameSection::DisplayPerformance => IconName::Monitor,
+            GameSection::PerformanceHud => IconName::Activity,
+            GameSection::UpscalingFrameGen => IconName::Scaling,
+            GameSection::ShadersHdr => IconName::Sparkles,
+            GameSection::Replay => IconName::Video,
+            GameSection::Mods => IconName::Puzzle,
+            GameSection::HexPatches => IconName::FileBraces,
+            GameSection::CloudSaves => IconName::Cloud,
+            GameSection::Artwork => IconName::Images,
+            GameSection::Log => IconName::Stethoscope,
+        }
+    }
+}
+
+/// One matching game settings page or sub-tab surfaced in search results.
+pub(super) struct PageMatch {
+    pub id: &'static str,
+    pub section: GameSection,
+    pub subtab: Option<&'static str>,
+    pub highlight: Option<&'static str>,
+    pub icon: IconName,
+    pub label: SharedString,
+}

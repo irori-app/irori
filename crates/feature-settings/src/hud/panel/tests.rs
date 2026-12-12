@@ -199,10 +199,6 @@ fn scope_notice_only_shows_for_third_party_launchers(cx: &mut TestAppContext) {
                 p.scope_notice().is_none(),
                 "Global scope must not duplicate Steam guidance with an extra alert banner"
             );
-            assert!(
-                !p.steam_expanded,
-                "Global Steam launch options start collapsed"
-            );
         });
         let _ = window.draw(cx);
     })
@@ -312,7 +308,7 @@ fn global_steam_snippet_tracks_global_mode(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn steam_hud_bar_defaults_expanded_per_game_and_opens_guide_dialog(cx: &mut TestAppContext) {
+fn steam_hud_bar_renders_for_global_and_opens_guide_dialog(cx: &mut TestAppContext) {
     let _guard = crate::lock_test_settings();
     let steam_id = GameId::new(Runner::Steam, "620");
     let (handle, panel) = open_hud(
@@ -330,15 +326,11 @@ fn steam_hud_bar_defaults_expanded_per_game_and_opens_guide_dialog(cx: &mut Test
         });
         panel.update(cx, |p, cx| {
             p.reload_from_settings(window, cx);
-            assert!(p.steam_expanded, "Per-game Steam bar starts expanded");
             assert!(p.display.steam_snippet.is_some());
-            p.steam_expanded = false;
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-
-        panel.update(cx, |p, _| {
-            p.steam_expanded = true;
+            assert!(
+                p.render_steam_launch_bar(cx).is_none(),
+                "Per-game Steam options live in the Game Settings header and Launch panel"
+            );
         });
         window.refresh();
         let _ = window.draw(cx);
@@ -939,6 +931,45 @@ fn mangohud_user_config_hides_editor_and_renders_global_and_per_game(cx: &mut Te
             p.reload_from_settings(window, cx);
             assert_eq!(p.effective_global_mode(), GlobalHudMode::Off);
             assert!(!p.is_editing_profile());
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn three_shortcut_conflict_checks_csv_logging_when_enabled(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+            p.active_tab = super::HudTab::Layout;
+            assert!(!p.has_shortcut_conflict());
+
+            // Colliding logging shortcut does not warn while CSV logging is disabled.
+            p.edit_mangohud(window, cx, |m| {
+                m.benchmark_logging = false;
+                m.toggle_logging = m.toggle_hud.clone();
+            });
+            assert!(!p.has_shortcut_conflict());
+
+            // Enabling CSV logging detects collision against toggle_hud and toggle_preset.
+            p.edit_mangohud(window, cx, |m| {
+                m.benchmark_logging = true;
+            });
+            assert!(p.has_shortcut_conflict());
+
+            p.edit_mangohud(window, cx, |m| {
+                m.toggle_logging = m.toggle_preset.clone();
+            });
+            assert!(p.has_shortcut_conflict());
+
+            p.edit_mangohud(window, cx, |m| {
+                m.toggle_logging = "Shift_L+F2".into();
+            });
+            assert!(!p.has_shortcut_conflict());
         });
         window.refresh();
         let _ = window.draw(cx);

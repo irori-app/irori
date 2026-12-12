@@ -182,6 +182,28 @@ fn fsr4_upgrade_sets_proton_env_on_linux_without_clobbering_override() {
     let mut mac_env = BTreeMap::new();
     apply_launch_env(&fsr4_manifest, true, false, &mut mac_env);
     assert!(!mac_env.contains_key("PROTON_FSR4_UPGRADE"));
+
+    // RDNA 3 INT8 and MLFG emit their respective Linux Proton env vars.
+    let rdna3_manifest = optiscaler_manifest(
+        OptiscalerConfig {
+            fsr4_gpu_mode: irori_reshade::optiscaler::Fsr4GpuMode::Int8,
+            force_mlfg_rdna3: true,
+            ..Default::default()
+        },
+        &["dxgi", "nvapi64"],
+    );
+    let mut rdna3_env = BTreeMap::new();
+    apply_launch_env(&rdna3_manifest, true, true, &mut rdna3_env);
+    assert_eq!(
+        rdna3_env
+            .get("PROTON_FSR4_RDNA3_UPGRADE")
+            .map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        rdna3_env.get("PROTON_MLFG_UPGRADE").map(String::as_str),
+        Some("1")
+    );
 }
 
 #[test]

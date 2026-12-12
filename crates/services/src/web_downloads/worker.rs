@@ -570,7 +570,7 @@ impl Backend {
         let normalized = irori_depot::path::normalize(&final_name)?;
         let entry = FileEntry::whole(normalized, size, None, vec![final_url]);
         let opts = Options {
-            workers: self.settings.app().max_workers as usize,
+            workers: 0,
             rate_limiter: Some(self.rate_limiter.clone()),
             journal: Some(journal_path(&item.id)),
             allow_unknown_size: true,

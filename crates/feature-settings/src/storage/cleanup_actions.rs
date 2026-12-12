@@ -3,21 +3,30 @@
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{Context, ParentElement as _, Styled as _, Window, div};
+use gpui_kit::{
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div,
+    rems,
+};
 use irori_core::util::format_bytes;
 use irori_services::storage::{CleanupItem, CleanupKind};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::visible_size;
 use irori_ui::{backend, models};
 
+use crate::widgets::CAPSULE_RADIUS;
+
+use super::StoragePanel;
 use super::model::{
-    CleanupPlan, Palette, PillTone, dialog_callout, item_label, items_text, kind_text,
+    CleanupPlan, Palette, PillTone, count_items_text, dialog_callout, item_label,
+    kind_confirm_description, kind_confirm_title, kind_title,
 };
 use super::rows::cleaned_text;
-use super::{LISTED_ITEMS, StoragePanel};
 
 impl StoragePanel {
     pub(super) fn confirm(
@@ -34,8 +43,8 @@ impl StoragePanel {
             return;
         }
         let plan = CleanupPlan {
-            title: kind_text(kind, "confirm_title"),
-            intro: kind_text(kind, "confirm_description"),
+            title: kind_confirm_title(kind),
+            intro: kind_confirm_description(kind),
             bytes: items.iter().map(|i| i.bytes).sum(),
             trash: items.iter().any(|i| i.goes_to_trash(kind)),
             reloads_library: items.iter().any(|i| i.reloads_library(kind)),
@@ -66,8 +75,8 @@ impl StoragePanel {
             rows.push((
                 format!(
                     "{} ({})",
-                    kind_text(cleanup.kind, "title"),
-                    items_text(chosen.len(), cat_bytes)
+                    kind_title(cleanup.kind),
+                    count_items_text(chosen.len())
                 )
                 .into(),
                 cat_bytes,
@@ -107,90 +116,151 @@ impl StoragePanel {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, cx| {
+        let rem = window.rem_size();
+        let width = (rem * 32.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
+        window.open_dialog(cx, move |dialog, _, cx| {
             let p = Palette::of(cx);
-            let listed = plan.rows.iter().take(LISTED_ITEMS).map(|(label, size)| {
+            let tone = if plan.trash { p.danger } else { p.primary };
+            let icon = if plan.trash {
+                IconName::Trash
+            } else {
+                IconName::BrushCleaning
+            };
+            let title_el = h_flex()
+                .items_center()
+                .gap_2p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .size(rems(1.9))
+                        .rounded_full()
+                        .bg(tone.opacity(0.14))
+                        .border_1()
+                        .border_color(tone.opacity(0.35))
+                        .child(Icon::new(icon).small().text_color(tone)),
+                )
+                .child(plan.title.clone());
+            let listed = plan.rows.iter().enumerate().map(|(ix, (label, size))| {
                 h_flex()
+                    .w_full()
                     .gap_3()
+                    .py_1()
+                    .when(ix > 0, |r| r.border_t_1().border_color(p.border))
                     .text_sm()
                     .child(div().flex_1().min_w_0().truncate().child(label.clone()))
                     .child(
                         div()
                             .flex_shrink_0()
+                            .text_xs()
                             .text_color(p.muted_fg)
                             .child(format_bytes(*size)),
                     )
             });
-            let more = plan.rows.len().saturating_sub(LISTED_ITEMS);
-            let description = v_flex()
-                .gap_2()
-                .child(div().child(plan.intro.clone()))
-                .child(v_flex().gap_1().children(listed).when(more > 0, |v| {
-                    v.child(div().text_xs().text_color(p.muted_fg).child(t_args(
-                        "settings.storage.and_more",
-                        &[("count", &more.to_string())],
-                    )))
-                }))
-                .when(plan.trash, |v| {
-                    v.child(
-                        div()
-                            .text_xs()
-                            .text_color(p.muted_fg)
-                            .child(t("settings.storage.trash_note")),
-                    )
-                })
-                .when(!plan.trash, |v| {
-                    v.child(dialog_callout(
-                        IconName::ShieldCheck,
-                        t("settings.storage.cleanup.kept_intact"),
-                        PillTone::Success,
-                        p,
-                    ))
-                })
-                .when(plan.reloads_library, |v| {
-                    v.child(dialog_callout(
-                        IconName::RefreshCw,
-                        t("settings.storage.cleanup.reload_library_note"),
-                        PillTone::Info,
-                        p,
-                    ))
-                });
-            let ok_key = if plan.trash {
-                "settings.storage.confirm_trash"
+            let items_box = div()
+                .id("storage-confirm-items-scroll")
+                .w_full()
+                .max_h(rems(14.))
+                .overflow_y_scrollbar()
+                .px_3()
+                .py_1p5()
+                .rounded(p.radius)
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.border)
+                .child(v_flex().w_full().children(listed));
+            let ok_label = if plan.trash {
+                t_args(
+                    "settings.storage.confirm_trash",
+                    &[("size", &format_bytes(plan.bytes))],
+                )
             } else if plan.reloads_library {
-                "settings.storage.cleanup.confirm_reload_ok"
+                t_args(
+                    "settings.storage.cleanup.confirm_reload_ok",
+                    &[("size", &format_bytes(plan.bytes))],
+                )
             } else {
-                "settings.storage.confirm_ok"
+                t_args(
+                    "settings.storage.confirm_ok",
+                    &[("size", &format_bytes(plan.bytes))],
+                )
             };
             let (batch, weak) = (plan.batch.clone(), weak.clone());
             let (single_kind, clears_art, reloads_library) =
                 (plan.single_kind, plan.clears_art, plan.reloads_library);
-            alert
-                .title(plan.title.clone())
-                .description(description)
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t_args(ok_key, &[("size", &format_bytes(plan.bytes))]))
-                .ok_variant(if plan.trash {
-                    ButtonVariant::Danger
-                } else {
-                    ButtonVariant::Primary
-                })
-                .on_ok(move |_, window, cx| {
+            let confirm_btn = Button::new("storage-cleanup-dialog-confirm")
+                .rounded(CAPSULE_RADIUS)
+                .icon(icon)
+                .label(ok_label)
+                .when(plan.trash, |b| b.danger())
+                .when(!plan.trash, |b| b.primary())
+                .on_click(move |_, window, cx| {
+                    window.close_dialog(cx);
                     let batch = batch.clone();
-                    weak.update(cx, |this, cx| {
-                        this.clean_batch(
-                            single_kind,
-                            batch,
-                            clears_art,
-                            reloads_library,
-                            window,
-                            cx,
-                        )
+                    let weak = weak.clone();
+                    window.defer(cx, move |window, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.clean_batch(
+                                single_kind,
+                                batch,
+                                clears_art,
+                                reloads_library,
+                                window,
+                                cx,
+                            )
+                        });
+                    });
+                });
+            dialog.title(title_el).w(width).child(
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted_fg)
+                            .child(plan.intro.clone()),
+                    )
+                    .child(items_box)
+                    .when(plan.trash, |v| {
+                        v.child(dialog_callout(
+                            IconName::TriangleAlert,
+                            t("settings.storage.trash_note"),
+                            PillTone::Warning,
+                            p,
+                        ))
                     })
-                    .ok();
-                    true
-                })
+                    .when(!plan.trash, |v| {
+                        v.child(dialog_callout(
+                            IconName::ShieldCheck,
+                            t("settings.storage.cleanup.kept_intact"),
+                            PillTone::Success,
+                            p,
+                        ))
+                    })
+                    .when(plan.reloads_library, |v| {
+                        v.child(dialog_callout(
+                            IconName::RefreshCw,
+                            t("settings.storage.cleanup.reload_library_note"),
+                            PillTone::Info,
+                            p,
+                        ))
+                    })
+                    .child(
+                        DialogFooter::new()
+                            .child(
+                                Button::new("storage-cleanup-dialog-cancel")
+                                    .ghost()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .label(t("settings.common.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(confirm_btn),
+                    )
+                    .into_any_element(),
+            )
         });
     }
 

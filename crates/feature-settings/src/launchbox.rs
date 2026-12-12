@@ -7,11 +7,10 @@
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -22,7 +21,10 @@ use irori_emulation::EmulationStore;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
 
-use crate::widgets::muted;
+use crate::widgets::{
+    CAPSULE_RADIUS, ConfirmDialogSpec, muted, neutral_pill_tag, open_confirm_dialog,
+    semantic_pill_tag,
+};
 
 /// Whether the LaunchBox storage row should be shown in compact App Settings.
 /// Turning the switch off with no stored list leaves nothing to manage.
@@ -76,20 +78,21 @@ impl LaunchBoxPanel {
     fn confirm_remove(&mut self, size: u64, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         let size = format_bytes(size);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let this = this.clone();
-            alert
-                .title(t("settings.launchbox.remove_title"))
-                .description(t_args("settings.launchbox.remove_body", &[("size", &size)]))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.launchbox.remove"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.remove(window, cx)).ok();
-                    true
-                })
-        });
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "launchbox-remove",
+                icon: IconName::Trash,
+                title: t("settings.launchbox.remove_title"),
+                description: t_args("settings.launchbox.remove_body", &[("size", &size)]),
+                confirm_label: t("settings.launchbox.remove"),
+                danger: true,
+            },
+            move |window, cx| {
+                this.update(cx, |this, cx| this.remove(window, cx)).ok();
+            },
+            window,
+            cx,
+        );
     }
 
     fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -122,32 +125,30 @@ impl Render for LaunchBoxPanel {
         let on = models(cx).settings.read(cx).app.launchbox;
         let theme = cx.theme();
         let subpanel = || {
-            v_flex()
+            irori_ui::surface::surface_inset(cx)
+                .flex()
+                .flex_col()
                 .w_full()
                 .px_3()
                 .py_2p5()
                 .gap_2()
-                .rounded(theme.radius)
-                .bg(theme.background)
-                .border_1()
-                .border_color(theme.border)
         };
         let Some(stored) = self.stored else {
             return subpanel().child(muted(t("settings.launchbox.looking"), cx));
         };
         let badge = match stored {
-            Some(size) => Tag::info()
-                .xsmall()
-                .child(t_args(
+            Some(size) => semantic_pill_tag(
+                t_args(
                     "settings.launchbox.stored_badge",
                     &[("size", &format_bytes(size))],
-                ))
-                .into_any_element(),
-            None => Tag::secondary()
-                .xsmall()
-                .outline()
-                .child(t("settings.launchbox.not_stored_badge"))
-                .into_any_element(),
+                ),
+                theme.info,
+                cx,
+            )
+            .into_any_element(),
+            None => {
+                neutral_pill_tag(t("settings.launchbox.not_stored_badge"), cx).into_any_element()
+            }
         };
         let text = match stored {
             Some(size) => t_args(
@@ -170,6 +171,7 @@ impl Render for LaunchBoxPanel {
                                 .ghost()
                                 .danger()
                                 .small()
+                                .rounded(CAPSULE_RADIUS)
                                 .icon(IconName::Trash)
                                 .label(t("settings.launchbox.remove"))
                                 .loading(self.removing)

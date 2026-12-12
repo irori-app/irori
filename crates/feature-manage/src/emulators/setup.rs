@@ -1,19 +1,19 @@
-//! "Add games": a single-screen, 1-click setup for console and retro games.
-//! Pick a folder (or add the folders Irori detected on this PC in one click),
-//! see the games and recommended emulators live on the same screen, optionally
-//! point at a BIOS folder when needed, and install missing emulators or jump
-//! straight to the Library.
+//! "Add games": unified single-screen ROM folder and emulation setup.
+//! Pick custom folders or tick auto-detected EmuDeck/RetroDECK/ROMs folders in
+//! one click, override per-folder systems, install missing emulators, and configure
+//! BIOS folders on the same screen without moving or modifying any game files.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::SelectState;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -21,34 +21,40 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
-    Subscription, Task, Window, div,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, div,
 };
 use irori_engines::bios::{DetectedBiosFolder, SystemBios, SystemState};
 use irori_engines::{EngineRef, Host, systems};
-use irori_services::{EngineStatus, RomPlan};
+use irori_services::{EngineStatus, RomPlan, RomSource};
 use irori_ui::i18n::{LanguageStamp, t, t_args};
-use irori_ui::style::visible_size;
+use irori_ui::style::{TEXT_CONTRAST, caption, legible, visible_size};
 use irori_ui::{backend, models};
 
-use super::ops::{EngineOps, core_key, engine_key, engine_ops};
-use super::{
-    InstallTarget, bios_line, can_install_engine, choice_name, install_choice, start_install,
+use super::found::source_name;
+use super::ops::{EngineOps, InstallTarget, core_key, engine_key, engine_ops, start_install};
+use super::ui::{
+    bios_line, can_install_engine, choice_name, dialog_title, dialog_width, discrete_link,
+    install_choice, neutral_pill, scrollable_viewport, semantic_pill,
 };
-use crate::common::{PILL, info_tip, notify_error};
+use crate::common::{PILL, info_tip, notify_error, plain_tooltip};
 
 const TICK: Duration = Duration::from_millis(300);
 
-/// Open the single-screen emulation setup dialog.
+/// Open the unified single-screen ROM folders and emulation setup dialog.
 pub fn open_emulation_setup(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let guide = cx.new(|cx| SetupGuide::new(window, cx));
-    let rem = window.rem_size();
-    let width = (rem * 36.).min((visible_size(window).width - rem * 4.).max(rem * 20.));
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(t("manage.setup.title"))
-            .width(width)
-            .child(guide.clone())
+    let width = dialog_width(38., window);
+    window.open_dialog(cx, move |d, _, cx| {
+        let title = dialog_title(
+            IconName::FolderPlus,
+            cx.theme().primary,
+            t("manage.setup.title"),
+            Some(("setup-dialog-tip", t("manage.setup.files_stay"))),
+            cx,
+        );
+        d.title(title).width(width).child(guide.clone())
     });
 }
 
@@ -65,6 +71,10 @@ struct SetupGuide {
     detected_bios: Vec<DetectedBiosFolder>,
     /// Usual ROM folders found on this computer and not yet added.
     found: Option<RomPlan>,
+    /// Detected ROM roots (EmuDeck, RetroDECK, ROMs) matching `found`.
+    found_sources: Vec<RomSource>,
+    /// Detected folder paths the user explicitly unchecked (survives reloads).
+    excluded_found: HashSet<PathBuf>,
     /// How many ROM folders settings currently name, to notice changes.
     rom_folders: usize,
     /// Per-folder system override Select widgets, keyed by expanded path.
@@ -100,6 +110,8 @@ impl SetupGuide {
             bios: HashMap::new(),
             detected_bios: Vec::new(),
             found: None,
+            found_sources: Vec::new(),
+            excluded_found: HashSet::new(),
             rom_folders: m.settings.read(cx).app.rom_folders.len(),
             folder_selects: BTreeMap::new(),
             language: LanguageStamp::new(),
@@ -120,14 +132,14 @@ impl SetupGuide {
                 b.rom_sources(),
                 b.detected_bios_folders(),
             );
-            Ok((statuses, bios, roms.1, detected_bios))
+            Ok((statuses, bios, roms.0, roms.1, detected_bios))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((statuses, bios, found, detected_bios)) = task.await else {
+            let Ok((statuses, bios, sources, found, detected_bios)) = task.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                this.found = Some(found);
+                this.apply_found_reload(sources, found);
                 this.statuses = Some(statuses);
                 this.bios = bios.into_iter().map(|b| (b.system.clone(), b)).collect();
                 this.detected_bios = detected_bios;
@@ -136,6 +148,27 @@ impl SetupGuide {
         })
         .detach();
         self.ensure_ticker(window, cx);
+    }
+
+    pub(super) fn apply_found_reload(&mut self, sources: Vec<RomSource>, found: RomPlan) {
+        let valid: HashSet<&PathBuf> = found.add.iter().map(|(_, p)| p).collect();
+        self.excluded_found.retain(|p| valid.contains(p));
+        self.found_sources = sources;
+        self.found = Some(found);
+    }
+
+    pub(super) fn selected_found_paths(&self) -> Vec<PathBuf> {
+        let Some(plan) = &self.found else {
+            return Vec::new();
+        };
+        selected_paths_excluding(plan, &self.excluded_found)
+    }
+
+    pub(super) fn found_source_label(&self, path: &std::path::Path) -> Option<SharedString> {
+        self.found_sources
+            .iter()
+            .find(|s| path.starts_with(&s.root))
+            .map(|s| source_name(s.kind))
     }
 
     fn ensure_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -253,100 +286,6 @@ impl SetupGuide {
         .detach();
     }
 
-    fn pick_system_bios(
-        &mut self,
-        system_id: String,
-        system_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t_args(
-                "manage.emulators.bios.choose_for_system",
-                &[("system", &system_name)],
-            )),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                let b = backend(cx);
-                this.scanning = true;
-                cx.notify();
-                let id = system_id.clone();
-                let task =
-                    irori_ui::run(cx, async move { b.set_system_bios_folder(id, path).await });
-                cx.spawn_in(window, async move |this, cx| {
-                    let result = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.scanning = false;
-                        if let Err(e) = result {
-                            notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx);
-                        }
-                        this.load(window, cx);
-                    });
-                })
-                .detach();
-            });
-        })
-        .detach();
-    }
-
-    fn pick_system_bios_files(
-        &mut self,
-        system_id: String,
-        system_name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(t_args(
-                "manage.emulators.bios.choose_file_for_system",
-                &[("system", &system_name)],
-            )),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            if paths.is_empty() {
-                return;
-            }
-            let _ = this.update_in(cx, |this, window, cx| {
-                let b = backend(cx);
-                this.scanning = true;
-                cx.notify();
-                let id = system_id.clone();
-                let task = irori_ui::run(
-                    cx,
-                    async move { b.import_system_bios_files(id, paths).await },
-                );
-                cx.spawn_in(window, async move |this, cx| {
-                    let result = task.await;
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.scanning = false;
-                        if let Err(e) = result {
-                            notify_error(t("manage.emulators.folders.scan_failed"), &e, window, cx);
-                        }
-                        this.load(window, cx);
-                    });
-                })
-                .detach();
-            });
-        })
-        .detach();
-    }
-
     fn apply_detected_bios(
         &mut self,
         detected: DetectedBiosFolder,
@@ -456,15 +395,21 @@ impl SetupGuide {
     }
 }
 
-/// Deduplicated folders from a [`RomPlan`] ready for 1-click adding.
-fn found_paths(plan: &RomPlan) -> Vec<PathBuf> {
+/// Deduplicated folders from a [`RomPlan`] minus any paths unchecked by the user.
+fn selected_paths_excluding(plan: &RomPlan, excluded: &HashSet<PathBuf>) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for (_, path) in &plan.add {
-        if !paths.contains(path) {
+        if !excluded.contains(path) && !paths.contains(path) {
             paths.push(path.clone());
         }
     }
     paths
+}
+
+/// Deduplicated folders from a [`RomPlan`] ready for 1-click adding.
+#[cfg(test)]
+fn found_paths(plan: &RomPlan) -> Vec<PathBuf> {
+    selected_paths_excluding(plan, &HashSet::new())
 }
 
 mod folders;

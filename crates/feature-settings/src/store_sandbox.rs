@@ -4,7 +4,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -13,8 +12,10 @@ use gpui_kit::{
 use irori_core::{AppSettings, HostPlatform, Runner};
 use irori_ui::components::runner_icon;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::surface::hairline_color;
+use irori_ui::surface::{hairline_color, surface_inset};
 use irori_ui::{backend, models};
+
+use crate::widgets::{CAPSULE_RADIUS, neutral_pill_tag, semantic_pill_tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StoreSandboxFlag {
@@ -130,23 +131,25 @@ impl Render for StoreSandboxPanel {
             .filter(|runner| app.store_sandbox.contains_key(runner.id()))
             .count();
 
+        let info = cx.theme().info;
         let summary_tag = match customized_count {
-            0 => Tag::secondary()
-                .xsmall()
-                .child(t("settings.store_sandbox.using_global")),
-            1 => Tag::info()
-                .xsmall()
-                .child(t("settings.store_sandbox.customized_one")),
-            count => Tag::info().xsmall().child(t_args(
-                "settings.store_sandbox.customized_other",
-                &[("count", &count.to_string())],
-            )),
+            0 => neutral_pill_tag(t("settings.store_sandbox.using_global"), cx),
+            1 => semantic_pill_tag(t("settings.store_sandbox.customized_one"), info, cx),
+            count => semantic_pill_tag(
+                t_args(
+                    "settings.store_sandbox.customized_other",
+                    &[("count", &count.to_string())],
+                ),
+                info,
+                cx,
+            ),
         };
 
         let toggle_button = if self.expanded {
             Button::new("store-sandbox-toggle")
                 .outline()
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::ChevronUp)
                 .label(t("settings.store_sandbox.hide"))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -157,6 +160,7 @@ impl Render for StoreSandboxPanel {
             Button::new("store-sandbox-toggle")
                 .outline()
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::ChevronDown)
                 .label(t("settings.store_sandbox.customize"))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -179,11 +183,8 @@ impl Render for StoreSandboxPanel {
         }
 
         let theme = cx.theme();
-        let border = theme.border;
-        let bg = theme.background;
         let fg = theme.foreground;
         let muted_fg = theme.muted_foreground;
-        let radius = theme.radius;
         let hairline = hairline_color(cx);
 
         let rows = runners.into_iter().enumerate().map(|(index, runner)| {
@@ -191,15 +192,8 @@ impl Render for StoreSandboxPanel {
             let effective = app.store_sandbox_for(runner);
             let runner_id = runner.id();
 
-            let status_tag = if customized {
-                Tag::info()
-                    .xsmall()
-                    .child(t("settings.store_sandbox.custom"))
-            } else {
-                Tag::secondary()
-                    .xsmall()
-                    .child(t("settings.store_sandbox.using_global"))
-            };
+            let status_tag =
+                customized.then(|| semantic_pill_tag(t("settings.store_sandbox.custom"), info, cx));
 
             let store_header = h_flex()
                 .w_full()
@@ -224,13 +218,14 @@ impl Render for StoreSandboxPanel {
                                 .text_color(fg)
                                 .child(runner.store_name()),
                         )
-                        .child(status_tag),
+                        .children(status_tag),
                 )
                 .when(customized, |row| {
                     row.child(
                         Button::new((runner_id, 1u32))
                             .ghost()
                             .xsmall()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::RotateCcw)
                             .label(t("settings.store_sandbox.reset"))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -279,15 +274,7 @@ impl Render for StoreSandboxPanel {
             .w_full()
             .gap_3()
             .child(header)
-            .child(
-                v_flex()
-                    .w_full()
-                    .rounded(radius)
-                    .border_1()
-                    .border_color(border)
-                    .bg(bg)
-                    .children(rows),
-            )
+            .child(surface_inset(cx).flex().flex_col().w_full().children(rows))
             .into_any_element()
     }
 }

@@ -2,29 +2,35 @@
 //! RetroArch cores without stretching the RetroArch card in the grid.
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Icon;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window,
-    div, rems,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, Window, div, rems,
 };
 use irori_engines::systems;
 use irori_services::EngineStatus;
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::{LanguageStamp, t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
-use super::ops::{EngineOps, cancel_install, core_key, core_name, engine_ops, start_install};
-use super::{InstallTarget, PROGRESS_TICK, render_op};
-use crate::common::notify_error;
+use super::PROGRESS_TICK;
+use super::ops::{
+    EngineOps, InstallTarget, cancel_install, core_key, core_name, engine_ops, start_install,
+};
+use super::ui::{
+    dialog_scroll_height, dialog_title, dialog_width, render_op, scrollable_viewport, semantic_pill,
+};
+use crate::common::{PILL, capsule_input, notify_error, segmented_pill, segmented_track};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CoreFilter {
@@ -37,11 +43,16 @@ enum CoreFilter {
 pub(crate) fn open_cores_dialog(window: &mut Window, cx: &mut App) {
     crate::i18n::register();
     let dialog = cx.new(|cx| CoresDialog::new(window, cx));
-    let width = window.rem_size() * 42.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(t("manage.emulators.cores.dialog_title"))
-            .width(width)
-            .child(dialog.clone())
+    let width = dialog_width(42., window);
+    window.open_dialog(cx, move |d, _, cx| {
+        let title = dialog_title(
+            IconName::Layers,
+            cx.theme().primary,
+            t("manage.emulators.cores.dialog_title"),
+            Some(("cores-dialog-tip", t("manage.emulators.cores.description"))),
+            cx,
+        );
+        d.title(title).width(width).child(dialog.clone())
     });
 }
 
@@ -52,6 +63,7 @@ struct CoresDialog {
     ops: Entity<EngineOps>,
     seen_revision: u64,
     ticking: bool,
+    language: LanguageStamp,
     _ticker: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -89,6 +101,7 @@ impl CoresDialog {
             ops,
             seen_revision,
             ticking: false,
+            language: LanguageStamp::new(),
             _ticker: None,
             _subscriptions: subscriptions,
         };
@@ -167,27 +180,37 @@ impl CoresDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active = self.filter == value;
-        Button::new(id)
-            .small()
-            .label(format!("{label} ({count})"))
-            .map(|b| if active { b.primary() } else { b.outline() })
+        let primary = cx.theme().primary;
+        let text: SharedString = if count > 0 {
+            format!("{label} ({count})").into()
+        } else {
+            label
+        };
+        segmented_pill(id, active, primary, cx)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.filter = value;
                 cx.notify();
             }))
+            .child(text)
             .into_any_element()
     }
 }
 
 impl Render for CoresDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.language.changed() {
+            let ph = t("manage.emulators.cores.search");
+            self.search
+                .update(cx, |s, cx| s.set_placeholder(ph, window, cx));
+        }
         let theme = cx.theme();
-        let (muted, border, background, radius) = (
+        let (muted, secondary, radius, success) = (
             theme.muted_foreground,
-            theme.border,
-            theme.background,
+            theme.secondary,
             theme.radius,
+            theme.success,
         );
+        let hairline = hairline_color(cx);
 
         let body: AnyElement = match &self.status {
             None => h_flex()
@@ -239,46 +262,61 @@ impl Render for CoresDialog {
                         let action: AnyElement = match (&op, installed) {
                             (Some(_), _) => {
                                 let k = key.clone();
-                                Button::new("cancel-core")
-                                    .ghost()
-                                    .small()
-                                    .label(t("manage.emulators.cancel"))
-                                    .on_click(move |_, _, cx| cancel_install(&k, cx))
-                                    .into_any_element()
+                                Button::new(ElementId::Name(
+                                    format!("cancel-core-{}", core.id).into(),
+                                ))
+                                .ghost()
+                                .xsmall()
+                                .rounded(PILL)
+                                .label(t("manage.emulators.cancel"))
+                                .on_click(move |_, _, cx| cancel_install(&k, cx))
+                                .into_any_element()
                             }
                             (None, true) => {
                                 let id = core.id.clone();
-                                Button::new("remove-core")
-                                    .ghost()
-                                    .small()
-                                    .label(t("manage.emulators.core.remove"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.remove_core(id.clone(), window, cx)
-                                    }))
-                                    .into_any_element()
+                                Button::new(ElementId::Name(
+                                    format!("remove-core-{}", core.id).into(),
+                                ))
+                                .ghost()
+                                .xsmall()
+                                .rounded(PILL)
+                                .label(t("manage.emulators.core.remove"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.remove_core(id.clone(), window, cx)
+                                }))
+                                .into_any_element()
                             }
                             (None, false) => {
                                 let id = core.id.clone();
-                                Button::new("install-core")
-                                    .primary()
-                                    .small()
-                                    .icon(IconName::Download)
-                                    .label(t("manage.emulators.core.install"))
-                                    .on_click(move |_, _, cx| {
-                                        start_install(InstallTarget::Core { id: id.clone() }, cx)
-                                    })
-                                    .into_any_element()
+                                Button::new(ElementId::Name(
+                                    format!("install-core-{}", core.id).into(),
+                                ))
+                                .outline()
+                                .xsmall()
+                                .rounded(PILL)
+                                .icon(IconName::Download)
+                                .label(t("manage.emulators.core.install"))
+                                .on_click(move |_, _, cx| {
+                                    start_install(InstallTarget::Core { id: id.clone() }, cx)
+                                })
+                                .into_any_element()
                             }
                         };
+                        let row_sel = format!("core-row-{}", core.id);
                         h_flex()
                             .id(ElementId::Name(format!("core-{}", core.id).into()))
+                            .debug_selector(move || row_sel.clone())
                             .gap_3()
                             .px_3()
                             .py_2()
                             .rounded(radius)
-                            .bg(background)
+                            .bg(secondary)
                             .border_1()
-                            .border_color(border)
+                            .border_color(if installed {
+                                success.opacity(0.36)
+                            } else {
+                                hairline
+                            })
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -291,16 +329,16 @@ impl Render for CoresDialog {
                                             .child(
                                                 div()
                                                     .text_sm()
-                                                    .font_medium()
+                                                    .font_semibold()
                                                     .truncate()
                                                     .child(core.name.clone()),
                                             )
                                             .when(installed, |d| {
-                                                d.child(
-                                                    Tag::success()
-                                                        .xsmall()
-                                                        .child(t("manage.emulators.tag.installed")),
-                                                )
+                                                d.child(semantic_pill(
+                                                    t("manage.emulators.tag.installed"),
+                                                    success,
+                                                    cx,
+                                                ))
                                             }),
                                     )
                                     .child(div().text_xs().text_color(muted).truncate().child(
@@ -319,6 +357,12 @@ impl Render for CoresDialog {
                     })
                     .collect();
 
+                let search_icon = Icon::new(IconName::Search)
+                    .xsmall()
+                    .flex_shrink_0()
+                    .text_color(muted)
+                    .into_any_element();
+
                 v_flex()
                     .gap_3()
                     .child(
@@ -328,9 +372,7 @@ impl Render for CoresDialog {
                             .items_center()
                             .justify_between()
                             .child(
-                                h_flex()
-                                    .gap_1p5()
-                                    .flex_wrap()
+                                segmented_track(cx)
                                     .child(self.pill(
                                         "cores-filter-all",
                                         t("manage.emulators.filter.all"),
@@ -353,18 +395,23 @@ impl Render for CoresDialog {
                                         cx,
                                     )),
                             )
-                            .child(
-                                div()
-                                    .w(rems(13.))
-                                    .flex_shrink_0()
-                                    .child(Input::new(&self.search).small()),
-                            ),
+                            .child(div().w(rems(13.)).flex_shrink_0().child(capsule_input(
+                                &self.search,
+                                Some(search_icon),
+                                true,
+                                true,
+                                window,
+                                cx,
+                            ))),
                     )
-                    .child(
+                    .child(scrollable_viewport(
+                        "retroarch-cores-viewport",
+                        dialog_scroll_height(26., 16., window),
                         div()
                             .id("retroarch-cores-list")
-                            .max_h(rems(26.))
+                            .size_full()
                             .overflow_y_scrollbar()
+                            .pr_2()
                             .child(if rows.is_empty() {
                                 div()
                                     .py_4()
@@ -373,9 +420,13 @@ impl Render for CoresDialog {
                                     .child(t("manage.emulators.no_match"))
                                     .into_any_element()
                             } else {
-                                v_flex().gap_2().children(rows).into_any_element()
+                                v_flex()
+                                    .debug_selector(|| "retroarch-cores-rows".into())
+                                    .gap_2()
+                                    .children(rows)
+                                    .into_any_element()
                             }),
-                    )
+                    ))
                     .into_any_element()
             }
         };
@@ -384,16 +435,12 @@ impl Render for CoresDialog {
             .id("retroarch-cores-dialog")
             .debug_selector(|| "retroarch-cores-dialog".into())
             .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("manage.emulators.cores.description")),
-            )
             .child(body)
             .child(
                 DialogFooter::new().child(
                     Button::new("cores-close")
+                        .outline()
+                        .rounded(PILL)
                         .label(t("manage.emulators.close"))
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 ),

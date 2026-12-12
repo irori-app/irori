@@ -51,7 +51,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.theme",
         Custom(CustomKind::AccentColor),
     )
-    .help("settings.field.ui_accent_color.help")
     .tooltip("settings.field.ui_accent_color.tip")
     .keywords(&[
         "accent",
@@ -73,7 +72,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.theme",
         Choice(TRANSLUCENCY),
     )
-    .help("settings.field.ui_translucency.help")
     .tooltip("settings.field.ui_translucency.tip")
     .keywords(&[
         "translucency",
@@ -91,7 +89,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.theme",
         Toggle,
     )
-    .help("settings.field.ui_wallpaper_colors.help")
+    .tag(Verbatim("pywal · wallust · matugen"))
     .tooltip("settings.field.ui_wallpaper_colors.tip")
     .keywords(&[
         "pywal",
@@ -111,7 +109,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.theme",
         Text(TextKind::File),
     )
-    .help("settings.field.ui_wallpaper_colors_file.help")
     .tooltip("settings.field.ui_wallpaper_colors_file.tip")
     .placeholder(Verbatim("~/.cache/wal/colors.json"))
     .keywords(&[
@@ -130,7 +127,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.interface",
         Custom(CustomKind::FontFamily),
     )
-    .help("settings.field.ui_font_family.help")
     .tooltip("settings.field.ui_font_family.tip")
     .keywords(&["font", "typeface", "manrope", "text", "family"]),
     app(
@@ -140,7 +136,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.interface",
         Custom(CustomKind::FontSize),
     )
-    .help("settings.field.ui_font_size.help")
     .tooltip("settings.field.ui_font_size.tip")
     .keywords(&["zoom", "font", "scale", "text size"]),
     app(
@@ -150,7 +145,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.interface",
         Choice(DENSITY),
     )
-    .help("settings.field.ui_density.help")
     .tooltip("settings.field.ui_density.tip")
     .keywords(&[
         "density", "compact", "spacious", "spacing", "padding", "dense",
@@ -162,7 +156,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.interface",
         Toggle,
     )
-    .help("settings.field.ui_reduce_motion.help")
     .tooltip("settings.field.ui_reduce_motion.tip")
     .keywords(&[
         "animation",
@@ -179,7 +172,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.background",
         Choice(LIBRARY_BACKGROUND),
     )
-    .help("settings.field.ui_library_background.help")
     .tooltip("settings.field.ui_library_background.tip")
     .keywords(&[
         "background",
@@ -196,7 +188,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.background",
         Text(TextKind::File),
     )
-    .help("settings.field.ui_library_background_picture.help")
     .tooltip("settings.field.ui_library_background_picture.tip")
     .keywords(&["background", "wallpaper", "picture", "image"]),
     app(
@@ -206,7 +197,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.background",
         Custom(CustomKind::Percent),
     )
-    .help("settings.field.ui_library_background_strength.help")
     .tooltip("settings.field.ui_library_background_strength.tip")
     .keywords(&["background", "strength", "opacity", "intensity"]),
     app(
@@ -216,7 +206,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.background",
         Custom(CustomKind::Percent),
     )
-    .help("settings.field.ui_library_background_dim.help")
     .tooltip("settings.field.ui_library_background_dim.tip")
     .keywords(&["background", "dim", "darken", "fade"]),
     app(
@@ -226,7 +215,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.library_look",
         Panel(PanelKind::LibraryLookShortcut),
     )
-    .help("settings.appearance.look_shortcut_help")
+    .tooltip("settings.appearance.look_shortcut_help")
     .keywords(&[
         "look",
         "layout",
@@ -273,7 +262,6 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.library_look",
         Toggle,
     )
-    .help("settings.field.ui_library_quick_controls.help")
     .tooltip("settings.field.ui_library_quick_controls.tip")
     .keywords(&[
         "quick",
@@ -289,29 +277,13 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "toolbar",
     ]),
     app(
-        "iroriUi.sidebarRecentGames",
-        "settings.field.ui_sidebar_recent_games.label",
-        Appearance,
-        "settings.group.library_look",
-        Toggle,
-    )
-    .help("settings.field.ui_sidebar_recent_games.help")
-    .tooltip("settings.field.ui_sidebar_recent_games.tip")
-    .keywords(&[
-        "recent",
-        "recently played",
-        "sidebar",
-        "hide",
-        "navigation",
-        "history",
-    ]),
-    app(
         "iroriUi.coverHover",
         "settings.field.ui_cover_hover.label",
         Appearance,
         "settings.group.library_look",
         Choice(COVER_HOVER),
     )
+    .tooltip("settings.field.ui_cover_hover.tip")
     .keywords(&["cover", "hover", "lift", "pointer", "focus", "animation"]),
     app(
         "iroriUi.libraryFocusColumns",
@@ -320,7 +292,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.library_look",
         Choice(FOCUS_COLUMNS),
     )
-    .help("settings.field.ui_focus_columns.help")
+    .tooltip("settings.field.ui_focus_columns.help")
     .keywords(&["focus", "column", "covers", "row", "width", "resize"]),
     app(
         "iroriUi.libraryAutoLayout",
@@ -329,7 +301,7 @@ pub(super) const APPEARANCE: &[FieldSpec] = &[
         "settings.group.library_look",
         Toggle,
     )
-    .help("settings.field.ui_auto_layout.help")
+    .tooltip("settings.field.ui_auto_layout.help")
     .keywords(&[
         "focus",
         "grid",
@@ -350,7 +322,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Text(TextKind::Secret),
     )
-    .help("settings.field.steam_grid_db_api_key.help")
     .tooltip("settings.field.steam_grid_db_api_key.tip")
     .placeholder(Key("settings.field.steam_grid_db_api_key.placeholder"))
     .keywords(&["steamgriddb", "artwork", "cover", "key"]),
@@ -361,7 +332,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Toggle,
     )
-    .help("settings.field.igdb.help")
     .tooltip("settings.field.igdb.tip")
     .keywords(&[
         "igdb",
@@ -389,7 +359,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Toggle,
     )
-    .help("settings.field.steam_title_match.help")
     .tooltip("settings.field.steam_title_match.tip")
     .keywords(&[
         "steam", "app id", "link", "match", "tags", "protondb", "metadata",
@@ -401,7 +370,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Text(TextKind::Number { min: 5, max: 20 }),
     )
-    .help("settings.field.steam_tag_limit.help")
     .tooltip("settings.field.steam_tag_limit.tip")
     .keywords(&["steam", "tags", "limit", "metadata"]),
     app(
@@ -411,7 +379,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Toggle,
     )
-    .help("settings.field.vndb.help")
     .tooltip("settings.field.vndb.tip")
     .keywords(&[
         "vndb",
@@ -429,7 +396,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Toggle,
     )
-    .help("settings.field.launchbox.help")
     .tooltip("settings.field.launchbox.tip")
     .keywords(&[
         "launchbox",
@@ -455,7 +421,7 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_sources",
         Toggle,
     )
-    .help("settings.field.ui_program_icon_art.help")
+    .tooltip("settings.field.ui_program_icon_art.help")
     .keywords(&[
         "icon",
         "exe",
@@ -473,7 +439,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.artwork_cache",
         Choice(ART_CACHE_LIMIT),
     )
-    .help("settings.field.art_cache_limit.help")
     .tooltip("settings.field.art_cache_limit.tip")
     .keywords(&[
         "art",
@@ -495,7 +460,6 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "settings.group.github",
         Text(TextKind::Secret),
     )
-    .help("settings.field.github_api_token.help")
     .tooltip("settings.field.github_api_token.tip")
     .placeholder(Key("settings.field.github_api_token.placeholder"))
     .keywords(&[
@@ -514,10 +478,9 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "iroriCompatToolsPath",
         "settings.field.compat_tools_path.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Text(TextKind::Directory),
     )
-    .help("settings.field.compat_tools_path.help")
     .tooltip("settings.field.compat_tools_path.tip")
     .placeholder(Key("settings.field.compat_tools_path.placeholder"))
     .keywords(&["proton", "wine", "download", "folder", "path", "ge-proton"]),
@@ -525,21 +488,19 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "defaultWinePrefixDir",
         "settings.field.default_wine_prefix_dir.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Text(TextKind::Directory),
     )
-    .help("settings.field.default_wine_prefix_dir.help")
     .tooltip("settings.field.default_wine_prefix_dir.tip")
     .keywords(&["prefix", "path", "wineprefix"]),
     app(
         "iroriCrossoverBottlesPath",
         "settings.field.crossover_bottles_path.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Text(TextKind::Directory),
     )
     .tag(Verbatim("CrossOver"))
-    .help("settings.field.crossover_bottles_path.help")
     .tooltip("settings.field.crossover_bottles_path.tip")
     .placeholder(Verbatim("~/Library/Application Support/CrossOver/Bottles"))
     .keywords(&["crossover", "bottle", "bottles", "path", "mac"]),
@@ -547,20 +508,18 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "defaultSteamPath",
         "settings.field.default_steam_path.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Text(TextKind::Directory),
     )
-    .help("settings.field.default_steam_path.help")
     .tooltip("settings.field.default_steam_path.tip")
     .keywords(&["steam", "proton", "path"]),
     app(
         "iroriProtonCpuLevel",
         "settings.field.proton_cpu_level.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Choice(PROTON_CPU_LEVEL),
     )
-    .help("settings.field.proton_cpu_level.help")
     .tooltip("settings.field.proton_cpu_level.tip")
     .keywords(&[
         "proton",
@@ -576,20 +535,18 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "showValveProton",
         "settings.field.show_valve_proton.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Toggle,
     )
-    .help("settings.field.show_valve_proton.help")
     .tooltip("settings.field.show_valve_proton.tip")
     .keywords(&["proton", "valve", "steam"]),
     app(
         "action.open-windows-files",
         "settings.field.action_open_windows_files.label",
         Advanced,
-        "settings.group.wine",
+        "settings.group.paths_system",
         Action(ActionKind::OpenWindowsFiles),
     )
-    .help("settings.field.action_open_windows_files.help")
     .tooltip("settings.field.action_open_windows_files.tip")
     .keywords(&[
         "exe",
@@ -606,11 +563,10 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "allowInstallationBrokenAnticheat",
         "settings.field.allow_installation_broken_anticheat.label",
         Advanced,
-        "settings.group.installs",
+        "settings.group.paths_system",
         Toggle,
     )
     .tag(Verbatim("Linux"))
-    .help("settings.field.allow_installation_broken_anticheat.help")
     .tooltip("settings.field.allow_installation_broken_anticheat.tip")
     .keywords(&["anticheat", "eac", "battleye", "denied"]),
     app(
@@ -645,6 +601,15 @@ pub(super) const ADVANCED: &[FieldSpec] = &[
         "game starts",
         "output",
     ]),
+    app(
+        "action.reset-settings",
+        "settings.field.action_reset_settings.label",
+        Advanced,
+        "settings.group.danger_zone",
+        Action(ActionKind::ResetSettings),
+    )
+    .tooltip("settings.field.action_reset_settings.tip")
+    .keywords(&["reset", "defaults", "factory", "redefinir", "danger"]),
 ];
 
 pub(super) const SAVES: &[FieldSpec] = &[
@@ -656,7 +621,7 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "settings.group.save_sync",
         Text(TextKind::Number { min: 0, max: 50 }),
     )
-    .help("settings.field.save_snapshots.help")
+    .tooltip("settings.field.save_snapshots.help")
     .keywords(&[
         "save", "snapshot", "cloud", "sync", "restore", "undo", "keep",
     ]),
@@ -667,7 +632,6 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "settings.group.ludusavi",
         Panel(PanelKind::Ludusavi),
     )
-    .help("settings.field.panel_ludusavi.help")
     .tooltip("settings.field.panel_ludusavi.tip")
     .keywords(&["ludusavi", "backup", "save", "install"]),
     app(
@@ -677,7 +641,6 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "settings.group.ludusavi",
         Text(TextKind::File),
     )
-    .help("settings.field.ludusavi_path.help")
     .tooltip("settings.field.ludusavi_path.tip")
     .placeholder(Key("settings.field.ludusavi_path.placeholder"))
     .keywords(&["ludusavi", "program", "path", "flatpak"]),
@@ -688,7 +651,6 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "settings.group.ludusavi",
         Text(TextKind::Directory),
     )
-    .help("settings.field.ludusavi_backup_path.help")
     .tooltip("settings.field.ludusavi_backup_path.tip")
     .placeholder(Key("settings.field.ludusavi_backup_path.placeholder"))
     .keywords(&["ludusavi", "backup", "folder", "path"]),
@@ -699,7 +661,6 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "settings.group.ludusavi",
         Choice(LUDUSAVI_FULL_LIMIT),
     )
-    .help("settings.field.ludusavi_full_limit.help")
     .tooltip("settings.field.ludusavi_full_limit.tip")
     .keywords(&["ludusavi", "backup", "retention", "keep", "full", "limit"]),
     app(
@@ -709,7 +670,6 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "settings.group.ludusavi",
         Choice(LUDUSAVI_DIFFERENTIAL_LIMIT),
     )
-    .help("settings.field.ludusavi_differential_limit.help")
     .tooltip("settings.field.ludusavi_differential_limit.tip")
     .keywords(&[
         "ludusavi",
@@ -719,14 +679,4 @@ pub(super) const SAVES: &[FieldSpec] = &[
         "differential",
         "limit",
     ]),
-    app(
-        "action.reset-settings",
-        "settings.field.action_reset_settings.label",
-        Saves,
-        "settings.group.danger_zone",
-        Action(ActionKind::ResetSettings),
-    )
-    .help("settings.field.action_reset_settings.help")
-    .tooltip("settings.field.action_reset_settings.tip")
-    .keywords(&["reset", "defaults", "factory", "redefinir", "danger"]),
 ];

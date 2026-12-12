@@ -1,24 +1,19 @@
 //! Rendering for custom settings form fields.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::slider::Slider;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, ClipboardItem, Context, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div,
 };
 use irori_core::controller_prefs::{DEFAULT_GAME_PROFILE_ID, GAME_PROFILE_OFF};
 use irori_core::settings::UiPrefs;
-use irori_core::{HostPlatform, Runner, TrayIconMode};
+use irori_core::{HostPlatform, TrayIconMode};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{Route, models};
 use serde_json::Value;
@@ -53,9 +48,15 @@ impl SettingsForm {
                     row.help = t("settings.wine.searching");
                 }
                 if empty {
-                    row.help = t("settings.wine.none_found");
+                    let manager_label = if cfg!(target_os = "macos") {
+                        t("settings.page.wine_manager_macos")
+                    } else {
+                        t("settings.page.wine_manager")
+                    };
+                    row.help = t_args("settings.wine.none_found", &[("manager", &manager_label)]);
                     return Button::new("open-wine-manager")
-                        .label(t("settings.wine.open_manager"))
+                        .rounded(crate::widgets::CAPSULE_RADIUS)
+                        .label(manager_label)
                         .on_click(|_, _, cx| irori_ui::navigate(Route::WineManager, cx))
                         .into_any_element();
                 }
@@ -64,19 +65,27 @@ impl SettingsForm {
                     .and_then(|v| v.get("bin"))
                     .and_then(Value::as_str)
                     && !bin.is_empty()
-                    && row.help.is_empty()
                 {
-                    row.help = bin.to_string().into();
+                    if let Some(source) = wine.sources.get(bin) {
+                        row.tag = Some(SharedString::new_static(source.label()));
+                    }
+                    let tip = match row.tooltip.take() {
+                        Some((key, existing)) => (key, format!("{existing}\n{bin}").into()),
+                        None => (SharedString::new_static(path), bin.to_string().into()),
+                    };
+                    row.tooltip = Some(tip);
                 }
-                let select = Select::new(&wine.select)
-                    .id("field-wineVersion")
-                    .accessibility_label(spec.label_text())
-                    .placeholder(if wine.loading {
-                        t("settings.common.loading")
-                    } else {
-                        t("settings.wine.choose_build")
-                    })
-                    .w_64();
+                let select = crate::widgets::capsule_input_shell(cx).w_64().child(
+                    Select::new(&wine.select)
+                        .id("field-wineVersion")
+                        .appearance(false)
+                        .accessibility_label(spec.label_text())
+                        .placeholder(if wine.loading {
+                            t("settings.common.loading")
+                        } else {
+                            t("settings.wine.choose_build")
+                        }),
+                );
                 if matches!(self.target, super::FormTarget::Defaults)
                     && crate::view::SettingsSection::WineManager.supported_on_host()
                 {
@@ -88,6 +97,7 @@ impl SettingsForm {
                             Button::new("wine-version-manage")
                                 .outline()
                                 .small()
+                                .rounded(crate::widgets::CAPSULE_RADIUS)
                                 .label(t("settings.game_defaults.wine.manage"))
                                 .on_click(|_, _, cx| irori_ui::navigate(Route::WineManager, cx)),
                         )
@@ -97,30 +107,42 @@ impl SettingsForm {
                 }
             }
             CustomKind::ToolVersion(_) | CustomKind::DxmtVersion => match self.choices.get(path) {
-                Some(state) => Select::new(state)
-                    .id(path)
-                    .accessibility_label(spec.label_text())
+                Some(state) => crate::widgets::capsule_input_shell(cx)
                     .w_64()
+                    .child(
+                        Select::new(state)
+                            .id(path)
+                            .appearance(false)
+                            .accessibility_label(spec.label_text()),
+                    )
                     .into_any_element(),
                 None => div().into_any_element(),
             },
             CustomKind::GpuCard => match self.choices.get(path) {
-                Some(state) => Select::new(state)
-                    .id("field-iroriGpu")
-                    .accessibility_label(spec.label_text())
-                    .placeholder(t("settings.gpu.system_choice"))
-                    .disabled(row.disabled_reason.is_some())
+                Some(state) => crate::widgets::capsule_input_shell(cx)
                     .w_80()
+                    .child(
+                        Select::new(state)
+                            .id("field-iroriGpu")
+                            .appearance(false)
+                            .accessibility_label(spec.label_text())
+                            .placeholder(t("settings.gpu.system_choice"))
+                            .disabled(row.disabled_reason.is_some()),
+                    )
                     .into_any_element(),
                 None => div().into_any_element(),
             },
             CustomKind::HiddenGpu => match self.choices.get(path) {
-                Some(state) => Select::new(state)
-                    .id("field-iroriHideGpu")
-                    .accessibility_label(spec.label_text())
-                    .placeholder(t("settings.hide_gpu.none"))
-                    .disabled(row.disabled_reason.is_some())
+                Some(state) => crate::widgets::capsule_input_shell(cx)
                     .w_80()
+                    .child(
+                        Select::new(state)
+                            .id("field-iroriHideGpu")
+                            .appearance(false)
+                            .accessibility_label(spec.label_text())
+                            .placeholder(t("settings.hide_gpu.none"))
+                            .disabled(row.disabled_reason.is_some()),
+                    )
                     .into_any_element(),
                 None => div().into_any_element(),
             },
@@ -169,6 +191,7 @@ impl SettingsForm {
                         Button::new(ElementId::Name(format!("default-{path}").into()))
                             .ghost()
                             .xsmall()
+                            .rounded(crate::widgets::CAPSULE_RADIUS)
                             .icon(IconName::RotateCcw)
                             .tooltip(t("settings.field.default_size"))
                             .disabled((v - reset_value).abs() < f32::EPSILON)
@@ -200,39 +223,45 @@ impl SettingsForm {
                 ];
                 h_flex()
                     .w_full()
+                    .min_w_0()
                     .flex_wrap()
                     .items_center()
                     .gap_2()
                     .child(
-                        Input::new(state)
-                            .id("field-maxDownloadSpeed")
-                            .aria_label(spec.label_text())
-                            .w_40()
-                            .suffix(div().text_xs().text_color(muted_fg).child("KB/s")),
+                        crate::widgets::capsule_input_shell(cx)
+                            .w(gpui_kit::rems(9.))
+                            .flex_shrink_0()
+                            .child(
+                                Input::new(state)
+                                    .id("field-maxDownloadSpeed")
+                                    .appearance(false)
+                                    .aria_label(spec.label_text())
+                                    .suffix(div().text_xs().text_color(muted_fg).child("KB/s")),
+                            ),
                     )
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap_1p5()
-                            .children(presets.into_iter().map(|(kbps, preset_label)| {
-                                let active = current == kbps;
-                                Button::new(ElementId::Name(format!("speed-preset-{kbps}").into()))
-                                    .debug_selector(move || format!("speed-preset-{kbps}"))
-                                    .xsmall()
-                                    .when(active, |b| b.primary())
-                                    .when(!active, |b| b.outline())
-                                    .label(preset_label)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.errors.remove(path);
-                                        if let Some(input) = this.texts.get(path) {
-                                            input.update(cx, |s, cx| {
-                                                s.set_value(kbps.to_string(), window, cx)
-                                            });
-                                        }
-                                        this.write(path, Value::from(kbps), window, cx);
-                                    }))
-                            })),
-                    )
+                    .child(capsule_choice(
+                        presets.into_iter().map(|(kbps, preset_label)| {
+                            let seg_id = format!("speed-preset-{kbps}");
+                            SegmentedOption {
+                                id: ElementId::Name(seg_id.clone().into()),
+                                debug_id: seg_id,
+                                label: preset_label,
+                                tooltip: None,
+                                selected: current == kbps,
+                                on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                                    this.errors.remove(path);
+                                    if let Some(input) = this.texts.get(path) {
+                                        input.update(cx, |s, cx| {
+                                            s.set_value(kbps.to_string(), window, cx)
+                                        });
+                                    }
+                                    this.write(path, Value::from(kbps), window, cx);
+                                })),
+                            }
+                        }),
+                        false,
+                        cx,
+                    ))
                     .into_any_element()
             }
             CustomKind::NetworkMode => {
@@ -242,27 +271,25 @@ impl SettingsForm {
                     "offline" => t("settings.network_mode.hint.offline"),
                     _ => t("settings.network_mode.hint.auto"),
                 };
-                ButtonGroup::new("field-iroriNetworkMode")
-                    .outline()
-                    .small()
-                    .children(crate::registry::NETWORK_MODE.iter().map(|opt| {
-                        let key = match opt.value {
-                            ChoiceValue::Str(s) => s,
-                            _ => "auto",
-                        };
-                        Button::new(ElementId::Name(format!("network-mode-{key}").into()))
-                            .debug_selector(move || format!("network-mode-{key}"))
-                            .label(opt.label.text())
-                            .selected(current == key)
-                    }))
-                    .on_click(cx.listener(|this, ix: &Vec<usize>, window, cx| {
-                        if let Some(&i) = ix.first()
-                            && let Some(opt) = crate::registry::NETWORK_MODE.get(i)
-                        {
-                            this.write("iroriNetworkMode", opt.value.to_json(), window, cx);
-                        }
-                    }))
-                    .into_any_element()
+                let items = crate::registry::NETWORK_MODE.iter().map(|opt| {
+                    let key = match opt.value {
+                        ChoiceValue::Str(s) => s,
+                        _ => "auto",
+                    };
+                    let val = opt.value.to_json();
+                    let seg_id = format!("network-mode-{key}");
+                    SegmentedOption {
+                        id: ElementId::Name(seg_id.clone().into()),
+                        debug_id: seg_id,
+                        label: opt.label.text(),
+                        tooltip: None,
+                        selected: current == key,
+                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                            this.write("iroriNetworkMode", val.clone(), window, cx);
+                        })),
+                    }
+                });
+                capsule_choice(items, row.disabled_reason.is_some(), cx)
             }
             CustomKind::TrayIcon => {
                 let host = HostPlatform::current();
@@ -366,6 +393,7 @@ impl SettingsForm {
                     .debug_selector(|| "field-iroriControllerProfile".into())
                     .outline()
                     .small()
+                    .rounded(crate::widgets::CAPSULE_RADIUS)
                     .dropdown_caret(true)
                     .disabled(row.disabled_reason.is_some())
                     .label(selected_label)
@@ -395,51 +423,11 @@ impl SettingsForm {
                         menu
                     });
 
-                // On Steam games, offer a 1-click Copy for Steam button using
-                // the single canonical composer (Controller + HUD + Frame Gen + vkBasalt + Args).
-                let steam_copy_btn = match &self.target {
-                    super::FormTarget::Game(id) if id.runner == Runner::Steam => {
-                        let scope = irori_services::steam_launch_compose::SteamLaunchScope::PerGame(
-                            id.clone(),
-                        );
-                        let comp = crate::steam_launch_bar::compose_for_ui(&scope, &[], cx);
-                        comp.command.clone().map(|combined| {
-                            let copied_toast = t("settings.controller_map.games.steam_copied");
-                            let tip: SharedString = combined.clone().into();
-                            let comp_click = comp.clone();
-                            let scope_click = scope.clone();
-                            Button::new("field-iroriControllerProfile-steam-copy")
-                                .outline()
-                                .small()
-                                .rounded(crate::widgets::CAPSULE_RADIUS)
-                                .icon(IconName::Copy)
-                                .label(t("settings.controller_map.games.steam_copy"))
-                                .tooltip(tip)
-                                .on_click(move |_, window, cx| {
-                                    crate::steam_launch_bar::flush_sidecars(
-                                        &comp_click,
-                                        &scope_click,
-                                        cx,
-                                    );
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        combined.clone(),
-                                    ));
-                                    window.push_notification(
-                                        Notification::success(copied_toast.clone()),
-                                        cx,
-                                    );
-                                })
-                        })
-                    }
-                    _ => None,
-                };
-
                 h_flex()
                     .gap_2()
                     .flex_wrap()
                     .items_center()
                     .child(dropdown)
-                    .children(steam_copy_btn)
                     .into_any_element()
             }
         }

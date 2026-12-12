@@ -8,7 +8,6 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -23,12 +22,14 @@ use irori_services::{AppUpdateStatus, InstallKind, SelfInstall, SelfUpdateChanne
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models::models;
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hairline_strong};
 
 pub use irori_ui::app_update::{
     can_install, can_run_in_terminal, install_update, restart_into_update, run_update_in_terminal,
 };
 
-use crate::widgets::panel;
+use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_panel, neutral_pill_tag};
 
 pub struct AppUpdatePanel {
     /// Why the last "Check now" failed.
@@ -264,11 +265,18 @@ impl AppUpdatePanel {
         };
         let on_copy =
             cx.listener(move |this, _, w, cx| this.copy_text(command.into(), false, w, cx));
-        let copy_btn = Button::new("app-update-copy").xsmall().icon(icon);
+        let copy_btn = Button::new("app-update-copy")
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(icon);
         let copy_btn = if big && !run_in_terminal {
             copy_btn.primary().label(t(key))
         } else {
-            copy_btn.ghost().compact().tooltip(t(key))
+            copy_btn
+                .ghost()
+                .compact()
+                .accessibility_label(t(key))
+                .tooltip(t(key))
         }
         .on_click(on_copy);
         let fg = if big {
@@ -285,10 +293,10 @@ impl AppUpdatePanel {
         let code = if big { code.flex_1() } else { code }.child(command);
         let bar = h_flex()
             .items_center()
-            .rounded(th.radius)
+            .rounded_full()
             .bg(th.background)
             .border_1()
-            .border_color(th.border);
+            .border_color(hairline_strong(cx));
         let bar = if big {
             bar.w_full()
                 .justify_between()
@@ -306,6 +314,7 @@ impl AppUpdatePanel {
                 Button::new("app-update-run-terminal")
                     .xsmall()
                     .primary()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Terminal)
                     .label(t("settings.about.update.run_in_terminal"))
                     .on_click(|_, window, cx| run_update_in_terminal(window, cx)),
@@ -347,6 +356,7 @@ impl Render for AppUpdatePanel {
                     Button::new("app-update-restart")
                         .primary()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::RotateCw)
                         .label(t("settings.about.update.restart"))
                         .loading(restarting)
@@ -359,6 +369,7 @@ impl Render for AppUpdatePanel {
                         Button::new("app-update-install")
                             .primary()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Download)
                             .label(t("settings.about.update.install"))
                             .loading(downloading)
@@ -370,6 +381,7 @@ impl Render for AppUpdatePanel {
             };
             let download = Button::new("app-update-download")
                 .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::ExternalLink)
                 .label(t("settings.about.update.download"))
                 .on_click(move |_, _, cx| cx.open_url(&url));
@@ -383,6 +395,7 @@ impl Render for AppUpdatePanel {
                 Button::new("app-update-restart")
                     .primary()
                     .small()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::RotateCw)
                     .label(t("settings.about.update.restart"))
                     .loading(restarting)
@@ -397,6 +410,20 @@ impl Render for AppUpdatePanel {
         let prominent_bar = command
             .filter(|_| show_command_strip && status.available.is_some())
             .map(|cmd| self.command_pill(cmd, true, run_in_terminal, cx));
+        let display_text = if prominent_bar.is_some()
+            && tone == StatusTone::Normal
+            && !status.checking
+            && downloading_percent.is_none()
+            && !matches!(status.install, SelfInstall::Ready { .. })
+            && let Some(r) = &status.available
+        {
+            t_args(
+                "settings.about.update.available",
+                &[("version", &r.version)],
+            )
+        } else {
+            text
+        };
 
         let mut header_actions = h_flex().flex_wrap().items_center().gap_2().flex_shrink_0();
         if let Some(url) = notes_url {
@@ -404,6 +431,7 @@ impl Render for AppUpdatePanel {
                 Button::new("app-update-notes")
                     .ghost()
                     .small()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::ExternalLink)
                     .label(t("settings.about.update.release_notes"))
                     .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -414,6 +442,7 @@ impl Render for AppUpdatePanel {
                 Button::new("app-update-check")
                     .outline()
                     .small()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::RefreshCw)
                     .label(t("settings.about.update.check_now"))
                     .loading(status.checking)
@@ -434,15 +463,27 @@ impl Render for AppUpdatePanel {
         let version_btn = Button::new("about-copy-version")
             .outline()
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .icon(v_icon)
             .label(format!("v{}", env!("CARGO_PKG_VERSION")))
             .tooltip(t(v_tip))
             .on_click(copy_v);
 
         let theme = cx.theme();
+        let hairline = hairline_color(cx);
         let text_color = match tone {
-            StatusTone::Danger => theme.danger,
-            StatusTone::Warning => theme.warning,
+            StatusTone::Danger => legible(
+                theme.danger,
+                &[theme.muted, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            ),
+            StatusTone::Warning => legible(
+                theme.warning,
+                &[theme.muted, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            ),
             StatusTone::Normal => theme.foreground,
         };
         let muted = theme.muted_foreground;
@@ -468,45 +509,69 @@ impl Render for AppUpdatePanel {
             StatusTone::Normal if is_avail || downloading_percent.is_some() => theme.primary,
             StatusTone::Normal => muted,
         };
-        let (strip_bg, strip_bdr) = if is_ready {
-            (theme.success.opacity(0.10), theme.success.opacity(0.32))
-        } else if is_avail || downloading_percent.is_some() {
-            (theme.primary.opacity(0.10), theme.primary.opacity(0.32))
-        } else {
-            (theme.muted, theme.border)
+        let (strip_bg, strip_bdr) = match tone {
+            StatusTone::Danger => (theme.danger.opacity(0.08), theme.danger.opacity(0.28)),
+            StatusTone::Warning => (theme.warning.opacity(0.08), theme.warning.opacity(0.28)),
+            StatusTone::Normal if is_ready => {
+                (theme.success.opacity(0.10), theme.success.opacity(0.32))
+            }
+            StatusTone::Normal if is_avail || downloading_percent.is_some() => {
+                (theme.primary.opacity(0.10), theme.primary.opacity(0.32))
+            }
+            StatusTone::Normal => (
+                theme
+                    .background
+                    .opacity(if theme.mode.is_dark() { 0.52 } else { 0.58 }),
+                hairline,
+            ),
         };
-        let ch = h_flex()
+        let channel_pill = h_flex()
             .items_center()
             .gap_1()
+            .px_2()
+            .py_0p5()
+            .rounded_full()
+            .bg(theme.background)
+            .border_1()
+            .border_color(hairline)
+            .text_xs()
+            .text_color(muted)
             .child(Icon::new(IconName::Package).xsmall())
             .child(channel);
+        let license_pill = neutral_pill_tag("GPL-3.0-or-later", cx);
         let title_row = h_flex()
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(div().text_xl().font_bold().child("Irori"))
+            .child(div().text_base().font_semibold().child("Irori"))
             .child(version_btn)
-            .child(Tag::secondary().xsmall().outline().child(ch));
-        let identity = v_flex().flex_1().min_w_0().gap_1().child(title_row).child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child(t("settings.about.tagline")),
-        );
+            .child(channel_pill)
+            .child(license_pill);
+        let identity = v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_0p5()
+            .child(title_row)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t("settings.about.tagline")),
+            );
         let hero_top = h_flex()
             .flex_wrap()
             .items_center()
             .justify_between()
-            .gap_4()
+            .gap_3()
             .px_4()
-            .py_3p5()
+            .py_3()
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .items_center()
-                    .gap_3p5()
-                    .child(BrandMark::new(rems(4.5)))
+                    .gap_3()
+                    .child(BrandMark::new(rems(2.5)))
                     .child(identity),
             )
             .child(header_actions);
@@ -516,13 +581,22 @@ impl Render for AppUpdatePanel {
             .flex_wrap()
             .items_center()
             .gap_2()
-            .child(div().flex_none().size_2().rounded_full().bg(dot_color))
             .child(
-                div()
-                    .text_sm()
-                    .font_medium()
-                    .text_color(text_color)
-                    .child(text),
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_none().size_2().rounded_full().bg(dot_color))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .font_medium()
+                            .text_color(text_color)
+                            .child(display_text),
+                    ),
             )
             .when_some(last_checked, |row, checked| {
                 row.child(
@@ -533,17 +607,21 @@ impl Render for AppUpdatePanel {
                 )
             });
 
-        let app = models(cx).settings.read(cx).app.clone();
-        let auto_check_on = app.check_for_app_updates;
-        let auto_check_changed = app.ui.highlight_changed_settings
+        let (auto_check_on, highlight_on) = {
+            let app = &models(cx).settings.read(cx).app;
+            (app.check_for_app_updates, app.ui.highlight_changed_settings)
+        };
+        let auto_check_supported = status.kind.checks();
+        let auto_check_changed = highlight_on
             && auto_check_on != crate::changed_defaults::default_app().check_for_app_updates;
-        let warning = theme.warning;
         let auto_check_reset = auto_check_changed.then(|| {
             Button::new("reset-iroriCheckForAppUpdates")
                 .debug_selector(|| "reset-iroriCheckForAppUpdates".into())
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(|_, _, cx| {
                     let def = crate::changed_defaults::default_app().check_for_app_updates;
@@ -551,61 +629,38 @@ impl Render for AppUpdatePanel {
                         .settings
                         .update_app(|s| s.check_for_app_updates = def);
                 })
+                .into_any_element()
         });
-        let auto_check_row = h_flex()
-            .id("row-iroriCheckForAppUpdates")
-            .debug_selector(|| "row-iroriCheckForAppUpdates".into())
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_4()
-            .px_4()
-            .py_2p5()
-            .border_t_1()
-            .border_color(theme.border)
-            .when(auto_check_changed, |d| {
-                d.bg(warning.opacity(0.08))
-                    .border_color(warning.opacity(0.55))
-            })
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .child(t("settings.field.check_for_app_updates.label")),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("settings.field.check_for_app_updates.help")),
-                    ),
+        let auto_check_row = div().w_full().border_t_1().border_color(hairline).child(
+            field_row(
+                RowState {
+                    label: t("settings.field.check_for_app_updates.label"),
+                    tooltip: Some((
+                        SharedString::new_static("iroriCheckForAppUpdates"),
+                        t("settings.field.check_for_app_updates.tip"),
+                    )),
+                    reset: auto_check_reset,
+                    changed_from_default: auto_check_changed,
+                    ..RowState::default()
+                },
+                Switch::new("field-iroriCheckForAppUpdates")
+                    .checked(auto_check_on)
+                    .disabled(!auto_check_supported)
+                    .accessibility_label(t("settings.field.check_for_app_updates.label"))
+                    .on_change(|on: &bool, _, cx| {
+                        let on = *on;
+                        irori_ui::backend(cx)
+                            .settings
+                            .update_app(|s| s.check_for_app_updates = on);
+                    })
+                    .into_any_element(),
+                cx,
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .flex_shrink_0()
-                    .children(auto_check_reset)
-                    .child(
-                        Switch::new("field-iroriCheckForAppUpdates")
-                            .checked(auto_check_on)
-                            .accessibility_label(t("settings.field.check_for_app_updates.label"))
-                            .on_change(|on: &bool, _, cx| {
-                                let on = *on;
-                                irori_ui::backend(cx)
-                                    .settings
-                                    .update_app(|s| s.check_for_app_updates = on);
-                            }),
-                    ),
-            );
+            .id("row-iroriCheckForAppUpdates")
+            .debug_selector(|| "row-iroriCheckForAppUpdates".into()),
+        );
 
-        panel(cx)
-            .overflow_hidden()
+        group_panel(cx)
             .child(hero_top)
             .child(
                 v_flex()

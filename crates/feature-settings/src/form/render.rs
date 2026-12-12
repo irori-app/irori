@@ -1,27 +1,19 @@
+//! Group and list layout rendering for [`SettingsForm`].
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::input::{Input, Textarea, TextareaState};
-use gpui_kit::component::link::Link;
-use gpui_kit::component::select::Select;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Window, div, rems,
+    AnyElement, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, Window, div,
 };
-use irori_ui::backend;
 use irori_ui::i18n::t;
-use serde_json::Value;
 
-use crate::registry::{ActionKind, CustomKind, FieldKind, FieldSpec, PanelKind, TextKind};
+use crate::registry::{CustomKind, FieldKind, FieldSpec, PanelKind};
 use crate::widgets::{
-    PairedRow, RowState, SegmentedOption, field_row, group_header, group_panel, muted,
-    paired_field_row, panel, section_heading, segmented_choice,
+    CAPSULE_RADIUS, PairedRow, RowState, disclosure_row, field_row, group_header, group_panel,
+    paired_field_row, section_heading,
 };
 
 use super::SettingsForm;
@@ -34,9 +26,42 @@ pub(super) struct GroupLayout {
     pub(super) first_tight: bool,
 }
 
+fn is_full_bleed_panel(kind: FieldKind) -> bool {
+    matches!(
+        kind,
+        FieldKind::Panel(
+            PanelKind::ButtonMap
+                | PanelKind::GameRemaps
+                | PanelKind::Controllers
+                | PanelKind::ControllerTest
+                | PanelKind::Artwork
+        )
+    )
+}
+
+fn is_inline_panel(kind: FieldKind) -> bool {
+    matches!(
+        kind,
+        FieldKind::Panel(
+            PanelKind::LibraryLookShortcut
+                | PanelKind::LibraryFolders
+                | PanelKind::QuickLaunch
+                | PanelKind::Replay
+                | PanelKind::Overlay
+                | PanelKind::Sunshine
+                | PanelKind::AchievementDetails
+                | PanelKind::LaunchPresets
+                | PanelKind::LaunchPrograms
+                | PanelKind::UserActions
+                | PanelKind::Igdb
+                | PanelKind::LaunchBox
+        )
+    )
+}
+
 impl SettingsForm {
     /// A field's help, followed by what the displays say about it.
-    fn field_help(&self, spec: &FieldSpec) -> SharedString {
+    pub(super) fn field_help(&self, spec: &FieldSpec) -> SharedString {
         let help = spec.help_text();
         let Some(hint) = self
             .displays
@@ -72,7 +97,7 @@ impl SettingsForm {
 
     // ---- rendering ----
 
-    fn render_field(
+    pub(super) fn render_field(
         &self,
         spec: &'static FieldSpec,
         narrow_rail: bool,
@@ -94,6 +119,7 @@ impl SettingsForm {
                 .debug_selector(move || format!("reset-{path}"))
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
                 .tooltip(t("settings.field.use_default"))
                 .on_click(
@@ -112,9 +138,13 @@ impl SettingsForm {
             status: None,
             reset,
             changed_from_default,
+            hide_overridden_pill: false,
             disabled_reason,
             error: self.errors.get(spec.path).cloned(),
-            stacked: narrow_rail && matches!(spec.kind, FieldKind::Choice(_)),
+            stacked: matches!(
+                path,
+                "winePrefix" | "beforeLaunchScriptPath" | "afterLaunchScriptPath"
+            ) || (narrow_rail && matches!(spec.kind, FieldKind::Choice(_))),
         };
         let control = self.render_control(spec, disabled, false, Some(&mut row), window, cx);
         let highlighted = self.highlighted_field == Some(path);
@@ -177,6 +207,7 @@ impl SettingsForm {
                 .debug_selector(move || format!("reset-{pair_id}"))
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
                 .tooltip(t("settings.field.use_default"))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -221,492 +252,6 @@ impl SettingsForm {
             .into_any_element()
     }
 
-    fn render_control(
-        &self,
-        spec: &'static FieldSpec,
-        disabled: bool,
-        compact_pair: bool,
-        row: Option<&mut RowState>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = |part: &str| ElementId::Name(format!("{part}-{}", spec.path).into());
-        let path = spec.path;
-        let label = spec.label_text();
-        match spec.kind {
-            FieldKind::Toggle => {
-                let inverted = spec.inverted;
-                let checked = if spec.path == "iroriUi.reduceMotion" {
-                    self.bool_value("iroriUi.reduceMotion") || self.bool_value("disableAnimations")
-                } else {
-                    self.bool_value(spec.path)
-                } ^ inverted;
-                Switch::new(id("field"))
-                    .checked(checked)
-                    .disabled(disabled)
-                    .accessibility_label(label)
-                    .on_change(cx.listener(move |this, on: &bool, window, cx| {
-                        this.write(path, Value::Bool(*on ^ inverted), window, cx)
-                    }))
-                    .into_any_element()
-            }
-            FieldKind::Text(kind) => {
-                if let TextKind::Number { min, max } = kind
-                    && path == "iroriSteamTagLimit"
-                {
-                    let current = self
-                        .value(path)
-                        .and_then(Value::as_u64)
-                        .map(|n| (n as u32).clamp(min, max))
-                        .unwrap_or(max);
-                    let dec = current.saturating_sub(1).max(min);
-                    let inc = current.saturating_add(1).min(max);
-                    return h_flex()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            Button::new(id("dec"))
-                                .outline()
-                                .small()
-                                .icon(IconName::Minus)
-                                .accessibility_label(t("settings.stepper.decrease"))
-                                .disabled(disabled || current <= min)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.write(path, Value::from(dec), window, cx);
-                                })),
-                        )
-                        .child(
-                            div()
-                                .w_10()
-                                .text_center()
-                                .text_sm()
-                                .font_medium()
-                                .child(current.to_string()),
-                        )
-                        .child(
-                            Button::new(id("inc"))
-                                .outline()
-                                .small()
-                                .icon(IconName::Plus)
-                                .accessibility_label(t("settings.stepper.increase"))
-                                .disabled(disabled || current >= max)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.write(path, Value::from(inc), window, cx);
-                                })),
-                        )
-                        .into_any_element();
-                }
-                let Some(state) = self.texts.get(spec.path) else {
-                    return div().into_any_element();
-                };
-                if path == "steamGridDbApiKey" {
-                    let has_key = backend(cx).steamgrid_key_saved_cached();
-                    if let Some(row) = row {
-                        row.status = Some(
-                            if has_key {
-                                Tag::success()
-                                    .xsmall()
-                                    .child(t("settings.steamgriddb.configured"))
-                            } else {
-                                Tag::secondary()
-                                    .xsmall()
-                                    .outline()
-                                    .child(t("settings.steamgriddb.not_set"))
-                            }
-                            .into_any_element(),
-                        );
-                        row.help_link = Some(
-                            Link::new("steamgriddb-api-key-link")
-                                .href("https://www.steamgriddb.com/profile/preferences/api")
-                                .text_xs()
-                                .child(t("settings.steamgriddb.get_key"))
-                                .into_any_element(),
-                        );
-                    }
-                    let input = Input::new(state)
-                        .id(id("field"))
-                        .aria_label(label)
-                        .disabled(disabled)
-                        .mask_toggle()
-                        .w_64();
-                    return h_flex()
-                        .gap_2()
-                        .items_center()
-                        .child(input)
-                        .when(has_key, |r| {
-                            r.child(
-                                Button::new("steamgriddb-clear")
-                                    .ghost()
-                                    .small()
-                                    .label(t("settings.steamgriddb.clear"))
-                                    .disabled(disabled)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.write(path, Value::String(String::new()), window, cx);
-                                    })),
-                            )
-                        })
-                        .into_any_element();
-                }
-                if path == "githubApiToken" {
-                    return self.render_github_token_control(state, row, label, disabled, cx);
-                }
-                let open_dir = (kind == TextKind::Directory).then(|| {
-                    let raw = self
-                        .value(path)
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string();
-                    let has_path = !raw.is_empty();
-                    Button::new(id("open-dir"))
-                        .debug_selector(move || format!("open-dir-{path}"))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::ExternalLink)
-                        .accessibility_label(t("settings.action.open_folder"))
-                        .tooltip(t("settings.action.open_folder"))
-                        .disabled(disabled || !has_path)
-                        .on_click(move |_, window, cx| {
-                            super::open_existing_directory(&raw, window, cx);
-                        })
-                });
-                let picker = matches!(kind, TextKind::Directory | TextKind::File).then(|| {
-                    Button::new(id("pick"))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::FolderOpen)
-                        .tooltip(if kind == TextKind::Directory {
-                            t("settings.picker.choose_folder")
-                        } else {
-                            t("settings.picker.choose_file")
-                        })
-                        .disabled(disabled)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pick_path(path, kind == TextKind::Directory, window, cx)
-                        }))
-                });
-                let prefixes = (path == "winePrefix")
-                    .then(|| self.prefix_menu(disabled, cx))
-                    .flatten();
-                let executables = (path == "targetExe")
-                    .then(|| self.executable_menu(disabled, cx))
-                    .flatten();
-                let mut suffix_controls: Vec<AnyElement> = Vec::new();
-                if let Some(menu) = prefixes {
-                    suffix_controls.push(menu.into_any_element());
-                }
-                if let Some(menu) = executables {
-                    suffix_controls.push(menu.into_any_element());
-                }
-                if let Some(open) = open_dir {
-                    suffix_controls.push(open.into_any_element());
-                }
-                if let Some(pick) = picker {
-                    suffix_controls.push(pick.into_any_element());
-                }
-                let picker = (!suffix_controls.is_empty()).then(|| {
-                    h_flex()
-                        .items_center()
-                        .children(suffix_controls)
-                        .into_any_element()
-                });
-                let wide = matches!(
-                    kind,
-                    TextKind::Plain | TextKind::Directory | TextKind::File | TextKind::Secret
-                );
-                Input::new(state)
-                    .id(id("field"))
-                    .aria_label(label)
-                    .disabled(disabled)
-                    .when(kind == TextKind::Secret, Input::mask_toggle)
-                    .when(wide && !compact_pair, |i| i.w_80())
-                    .when(wide && compact_pair, |i| i.w_48())
-                    .when(!wide && !compact_pair, |i| i.w_24())
-                    .when(!wide && compact_pair, |i| i.w_20())
-                    .when_some(picker, |i, p| i.suffix(p))
-                    .into_any_element()
-            }
-            FieldKind::Choice(options) if crate::layout::is_segmented_choice(spec.path) => {
-                let current = self.value(spec.path).cloned().unwrap_or(Value::Null);
-                let items = options.iter().map(|opt| {
-                    let key = opt.value.key();
-                    let seg_id = format!("seg-{path}-{key}");
-                    let json = opt.value.to_json();
-                    SegmentedOption {
-                        id: ElementId::Name(seg_id.clone().into()),
-                        debug_id: seg_id,
-                        label: opt.label.text(),
-                        tooltip: None,
-                        selected: opt.value.matches(&current),
-                        on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                            this.write(path, json.clone(), window, cx)
-                        })),
-                    }
-                });
-                segmented_choice(items, disabled, cx)
-            }
-            FieldKind::Choice(options) => {
-                if path == "iroriArtCacheLimit" && !compact_pair {
-                    let current = self.value(path).cloned().unwrap_or(Value::Null);
-                    return h_flex()
-                        .gap_1()
-                        .flex_wrap()
-                        .items_center()
-                        .children(options.iter().enumerate().map(|(ix, opt)| {
-                            let selected = opt.value.matches(&current);
-                            let val = opt.value;
-                            Button::new(ElementId::Name(format!("art-cache-{ix}").into()))
-                                .outline()
-                                .small()
-                                .selected(selected)
-                                .disabled(disabled)
-                                .label(opt.label.text())
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.write(path, val.to_json(), window, cx);
-                                }))
-                        }))
-                        .into_any_element();
-                }
-                match self.choices.get(spec.path) {
-                    Some(state) => Select::new(state)
-                        .id(id("field"))
-                        .accessibility_label(label)
-                        .disabled(disabled)
-                        .when(compact_pair, |s| s.w_40())
-                        .when(!compact_pair, |s| s.w_64())
-                        .into_any_element(),
-                    None => div().into_any_element(),
-                }
-            }
-            FieldKind::Custom(kind) => {
-                let mut fallback = RowState::default();
-                let row = row.unwrap_or(&mut fallback);
-                if matches!(
-                    kind,
-                    CustomKind::EnvVars
-                        | CustomKind::DllOverrides
-                        | CustomKind::Wrappers
-                        | CustomKind::GogSaves
-                        | CustomKind::ThemeName
-                        | CustomKind::AccentColor
-                        | CustomKind::DownloadSpeed
-                        | CustomKind::PrefixProfile
-                ) {
-                    row.stacked = true;
-                }
-                self.render_custom(spec, kind, row, window, cx)
-            }
-            FieldKind::Panel(_) => {
-                if let Some(row) = row {
-                    row.stacked = true;
-                }
-                match self.panels.get(spec.path) {
-                    Some(view) => view.clone().into_any_element(),
-                    None => div().into_any_element(),
-                }
-            }
-            FieldKind::Action(action) => {
-                let (key, danger) = match action {
-                    ActionKind::ResetSettings => ("settings.action.reset_settings", true),
-                    ActionKind::OpenWindowsFiles => ("settings.action.use_irori", false),
-                };
-                Button::new(id("action"))
-                    .label(t(key))
-                    .when(danger, |b| b.danger())
-                    .loading(self.busy.contains(&action))
-                    .disabled(self.busy.contains(&action))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.run_action(action, window, cx)),
-                    )
-                    .into_any_element()
-            }
-        }
-    }
-
-    pub(super) fn render_pairs(
-        &self,
-        spec: &'static FieldSpec,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let path = spec.path;
-        let Some(editor) = self.pairs.get(path) else {
-            return v_flex();
-        };
-        if let Some(text) = &editor.text {
-            return self.render_env_text(path, text, editor.error.clone(), cx);
-        }
-        let rows = self.rows(path);
-        let sep = match editor.kind {
-            CustomKind::EnvVars | CustomKind::DllOverrides => "=",
-            _ => " ",
-        };
-        let theme = cx.theme();
-        let (border, muted_fg, danger) = (theme.border, theme.muted_foreground, theme.danger);
-        let list = panel(cx).when(rows.is_empty(), |p| {
-            p.child(
-                div()
-                    .p_3()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child(t("settings.pairs.empty")),
-            )
-        });
-        let list = rows
-            .into_iter()
-            .enumerate()
-            .fold(list, |list, (ix, (a, b))| {
-                let editing = editor.editing == Some(ix);
-                list.child(
-                    h_flex()
-                        .id(ElementId::Name(format!("{path}-row-{ix}").into()))
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .when(ix > 0, |r| r.border_t_1().border_color(border))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_sm()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .when(editing, |d| d.text_color(muted_fg))
-                                .child(format!("{a}{sep}{b}")),
-                        )
-                        .child(
-                            Button::new(ElementId::Name(format!("{path}-edit-{ix}").into()))
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Pencil)
-                                .tooltip(t("settings.common.edit"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.edit_row(path, ix, window, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new(ElementId::Name(format!("{path}-remove-{ix}").into()))
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Trash)
-                                .tooltip(t("settings.common.remove"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.remove_row(path, ix, window, cx)
-                                })),
-                        ),
-                )
-            });
-        let editing = editor.editing.is_some();
-        let add = h_flex()
-            .gap_2()
-            .child(
-                Input::new(&editor.first)
-                    .id(ElementId::Name(format!("{path}-first").into()))
-                    .flex_1(),
-            )
-            .child(
-                Input::new(&editor.second)
-                    .id(ElementId::Name(format!("{path}-second").into()))
-                    .flex_1(),
-            )
-            .child(
-                Button::new(ElementId::Name(format!("{path}-add").into()))
-                    .icon(if editing {
-                        IconName::Check
-                    } else {
-                        IconName::Plus
-                    })
-                    .label(if editing {
-                        t("settings.common.save")
-                    } else {
-                        t("settings.common.add")
-                    })
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.commit_pair(path, window, cx)),
-                    ),
-            )
-            .when(editing, |r| {
-                r.child(
-                    Button::new(ElementId::Name(format!("{path}-cancel").into()))
-                        .ghost()
-                        .label(t("settings.common.cancel"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.cancel_edit(path, window, cx)
-                        })),
-                )
-            })
-            .when(editor.kind == CustomKind::EnvVars && !editing, |r| {
-                r.child(
-                    Button::new(ElementId::Name(format!("{path}-as-text").into()))
-                        .ghost()
-                        .icon(IconName::Pencil)
-                        .label(t("settings.env_text.open"))
-                        .tooltip(t("settings.env_text.open_tooltip"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_env_text(path, window, cx)
-                        })),
-                )
-            });
-        let hint = (editor.kind == CustomKind::Wrappers)
-            .then(|| muted(t("settings.pairs.wrapper_hint"), cx).text_xs());
-        let detected_dlls = (editor.kind == CustomKind::DllOverrides)
-            .then(|| self.render_detected_proxy_dlls(cx))
-            .flatten();
-        v_flex()
-            .gap_2()
-            .w_full()
-            .child(list)
-            .child(add)
-            .children(detected_dlls)
-            .children(hint)
-            .when_some(editor.error.clone(), |v, e| {
-                v.child(div().text_xs().text_color(danger).child(e))
-            })
-    }
-
-    /// The environment variables as text, with Apply and Cancel.
-    pub(super) fn render_env_text(
-        &self,
-        path: &'static str,
-        text: &Entity<TextareaState>,
-        error: Option<SharedString>,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
-        let danger = cx.theme().danger;
-        v_flex()
-            .gap_2()
-            .w_full()
-            .child(
-                Textarea::new(text)
-                    .aria_label(t("settings.field.environment_options.label"))
-                    .font_family(cx.theme().mono_font_family.clone()),
-            )
-            .child(muted(t("settings.env_text.hint"), cx).text_xs())
-            .when_some(error, |v, e| {
-                v.child(div().text_xs().text_color(danger).child(e))
-            })
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new(ElementId::Name(format!("{path}-text-apply").into()))
-                            .primary()
-                            .icon(IconName::Check)
-                            .label(t("settings.env_text.apply"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.apply_env_text(path, window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new(ElementId::Name(format!("{path}-text-cancel").into()))
-                            .ghost()
-                            .label(t("settings.common.cancel"))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.close_env_text(path, cx)),
-                            ),
-                    ),
-            )
-    }
-
     pub(super) fn render_group_panel(
         &self,
         fields: &[&'static FieldSpec],
@@ -715,21 +260,126 @@ impl SettingsForm {
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::Div> {
         let first_spec = *fields.first()?;
+        if fields.len() == 1 && is_full_bleed_panel(first_spec.kind) {
+            let path = first_spec.path;
+            return Some(
+                v_flex().w_full().min_w_0().child(
+                    v_flex()
+                        .id(ElementId::Name(format!("row-{path}").into()))
+                        .debug_selector(move || format!("row-{path}"))
+                        .w_full()
+                        .min_w_0()
+                        .children(self.panels.get(path).cloned()),
+                ),
+            );
+        }
         let desc = crate::layout::group_description_key(first_spec.group).map(t);
+        if matches!(self.filter, super::FormFilter::Sections(_))
+            && matches!(
+                first_spec.group,
+                "settings.group.scripts"
+                    | "settings.page.advanced"
+                    | "settings.group.gamescope"
+                    | "settings.group.replay_buffer"
+            )
+            && fields.iter().all(|f| f.group == first_spec.group)
+        {
+            let card = self.render_group_card(fields, layout, window, cx)?;
+            return Some(
+                v_flex()
+                    .w_full()
+                    .min_w_0()
+                    .when(!layout.first_tight, |d| d.pt_4())
+                    .child(card),
+            );
+        }
         let header = group_header(first_spec.group_text(), desc, layout.first_tight, cx);
         let card = self.render_group_card(fields, layout, window, cx)?;
         Some(v_flex().w_full().min_w_0().child(header).child(card))
     }
 
-    pub(super) fn render_group_panel_headless(
+    pub(super) fn scripts_has_content(&self, fields: &[&'static FieldSpec]) -> bool {
+        let has_value = fields.iter().any(|spec| match spec.path {
+            "iroriBeforeLaunchScriptAlongside" => self.bool_value(spec.path),
+            _ => self
+                .value(spec.path)
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.trim().is_empty()),
+        });
+        let has_attention = fields.iter().any(|spec| {
+            self.highlighted_field == Some(spec.path)
+                || self.errors.contains_key(spec.path)
+                || self.is_overridden(spec)
+                || self.is_changed_from_default(spec)
+        });
+        has_value || has_attention
+    }
+
+    fn render_disclosure_group_card(
         &self,
+        group: &'static str,
         fields: &[&'static FieldSpec],
         layout: GroupLayout,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::Div> {
-        let card = self.render_group_card(fields, layout, window, cx)?;
-        Some(v_flex().w_full().min_w_0().child(card))
+    ) -> gpui_kit::Div {
+        let is_scripts = group == "settings.group.scripts";
+        let (id, icon, title, badge, expanded) = if is_scripts {
+            let open = self.scripts_expanded || self.scripts_has_content(fields);
+            (
+                "scripts-group-disclosure",
+                IconName::Terminal,
+                t("settings.group.scripts"),
+                None,
+                open,
+            )
+        } else {
+            let attention = fields
+                .iter()
+                .filter(|spec| {
+                    self.is_overridden(spec)
+                        || self.errors.contains_key(spec.path)
+                        || self.highlighted_field == Some(spec.path)
+                })
+                .count();
+            let force_open = self.bool_value("iroriNoWine")
+                || fields.iter().any(|spec| {
+                    self.highlighted_field == Some(spec.path) || self.errors.contains_key(spec.path)
+                });
+            let open = self.wine_advanced_expanded || force_open;
+            let badge = (attention > 0).then(|| SharedString::from(attention.to_string()));
+            (
+                "wine-advanced-disclosure",
+                IconName::SlidersHorizontal,
+                t("settings.page.advanced"),
+                badge,
+                open,
+            )
+        };
+        let border = irori_ui::surface::hairline_color(cx);
+        let mut card = group_panel(cx).child(disclosure_row(
+            id,
+            Some(icon),
+            title,
+            badge,
+            expanded,
+            cx,
+            cx.listener(move |this, _, _, cx| {
+                if is_scripts {
+                    this.scripts_expanded = !expanded;
+                } else {
+                    this.wine_advanced_expanded = !expanded;
+                }
+                cx.notify();
+            }),
+        ));
+        if expanded {
+            for spec in fields {
+                let row = self.render_field(spec, layout.narrow_rail, window, cx);
+                card = card.child(div().border_t_1().border_color(border).child(row));
+            }
+        }
+        card
     }
 
     fn render_group_card(
@@ -743,21 +393,42 @@ impl SettingsForm {
             return None;
         }
         if matches!(self.filter, super::FormFilter::Sections(_))
-            && fields
-                .iter()
-                .all(|f| f.group == "settings.group.frame_rate")
+            && let Some(first) = fields.first()
+            && fields.iter().all(|f| f.group == first.group)
         {
-            return Some(self.render_frame_rate_card(window, cx));
+            match first.group {
+                "settings.group.frame_rate" => {
+                    return Some(self.render_frame_rate_card(window, cx));
+                }
+                "settings.group.gamescope" => {
+                    return Some(self.render_gamescope_studio(window, cx));
+                }
+                "settings.group.replay_buffer" => {
+                    return Some(
+                        v_flex()
+                            .w_full()
+                            .min_w_0()
+                            .children(self.panels.get("panel.replay").cloned()),
+                    );
+                }
+                "settings.group.scripts" | "settings.page.advanced" => {
+                    return Some(self.render_disclosure_group_card(
+                        first.group,
+                        fields,
+                        layout,
+                        window,
+                        cx,
+                    ));
+                }
+                _ => {}
+            }
         }
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         let mut rendered_rows: Vec<AnyElement> = Vec::with_capacity(fields.len());
         let mut i = 0;
         while i < fields.len() {
             let spec = fields[i];
-            let row_content = if matches!(
-                spec.kind,
-                FieldKind::Panel(PanelKind::LibraryLookShortcut | PanelKind::Replay)
-            ) {
+            let row_content = if is_inline_panel(spec.kind) {
                 let path = spec.path;
                 i += 1;
                 div()
@@ -818,98 +489,6 @@ impl SettingsForm {
         Some(card)
     }
 
-    fn render_controller_responsive(
-        &self,
-        fields: &[&'static FieldSpec],
-        compact_rows: bool,
-        first_tight: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui_kit::Div> {
-        let content_rem = (f32::from(irori_ui::style::visible_size(window).width)
-            / f32::from(window.rem_size())
-            - 18.0)
-            .max(0.0);
-        if content_rem < 54.0 {
-            return None;
-        }
-        let mut controller_group: Vec<&'static FieldSpec> = Vec::new();
-        let mut buttons_group: Vec<&'static FieldSpec> = Vec::new();
-        let mut other_group: Vec<&'static FieldSpec> = Vec::new();
-        for &spec in fields {
-            match spec.group {
-                "settings.group.controller" => controller_group.push(spec),
-                "settings.group.controller_test" => buttons_group.push(spec),
-                _ => other_group.push(spec),
-            }
-        }
-        if buttons_group.is_empty() || !other_group.is_empty() {
-            return None;
-        }
-
-        if content_rem >= 76.0 {
-            // 16:9 Full & Ultrawide: primary button mapper & tester on the left,
-            // compact connected controllers list in a right rail.
-            let rail_w = if content_rem >= 102.0 { 26.0 } else { 23.5 };
-            let left = self.render_group_panel(
-                &buttons_group,
-                GroupLayout {
-                    compact_rows,
-                    narrow_rail: false,
-                    side_by_side: false,
-                    first_tight,
-                },
-                window,
-                cx,
-            );
-            let right_top = self.render_group_panel(
-                &controller_group,
-                GroupLayout {
-                    compact_rows,
-                    narrow_rail: true,
-                    side_by_side: false,
-                    first_tight,
-                },
-                window,
-                cx,
-            );
-            return Some(
-                h_flex()
-                    .w_full()
-                    .gap_5()
-                    .items_start()
-                    .children(left.map(|el| div().flex_1().min_w_0().child(el)))
-                    .child(v_flex().w(rems(rail_w)).flex_shrink_0().children(right_top)),
-            );
-        }
-
-        // 16:9 Notebook / medium window (54..76rem): compact Controller row on top,
-        // full-width Button Map & Tester below.
-        let top = self.render_group_panel(
-            &controller_group,
-            GroupLayout {
-                compact_rows,
-                narrow_rail: false,
-                side_by_side: true,
-                first_tight,
-            },
-            window,
-            cx,
-        );
-        let middle = self.render_group_panel(
-            &buttons_group,
-            GroupLayout {
-                compact_rows,
-                narrow_rail: false,
-                side_by_side: false,
-                first_tight: false,
-            },
-            window,
-            cx,
-        );
-        Some(v_flex().w_full().children(top).children(middle))
-    }
-
     pub(super) fn render_field_list(
         &self,
         fields: &[&'static FieldSpec],
@@ -919,6 +498,17 @@ impl SettingsForm {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
+        if matches!(self.filter, super::FormFilter::Changed) {
+            return self.render_changed_overview(fields, window, cx);
+        }
+        if matches!(self.filter, super::FormFilter::Query(_)) {
+            return match self.target {
+                super::FormTarget::Game(_) => self.render_game_search_results(fields, window, cx),
+                super::FormTarget::App | super::FormTarget::Defaults => {
+                    self.render_global_search_results(fields, window, cx)
+                }
+            };
+        }
         if !multi_section
             && fields.iter().any(|f| f.path == "panel.controller-test")
             && let Some(layout) =
@@ -927,14 +517,54 @@ impl SettingsForm {
             return layout;
         }
         if !multi_section
+            && matches!(self.filter, super::FormFilter::Sections(_))
+            && !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| f.section == crate::registry::FieldSection::Wine)
+            && let Some(wine) =
+                self.render_wine_layout(fields, compact_rows, first_tight, window, cx)
+        {
+            return wine;
+        }
+        if !multi_section
+            && matches!(self.filter, super::FormFilter::Sections(_))
+            && !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| f.section == crate::registry::FieldSection::Launch)
+            && let Some(launch) = self.render_launch_layout(fields, first_tight, window, cx)
+        {
+            return launch;
+        }
+        if !multi_section
+            && matches!(self.filter, super::FormFilter::Sections(_))
+            && !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| f.section == crate::registry::FieldSection::CloudSaves)
+            && let Some(saves) = self.render_saves_layout(fields, first_tight, window, cx)
+        {
+            return saves;
+        }
+        if !multi_section
+            && matches!(self.filter, super::FormFilter::Sections(_))
+            && !fields.is_empty()
+            && fields
+                .iter()
+                .all(|f| f.group == "settings.group.replay_buffer")
+            && let Some(replay) = self.panels.get("panel.replay").cloned()
+        {
+            return v_flex().w_full().min_w_0().child(replay);
+        }
+        if !multi_section
             && let Some(bento) =
                 self.render_game_bento(fields, compact_rows, first_tight, window, cx)
         {
             return bento;
         }
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         let mut body = v_flex().w_full();
-        // Rows of the current group, gathered into one panel.
         let mut rows: Option<gpui_kit::Div> = None;
         let mut section = None;
         let mut group = "";
@@ -950,12 +580,7 @@ impl SettingsForm {
                 section = Some(spec.section);
                 group = "";
             }
-            if !multi_section
-                && matches!(
-                    spec.kind,
-                    FieldKind::Panel(PanelKind::ButtonMap | PanelKind::GameRemaps)
-                )
-            {
+            if !multi_section && is_full_bleed_panel(spec.kind) {
                 body = body.children(rows.take());
                 if let Some(view) = self.panels.get(spec.path) {
                     body = body.child(
@@ -991,6 +616,72 @@ impl SettingsForm {
                 i += 1;
                 continue;
             }
+            if !multi_section
+                && matches!(self.filter, super::FormFilter::Sections(_))
+                && matches!(
+                    spec.group,
+                    "settings.group.frame_rate" | "settings.group.gamescope"
+                )
+            {
+                let g = spec.group;
+                body = body.children(rows.take());
+                body = if g == "settings.group.frame_rate" {
+                    body.child(group_header(
+                        spec.group_text(),
+                        None,
+                        first_group && first_tight,
+                        cx,
+                    ))
+                    .child(self.render_frame_rate_card(window, cx))
+                } else {
+                    body.child(
+                        div()
+                            .when(!(first_group && first_tight), |d| d.pt_4())
+                            .child(self.render_gamescope_studio(window, cx)),
+                    )
+                };
+                group = g;
+                first_group = false;
+                while i < fields.len() && fields[i].section == spec.section && fields[i].group == g
+                {
+                    i += 1;
+                }
+                continue;
+            }
+            if !multi_section
+                && matches!(self.filter, super::FormFilter::Sections(_))
+                && matches!(
+                    spec.group,
+                    "settings.group.scripts" | "settings.page.advanced"
+                )
+            {
+                let target_group = spec.group;
+                let start = i;
+                while i < fields.len()
+                    && fields[i].section == spec.section
+                    && fields[i].group == target_group
+                {
+                    i += 1;
+                }
+                let slice = &fields[start..i];
+                let layout = GroupLayout {
+                    compact_rows,
+                    narrow_rail: false,
+                    side_by_side: false,
+                    first_tight: first_group && first_tight,
+                };
+                let card =
+                    self.render_disclosure_group_card(target_group, slice, layout, window, cx);
+                body = body.children(rows.take());
+                body = body.child(
+                    div()
+                        .when(!(first_group && first_tight), |d| d.pt_4())
+                        .child(card),
+                );
+                group = spec.group;
+                first_group = false;
+                continue;
+            }
             if group != spec.group {
                 body = body.children(rows.take());
                 let desc = crate::layout::group_description_key(spec.group).map(t);
@@ -1004,10 +695,11 @@ impl SettingsForm {
                 first_group = false;
             }
             let first = rows.is_none();
-            let row_content = if matches!(
+            let attached_inset = matches!(
                 spec.kind,
-                FieldKind::Panel(PanelKind::LibraryLookShortcut | PanelKind::Replay)
-            ) {
+                FieldKind::Panel(PanelKind::Igdb | PanelKind::LaunchBox)
+            );
+            let row_content = if is_inline_panel(spec.kind) {
                 let path = spec.path;
                 i += 1;
                 div()
@@ -1015,7 +707,8 @@ impl SettingsForm {
                     .debug_selector(move || format!("row-{path}"))
                     .w_full()
                     .px_4()
-                    .py_3()
+                    .when(attached_inset, |d| d.pb_3())
+                    .when(!attached_inset, |d| d.py_3())
                     .children(self.panels.get(path).cloned())
                     .into_any_element()
             } else if compact_rows
@@ -1032,9 +725,23 @@ impl SettingsForm {
                 self.render_field(spec, false, window, cx)
             };
             let row = div()
-                .when(!first, |d| d.border_t_1().border_color(border))
+                .when(!first && !attached_inset, |d| {
+                    d.border_t_1().border_color(border)
+                })
                 .child(row_content);
-            rows = Some(rows.unwrap_or_else(|| group_panel(cx)).child(row));
+            rows = Some(
+                rows.unwrap_or_else(|| {
+                    if group == "settings.group.danger_zone" {
+                        let danger = cx.theme().danger;
+                        group_panel(cx)
+                            .bg(danger.opacity(0.06))
+                            .border_color(danger.opacity(0.38))
+                    } else {
+                        group_panel(cx)
+                    }
+                })
+                .child(row),
+            );
         }
         body.children(rows)
     }

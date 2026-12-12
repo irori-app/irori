@@ -8,17 +8,20 @@ use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ElementId, Hsla, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, SharedString, Styled as _, StyledImage as _, div, px, relative, rems,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, div, px, relative, rems,
 };
 use irori_core::GameId;
 use irori_core::util::format_bytes;
 use irori_services::storage::{CleanedUp, GameSize};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::{Route, navigate};
 
-use super::model::{Palette, PillTone, pill_badge, played_label};
+use super::model::{Palette, played_label};
 use super::{GAME_ROW_REM, IDLE_DAYS, THUMB_ART_PX};
 use crate::treemap::Rect;
+use crate::widgets::CAPSULE_RADIUS;
 
 /// One game of the game list, ready to draw.
 pub(super) struct GameRow {
@@ -31,8 +34,15 @@ pub(super) struct GameRow {
     pub(super) share: f32,
 }
 
-pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
+pub(super) fn game_row(
+    ix: usize,
+    row: &GameRow,
+    show_drive_pill: bool,
+    show_share_bar: bool,
+    cx: &mut App,
+) -> AnyElement {
     let p = Palette::of(cx);
+    let hover = irori_ui::surface::hover_wash(cx);
     let id: GameId = row.game.id.clone();
     let nav_id = id.clone();
     let idle = row.days.is_some_and(|d| d >= IDLE_DAYS);
@@ -57,23 +67,31 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
             Some(img) => box_.child(img.size_full().object_fit(ObjectFit::Cover)),
             None => box_.child(Icon::new(IconName::Gamepad2).small().text_color(p.muted_fg)),
         });
+    let uninstall_tip = if row.can_uninstall {
+        t("settings.storage.uninstall")
+    } else {
+        t_args(
+            "settings.storage.managed_by",
+            &[("store", row.game.id.runner.store_name())],
+        )
+    };
     let uninstall_btn = Button::new(ElementId::Name(format!("storage-uninstall-{ix}").into()))
         .ghost()
         .small()
+        .rounded(CAPSULE_RADIUS)
         .icon(IconName::Trash)
         .disabled(!row.can_uninstall)
-        .tooltip(if row.can_uninstall {
-            t("settings.storage.uninstall")
-        } else {
-            t_args(
-                "settings.storage.managed_by",
-                &[("store", row.game.id.runner.store_name())],
-            )
-        })
+        .accessibility_label(uninstall_tip.clone())
+        .tooltip(uninstall_tip)
         .when(row.can_uninstall, |b| {
             let uid = id.clone();
             b.on_click(move |_, window, cx| irori_ui::hooks::uninstall(uid.clone(), window, cx))
         });
+    let played_color = if never || idle {
+        p.warning_fg
+    } else {
+        p.muted_fg
+    };
     h_flex()
         .id(ElementId::Name(format!("storage-game-{ix}").into()))
         .w_full()
@@ -81,13 +99,18 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
         .px_4()
         .gap_3()
         .items_center()
+        .hover(move |s| s.bg(hover))
         .when(ix > 0, |d| d.border_t_1().border_color(p.border))
         .child(
             h_flex()
+                .id(ElementId::Name(format!("storage-page-{ix}").into()))
+                .keyboard_focusable(cx)
+                .cursor_pointer()
                 .flex_1()
                 .min_w_0()
                 .gap_3()
                 .items_center()
+                .on_click(move |_, _, cx| navigate(Route::Game(nav_id.clone()), cx))
                 .child(thumb)
                 .child(
                     v_flex()
@@ -107,18 +130,11 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
                                 .min_w_0()
                                 .items_center()
                                 .text_xs()
-                                .text_color(if never { p.warning } else { p.muted_fg })
-                                .child(div().truncate().child(played_label(row.days)))
                                 .child(
                                     div()
-                                        .flex_shrink_0()
-                                        .px_1p5()
-                                        .rounded(p.radius)
-                                        .bg(p.bg)
-                                        .border_1()
-                                        .border_color(p.border)
-                                        .text_color(p.muted_fg)
-                                        .child(row.drive_label.clone()),
+                                        .truncate()
+                                        .text_color(played_color)
+                                        .child(played_label(row.days)),
                                 )
                                 .child(
                                     div()
@@ -126,30 +142,38 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
                                         .text_color(p.muted_fg)
                                         .child(row.game.id.runner.short_name()),
                                 )
-                                .when(idle, |h| {
-                                    h.child(pill_badge(
-                                        t("settings.storage.idle"),
-                                        PillTone::Warning,
-                                        p,
-                                    ))
+                                .when(show_drive_pill, |h| {
+                                    h.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px_2()
+                                            .rounded_full()
+                                            .bg(p.bg)
+                                            .border_1()
+                                            .border_color(p.border)
+                                            .text_color(p.muted_fg)
+                                            .child(row.drive_label.clone()),
+                                    )
                                 }),
                         ),
                 ),
         )
-        .child(
-            div().w(rems(8.)).flex_shrink_0().child(
-                div()
-                    .w_full()
-                    .h(px(6.))
-                    .rounded(px(3.))
-                    .bg(p.track)
-                    .overflow_hidden()
-                    .child(div().h_full().w(relative(row.share)).bg(p.charts[0])),
-            ),
-        )
+        .when(show_share_bar, |h| {
+            h.child(
+                div().w(rems(5.5)).flex_shrink_0().child(
+                    div()
+                        .w_full()
+                        .h(rems(0.35))
+                        .rounded_full()
+                        .bg(p.track)
+                        .overflow_hidden()
+                        .child(div().h_full().w(relative(row.share)).bg(p.charts[0])),
+                ),
+            )
+        })
         .child(
             div()
-                .w(rems(5.5))
+                .w(rems(5.25))
                 .flex_shrink_0()
                 .text_right()
                 .text_sm()
@@ -158,7 +182,6 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
         )
         .child(
             h_flex()
-                .w(rems(6.75))
                 .flex_shrink_0()
                 .justify_end()
                 .gap_1()
@@ -166,7 +189,9 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
                     Button::new(ElementId::Name(format!("storage-open-{ix}").into()))
                         .ghost()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::FolderOpen)
+                        .accessibility_label(t("settings.storage.open_folder"))
                         .tooltip(t("settings.storage.open_folder"))
                         .disabled(folder.is_none())
                         .on_click(move |_, _, cx| {
@@ -175,15 +200,7 @@ pub(super) fn game_row(ix: usize, row: &GameRow, cx: &mut App) -> AnyElement {
                             }
                         }),
                 )
-                .child(uninstall_btn)
-                .child(
-                    Button::new(ElementId::Name(format!("storage-page-{ix}").into()))
-                        .ghost()
-                        .small()
-                        .icon(IconName::ChevronRight)
-                        .tooltip(t("settings.storage.open_game"))
-                        .on_click(move |_, _, cx| navigate(Route::Game(nav_id.clone()), cx)),
-                ),
+                .child(uninstall_btn),
         )
         .into_any_element()
 }
@@ -215,7 +232,7 @@ pub(super) fn wrap_tile(rect: Rect, tile: AnyElement) -> AnyElement {
         .top(relative(rect.y))
         .w(relative(rect.w))
         .h(relative(rect.h))
-        .p(px(1.5))
+        .p(px(1.))
         .child(tile)
         .into_any_element()
 }

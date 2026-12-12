@@ -1,26 +1,31 @@
 //! `Saves & backup -> Library backup` tab: automatic backups card (with top
-//! status + primary CTA and collapsible "Included in backups" checklist),
-//! backups list with inline Restore review and on-demand Save-to-file composer,
-//! and compact Export game list row.
+//! status + primary CTA and collapsible "What goes in" checklist) and backups
+//! list with `Save & export` menu and modal Restore / Save-to-file dialogs.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{App, Context, IntoElement, ParentElement as _, SharedString, Styled as _, div};
+use gpui_kit::{
+    App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div,
+};
 use irori_core::{BackupPrefs, BackupSchedule};
 use irori_services::BackupParts;
 use irori_services::backup_schedule::local_time;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 
-use crate::widgets::{RowState, field_row, group_header, group_panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, SegmentedOption, capsule_choice, field_row, group_panel,
+    info_tip_icon,
+};
 
 use super::{BackupPanel, MAX_KEEP};
 
@@ -77,13 +82,13 @@ fn included_summary(prefs: &BackupPrefs) -> SharedString {
     }
 }
 
-/// A checkbox per part. With `available`, parts the backup lacks are off and
-/// disabled.
+/// Compact 2-column checkbox grid for backup parts. With `available`, parts
+/// the backup lacks are off and disabled.
 pub(super) fn part_checkboxes(
     prefix: &'static str,
     parts: BackupParts,
     available: Option<BackupParts>,
-    cx: &mut Context<BackupPanel>,
+    panel: Entity<BackupPanel>,
     set: fn(&mut BackupPanel, BackupParts, &mut Context<BackupPanel>),
 ) -> impl IntoElement {
     let has = available.unwrap_or(BackupParts::ALL);
@@ -119,25 +124,37 @@ pub(super) fn part_checkboxes(
             |p, v| p.installs = v,
         ),
     ];
-    v_flex()
-        .gap_2()
+    div()
+        .grid()
+        .grid_cols(2)
+        .w_full()
+        .gap_x_4()
+        .gap_y_2()
         .children(entries.into_iter().enumerate().map(
             move |(ix, (label, checked, enabled, apply))| {
-                Checkbox::new(SharedString::from(format!("{prefix}-part-{ix}")))
-                    .label(t(label))
-                    .checked(checked && enabled)
-                    .disabled(!enabled)
-                    .small()
-                    .on_change(cx.listener(move |this, v: &bool, _, cx| {
-                        let mut next = match prefix {
-                            "restore" => this.restore_parts,
-                            "schedule" => schedule_parts(&backend(cx).settings.app().backups),
-                            _ => this.parts,
-                        };
-                        apply(&mut next, *v);
-                        set(this, next, cx);
-                        cx.notify();
-                    }))
+                let panel = panel.clone();
+                div().min_w_0().child(
+                    Checkbox::new(SharedString::from(format!("{prefix}-part-{ix}")))
+                        .label(t(label))
+                        .checked(checked && enabled)
+                        .disabled(!enabled)
+                        .small()
+                        .on_change(move |v: &bool, _, cx| {
+                            let val = *v;
+                            panel.update(cx, |this, cx| {
+                                let mut next = match prefix {
+                                    "restore" => this.restore_parts,
+                                    "schedule" => {
+                                        schedule_parts(&backend(cx).settings.app().backups)
+                                    }
+                                    _ => this.parts,
+                                };
+                                apply(&mut next, val);
+                                set(this, next, cx);
+                                cx.notify();
+                            });
+                        }),
+                )
             },
         ))
 }
@@ -147,30 +164,33 @@ impl BackupPanel {
         v_flex()
             .w_full()
             .gap_1()
-            .child(group_header(
-                t("settings.backup.auto_title"),
-                None,
-                true,
-                cx,
-            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .pb_1()
+                    .gap_1()
+                    .items_center()
+                    .child(irori_ui::style::caption(
+                        t("settings.backup.auto_title"),
+                        cx,
+                    ))
+                    .child(info_tip_icon(
+                        "backup-auto-desc",
+                        t("settings.backup.auto_description"),
+                        cx,
+                    )),
+            )
             .child(self.render_automatic_card(cx))
             .child(self.render_backups_restore_section(cx))
-            .child(group_header(
-                t("settings.backup.export_title"),
-                None,
-                false,
-                cx,
-            ))
-            .child(self.render_export_card(cx))
-            .child(self.render_danger_zone(cx))
     }
 
     fn render_automatic_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (border, muted_fg, success, mono) = (
-            theme.border,
+        let border = hairline_color(cx);
+        let (muted_fg, success, danger, mono) = (
             theme.muted_foreground,
-            theme.success,
+            legible(theme.success, &[theme.secondary], ICON_CONTRAST, cx),
+            legible(theme.danger, &[theme.secondary], TEXT_CONTRAST, cx),
             theme.mono_font_family.clone(),
         );
         let b = backend(cx);
@@ -178,26 +198,19 @@ impl BackupPanel {
         let status = b.backup_status();
         let busy = self.backing_up || status.running;
         let parts = schedule_parts(&prefs);
+        let show_keep = prefs.schedule != BackupSchedule::Off || prefs.before_updates;
 
         // Row 1: Status + primary 1-click "Back up now" CTA
         let status_left = match (&status.last_error, &status.last_ok) {
-            (Some(error), _) => v_flex()
+            (Some(error), _) => h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_1()
-                .child(
-                    Alert::error("backup-error", error.clone())
-                        .title(t("settings.backup.last_failed")),
-                )
-                .into_any_element(),
-            (None, Some(ok)) => h_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_2p5()
+                .gap_2()
                 .items_start()
                 .child(
-                    Icon::new(IconName::CircleCheck)
-                        .text_color(success)
+                    Icon::new(IconName::CircleAlert)
+                        .small()
+                        .text_color(danger)
                         .mt_0p5(),
                 )
                 .child(
@@ -205,34 +218,41 @@ impl BackupPanel {
                         .flex_1()
                         .min_w_0()
                         .gap_0p5()
-                        .child(div().text_sm().font_semibold().truncate().child(t_args(
-                            "settings.backup.last_ok",
-                            &[("time", &local_time(ok))],
-                        )))
                         .child(
                             div()
-                                .text_xs()
-                                .text_color(muted_fg)
-                                .child(t("settings.backup.auto_description")),
-                        ),
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(danger)
+                                .child(t("settings.backup.last_failed")),
+                        )
+                        .child(div().text_xs().text_color(muted_fg).child(error.clone())),
                 )
                 .into_any_element(),
-            (None, None) => v_flex()
+            (None, Some(ok)) => h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap_0p5()
+                .gap_2()
+                .items_center()
+                .child(Icon::new(IconName::CircleCheck).small().text_color(success))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .text_sm()
                         .font_semibold()
-                        .child(t("settings.backup.never")),
+                        .truncate()
+                        .child(t_args(
+                            "settings.backup.last_ok",
+                            &[("time", &local_time(ok))],
+                        )),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(t("settings.backup.auto_description")),
-                )
+                .into_any_element(),
+            (None, None) => div()
+                .flex_1()
+                .min_w_0()
+                .text_sm()
+                .font_semibold()
+                .child(t("settings.backup.never"))
                 .into_any_element(),
         };
 
@@ -253,6 +273,7 @@ impl BackupPanel {
                         Button::new("backup-now")
                             .primary()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Save)
                             .label(if busy {
                                 t("settings.backup.running")
@@ -269,6 +290,7 @@ impl BackupPanel {
                         Button::new("backup-open-folder")
                             .ghost()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::FolderOpen)
                             .label(t("settings.backup.open_folder"))
                             .disabled(!self.folder_exists)
@@ -291,35 +313,45 @@ impl BackupPanel {
             Button::new("reset-backup-schedule")
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.update_prefs(cx, |p| p.schedule = def_sched);
                 }))
                 .into_any_element()
         });
-        let schedule_ctrl = ButtonGroup::new("backup-schedule")
-            .outline()
-            .small()
-            .children(SCHEDULES.iter().enumerate().map(|(ix, s)| {
+        let schedule_items: Vec<SegmentedOption> = SCHEDULES
+            .iter()
+            .enumerate()
+            .map(|(ix, s)| {
                 let label = match s {
                     BackupSchedule::Off => t("settings.backup.schedule_off"),
                     BackupSchedule::Daily => t("settings.backup.schedule_daily"),
                     BackupSchedule::Weekly => t("settings.backup.schedule_weekly"),
                 };
-                Button::new(SharedString::from(format!("backup-schedule-{ix}")))
-                    .label(label)
-                    .selected(prefs.schedule == *s)
-            }))
-            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
-                if let Some(&ix) = clicked.first() {
-                    this.update_prefs(cx, |p| p.schedule = SCHEDULES[ix]);
+                let schedule = *s;
+                SegmentedOption {
+                    id: ElementId::Name(format!("backup-schedule-{ix}").into()),
+                    debug_id: format!("backup-schedule-{ix}"),
+                    label,
+                    tooltip: None,
+                    selected: prefs.schedule == schedule,
+                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                        this.update_prefs(cx, |p| p.schedule = schedule);
+                    })),
                 }
-            }));
+            })
+            .collect();
+        let schedule_ctrl = capsule_choice(schedule_items, false, cx);
         let schedule_row = field_row(
             RowState {
                 label: t("settings.backup.schedule_label"),
-                help: t("settings.backup.schedule_help"),
+                tooltip: Some((
+                    SharedString::new_static("backup-schedule"),
+                    t("settings.backup.schedule_help"),
+                )),
                 reset: schedule_reset,
                 changed_from_default: schedule_changed,
                 ..RowState::default()
@@ -336,7 +368,9 @@ impl BackupPanel {
             Button::new("reset-backup-keep")
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.update_prefs(cx, |p| p.keep = def_keep);
@@ -350,6 +384,7 @@ impl BackupPanel {
                 Button::new("backup-keep-less")
                     .outline()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Minus)
                     .accessibility_label(t("settings.backup.keep_fewer"))
                     .disabled(keep <= 1)
@@ -370,6 +405,7 @@ impl BackupPanel {
                 Button::new("backup-keep-more")
                     .outline()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Plus)
                     .accessibility_label(t("settings.backup.keep_more"))
                     .disabled(keep >= MAX_KEEP)
@@ -380,7 +416,10 @@ impl BackupPanel {
         let keep_row = field_row(
             RowState {
                 label: t("settings.backup.keep"),
-                help: t("settings.backup.keep_help"),
+                tooltip: Some((
+                    SharedString::new_static("backup-keep"),
+                    t("settings.backup.keep_help"),
+                )),
                 reset: keep_reset,
                 changed_from_default: keep_changed,
                 ..RowState::default()
@@ -397,7 +436,9 @@ impl BackupPanel {
             Button::new("reset-backup-before-updates")
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.update_prefs(cx, |p| p.before_updates = def_before);
@@ -407,7 +448,10 @@ impl BackupPanel {
         let before_updates_row = field_row(
             RowState {
                 label: t("settings.backup.before_updates_label"),
-                help: t("settings.backup.before_updates"),
+                tooltip: Some((
+                    SharedString::new_static("backup-before-updates"),
+                    t("settings.backup.before_updates"),
+                )),
                 reset: before_updates_reset,
                 changed_from_default: before_updates_changed,
                 ..RowState::default()
@@ -461,6 +505,7 @@ impl BackupPanel {
                             Button::new("backup-folder-default")
                                 .ghost()
                                 .small()
+                                .rounded(CAPSULE_RADIUS)
                                 .label(t("settings.backup.use_default_folder"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.update_prefs(cx, |p| p.folder.clear());
@@ -472,6 +517,7 @@ impl BackupPanel {
                         Button::new("backup-folder")
                             .outline()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::FolderOpen)
                             .label(t("settings.backup.choose_folder"))
                             .on_click(
@@ -493,7 +539,9 @@ impl BackupPanel {
             Button::new("reset-backup-included")
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     let d = &crate::changed_defaults::default_app().backups;
@@ -553,6 +601,7 @@ impl BackupPanel {
                                 Button::new("backup-customize-parts")
                                     .outline()
                                     .small()
+                                    .rounded(CAPSULE_RADIUS)
                                     .icon(if included_open {
                                         IconName::ChevronUp
                                     } else {
@@ -571,6 +620,7 @@ impl BackupPanel {
                     ),
             )
             .when(included_open, |col| {
+                let entity = cx.entity();
                 col.child(
                     v_flex()
                         .pt_2p5()
@@ -581,7 +631,7 @@ impl BackupPanel {
                             "schedule",
                             parts,
                             None,
-                            cx,
+                            entity,
                             |this, parts, cx| {
                                 this.update_prefs(cx, |p| {
                                     p.settings = parts.settings;
@@ -608,13 +658,21 @@ impl BackupPanel {
         group_panel(cx)
             .child(status_row)
             .child(div().border_t_1().border_color(border).child(schedule_row))
-            .child(div().border_t_1().border_color(border).child(keep_row))
             .child(
                 div()
                     .border_t_1()
                     .border_color(border)
                     .child(before_updates_row),
             )
+            .when(show_keep, |card| {
+                card.child(
+                    div()
+                        .debug_selector(|| "backup-keep-row".to_string())
+                        .border_t_1()
+                        .border_color(border)
+                        .child(keep_row),
+                )
+            })
             .child(div().border_t_1().border_color(border).child(folder_row))
             .child(div().border_t_1().border_color(border).child(included_row))
     }

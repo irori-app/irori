@@ -5,7 +5,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, IntoElement, ParentElement as _, Render, Styled as _,
     Subscription, Window, div,
@@ -15,7 +15,7 @@ use irori_services::replay::bindings::{Binding, Program, QUICK_LAUNCH_FLAG};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::widgets::muted;
+use crate::widgets::{CAPSULE_RADIUS, muted, neutral_pill_tag};
 
 pub(crate) struct QuickLaunchPanel {
     state: QuickLaunchShortcut,
@@ -98,6 +98,7 @@ impl QuickLaunchPanel {
         let copy_button = Button::new("quick-launch-copy")
             .outline()
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .icon(if self.copied {
                 IconName::Check
             } else {
@@ -111,16 +112,19 @@ impl QuickLaunchPanel {
             .on_click(
                 cx.listener(move |this, _, window, cx| this.copy(copy_value.clone(), window, cx)),
             );
+        let hairline = irori_ui::surface::hairline_color(cx);
         if !multiline {
             return h_flex()
                 .w_full()
                 .min_w_0()
-                .px_2p5()
+                .px_3()
                 .py_1p5()
                 .gap_2()
                 .items_center()
-                .rounded(theme.radius)
-                .bg(theme.muted)
+                .rounded_full()
+                .bg(theme.background)
+                .border_1()
+                .border_color(hairline)
                 .child(
                     div()
                         .flex_1()
@@ -136,9 +140,11 @@ impl QuickLaunchPanel {
         let code = div()
             .w_full()
             .min_w_0()
-            .p_2()
+            .p_2p5()
             .rounded(theme.radius)
-            .bg(theme.muted)
+            .bg(theme.background)
+            .border_1()
+            .border_color(hairline)
             .text_xs()
             .font_family(theme.mono_font_family.clone())
             .children(
@@ -159,14 +165,15 @@ impl Render for QuickLaunchPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let command = Program::current().shell(QUICK_LAUNCH_FLAG);
         let wanted = models(cx).settings.read(cx).app.ui.quick_launch_shortcut;
-        let (text, lines) = match self.state.clone() {
-            _ if self.asking => (t("settings.quick_launch.asking"), None),
+        let (text, badge, lines) = match self.state.clone() {
+            _ if self.asking => (t("settings.quick_launch.asking"), None, None),
             QuickLaunchShortcut::Keys(Some(keys)) if !keys.is_empty() => (
                 t_args("settings.quick_launch.keys", &[("keys", &keys)]),
+                Some(keys),
                 None,
             ),
-            QuickLaunchShortcut::Keys(Some(_)) => (t("settings.quick_launch.ready"), None),
-            QuickLaunchShortcut::Keys(None) => (t("settings.quick_launch.unassigned"), None),
+            QuickLaunchShortcut::Keys(Some(_)) => (t("settings.quick_launch.ready"), None, None),
+            QuickLaunchShortcut::Keys(None) => (t("settings.quick_launch.unassigned"), None, None),
             QuickLaunchShortcut::Commands(Binding {
                 compositor: Some(c),
                 lines,
@@ -175,22 +182,48 @@ impl Render for QuickLaunchPanel {
                     "settings.quick_launch.commands_file",
                     &[("desktop", c.name()), ("file", c.config_file())],
                 ),
+                None,
                 Some(lines),
             ),
             QuickLaunchShortcut::Commands(Binding { lines, .. }) => {
-                (t("settings.quick_launch.command"), Some(lines))
+                (t("settings.quick_launch.command"), None, Some(lines))
             }
             QuickLaunchShortcut::Unavailable | QuickLaunchShortcut::Off if wanted => {
-                (t("settings.quick_launch.command"), Some(command))
+                (t("settings.quick_launch.command"), None, Some(command))
             }
             QuickLaunchShortcut::Unavailable | QuickLaunchShortcut::Off => {
-                (t("settings.quick_launch.off"), Some(command))
+                (t("settings.quick_launch.off"), None, Some(command))
             }
         };
+        let muted_fg = cx.theme().muted_foreground;
         v_flex()
             .w_full()
-            .gap_1()
-            .child(muted(text, cx))
+            .min_w_0()
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Icon::new(IconName::Keyboard)
+                                    .xsmall()
+                                    .flex_shrink_0()
+                                    .text_color(muted_fg),
+                            )
+                            .child(muted(text, cx).text_xs().min_w_0()),
+                    )
+                    .children(badge.map(|keys| neutral_pill_tag(keys, cx))),
+            )
             .children(lines.map(|lines| self.lines(lines, cx)))
     }
 }

@@ -204,7 +204,9 @@ impl LogViewer {
     }
 
     pub(super) fn reset_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.only_problems = false;
+        self.filter = crate::game_log::LevelFilter::All;
+        self.filter_user_picked = true;
+        self.hide_noise = false;
         self.expanded_row = None;
         self.query.update(cx, |s, cx| s.set_value("", window, cx));
         self.refilter(cx);

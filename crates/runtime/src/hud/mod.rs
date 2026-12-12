@@ -107,6 +107,39 @@ pub(crate) async fn prepare_mangohud_files(
     Ok((linux_env.mangohud_bin_path, file, presets_path, dir))
 }
 
+/// Write a Steam sidecar `MangoHud.conf` and `presets.conf` under `conf_name`
+/// for `profile` (already resolved with `fps_limit`, `fps_limit_method`,
+/// `vsync`, and `no_display`).
+pub async fn write_steam_mangohud_sidecar(
+    paths: &irori_core::Paths,
+    app: &irori_core::AppSettings,
+    conf_name: &str,
+    profile: &irori_core::MangoHudProfile,
+) -> Result<(PathBuf, PathBuf)> {
+    let linux_env =
+        irori_core::task::spawn_blocking(hardware_linux::detect_linux_hud_env_effective)
+            .await
+            .unwrap_or_else(|_| hardware_linux::detect_linux_hud_env_effective());
+    let file = paths.mangohud_config_file(conf_name);
+    let presets_path = paths.mangohud_presets_file(conf_name);
+    let ctx = mangohud_conf::ConfRenderContext {
+        detected_gpu_label: hardware_linux::default_gpu_short_label(
+            &profile.gpu_selection,
+            &linux_env.gpus,
+        ),
+        detected_cpu_label: linux_env.cpu_label.clone(),
+        gpu_vendor: hardware_linux::default_gpu_vendor(&profile.gpu_selection, &linux_env.gpus),
+        cpu_vendor: linux_env.cpu_vendor,
+        pci_dev: hardware_linux::resolve_pci_dev(&profile.gpu_selection, &linux_env.gpus),
+        theme_colors: app.hud.cached_theme_colors.clone(),
+    };
+    let rendered_presets = mangohud_conf::render_mangohud_presets(profile);
+    let rendered = mangohud_conf::render_mangohud_conf(profile, &ctx);
+    write_config_live(&presets_path, &rendered_presets).await?;
+    write_config_live(&file, &rendered).await?;
+    Ok((file, presets_path))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

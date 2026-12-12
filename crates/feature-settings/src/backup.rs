@@ -1,5 +1,5 @@
-//! Settings → Saves & backup: unified data protection hub with three tabs
-//! selected by live status cards (`Game saves`, `Library backup`, and `Sync`).
+//! Settings -> Saves & backup: unified data protection hub with three tabs
+//! (`Game saves`, `Library backup`, and `Sync`).
 
 mod danger_zone;
 mod library_list;
@@ -8,9 +8,12 @@ mod overlays;
 mod saves_tab;
 mod tab_cards;
 
+pub(crate) use danger_zone::spawn_reset_all_settings;
+
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::select::{SelectEvent, SelectState};
@@ -29,6 +32,7 @@ use crate::form::ChoiceItem;
 use crate::i18n::LanguageStamp;
 use crate::restore_paths::RestorePaths;
 use crate::sync::{SyncPanel, SyncPanelEvent};
+use crate::widgets::{ConfirmDialogSpec, open_confirm_dialog};
 
 /// Tabs of Settings → Saves & backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,21 +50,25 @@ pub(super) const MAX_SNAPSHOTS: u32 = 50;
 /// Unified Saves & backup settings panel.
 pub struct BackupPanel {
     pub(super) tab: BackupTab,
-    /// Status-only Ludusavi detector shared between Game saves, header cards, and Sync.
+    /// Status-only Ludusavi detector shared between Game saves, tabs, and Sync.
     pub(super) ludusavi: Entity<LudusaviPanel>,
+    ludusavi_sub: Subscription,
     /// Game saves tab controls.
-    pub(super) ludusavi_interval: Entity<SelectState<Vec<ChoiceItem>>>,
     pub(super) ludusavi_path: Entity<InputState>,
     pub(super) ludusavi_backup_path: Entity<InputState>,
     pub(super) ludusavi_full_limit: Entity<SelectState<Vec<ChoiceItem>>>,
     pub(super) ludusavi_diff_limit: Entity<SelectState<Vec<ChoiceItem>>>,
+    /// Whether the optional Ludusavi program path disclosure is expanded.
+    pub(super) ludusavi_path_expanded: bool,
     /// Highlighted field path after a deep link from global search.
     pub(super) highlighted_field: Option<&'static str>,
     highlight_timer: Option<Task<()>>,
     /// What a standalone manual backup file holds.
     pub(super) parts: BackupParts,
-    /// Whether the inline "Save copy to file" composer is open.
-    pub(super) manual_save_open: bool,
+    /// Whether the "Save copy to file" modal dialog is open.
+    pub(super) manual_save_dialog_open: bool,
+    /// Whether the "Restore backup" modal dialog is open.
+    pub(super) restore_dialog_open: bool,
     /// Whether the "Included in backups" checklist is expanded.
     pub(super) included_open: bool,
     /// Whether all backups beyond the default preview limit are shown.
@@ -77,8 +85,6 @@ pub struct BackupPanel {
     /// The backup folder is there (read with the list).
     pub(super) folder_exists: bool,
     pub(super) backing_up: bool,
-    /// A full settings reset is running.
-    pub(super) resetting: bool,
     pub(super) sync: Entity<SyncPanel>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
@@ -90,8 +96,6 @@ impl BackupPanel {
         let ludusavi = cx.new(|cx| LudusaviPanel::new(window, cx).status_only(true));
         let sync = cx.new(|cx| SyncPanel::new(ludusavi.clone(), window, cx));
 
-        let ludusavi_interval =
-            saves_tab::build_interval_select(app.game.ludusavi_interval, window, cx);
         let ludusavi_full_limit =
             saves_tab::build_full_limit_select(app.ludusavi_full_limit, window, cx);
         let ludusavi_diff_limit =
@@ -108,30 +112,17 @@ impl BackupPanel {
                 .default_value(app.ludusavi_backup_path.clone())
         });
 
+        let ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
         let settings = models(cx).settings.clone();
         let subscriptions = vec![
             cx.observe_in(&settings, window, |this, _, window, cx| {
                 this.sync_saves_controls(window, cx);
                 this.list(cx);
             }),
-            cx.observe(&ludusavi, |_, _, cx| cx.notify()),
             cx.observe(&sync, |_, _, cx| cx.notify()),
             cx.subscribe(&sync, |this, _, event: &SyncPanelEvent, cx| match event {
                 SyncPanelEvent::OpenSaves => this.set_tab(BackupTab::Saves, cx),
             }),
-            cx.subscribe_in(
-                &ludusavi_interval,
-                window,
-                |_, _, event: &SelectEvent<Vec<ChoiceItem>>, _, cx| {
-                    if let SelectEvent::Confirm(Some(key)) = event
-                        && let Some(mins) = saves_tab::parse_interval_key(key)
-                    {
-                        backend(cx)
-                            .settings
-                            .update_app(|s| s.game.ludusavi_interval = mins);
-                    }
-                },
-            ),
             cx.subscribe_in(
                 &ludusavi_full_limit,
                 window,
@@ -180,15 +171,17 @@ impl BackupPanel {
         let mut this = Self {
             tab: BackupTab::Saves,
             ludusavi,
-            ludusavi_interval,
+            ludusavi_sub,
             ludusavi_path,
             ludusavi_backup_path,
             ludusavi_full_limit,
             ludusavi_diff_limit,
+            ludusavi_path_expanded: false,
             highlighted_field: None,
             highlight_timer: None,
             parts: BackupParts::ALL,
-            manual_save_open: false,
+            manual_save_dialog_open: false,
+            restore_dialog_open: false,
             included_open: false,
             show_all_backups: false,
             chosen: None,
@@ -198,7 +191,6 @@ impl BackupPanel {
             listed: Vec::new(),
             folder_exists: false,
             backing_up: false,
-            resetting: false,
             sync,
             language: LanguageStamp::new(),
             _subscriptions: subscriptions,
@@ -208,7 +200,7 @@ impl BackupPanel {
     }
 
     pub(crate) fn has_active_work(&self, cx: &gpui_kit::App) -> bool {
-        self.restoring || self.backing_up || self.resetting || self.sync.read(cx).has_active_work()
+        self.restoring || self.backing_up || self.sync.read(cx).has_active_work()
     }
 
     pub(crate) fn set_tab(&mut self, tab: BackupTab, cx: &mut Context<Self>) {
@@ -218,19 +210,39 @@ impl BackupPanel {
         }
     }
 
+    pub(crate) fn step_tab(&mut self, delta: isize, cx: &mut Context<Self>) {
+        const ORDER: [BackupTab; 3] = [BackupTab::Saves, BackupTab::Library, BackupTab::Sync];
+        let idx = ORDER.iter().position(|&t| t == self.tab).unwrap_or(0);
+        let len = ORDER.len();
+        let next = if delta >= 0 {
+            (idx + 1) % len
+        } else {
+            (idx + len - 1) % len
+        };
+        self.set_tab(ORDER[next], cx);
+    }
+
+    /// Re-probe Ludusavi and keep `SyncPanel` referencing the fresh detector.
+    pub(super) fn refresh_ludusavi(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ludusavi = cx.new(|cx| LudusaviPanel::new(window, cx).status_only(true));
+        self.ludusavi_sub = cx.observe(&ludusavi, |_, _, cx| cx.notify());
+        self.ludusavi = ludusavi.clone();
+        self.sync
+            .update(cx, |sync, cx| sync.set_ludusavi(ludusavi, cx));
+        cx.notify();
+    }
+
     /// Deep-link from global search into a `FieldSection::Saves` setting:
-    /// opens the owning tab (`Library` for `action.reset-settings`, `Saves`
-    /// otherwise) and highlights the target row briefly.
+    /// opens the `Saves` tab and highlights the target row briefly.
     pub(crate) fn reveal_field(
         &mut self,
         path: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if path == "action.reset-settings" {
-            self.tab = BackupTab::Library;
-        } else {
-            self.tab = BackupTab::Saves;
+        self.tab = BackupTab::Saves;
+        if path == "iroriLudusaviPath" {
+            self.ludusavi_path_expanded = true;
         }
         self.highlighted_field = Some(path);
         self.highlight_timer = Some(cx.spawn_in(window, async move |this, cx| {
@@ -264,9 +276,41 @@ impl BackupPanel {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_manual_save_for_test(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.manual_save_open = open;
-        cx.notify();
+    pub(crate) fn set_manual_save_for_test(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if open {
+            self.open_save_copy_dialog(window, cx);
+        } else {
+            self.close_save_copy_dialog(window, cx);
+        }
+    }
+
+    /// Close the "Save copy to file" modal and clear its open flag.
+    pub(super) fn close_save_copy_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.manual_save_dialog_open {
+            self.manual_save_dialog_open = false;
+            window.close_dialog(cx);
+            cx.notify();
+        }
+    }
+
+    /// Close the "Restore backup" modal and clear its state unless a restore
+    /// is actively running.
+    pub(crate) fn close_restore_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.restoring {
+            return;
+        }
+        if self.restore_dialog_open {
+            self.restore_dialog_open = false;
+            self.chosen = None;
+            self.paths = RestorePaths::default();
+            window.close_dialog(cx);
+            cx.notify();
+        }
     }
 
     #[cfg(test)]
@@ -371,10 +415,17 @@ impl BackupPanel {
                 let Ok(Ok(Some(path))) = rx.await else { return };
                 let result = run_backend(cx, move |b| b.write_backup(&path, parts)).await;
                 if result.is_ok() {
-                    let _ = view.update(cx, |this, cx| {
-                        this.manual_save_open = false;
-                        cx.notify();
-                    });
+                    let should_close = view
+                        .update(cx, |this, cx| {
+                            let open = this.manual_save_dialog_open;
+                            this.manual_save_dialog_open = false;
+                            cx.notify();
+                            open
+                        })
+                        .unwrap_or(false);
+                    if should_close {
+                        let _ = cx.update(|window, cx| window.close_dialog(cx));
+                    }
                 }
                 report(
                     cx,
@@ -405,14 +456,13 @@ impl BackupPanel {
             .detach();
     }
 
-    /// Read a backup from the list, ready to restore inline right above the list.
+    /// Read a backup from the list and open the Restore dialog.
     pub(super) fn choose_listed(
         &mut self,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.manual_save_open = false;
         let view = cx.entity().downgrade();
         window
             .spawn(cx, async move |cx| load(view, path, cx).await)
@@ -444,6 +494,33 @@ impl BackupPanel {
         .detach();
     }
 
+    /// Confirm before overwriting Settings or Per-game settings, then restore.
+    pub(super) fn request_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.restoring || !self.restore_parts.any() || self.chosen.is_none() {
+            return;
+        }
+        if self.restore_parts.settings || self.restore_parts.game_settings {
+            let weak = cx.entity().downgrade();
+            open_confirm_dialog(
+                ConfirmDialogSpec {
+                    id_prefix: "backup-restore-overwrite",
+                    icon: IconName::TriangleAlert,
+                    title: t("settings.backup.restore_confirm_title"),
+                    description: t("settings.backup.restore_confirm_description"),
+                    confirm_label: t("settings.backup.restore_confirm_action"),
+                    danger: true,
+                },
+                move |window, cx| {
+                    let _ = weak.update(cx, |this, cx| this.restore(window, cx));
+                },
+                window,
+                cx,
+            );
+        } else {
+            self.restore(window, cx);
+        }
+    }
+
     /// Restore the chosen parts of the chosen backup.
     pub(super) fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, backup)) = self.chosen.clone() else {
@@ -453,6 +530,7 @@ impl BackupPanel {
             return;
         }
         self.restoring = true;
+        window.refresh();
         cx.notify();
         let parts = self.restore_parts;
         let remaps = self.paths.remaps.clone();
@@ -474,15 +552,19 @@ impl BackupPanel {
         window
             .spawn(cx, async move |cx| {
                 let result = task.await;
-                let _ = view.update(cx, |this, cx| {
+                let _ = view.update_in(cx, |this, window, cx| {
                     this.restoring = false;
+                    window.refresh();
                     cx.notify();
                 });
                 match result {
                     Ok(summary) => {
-                        clear_choice(&view, cx);
+                        let should_close = clear_choice(&view, cx);
                         let details = crate::restore_paths::restored_details(&summary);
                         let _ = cx.update(|window, cx| {
+                            if should_close {
+                                window.close_dialog(cx);
+                            }
                             let note = match details {
                                 Some(details) => Notification::success(details)
                                     .title(t("settings.backup.restored")),
@@ -546,18 +628,20 @@ impl Render for BackupPanel {
     }
 }
 
-/// Read the backup at `path` and offer it for restoring inline.
+/// Read the backup at `path` and open the Restore modal dialog.
 async fn load(view: WeakEntity<BackupPanel>, path: PathBuf, cx: &mut AsyncWindowContext) {
     let read_path = path.clone();
     let result = run_backend(cx, move |_| Backend::read_backup(&read_path)).await;
     match result {
         Ok(backup) => {
-            let _ = view.update(cx, |this, cx| {
-                this.manual_save_open = false;
+            let _ = view.update_in(cx, |this, window, cx| {
                 this.restore_parts = backup.parts();
                 this.chosen = Some((path, backup));
                 this.paths = RestorePaths::default();
                 this.plan_paths(cx);
+                if !this.restore_dialog_open {
+                    this.open_restore_dialog(window, cx);
+                }
             });
         }
         Err(e) => report::<SharedString>(cx, Err(e), "settings.backup.read_failed"),
@@ -591,11 +675,16 @@ fn report<S: Into<SharedString>>(
     });
 }
 
-fn clear_choice(view: &WeakEntity<BackupPanel>, cx: &mut AsyncWindowContext) {
-    let _ = view.update(cx, |this, cx| {
+fn clear_choice(view: &WeakEntity<BackupPanel>, cx: &mut AsyncWindowContext) -> bool {
+    view.update(cx, |this, cx| {
+        let was_open = this.restore_dialog_open;
+        this.restore_dialog_open = false;
         this.chosen = None;
+        this.paths = RestorePaths::default();
         cx.notify();
-    });
+        was_open
+    })
+    .unwrap_or(false)
 }
 
 /// Where save dialogs open: Documents when there is one, else home.

@@ -133,7 +133,7 @@ impl EpicStore {
     fn depot_options(&self, app: &str) -> irori_depot::Options {
         let settings = (self.settings)();
         irori_depot::Options {
-            workers: settings.max_workers as usize,
+            workers: 0,
             max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
             journal: Some(self.layout.resume_file(app)),
             ..Default::default()

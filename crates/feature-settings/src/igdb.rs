@@ -6,15 +6,13 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::link::Link;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     Styled as _, Subscription, Window, div,
 };
 use irori_extras::igdb::{ACCOUNT_GUIDE, Credentials};
@@ -22,7 +20,7 @@ use irori_services::IgdbStatus;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use crate::widgets::muted;
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, muted, semantic_pill_tag};
 
 pub(crate) struct IgdbPanel {
     client_id: Entity<InputState>,
@@ -47,12 +45,21 @@ impl IgdbPanel {
             // The switch above the panel reaches the settings model.
             cx.observe(&settings, |this, _, cx| this.refresh(cx)),
             cx.subscribe_in(
+                &client_id,
+                window,
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.save(window, cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(
                 &client_secret,
                 window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.save(window, cx);
-                    }
+                |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.save(window, cx),
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
                 },
             ),
         ];
@@ -78,6 +85,12 @@ impl IgdbPanel {
             });
         })
         .detach();
+    }
+
+    fn can_save(&self, cx: &App) -> bool {
+        !self.saving
+            && !self.client_id.read(cx).value().trim().is_empty()
+            && !self.client_secret.read(cx).value().trim().is_empty()
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -137,7 +150,11 @@ impl IgdbPanel {
             Some(id) => h_flex()
                 .gap_2()
                 .items_center()
-                .child(Tag::success().xsmall().child(t("settings.igdb.connected")))
+                .child(semantic_pill_tag(
+                    t("settings.igdb.connected"),
+                    cx.theme().success,
+                    cx,
+                ))
                 .child(
                     div()
                         .flex_1()
@@ -150,33 +167,44 @@ impl IgdbPanel {
                     Button::new("igdb-forget")
                         .ghost()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .label(t("settings.igdb.forget"))
                         .disabled(self.saving)
                         .on_click(cx.listener(|this, _, window, cx| this.set(None, window, cx))),
                 )
                 .into_any_element(),
-            None => h_flex()
-                .gap_2()
-                .flex_wrap()
-                .items_center()
-                .child(div().flex_1().min_w_32().child(Input::new(&self.client_id)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_32()
-                        .child(Input::new(&self.client_secret).mask_toggle()),
-                )
-                .child(
-                    Button::new("igdb-save")
-                        .primary()
-                        .small()
-                        .icon(IconName::Check)
-                        .label(t("settings.igdb.save"))
-                        .loading(self.saving)
-                        .disabled(self.saving)
-                        .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                )
-                .into_any_element(),
+            None => {
+                let can_save = self.can_save(cx);
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .child(
+                        capsule_input_shell(cx)
+                            .flex_1()
+                            .min_w_32()
+                            .child(Input::new(&self.client_id).appearance(false)),
+                    )
+                    .child(
+                        capsule_input_shell(cx).flex_1().min_w_32().child(
+                            Input::new(&self.client_secret)
+                                .appearance(false)
+                                .mask_toggle(),
+                        ),
+                    )
+                    .child(
+                        Button::new("igdb-save")
+                            .primary()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Check)
+                            .label(t("settings.igdb.save"))
+                            .loading(self.saving)
+                            .disabled(!can_save)
+                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+                    )
+                    .into_any_element()
+            }
         }
     }
 }
@@ -185,14 +213,12 @@ impl Render for IgdbPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let subpanel = || {
-            v_flex()
+            irori_ui::surface::surface_inset(cx)
+                .flex()
+                .flex_col()
                 .w_full()
                 .p_3()
                 .gap_2()
-                .rounded(theme.radius)
-                .bg(theme.background)
-                .border_1()
-                .border_color(theme.border)
         };
         let Some(status) = self.status.clone() else {
             return subpanel().child(muted(t("settings.igdb.looking"), cx));
@@ -206,28 +232,19 @@ impl Render for IgdbPanel {
                         .flex_wrap()
                         .items_center()
                         .justify_between()
+                        .child(semantic_pill_tag(
+                            t("settings.igdb.needs_key"),
+                            theme.warning,
+                            cx,
+                        ))
                         .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_2()
-                                .items_center()
-                                .flex_wrap()
-                                .child(Tag::warning().xsmall().child(t("settings.igdb.needs_key")))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(t("settings.igdb.description")),
-                                ),
-                        )
-                        .child(
-                            Link::new("igdb-guide")
-                                .href(ACCOUNT_GUIDE)
-                                .text_xs()
-                                .child(t("settings.igdb.open_guide")),
+                            Button::new("igdb-guide")
+                                .ghost()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::ExternalLink)
+                                .label(t("settings.igdb.open_guide"))
+                                .on_click(|_, _, cx| cx.open_url(ACCOUNT_GUIDE)),
                         ),
                 )
             })

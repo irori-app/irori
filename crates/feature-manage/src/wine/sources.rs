@@ -13,6 +13,7 @@ pub(super) const INITIAL_VISIBLE_VERSIONS: usize = 8;
 /// Category used to organize downloadable sources in the selector menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SourceGroup {
+    MoreProton,
     Recommended,
     Specialized,
     Legacy,
@@ -23,6 +24,7 @@ impl SourceGroup {
 
     pub(super) fn label(self) -> SharedString {
         match self {
+            Self::MoreProton => t("manage.wine.group.more_proton"),
             Self::Recommended => t("manage.wine.group.recommended"),
             Self::Specialized => t("manage.wine.group.specialized"),
             Self::Legacy => t("manage.wine.group.legacy"),
@@ -152,7 +154,7 @@ pub(super) fn secondary_quick_sources(available: &[ReleaseKind]) -> Vec<ReleaseK
 }
 
 /// Remaining sources not shown as quick-pick buttons, partitioned into
-/// non-empty groups for the "More builds" menu.
+/// non-empty groups for the "More" menu.
 pub(super) fn grouped_sources(available: &[ReleaseKind]) -> Vec<(SourceGroup, Vec<ReleaseKind>)> {
     let quick = quick_sources(available);
     let secondary = secondary_quick_sources(available);
@@ -171,6 +173,24 @@ pub(super) fn grouped_sources(available: &[ReleaseKind]) -> Vec<(SourceGroup, Ve
             (!items.is_empty()).then_some((group, items))
         })
         .collect()
+}
+
+/// Groups shown inside the "More" popover. On narrow/Deck widths, secondary
+/// Proton sources fold into a leading `More Proton` group so the source bar
+/// stays on one line.
+pub(super) fn more_sources_groups(
+    available: &[ReleaseKind],
+    fold_secondary: bool,
+) -> Vec<(SourceGroup, Vec<ReleaseKind>)> {
+    let mut groups = Vec::new();
+    if fold_secondary {
+        let secondary = secondary_quick_sources(available);
+        if !secondary.is_empty() {
+            groups.push((SourceGroup::MoreProton, secondary));
+        }
+    }
+    groups.extend(grouped_sources(available));
+    groups
 }
 
 pub(super) fn is_latest_release(release: &Release) -> bool {
@@ -322,6 +342,14 @@ mod tests {
         assert_eq!(quick_sources(mac), mac.to_vec());
         assert!(secondary_quick_sources(mac).is_empty());
         assert!(grouped_sources(mac).is_empty());
+        assert!(more_sources_groups(mac, true).is_empty());
+
+        let wide_more = more_sources_groups(linux, false);
+        assert_eq!(wide_more.len(), 2);
+        let narrow_more = more_sources_groups(linux, true);
+        assert_eq!(narrow_more.len(), 3);
+        assert_eq!(narrow_more[0].0, SourceGroup::MoreProton);
+        assert_eq!(narrow_more[0].1, secondary);
     }
 
     #[test]

@@ -3,13 +3,19 @@ use super::options::{
     NEEDS_WAYLAND, SHARPNESS, WINDOWS_GPU,
 };
 use super::types::{
-    CustomKind,
+    Condition, CustomKind,
     FieldKind::{Choice, Custom, Text, Toggle},
     FieldSection::Gpu,
     FieldSpec,
     Label::{Key, Verbatim},
-    Need, TextKind, game, game_only,
+    Need, TextKind, game, game_only, when,
 };
+
+const NEEDS_DLSS_UPGRADE: &[Condition] = &[when(
+    "iroriDlssUpgrade",
+    true,
+    "settings.requires.dlss_upgrade",
+)];
 
 pub(super) const FIELDS: &[FieldSpec] = &[
     // ---- GPU ----
@@ -21,7 +27,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tag(Key("settings.tag.experimental"))
-    .help("settings.field.enable_wine_wayland.help")
     .tooltip("settings.field.enable_wine_wayland.tip")
     .keywords(&["wayland", "xwayland", "display"]),
     game(
@@ -31,7 +36,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.display",
         Toggle,
     )
-    .help("settings.field.enable_hdr.help")
     .tooltip("settings.field.enable_hdr.tip")
     .keywords(&["hdr", "high dynamic range", "wayland"])
     .requires(NEEDS_WAYLAND),
@@ -42,7 +46,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.display",
         Toggle,
     )
-    .help("settings.field.enable_fsr.help")
     .tooltip("settings.field.enable_fsr.tip")
     .keywords(&["fsr", "upscale", "amd", "fidelityfx"]),
     game(
@@ -56,13 +59,30 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .keywords(&["fsr", "sharpness", "strength"])
     .requires(NEEDS_FSR),
     game(
+        "iroriNvidiaReflex",
+        "settings.field.nvidia_reflex.label",
+        Gpu,
+        "settings.group.display",
+        Toggle,
+    )
+    .tooltip("settings.field.nvidia_reflex.tip")
+    .keywords(&[
+        "reflex",
+        "latency",
+        "dxvk-nvapi",
+        "vkreflex",
+        "nvidia",
+        "input lag",
+    ])
+    .needs(&[Need::Linux, Need::NvidiaDriver, Need::WindowsGame])
+    .requires(NEEDS_NVAPI),
+    game(
         "iroriGpu",
         "settings.field.gpu.label",
         Gpu,
         "settings.group.graphics_card",
         Custom(CustomKind::GpuCard),
     )
-    .help("settings.field.gpu.help")
     .tooltip("settings.field.gpu.tip")
     .keywords(&[
         "gpu",
@@ -83,7 +103,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.graphics_card",
         Choice(WINDOWS_GPU),
     )
-    .help("settings.field.windows_gpu.help")
     .tooltip("settings.field.windows_gpu.tip")
     .keywords(&[
         "gpu",
@@ -104,7 +123,7 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.graphics_card",
         Custom(CustomKind::HiddenGpu),
     )
-    .help("settings.field.hide_gpu.help")
+    .tooltip("settings.field.hide_gpu.help")
     .keywords(&[
         "gpu",
         "graphics card",
@@ -122,7 +141,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.graphics_card",
         Toggle,
     )
-    .help("settings.field.nvidia_prime.help")
     .tooltip("settings.field.nvidia_prime.tip")
     .keywords(&["prime", "optimus", "dgpu", "nvidia", "hybrid"])
     .needs(&[Need::SeveralGpus, Need::NoChosenGpu]),
@@ -133,8 +151,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.frame_generation",
         Toggle,
     )
-    .tag(Verbatim("NVIDIA"))
-    .help("settings.field.smooth_motion.help")
     .tooltip("settings.field.smooth_motion.tip")
     .keywords(&[
         "smooth motion",
@@ -152,7 +168,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         Toggle,
     )
     .tag(Verbatim("lsfg-vk · MAKO"))
-    .help("settings.field.lsfg_enabled.help")
     .tooltip("settings.field.lsfg_enabled.tip")
     .keywords(&[
         "lossless scaling",
@@ -170,7 +185,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.frame_generation",
         Choice(LSFG_LAYER),
     )
-    .help("settings.field.lsfg_layer.help")
     .tooltip("settings.field.lsfg_layer.tip")
     .keywords(&["lsfg-vk", "mako", "frame generation", "layer"])
     .needs(&[Need::Linux, Need::Lsfg])
@@ -182,7 +196,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.frame_generation",
         Choice(LSFG_MULTIPLIER),
     )
-    .help("settings.field.lsfg_multiplier.help")
     .tooltip("settings.field.lsfg_multiplier.tip")
     .keywords(&["lossless scaling", "lsfg", "multiplier", "frame generation"])
     .needs(&[Need::Linux, Need::Lsfg])
@@ -194,7 +207,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.frame_generation",
         Choice(LSFG_FLOW_SCALE),
     )
-    .help("settings.field.lsfg_flow_scale.help")
     .tooltip("settings.field.lsfg_flow_scale.tip")
     .keywords(&["lossless scaling", "lsfg", "flow scale", "frame generation"])
     .needs(&[Need::Linux, Need::Lsfg])
@@ -206,7 +218,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.frame_generation",
         Toggle,
     )
-    .help("settings.field.lsfg_performance_mode.help")
     .tooltip("settings.field.lsfg_performance_mode.tip")
     .keywords(&[
         "lossless scaling",
@@ -217,36 +228,16 @@ pub(super) const FIELDS: &[FieldSpec] = &[
     .needs(&[Need::Linux, Need::Lsfg])
     .requires(NEEDS_LSFG),
     game(
-        "iroriNvidiaReflex",
-        "settings.field.nvidia_reflex.label",
-        Gpu,
-        "settings.group.latency",
-        Toggle,
-    )
-    .tag(Verbatim("NVIDIA"))
-    .help("settings.field.nvidia_reflex.help")
-    .tooltip("settings.field.nvidia_reflex.tip")
-    .keywords(&[
-        "reflex",
-        "latency",
-        "dxvk-nvapi",
-        "vkreflex",
-        "nvidia",
-        "input lag",
-    ])
-    .needs(&[Need::Linux, Need::NvidiaDriver, Need::WindowsGame])
-    .requires(NEEDS_NVAPI),
-    game(
         "iroriDlssUpgrade",
         "settings.field.dlss_upgrade.label",
         Gpu,
         "settings.group.upscalers",
         Toggle,
     )
-    .help("settings.field.dlss_upgrade.help")
     .tooltip("settings.field.dlss_upgrade.tip")
     .tag(Verbatim("Proton"))
-    .keywords(&["dlss", "proton_dlss_upgrade", "nvidia"]),
+    .keywords(&["dlss", "proton_dlss_upgrade", "nvidia"])
+    .needs(&[Need::NvidiaDriver]),
     game(
         "iroriDlssIndicator",
         "settings.field.dlss_indicator.label",
@@ -254,10 +245,11 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.upscalers",
         Toggle,
     )
-    .help("settings.field.dlss_indicator.help")
     .tooltip("settings.field.dlss_indicator.tip")
     .tag(Verbatim("Proton"))
-    .keywords(&["dlss", "proton_dlss_indicator", "overlay"]),
+    .keywords(&["dlss", "proton_dlss_indicator", "overlay"])
+    .needs(&[Need::NvidiaDriver])
+    .requires(NEEDS_DLSS_UPGRADE),
     game(
         "iroriFsr4Upgrade",
         "settings.field.fsr4_upgrade.label",
@@ -265,7 +257,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.upscalers",
         Toggle,
     )
-    .help("settings.field.fsr4_upgrade.help")
     .tooltip("settings.field.fsr4_upgrade.tip")
     .tag(Verbatim("Proton"))
     .keywords(&["fsr", "fsr4", "proton_fsr4_upgrade", "amd"]),
@@ -276,7 +267,6 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "settings.group.upscalers",
         Toggle,
     )
-    .help("settings.field.xess_upgrade.help")
     .tooltip("settings.field.xess_upgrade.tip")
     .tag(Verbatim("Proton"))
     .keywords(&["xess", "proton_xess_upgrade", "intel"]),
@@ -284,10 +274,9 @@ pub(super) const FIELDS: &[FieldSpec] = &[
         "iroriShaderCacheSize",
         "settings.field.shader_cache_size.label",
         Gpu,
-        "settings.group.shader_cache",
+        "settings.group.system",
         Text(TextKind::Number { min: 0, max: 1024 }),
     )
-    .help("settings.field.shader_cache_size.help")
     .tooltip("settings.field.shader_cache_size.tip")
     .keywords(&["shader", "cache", "stutter", "nvidia", "mesa", "gl"]),
 ];

@@ -13,8 +13,13 @@ use irori_services::storage::{
     Cleanup, CleanupItem, CleanupKind, GameSize, Holding, ItemNote, StorageReport,
 };
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 
 use super::{CLUSTER_MIN_SHARE, TREEMAP_TILES};
+
+/// Allowed choices (in MB) for `AppSettings::art_cache_limit`.
+pub(super) const ART_CACHE_LIMIT_OPTIONS: [u32; 6] = [0, 512, 1024, 2048, 5120, 10240];
 
 #[derive(Clone, Copy)]
 pub(super) struct Palette {
@@ -25,9 +30,14 @@ pub(super) struct Palette {
     pub(super) muted_fg: Hsla,
     pub(super) track: Hsla,
     pub(super) primary: Hsla,
+    pub(super) primary_fg: Hsla,
     pub(super) success: Hsla,
+    pub(super) success_fg: Hsla,
     pub(super) info: Hsla,
+    pub(super) info_fg: Hsla,
     pub(super) warning: Hsla,
+    pub(super) warning_fg: Hsla,
+    pub(super) danger: Hsla,
     pub(super) radius: gpui_kit::Pixels,
     pub(super) radius_lg: gpui_kit::Pixels,
     pub(super) charts: [Hsla; 5],
@@ -36,17 +46,24 @@ pub(super) struct Palette {
 impl Palette {
     pub(super) fn of(cx: &App) -> Self {
         let th = cx.theme();
+        let bg = th.background;
+        let sec = th.secondary;
         Self {
-            bg: th.background,
-            secondary: th.secondary,
-            border: th.border,
+            bg,
+            secondary: sec,
+            border: hairline_color(cx),
             fg: th.foreground,
             muted_fg: th.muted_foreground,
             track: th.muted,
             primary: th.primary,
+            primary_fg: legible(th.primary, &[sec, bg], TEXT_CONTRAST, cx),
             success: th.success,
+            success_fg: legible(th.success, &[sec, bg], TEXT_CONTRAST, cx),
             info: th.info,
+            info_fg: legible(th.info, &[sec, bg], TEXT_CONTRAST, cx),
             warning: th.warning,
+            warning_fg: legible(th.warning, &[sec, bg], TEXT_CONTRAST, cx),
+            danger: th.danger,
             radius: th.radius,
             radius_lg: th.radius_lg,
             charts: [th.chart_1, th.chart_2, th.chart_3, th.chart_4, th.chart_5],
@@ -56,13 +73,17 @@ impl Palette {
     pub(super) fn tone(self, tone: PillTone) -> (Hsla, Hsla, Hsla) {
         match tone {
             PillTone::Success => (
-                self.success,
+                self.success_fg,
                 self.success.opacity(0.12),
                 self.success.opacity(0.28),
             ),
-            PillTone::Info => (self.info, self.info.opacity(0.12), self.info.opacity(0.28)),
+            PillTone::Info => (
+                self.info_fg,
+                self.info.opacity(0.12),
+                self.info.opacity(0.28),
+            ),
             PillTone::Warning => (
-                self.warning,
+                self.warning_fg,
                 self.warning.opacity(0.13),
                 self.warning.opacity(0.32),
             ),
@@ -106,22 +127,12 @@ pub(super) fn card_box(p: Palette) -> gpui_kit::Div {
         .overflow_hidden()
 }
 
-pub(super) fn seg_bar(p: Palette) -> gpui_kit::Div {
-    h_flex()
-        .gap_1()
-        .p_0p5()
-        .rounded(p.radius)
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.border)
-}
-
-pub(super) fn count_text(n: usize, one: &str, other: &str) -> SharedString {
-    if n == 1 {
-        t(one)
-    } else {
-        t_args(other, &[("count", &n.to_string())])
-    }
+/// Whether a cleanup category may contain saves or user files and requires manual review.
+pub(super) fn is_check_saves(kind: CleanupKind) -> bool {
+    matches!(
+        kind,
+        CleanupKind::OrphanPrefixes | CleanupKind::SteamLeftovers | CleanupKind::StrayFolders
+    )
 }
 
 /// Whether an item is chosen until the user says otherwise. A prefix or a
@@ -215,25 +226,25 @@ pub(crate) fn days_since(last_played: Option<&str>, now: i64) -> Option<i64> {
 
 /// "Played 3 days ago", "Played 7 months ago", "Never played".
 pub(super) fn played_label(days: Option<i64>) -> SharedString {
-    let count = |n: i64, one: &str, other: &str| {
-        t_args(
-            if n == 1 { one } else { other },
-            &[("count", &n.to_string())],
-        )
-    };
     match days {
         None => t("settings.storage.played_never"),
         Some(0) => t("settings.storage.played_today"),
-        Some(d) if d < 60 => count(
-            d,
-            "settings.storage.played_days_one",
+        Some(1) => t_args("settings.storage.played_days_one", &[("count", "1")]),
+        Some(d) if d < 60 => t_args(
             "settings.storage.played_days_other",
+            &[("count", &d.to_string())],
         ),
-        Some(d) => count(
-            d / 30,
-            "settings.storage.played_months_one",
-            "settings.storage.played_months_other",
-        ),
+        Some(d) => {
+            let months = d / 30;
+            if months == 1 {
+                t_args("settings.storage.played_months_one", &[("count", "1")])
+            } else {
+                t_args(
+                    "settings.storage.played_months_other",
+                    &[("count", &months.to_string())],
+                )
+            }
+        }
     }
 }
 
@@ -307,11 +318,85 @@ pub(super) fn kind_id(kind: CleanupKind) -> &'static str {
     }
 }
 
-pub(super) fn kind_text(kind: CleanupKind, part: &str) -> SharedString {
-    t(&format!(
-        "settings.storage.cleanup.{}.{part}",
-        kind_id(kind)
-    ))
+pub(super) fn kind_title(kind: CleanupKind) -> SharedString {
+    match kind {
+        CleanupKind::DownloadLeftovers => t("settings.storage.cleanup.download_leftovers.title"),
+        CleanupKind::OrphanPrefixes => t("settings.storage.cleanup.orphan_prefixes.title"),
+        CleanupKind::SteamLeftovers => t("settings.storage.cleanup.steam_leftovers.title"),
+        CleanupKind::StrayFolders => t("settings.storage.cleanup.stray_folders.title"),
+        CleanupKind::UnusedWineBuilds => t("settings.storage.cleanup.unused_wine_builds.title"),
+        CleanupKind::ShaderCaches => t("settings.storage.cleanup.shader_caches.title"),
+        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.title"),
+        CleanupKind::Logs => t("settings.storage.cleanup.logs.title"),
+    }
+}
+
+pub(super) fn kind_description(kind: CleanupKind) -> SharedString {
+    match kind {
+        CleanupKind::DownloadLeftovers => {
+            t("settings.storage.cleanup.download_leftovers.description")
+        }
+        CleanupKind::OrphanPrefixes => t("settings.storage.cleanup.orphan_prefixes.description"),
+        CleanupKind::SteamLeftovers => t("settings.storage.cleanup.steam_leftovers.description"),
+        CleanupKind::StrayFolders => t("settings.storage.cleanup.stray_folders.description"),
+        CleanupKind::UnusedWineBuilds => {
+            t("settings.storage.cleanup.unused_wine_builds.description")
+        }
+        CleanupKind::ShaderCaches => t("settings.storage.cleanup.shader_caches.description"),
+        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.description"),
+        CleanupKind::Logs => t("settings.storage.cleanup.logs.description"),
+    }
+}
+
+pub(super) fn kind_confirm_title(kind: CleanupKind) -> SharedString {
+    match kind {
+        CleanupKind::DownloadLeftovers => {
+            t("settings.storage.cleanup.download_leftovers.confirm_title")
+        }
+        CleanupKind::OrphanPrefixes => t("settings.storage.cleanup.orphan_prefixes.confirm_title"),
+        CleanupKind::SteamLeftovers => t("settings.storage.cleanup.steam_leftovers.confirm_title"),
+        CleanupKind::StrayFolders => t("settings.storage.cleanup.stray_folders.confirm_title"),
+        CleanupKind::UnusedWineBuilds => {
+            t("settings.storage.cleanup.unused_wine_builds.confirm_title")
+        }
+        CleanupKind::ShaderCaches => t("settings.storage.cleanup.shader_caches.confirm_title"),
+        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.confirm_title"),
+        CleanupKind::Logs => t("settings.storage.cleanup.logs.confirm_title"),
+    }
+}
+
+pub(super) fn kind_confirm_description(kind: CleanupKind) -> SharedString {
+    match kind {
+        CleanupKind::DownloadLeftovers => {
+            t("settings.storage.cleanup.download_leftovers.confirm_description")
+        }
+        CleanupKind::OrphanPrefixes => {
+            t("settings.storage.cleanup.orphan_prefixes.confirm_description")
+        }
+        CleanupKind::SteamLeftovers => {
+            t("settings.storage.cleanup.steam_leftovers.confirm_description")
+        }
+        CleanupKind::StrayFolders => {
+            t("settings.storage.cleanup.stray_folders.confirm_description")
+        }
+        CleanupKind::UnusedWineBuilds => {
+            t("settings.storage.cleanup.unused_wine_builds.confirm_description")
+        }
+        CleanupKind::ShaderCaches => {
+            t("settings.storage.cleanup.shader_caches.confirm_description")
+        }
+        CleanupKind::ArtCache => t("settings.storage.cleanup.art_cache.confirm_description"),
+        CleanupKind::Logs => t("settings.storage.cleanup.logs.confirm_description"),
+    }
+}
+
+pub(super) fn kind_warning(kind: CleanupKind) -> Option<SharedString> {
+    match kind {
+        CleanupKind::OrphanPrefixes => Some(t("settings.storage.cleanup.orphan_prefixes.warning")),
+        CleanupKind::SteamLeftovers => Some(t("settings.storage.cleanup.steam_leftovers.warning")),
+        CleanupKind::StrayFolders => Some(t("settings.storage.cleanup.stray_folders.warning")),
+        _ => None,
+    }
 }
 
 pub(super) fn kind_icon(kind: CleanupKind) -> IconName {
@@ -338,7 +423,7 @@ pub(super) fn holding_label(holding: Holding) -> SharedString {
     })
 }
 
-/// What an item is, for its row and the confirmation.
+/// What an item is, for its row and the confirmation (paths are kept in tooltips).
 pub(super) fn item_label(item: &CleanupItem) -> SharedString {
     match &item.note {
         ItemNote::None => item.name().into(),
@@ -380,10 +465,7 @@ pub(super) fn item_label(item: &CleanupItem) -> SharedString {
             "settings.storage.item.shaders_of",
             &[("file", &item.name()), ("title", title)],
         ),
-        ItemNote::DriverShaders => t_args(
-            "settings.storage.item.driver_shaders",
-            &[("name", &item.path.display().to_string())],
-        ),
+        ItemNote::DriverShaders => t("settings.storage.item.driver_shaders"),
         ItemNote::ArtThumbnails => t("settings.storage.item.art_thumbnails"),
         ItemNote::ArtOriginals => t("settings.storage.item.art_originals"),
         ItemNote::StoreCatalogs => t("settings.storage.item.store_catalogs"),
@@ -403,15 +485,17 @@ pub(super) fn kind_priority(kind: CleanupKind) -> u8 {
     }
 }
 
-pub(super) fn kind_safety_badge(kind: CleanupKind) -> (&'static str, PillTone) {
+pub(super) fn kind_safety_badge(kind: CleanupKind) -> (SharedString, PillTone) {
     match kind {
         CleanupKind::DownloadLeftovers
         | CleanupKind::ArtCache
         | CleanupKind::Logs
-        | CleanupKind::UnusedWineBuilds => ("settings.storage.cleanup.tag_safe", PillTone::Success),
-        CleanupKind::ShaderCaches => ("settings.storage.cleanup.tag_optional", PillTone::Info),
+        | CleanupKind::UnusedWineBuilds => {
+            (t("settings.storage.cleanup.tag_safe"), PillTone::Success)
+        }
+        CleanupKind::ShaderCaches => (t("settings.storage.cleanup.tag_optional"), PillTone::Info),
         CleanupKind::OrphanPrefixes | CleanupKind::SteamLeftovers | CleanupKind::StrayFolders => (
-            "settings.storage.cleanup.tag_check_saves",
+            t("settings.storage.cleanup.tag_check_saves"),
             PillTone::Warning,
         ),
     }
@@ -419,22 +503,16 @@ pub(super) fn kind_safety_badge(kind: CleanupKind) -> (&'static str, PillTone) {
 
 pub(super) fn holding_cleanup_target(holding: Holding) -> Option<CleanupKind> {
     match holding {
+        Holding::Prefix => Some(CleanupKind::OrphanPrefixes),
+        Holding::WineBuild => Some(CleanupKind::UnusedWineBuilds),
         Holding::IroriData => Some(CleanupKind::ArtCache),
         Holding::Unfinished => Some(CleanupKind::DownloadLeftovers),
-        _ => None,
+        Holding::Game | Holding::Emulators => None,
     }
 }
 
 pub(super) fn art_cache_limit_text(limit_mib: u32) -> SharedString {
-    match limit_mib {
-        0 => t("settings.option.art_cache_limit.0"),
-        512 => t("settings.option.art_cache_limit.512"),
-        1024 => t("settings.option.art_cache_limit.1024"),
-        2048 => t("settings.option.art_cache_limit.2048"),
-        5120 => t("settings.option.art_cache_limit.5120"),
-        10240 => t("settings.option.art_cache_limit.10240"),
-        other => format_bytes(u64::from(other) * 1024 * 1024).into(),
-    }
+    crate::advanced::art_cache_limit_label(limit_mib)
 }
 
 pub(super) fn dialog_callout(
@@ -490,6 +568,17 @@ pub(super) fn items_text(count: usize, bytes: u64) -> SharedString {
                 ("count", &count.to_string()),
                 ("size", &format_bytes(bytes)),
             ],
+        )
+    }
+}
+
+pub(super) fn count_items_text(count: usize) -> SharedString {
+    if count == 1 {
+        t("settings.storage.item_count_one")
+    } else {
+        t_args(
+            "settings.storage.item_count_other",
+            &[("count", &count.to_string())],
         )
     }
 }

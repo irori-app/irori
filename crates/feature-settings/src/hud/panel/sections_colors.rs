@@ -12,15 +12,18 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px, rems, rgb,
+    Window, div, rems, rgb,
 };
 use irori_core::hud::{DEFAULT_FPS_COLOR_HIGH, DEFAULT_FPS_COLOR_LOW};
 use irori_core::{HudColorPalette, ThemeHudColors};
+use irori_ui::surface::{hairline_color, surface_inset};
 
-use crate::widgets::{group_heading, group_panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, capsule_input_shell, group_heading, group_panel, semantic_pill_tag,
+};
 
 use super::HudPanel;
-use super::helpers::{ColorSlot, choice_button, metric_switch_row, palette_dots};
+use super::helpers::{ColorSlot, choice_button, info_button, metric_switch_row, palette_dots};
 
 /// Clickable swatch + slot label trigger for the HUD color wheel popover so
 /// clicking either the swatch or the name opens the picker.
@@ -82,10 +85,10 @@ impl RenderOnce for ColorTileTrigger {
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .child(
                 div()
-                    .w(px(20.))
-                    .h(px(20.))
+                    .w(rems(1.15))
+                    .h(rems(1.15))
                     .flex_shrink_0()
-                    .rounded(px(5.))
+                    .rounded(rems(0.3))
                     .bg(self.color)
                     .when(self.selected, |d| d.border_2())
                     .when(!self.selected, |d| d.border_1())
@@ -106,51 +109,47 @@ impl RenderOnce for ColorTileTrigger {
 
 impl HudPanel {
     pub(super) fn render_colors_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (border, bg, muted_fg, primary, success, warning, radius, mono_font) = {
+        let (bg, muted_fg, success, warning, mono_font) = {
             let t = cx.theme();
             (
-                t.border,
                 t.background,
                 t.muted_foreground,
-                t.primary,
                 t.success,
                 t.warning,
-                t.radius,
                 t.mono_font_family.clone(),
             )
         };
+        let border = hairline_color(cx);
         let p = self.active_mangohud();
         let custom_colors_default = p.custom_colors == ThemeHudColors::default();
 
         let palette_header = h_flex()
             .w_full()
             .flex_wrap()
-            .items_start()
+            .items_center()
             .justify_between()
             .gap_3()
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
+                h_flex()
+                    .items_center()
+                    .gap_1()
                     .child(
                         div()
                             .text_sm()
                             .font_medium()
                             .child(self.labels.palette_label.clone()),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(self.labels.palette_help.clone()),
-                    ),
+                    .child(info_button(
+                        "hud-palette-info",
+                        self.labels.palette_help.clone(),
+                    )),
             )
             .when(p.palette == HudColorPalette::Custom, |row| {
                 row.child(
                     Button::new("hud-colors-reset-all")
                         .ghost()
                         .xsmall()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::RotateCcw)
                         .disabled(custom_colors_default)
                         .label(self.labels.color_reset_all.clone())
@@ -238,32 +237,27 @@ impl HudPanel {
                 h_flex()
                     .id(slot.id())
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(10.))
                     .gap_2()
                     .items_center()
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded(radius)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(if is_open { primary } else { border })
                     .child(div().flex_1().min_w_0().child(popover))
                     .child(
-                        Input::new(&self.color_inputs[ix])
-                            .small()
-                            .prefix(
-                                div()
-                                    .text_xs()
-                                    .font_family(mono_font.clone())
-                                    .text_color(muted_fg)
-                                    .child("#"),
-                            )
-                            .w(rems(6.2)),
+                        capsule_input_shell(cx).w(rems(5.8)).child(
+                            Input::new(&self.color_inputs[ix])
+                                .appearance(false)
+                                .small()
+                                .prefix(
+                                    div()
+                                        .text_xs()
+                                        .font_family(mono_font.clone())
+                                        .text_color(muted_fg)
+                                        .child("#"),
+                                ),
+                        ),
                     )
             };
 
             let ratio = self.display.wcag_ratio;
-            let low_contrast = self.display.low_contrast_notice.is_some();
             let (grade_text, grade_color) = if ratio >= 7.0 {
                 (SharedString::new_static("AAA"), success)
             } else if ratio >= 4.5 {
@@ -272,26 +266,27 @@ impl HudPanel {
                 (self.labels.color_contrast_low_badge.clone(), warning)
             };
 
-            let wcag_card = h_flex()
-                .flex_1()
-                .min_w_0()
+            let surface_header = h_flex()
+                .w_full()
+                .flex_wrap()
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .px_3()
-                .py_1p5()
-                .rounded(radius)
-                .bg(bg)
-                .border_1()
-                .border_color(if low_contrast { warning } else { border })
                 .child(
-                    v_flex()
-                        .min_w_0()
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(muted_fg)
+                        .child(self.labels.color_group_surface.clone()),
+                )
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap_1p5()
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(muted_fg)
-                                .truncate()
                                 .child(self.labels.color_contrast_label.clone()),
                         )
                         .child(
@@ -300,42 +295,43 @@ impl HudPanel {
                                 .font_family(mono_font.clone())
                                 .font_semibold()
                                 .child(self.display.wcag_ratio_label.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("hud-wcag-badge")
+                                .when_some(self.display.low_contrast_notice.clone(), |d, note| {
+                                    d.tooltip(move |window, cx| {
+                                        Tooltip::new(note.clone()).build(window, cx)
+                                    })
+                                })
+                                .child(semantic_pill_tag(grade_text, grade_color, cx)),
                         ),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .px_2()
-                        .py_0p5()
-                        .rounded_full()
-                        .bg(grade_color.opacity(0.16))
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(grade_color)
-                        .child(grade_text),
                 );
 
             let surface_row = h_flex()
                 .w_full()
-                .gap_2p5()
+                .flex_wrap()
+                .gap_x_4()
+                .gap_y_2()
                 .child(render_tile(ColorSlot::Background, cx))
-                .child(render_tile(ColorSlot::Text, cx))
-                .child(wcag_card);
+                .child(render_tile(ColorSlot::Text, cx));
 
-            let metric_rows = [
-                [ColorSlot::Gpu, ColorSlot::Cpu, ColorSlot::Vram],
-                [ColorSlot::Ram, ColorSlot::Engine, ColorSlot::Frametime],
-                [ColorSlot::Io, ColorSlot::Battery, ColorSlot::Accent],
+            let mut metrics_grid = v_flex().w_full().gap_2p5();
+            let pairs = [
+                [ColorSlot::Gpu, ColorSlot::Cpu],
+                [ColorSlot::Vram, ColorSlot::Ram],
+                [ColorSlot::Engine, ColorSlot::Frametime],
+                [ColorSlot::Battery, ColorSlot::Wine],
             ];
-            let mut metrics_grid = v_flex().w_full().gap_2();
-            for row_slots in metric_rows {
+            for pair in pairs {
                 metrics_grid = metrics_grid.child(
                     h_flex()
                         .w_full()
-                        .gap_2p5()
-                        .child(render_tile(row_slots[0], cx))
-                        .child(render_tile(row_slots[1], cx))
-                        .child(render_tile(row_slots[2], cx)),
+                        .flex_wrap()
+                        .gap_x_4()
+                        .gap_y_2()
+                        .child(render_tile(pair[0], cx))
+                        .child(render_tile(pair[1], cx)),
                 );
             }
 
@@ -344,26 +340,24 @@ impl HudPanel {
                     .w_full()
                     .border_t_1()
                     .border_color(border)
+                    .bg(bg.opacity(0.35))
                     .px_4()
                     .py_3p5()
                     .gap_3p5()
                     .child(
                         v_flex()
                             .w_full()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_semibold()
-                                    .text_color(muted_fg)
-                                    .child(self.labels.color_group_surface.clone()),
-                            )
+                            .gap_2()
+                            .child(surface_header)
                             .child(surface_row),
                     )
                     .child(
                         v_flex()
                             .w_full()
-                            .gap_1p5()
+                            .pt_2p5()
+                            .border_t_1()
+                            .border_color(border)
+                            .gap_2()
                             .child(
                                 div()
                                     .text_xs()
@@ -379,13 +373,14 @@ impl HudPanel {
         let (fps_low, fps_high) = p.effective_fps_color_thresholds();
         let thresholds_default =
             fps_low == DEFAULT_FPS_COLOR_LOW && fps_high == DEFAULT_FPS_COLOR_HIGH;
-        let dot = |hex: u32| div().size(px(10.)).rounded_full().bg(rgb(hex));
+        let dot = |hex: u32| div().size(rems(0.55)).rounded_full().bg(rgb(hex));
         let dim = |text: SharedString| div().text_xs().text_color(muted_fg).child(text);
 
         let fps_threshold_row = v_flex()
             .w_full()
             .child(metric_switch_row(
                 "hud-fps-color-change",
+                "hud-fps-color-change-tip",
                 self.labels.fps_color_change_label.clone(),
                 self.display.fps_threshold_summary.clone(),
                 p.fps_color_change,
@@ -397,7 +392,8 @@ impl HudPanel {
             .when(p.fps_color_change, |col| {
                 col.child(
                     div().w_full().px_4().pb_3().child(
-                        h_flex()
+                        surface_inset(cx)
+                            .flex()
                             .w_full()
                             .flex_wrap()
                             .items_center()
@@ -405,10 +401,6 @@ impl HudPanel {
                             .gap_3()
                             .px_3()
                             .py_2()
-                            .rounded(radius)
-                            .bg(bg)
-                            .border_1()
-                            .border_color(border)
                             .child(
                                 h_flex()
                                     .flex_wrap()
@@ -422,9 +414,11 @@ impl HudPanel {
                                             .child(dot(0xB22222))
                                             .child(dim(SharedString::new_static("<=")))
                                             .child(
-                                                Input::new(&self.fps_threshold_low_input)
-                                                    .small()
-                                                    .w_16(),
+                                                capsule_input_shell(cx).w_16().child(
+                                                    Input::new(&self.fps_threshold_low_input)
+                                                        .appearance(false)
+                                                        .small(),
+                                                ),
                                             )
                                             .child(dim(SharedString::new_static("FPS"))),
                                     )
@@ -442,9 +436,11 @@ impl HudPanel {
                                             )
                                             .child(dim(self.labels.fps_color_change_to.clone()))
                                             .child(
-                                                Input::new(&self.fps_threshold_high_input)
-                                                    .small()
-                                                    .w_16(),
+                                                capsule_input_shell(cx).w_16().child(
+                                                    Input::new(&self.fps_threshold_high_input)
+                                                        .appearance(false)
+                                                        .small(),
+                                                ),
                                             )
                                             .child(dim(SharedString::new_static("FPS"))),
                                     )
@@ -493,6 +489,7 @@ impl HudPanel {
                                         Button::new("hud-fps-threshold-reset")
                                             .ghost()
                                             .xsmall()
+                                            .rounded(CAPSULE_RADIUS)
                                             .icon(IconName::RotateCcw)
                                             .disabled(thresholds_default)
                                             .accessibility_label(

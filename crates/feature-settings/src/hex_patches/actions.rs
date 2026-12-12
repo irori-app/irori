@@ -11,7 +11,7 @@ use irori_services::hex_patch::{HexApplyRequest, HexPatchMode, parse_offset};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 
-use super::{BusyOp, CustomMode, HexPatchesPanel, LoadState, OffsetPreviewState, ScanState};
+use super::{BusyOp, CustomMode, HexPatchesPanel, LoadState};
 
 impl HexPatchesPanel {
     pub(super) fn request_apply_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -106,9 +106,7 @@ impl HexPatchesPanel {
                             )),
                             cx,
                         );
-                        this.custom_scan = ScanState::Idle;
-                        this.selected_offsets.clear();
-                        this.offset_preview = OffsetPreviewState::Idle;
+                        this.clear_preview_state();
                         this.reload(window, cx);
                     }
                     Err(e) => {
@@ -150,8 +148,7 @@ impl HexPatchesPanel {
                             Notification::success(t("settings.hex.notice.restored")),
                             cx,
                         );
-                        this.custom_scan = ScanState::Idle;
-                        this.offset_preview = OffsetPreviewState::Idle;
+                        this.clear_preview_state();
                         this.reload(window, cx);
                     }
                     Err(e) => {
@@ -184,15 +181,16 @@ impl HexPatchesPanel {
                 this.busy = None;
                 match result {
                     Ok(count) => {
-                        window.push_notification(
-                            Notification::success(t_args(
+                        let msg = if count == 1 {
+                            t("settings.hex.notice.restored_all_one")
+                        } else {
+                            t_args(
                                 "settings.hex.notice.restored_all",
                                 &[("count", &count.to_string())],
-                            )),
-                            cx,
-                        );
-                        this.custom_scan = ScanState::Idle;
-                        this.offset_preview = OffsetPreviewState::Idle;
+                            )
+                        };
+                        window.push_notification(Notification::success(msg), cx);
+                        this.clear_preview_state();
                         this.reload(window, cx);
                     }
                     Err(e) => {
@@ -230,9 +228,14 @@ impl HexPatchesPanel {
                 this.busy = None;
                 match result {
                     Ok(report) => {
+                        let key = if report.applied == 1 {
+                            "settings.hex.notice.reapplied_one"
+                        } else {
+                            "settings.hex.notice.reapplied"
+                        };
                         window.push_notification(
                             Notification::success(t_args(
-                                "settings.hex.notice.reapplied",
+                                key,
                                 &[
                                     ("applied", &report.applied.to_string()),
                                     ("skipped", &report.skipped.len().to_string()),
@@ -240,6 +243,7 @@ impl HexPatchesPanel {
                             )),
                             cx,
                         );
+                        this.clear_preview_state();
                         this.reload(window, cx);
                     }
                     Err(e) => {

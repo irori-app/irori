@@ -6,6 +6,20 @@ use irori_core::GameSettings;
 use irori_core::GamescopeSettings;
 use irori_core::process::split_args;
 
+/// Installed `gamescope` version string, or `None` when not on `PATH`.
+pub async fn gamescope_version() -> Option<String> {
+    let spec = irori_core::process::CommandSpec::new("gamescope").arg("--version");
+    let out = crate::discovery::run_with_timeout(&spec, std::time::Duration::from_secs(3)).await?;
+    let text = if out.stdout.trim().is_empty() {
+        out.stderr
+    } else {
+        out.stdout
+    };
+    text.lines()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim().to_string())
+}
+
 /// Whether games run inside gamescope.
 pub fn gamescope_enabled(gs: &GamescopeSettings) -> bool {
     gs.is_enabled()
@@ -63,8 +77,36 @@ pub fn gamescope_args(gs: &GamescopeSettings, show_mangohud: bool, new_cli: bool
         args.push("--force-grab-cursor".into());
     }
     let extra = split_args(&gs.additional_options);
+    if gs.sets_window()
+        && gs.enable_upscaling
+        && matches!(gs.upscale_method.as_str(), "fsr" | "nis")
+        && let Ok(sharp) = gs.sharpness.trim().parse::<u8>()
+        && !extra
+            .iter()
+            .any(|a| a == "--sharpness" || a.starts_with("--sharpness="))
+    {
+        args.push("--sharpness".into());
+        args.push(sharp.min(20).to_string());
+    }
+    if set(&gs.prefer_output)
+        && !extra
+            .iter()
+            .any(|a| a == "-O" || a == "--prefer-output" || a.starts_with("--prefer-output="))
+    {
+        args.push("--prefer-output".into());
+        args.push(gs.prefer_output.trim().into());
+    }
+    if gs.enable_adaptive_sync && !extra.iter().any(|a| a == "--adaptive-sync") {
+        args.push("--adaptive-sync".into());
+    }
     if gs.enable_hdr && !extra.iter().any(|a| a == "--hdr-enabled") {
         args.push("--hdr-enabled".into());
+    }
+    if gs.expose_wayland && !extra.iter().any(|a| a == "--expose-wayland") {
+        args.push("--expose-wayland".into());
+    }
+    if gs.steam_integration && !extra.iter().any(|a| a == "-e" || a == "--steam") {
+        args.push("-e".into());
     }
     if show_mangohud {
         args.push("--mangoapp".into());
@@ -231,6 +273,7 @@ mod tests {
             fps_limiter: "60".into(),
             fps_limiter_no_focus: "15".into(),
             additional_options: "--hdr-enabled -e".into(),
+            ..Default::default()
         }
     }
 
@@ -466,5 +509,43 @@ mod tests {
             1
         );
         assert!(dedup.contains(&"--adaptive-sync".to_string()));
+    }
+
+    #[test]
+    fn gamescope_vrr_sharpness_output_and_wayland_flags_deduplicate() {
+        let mut gs = GamescopeSettings {
+            enabled: Some(true),
+            enable_upscaling: true,
+            upscale_method: "fsr".into(),
+            sharpness: "25".into(),
+            prefer_output: "DP-1".into(),
+            enable_adaptive_sync: true,
+            expose_wayland: true,
+            steam_integration: true,
+            ..Default::default()
+        };
+        let args = gamescope_args(&gs, false, true);
+        assert!(args.windows(2).any(|w| w == ["--sharpness", "20"]));
+        assert!(args.windows(2).any(|w| w == ["--prefer-output", "DP-1"]));
+        assert!(args.contains(&"--adaptive-sync".to_string()));
+        assert!(args.contains(&"--expose-wayland".to_string()));
+        assert!(args.contains(&"-e".to_string()));
+
+        // Deduplicate if the user already put the same flags in additional_options.
+        gs.additional_options = "--adaptive-sync --sharpness 3 -O HDMI-A-1 -e".into();
+        let dedup = gamescope_args(&gs, false, true);
+        assert_eq!(
+            dedup
+                .iter()
+                .filter(|a| a.as_str() == "--adaptive-sync")
+                .count(),
+            1
+        );
+        assert_eq!(
+            dedup.iter().filter(|a| a.as_str() == "--sharpness").count(),
+            1
+        );
+        assert!(!dedup.contains(&"--prefer-output".to_string()));
+        assert_eq!(dedup.iter().filter(|a| a.as_str() == "-e").count(), 1);
     }
 }

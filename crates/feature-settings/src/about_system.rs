@@ -3,6 +3,7 @@
 //! third-party software notices.
 
 mod sysinfo_cards;
+mod sysinfo_format;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,15 +17,26 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, ClipboardItem, Context, Div, ElementId, Entity,
-    Hsla, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, rems,
 };
 use irori_runtime::sysinfo::{self, SystemInfo};
 use irori_services::displays::DisplayReport;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, legible, visible_size};
+use irori_ui::surface::{hairline_color, hover_wash};
 
 use crate::app_update::AppUpdatePanel;
 use crate::feedback::{self, Feedback};
-use crate::widgets::{muted, panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, disclosure_row, group_panel, neutral_pill_tag, semantic_pill_tag,
+};
+
+/// Outer collapsed rail (`4.25 rem`) + settings nav (`15.0 rem`) + content padding (`2.5 rem`).
+const PANEL_CHROME_REM: f32 = 21.75;
+/// Minimum usable panel width before multi-column grids collapse cleanly to 1 column
+/// (collapses on Steam Deck `1280x800` at ~47-49 rem, stays 2-col on `1440x900` / `16:9` / `21:9`).
+const TWO_COL_MIN_USABLE_REM: f32 = 52.0;
 
 const CREDITS: [(&str, bool, &str); 7] = [
     ("settings.about.credit_gpui", true, "Apache-2.0"),
@@ -153,200 +165,225 @@ impl AboutSystemPanel {
         cx.notify();
     }
 
-    fn render_feedback_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let logs = action_btn(
-            "about-open-logs",
-            IconName::ScrollText,
-            "settings.about.view_logs",
-        )
-        .ghost()
-        .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Settings("logs".into()), cx));
-        let report = action_btn(
-            "feedback-settings.about.feedback.report",
-            IconName::ExternalLink,
-            "settings.about.feedback.report_open",
-        )
-        .primary()
-        .loading(self.reporting)
-        .on_click(cx.listener(|this, _, w, cx| this.open_feedback(Feedback::Report, w, cx)));
-        let actions = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(logs)
-            .child(report);
-        let report_row = feedback_item(
-            Feedback::Report.icon(),
-            true,
-            Feedback::Report.label_key(),
-            Feedback::Report.help_key(),
-            actions.into_any_element(),
-            cx,
-        )
-        .flex_wrap()
-        .py_3p5();
+    fn render_feedback_section(&self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
+        let bdr = hairline_color(cx);
+        let hover = hover_wash(cx);
+        let muted_fg = cx.theme().muted_foreground;
 
+        // Band 1: clean 2-column onboarding strip (Getting started + Show me around).
         let getting_started_btn = Button::new("about-getting-started")
             .outline()
             .xsmall()
-            .label(t("settings.about.getting_started"))
+            .rounded(CAPSULE_RADIUS)
+            .label(t("settings.about.feedback.open"))
             .on_click(|_, w, cx| irori_ui::hooks::open_getting_started(w, cx))
             .into_any_element();
         let tour_btn = Button::new("about-tour")
             .outline()
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .label(t("settings.about.tour_start"))
             .on_click(|_, w, cx| irori_ui::tour::start(w, cx))
             .into_any_element();
-        let mut tiles = vec![
-            feedback_item(
+        let onboarding_tiles = [
+            onboarding_item(
                 IconName::Sparkles,
-                false,
                 "settings.about.getting_started",
                 "settings.about.getting_started_help",
                 getting_started_btn,
                 cx,
             ),
-            feedback_item(
+            onboarding_item(
                 IconName::Compass,
-                false,
                 "settings.about.tour",
                 "settings.about.tour_help",
                 tour_btn,
                 cx,
             ),
         ];
+        let onboarding = group_panel(cx).child(
+            two_col_grid(narrow).children(
+                onboarding_tiles
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, tile)| grid_border(tile, i, narrow, bdr)),
+            ),
+        );
+
+        // Band 2: symmetric 2x2 feedback / GitHub grid (no col_span(2) orphan).
+        let report_btn = Button::new("feedback-settings.about.feedback.report")
+            .outline()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::ExternalLink)
+            .label(t("settings.about.feedback.report_open"))
+            .loading(self.reporting)
+            .on_click(cx.listener(|this, _, w, cx| this.open_feedback(Feedback::Report, w, cx)));
+        let logs_btn = Button::new("about-open-logs")
+            .ghost()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::ScrollText)
+            .label(t("settings.about.view_logs"))
+            .on_click(|_, _, cx| irori_ui::navigate(irori_ui::Route::Settings("logs".into()), cx));
+        let report_actions = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .pl(rems(2.75))
+            .child(report_btn)
+            .child(logs_btn);
+        let report_tile = v_flex()
+            .min_w_0()
+            .justify_between()
+            .gap_2p5()
+            .px_4()
+            .py_3()
+            .child(tile_lead(
+                Feedback::Report.icon(),
+                TileTone::Primary,
+                Feedback::Report.label_key(),
+                Feedback::Report.help_key(),
+                cx,
+            ))
+            .child(report_actions);
+
+        let mut feedback_tiles = vec![report_tile];
         for way in [Feedback::Idea, Feedback::Question, Feedback::KnownIssues] {
             let id = ElementId::Name(format!("feedback-{}", way.label_key()).into());
-            let btn = Button::new(id)
-                .ghost()
-                .xsmall()
-                .icon(IconName::ExternalLink)
-                .label(t("settings.about.feedback.open"))
+            let clickable = h_flex()
+                .id(id)
+                .keyboard_focusable(cx)
+                .size_full()
+                .min_w_0()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .px_4()
+                .py_3()
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
                 .on_click(cx.listener(move |this, _, w, cx| this.open_feedback(way, w, cx)))
-                .into_any_element();
-            tiles.push(feedback_item(
-                way.icon(),
-                false,
-                way.label_key(),
-                way.help_key(),
-                btn,
-                cx,
-            ));
+                .child(tile_lead(
+                    way.icon(),
+                    TileTone::Neutral,
+                    way.label_key(),
+                    way.help_key(),
+                    cx,
+                ))
+                .child(
+                    Icon::new(IconName::ExternalLink)
+                        .small()
+                        .flex_shrink_0()
+                        .text_color(muted_fg),
+                );
+            feedback_tiles.push(div().min_w_0().flex().child(clickable));
         }
 
-        let bdr = cx.theme().border;
-        let grid = two_col_grid().border_t_1().border_color(bdr).children(
-            tiles
-                .into_iter()
-                .enumerate()
-                .map(|(i, d)| grid_border(d, i, bdr)),
+        let feedback_grid = group_panel(cx).child(
+            two_col_grid(narrow).children(
+                feedback_tiles
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, tile)| grid_border(tile, i, narrow, bdr)),
+            ),
         );
+
         v_flex()
-            .gap_2()
+            .gap_2p5()
             .pt_2()
             .child(irori_ui::style::caption(
                 t("settings.about.feedback.title"),
                 cx,
             ))
-            .child(panel(cx).overflow_hidden().child(report_row).child(grid))
+            .child(onboarding)
+            .child(feedback_grid)
             .into_any_element()
     }
 
     fn render_credits_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (bdr, fg, open) = (
-            cx.theme().border,
-            cx.theme().muted_foreground,
-            self.credits_expanded,
-        );
+        let (bdr, open) = (hairline_color(cx), self.credits_expanded);
+        let chip_bg = inset_bg(cx);
         let count = CREDITS.len().to_string();
         let count_tag = t_args("settings.about.credits_count_other", &[("count", &count)]);
-        let chev = if open {
-            IconName::ChevronUp
-        } else {
-            IconName::ChevronDown
-        };
-        let left = h_flex()
-            .items_center()
-            .gap_2()
-            .min_w_0()
-            .child(Icon::new(IconName::Layers).small().text_color(fg))
-            .child(trunc_sm(t("settings.about.third_party")).font_medium())
-            .child(muted_tag(count_tag));
-        let right = h_flex()
-            .items_center()
-            .gap_2()
-            .flex_shrink_0()
-            .child(xs_muted("GPL-3.0-or-later", cx))
-            .child(Icon::new(chev).small().text_color(fg));
-        let header = Button::new("about-credits-toggle")
-            .ghost()
-            .w_full()
-            .h_10()
-            .px_4()
-            .accessibility_label(t("settings.about.third_party"))
-            .child(
-                row_between()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_3()
-                    .child(left)
-                    .child(right),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
+        let header = disclosure_row(
+            "about-credits-toggle",
+            Some(IconName::Layers),
+            t("settings.about.third_party"),
+            Some(count_tag),
+            open,
+            cx,
+            cx.listener(|this, _, _, cx| {
                 this.credits_expanded = !this.credits_expanded;
                 cx.notify();
-            }));
+            }),
+        );
 
         let mut box_ = Collapsible::new().w_full().open(open).child(header);
         if open {
-            let rows = CREDITS
-                .into_iter()
-                .enumerate()
-                .map(|(i, (lbl, is_key, lic))| {
-                    let name: SharedString = if is_key { t(lbl) } else { lbl.into() };
-                    let cell = row_between()
-                        .gap_3()
-                        .px_4()
-                        .py_2()
-                        .min_w_0()
-                        .child(trunc_sm(name).flex_1())
-                        .child(mono_xs(lic, cx).flex_shrink_0());
-                    grid_border(cell, i, bdr)
-                });
+            let chips = CREDITS.into_iter().map(|(lbl, is_key, lic)| {
+                let name: SharedString = if is_key { t(lbl) } else { lbl.into() };
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py_1p5()
+                    .rounded_full()
+                    .bg(chip_bg)
+                    .border_1()
+                    .border_color(bdr)
+                    .child(div().text_sm().font_medium().child(name))
+                    .child(mono_xs(lic, cx).flex_shrink_0())
+            });
             box_ = box_.content(irori_ui::motion::fade_in(
                 "about-credits-content",
-                two_col_grid().border_t_1().border_color(bdr).children(rows),
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .px_4()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(bdr)
+                    .children(chips),
             ));
         }
-        panel(cx)
-            .overflow_hidden()
-            .mt_1()
-            .child(box_)
-            .into_any_element()
+        group_panel(cx).mt_1().child(box_).into_any_element()
     }
 }
 
 impl Render for AboutSystemPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let usable_rem =
+            (visible_size(window).width / window.rem_size() - PANEL_CHROME_REM).max(0.);
+        let narrow = usable_rem < TWO_COL_MIN_USABLE_REM;
         v_flex()
             .w_full()
             .gap_3()
             .child(self.app_update.clone())
-            .child(self.render_system_section(cx))
-            .child(self.render_feedback_section(cx))
+            .child(self.render_system_section(narrow, cx))
+            .child(self.render_feedback_section(narrow, cx))
             .child(self.render_credits_section(cx))
     }
 }
 
+pub(super) fn inset_bg(cx: &App) -> Hsla {
+    let th = cx.theme();
+    th.background
+        .opacity(if th.mode.is_dark() { 0.65 } else { 0.72 })
+}
+
 pub(super) fn action_btn(id: impl Into<ElementId>, icon: IconName, key: &str) -> Button {
-    Button::new(id).small().icon(icon).label(t(key))
+    Button::new(id)
+        .small()
+        .rounded(CAPSULE_RADIUS)
+        .icon(icon)
+        .label(t(key))
 }
-pub(super) fn muted_tag(label: impl Into<SharedString>) -> Tag {
-    Tag::secondary().xsmall().outline().child(label.into())
+pub(super) fn muted_tag(label: impl Into<SharedString>, cx: &App) -> Tag {
+    neutral_pill_tag(label, cx)
 }
-pub(super) fn info_tag(label: impl Into<SharedString>) -> Tag {
-    Tag::info().xsmall().outline().child(label.into())
+pub(super) fn info_tag(label: impl Into<SharedString>, cx: &App) -> Tag {
+    semantic_pill_tag(label, cx.theme().info, cx)
 }
 pub(super) fn xs_muted(text: impl IntoElement, cx: &App) -> Div {
     div()
@@ -372,8 +409,8 @@ pub(super) fn row_between() -> Div {
 pub(super) fn split_row() -> Div {
     row_between().flex_wrap()
 }
-pub(super) fn two_col_grid() -> Div {
-    div().grid().grid_cols(2).w_full()
+pub(super) fn two_col_grid(narrow: bool) -> Div {
+    div().grid().grid_cols(if narrow { 1 } else { 2 }).w_full()
 }
 
 pub(super) fn disclosure_toggle(
@@ -392,74 +429,85 @@ pub(super) fn disclosure_toggle(
             .ghost()
             .xsmall()
             .compact()
+            .rounded(CAPSULE_RADIUS)
             .icon(icon)
             .label(label)
             .on_click(on_click),
     )
 }
 
-fn grid_border(cell: Div, ix: usize, bdr: Hsla) -> Div {
-    cell.when(ix % 2 == 1, |d| d.border_l_1().border_color(bdr))
-        .when(ix >= 2, |d| d.border_t_1().border_color(bdr))
+fn grid_border(cell: Div, ix: usize, narrow: bool, bdr: Hsla) -> Div {
+    if narrow {
+        cell.when(ix > 0, |d| d.border_t_1().border_color(bdr))
+    } else {
+        cell.when(ix % 2 == 1, |d| d.border_l_1().border_color(bdr))
+            .when(ix >= 2, |d| d.border_t_1().border_color(bdr))
+    }
 }
 
-fn feedback_item(
-    icon: IconName,
-    featured: bool,
-    title_key: &str,
-    help_key: &str,
-    trailing: AnyElement,
-    cx: &App,
-) -> Div {
+#[derive(Clone, Copy)]
+enum TileTone {
+    Primary,
+    Info,
+    Neutral,
+}
+
+fn tile_lead(icon: IconName, tone: TileTone, title_key: &str, help_key: &str, cx: &App) -> Div {
     let th = cx.theme();
-    let (fg, bg, bdr) = if featured {
-        (
-            th.primary,
-            th.primary.opacity(0.12),
-            th.primary.opacity(0.35),
-        )
-    } else {
-        (th.muted_foreground, th.muted, th.border)
+    let (fg, bg, bdr) = match tone {
+        TileTone::Primary => (
+            legible(th.primary, &[th.secondary], ICON_CONTRAST, cx),
+            th.primary.opacity(0.14),
+            None,
+        ),
+        TileTone::Info => (
+            legible(th.info, &[th.secondary], ICON_CONTRAST, cx),
+            th.info.opacity(0.14),
+            None,
+        ),
+        TileTone::Neutral => (th.muted_foreground, inset_bg(cx), Some(hairline_color(cx))),
     };
     let badge = h_flex()
         .flex_none()
         .size_8()
-        .rounded(th.radius)
+        .rounded_full()
         .bg(bg)
-        .border_1()
-        .border_color(bdr)
+        .when_some(bdr, |d, color| d.border_1().border_color(color))
         .items_center()
         .justify_center()
         .child(Icon::new(icon).small().text_color(fg));
-    let (title, help) = if featured {
-        (
-            div().text_sm().font_semibold().child(t(title_key)),
-            muted(t(help_key), cx),
-        )
+    let title = if matches!(tone, TileTone::Primary) {
+        trunc_sm(t(title_key)).font_semibold()
     } else {
-        (
-            trunc_sm(t(title_key)).font_medium(),
-            xs_muted(t(help_key), cx),
-        )
+        trunc_sm(t(title_key)).font_medium()
     };
     let copy = v_flex()
         .flex_1()
         .min_w_0()
         .gap_0p5()
         .child(title)
-        .child(help);
-    let lead = h_flex()
+        .child(xs_muted(t(help_key), cx));
+    h_flex()
         .flex_1()
         .min_w_0()
-        .items_center()
+        .items_start()
         .gap_3()
         .child(badge)
-        .child(copy);
+        .child(copy)
+}
+
+fn onboarding_item(
+    icon: IconName,
+    title_key: &str,
+    help_key: &str,
+    trailing: AnyElement,
+    cx: &App,
+) -> Div {
     row_between()
         .min_w_0()
         .gap_3()
         .px_4()
         .py_3()
-        .child(lead)
+        .child(tile_lead(icon, TileTone::Info, title_key, help_key, cx))
         .child(div().flex_shrink_0().child(trailing))
 }

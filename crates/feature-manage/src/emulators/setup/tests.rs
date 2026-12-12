@@ -18,6 +18,12 @@ fn found_paths_deduplicates_detected_folders() {
         found_paths(&plan),
         vec![PathBuf::from("/roms/n64"), PathBuf::from("/roms/ps2")]
     );
+    let mut excluded = HashSet::new();
+    excluded.insert(PathBuf::from("/roms/n64"));
+    assert_eq!(
+        selected_paths_excluding(&plan, &excluded),
+        vec![PathBuf::from("/roms/ps2")]
+    );
 }
 
 #[test]

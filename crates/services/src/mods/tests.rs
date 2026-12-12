@@ -128,3 +128,22 @@ fn fomod_target_prefix_falls_back_to_layout_rules_for_non_bethesda_games() {
     touch(&mirrored_built, "cache_pc/psarc/mod.psarc");
     assert_eq!(fomod_target_prefix(&mirrored_built, &tsushima), "");
 }
+
+#[test]
+fn effective_mod_files_excludes_disabled_paths_case_insensitively() {
+    let files = vec![
+        "Data/Textures/HUD.dds".to_string(),
+        "Data/Meshes/Sword.nif".to_string(),
+    ];
+    let excluded = vec!["data/textures/hud.dds".to_string()];
+    let remaining = effective_mod_files(files, Some(&excluded));
+    assert_eq!(remaining, vec!["Data/Meshes/Sword.nif"]);
+    let conflicts = irori_mods::conflicts::find(
+        &[
+            ("a", &remaining),
+            ("b", &["Data/Textures/HUD.dds".to_string()]),
+        ],
+        |_| false,
+    );
+    assert!(conflicts.is_empty());
+}

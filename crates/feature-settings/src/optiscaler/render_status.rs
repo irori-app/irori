@@ -1,4 +1,10 @@
-//! Installing state and status row renderers for OptiscalerPanel.
+//! Installing state and unified Hero Status Card (status + primary actions +
+//! integrated borderless tonal target strip + pre-install disclosure) for
+//! [`OptiscalerPanel`].
+
+use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _};
+
+use crate::widgets::{disclosure_row, plain_tooltip};
 
 use super::*;
 
@@ -36,52 +42,54 @@ impl OptiscalerPanel {
         field_row(row, control, cx).into_any_element()
     }
 
-    pub(super) fn render_status_row(
+    pub(super) fn render_hero_card(
         &self,
         status: &OptiscalerStatus,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let busy = self.busy.is_some();
-        let (primary, muted_fg, danger, radius) = {
+        let (primary, muted_fg, danger, warning, secondary) = {
             let t = cx.theme();
-            (t.primary, t.muted_foreground, t.danger, t.radius)
+            (
+                t.primary,
+                t.muted_foreground,
+                t.danger,
+                t.warning,
+                t.secondary,
+            )
         };
+        let border = hairline_color(cx);
+        let installed = status.manifest.is_some();
 
         let emblem = div()
-            .size(px(38.))
+            .size(rems(2.1))
             .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(radius)
+            .rounded_full()
             .bg(primary.opacity(0.14))
             .border_1()
             .border_color(primary.opacity(0.32))
             .text_color(primary)
             .child(Icon::new(IconName::Sparkles).small());
 
-        match &status.manifest {
+        let top_row: AnyElement = match &status.manifest {
             Some(manifest) => {
                 let incomplete = !manifest.complete;
                 let title = t_args(
                     "settings.optiscaler.installed_label",
                     &[("version", &manifest.version)],
                 );
-                let help: SharedString = installed_help(
-                    status,
-                    manifest,
-                    self.id.runner,
-                    self.global_shortcut.as_deref(),
-                )
-                .into();
+                let help: SharedString =
+                    installed_help(status, manifest, self.global_shortcut.as_deref()).into();
+                let runtime_note = installed_runtime_note(manifest, self.id.runner);
                 let status_tag = if incomplete {
-                    Tag::danger()
-                        .xsmall()
-                        .child(self.labels.status_incomplete.clone())
+                    semantic_pill_tag(self.labels.status_incomplete.clone(), danger, cx)
+                } else if manifest.enabled {
+                    semantic_pill_tag(self.labels.status_active.clone(), primary, cx)
                 } else {
-                    Tag::primary()
-                        .xsmall()
-                        .child(self.labels.status_installed.clone())
+                    neutral_pill_tag(self.labels.status_disabled.clone(), cx)
                 };
                 let toggle =
                     Switch::new("optiscaler-enabled")
@@ -94,115 +102,154 @@ impl OptiscalerPanel {
                 let channel_changed = manifest
                     .optiscaler
                     .as_ref()
-                    .is_some_and(|installed| installed.channel != self.config.channel);
+                    .is_some_and(|inst| inst.channel != self.config.channel);
                 let update = status
                     .update_available()
                     .then(|| status.latest.as_ref().map(|r| r.version.clone()))
                     .flatten()
                     .filter(|_| !incomplete);
                 // Show Apply even when an update is available so changing
-                // options never silently upgrades the installed OptiScaler version.
+                // options never silently upgrades the installed version.
                 let pending = !incomplete
                     && !channel_changed
                     && has_pending_changes(status, &self.config, self.chosen_exe.as_deref());
+                let show_unsaved = pending || (!incomplete && channel_changed);
+                let switch_channel_fallback = (!incomplete && channel_changed && update.is_none())
+                    .then(|| {
+                        let ch_label = match self.config.channel {
+                            OptiscalerChannel::Stable => self.labels.channel_stable.as_ref(),
+                            OptiscalerChannel::Nightly => self.labels.channel_nightly.as_ref(),
+                        };
+                        t_args(
+                            "settings.optiscaler.switch_channel",
+                            &[("channel", ch_label)],
+                        )
+                    });
 
-                let actions =
-                    h_flex()
-                        .flex_wrap()
-                        .flex_shrink_0()
-                        .gap_2()
-                        .items_center()
-                        .when(pending, |row| {
-                            row.child(
-                                Button::new("optiscaler-apply")
-                                    .primary()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .label(self.labels.apply.clone())
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_config(window, cx)
-                                    })),
-                            )
-                        })
-                        .when_some(update, |row, latest| {
-                            row.child(
-                                Button::new("optiscaler-update")
-                                    .outline()
-                                    .small()
-                                    .rounded(CAPSULE_RADIUS)
-                                    .label(t_args(
-                                        "settings.optiscaler.update",
-                                        &[("version", &latest)],
-                                    ))
-                                    .disabled(busy)
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.install(window, cx)),
-                                    ),
-                            )
-                        })
-                        .child(
-                            Button::new("optiscaler-remove")
-                                .ghost()
+                let actions = h_flex()
+                    .flex_wrap()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .items_center()
+                    .when(pending, |row| {
+                        row.child(
+                            Button::new("optiscaler-apply")
+                                .primary()
                                 .small()
                                 .rounded(CAPSULE_RADIUS)
-                                .label(self.labels.remove.clone())
-                                .loading(self.busy == Some(Busy::Removing))
+                                .label(self.labels.apply.clone())
                                 .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.confirm_remove(window, cx)
-                                })),
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.apply_config(window, cx)
+                                    }),
+                                ),
                         )
-                        .when(!incomplete, |row| row.child(toggle));
+                    })
+                    .when_some(update, |row, latest| {
+                        let btn = Button::new("optiscaler-update")
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t_args(
+                                "settings.optiscaler.update",
+                                &[("version", &latest)],
+                            ))
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.install(window, cx)));
+                        let btn = if channel_changed {
+                            btn.primary()
+                        } else {
+                            btn.outline()
+                        };
+                        row.child(btn)
+                    })
+                    .when_some(switch_channel_fallback, |row, label| {
+                        row.child(
+                            Button::new("optiscaler-switch-channel")
+                                .primary()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(label)
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.install(window, cx)),
+                                ),
+                        )
+                    })
+                    .child(
+                        Button::new("optiscaler-remove")
+                            .ghost()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(self.labels.remove.clone())
+                            .loading(self.busy == Some(Busy::Removing))
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
+                            ),
+                    )
+                    .when(!incomplete, |row| row.child(toggle));
 
-                group_panel(cx)
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .px_4()
+                    .py_3p5()
                     .child(
                         h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .px_4()
-                            .py_3p5()
+                            .flex_1()
+                            .min_w(rems(16.))
+                            .items_start()
+                            .gap_3()
+                            .child(emblem)
                             .child(
-                                h_flex()
+                                v_flex()
                                     .flex_1()
-                                    .min_w(rems(16.))
-                                    .items_start()
-                                    .gap_3()
-                                    .child(emblem)
+                                    .min_w_0()
+                                    .gap_1()
                                     .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_1()
-                                            .child(
-                                                h_flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .font_semibold()
-                                                            .child(title),
-                                                    )
-                                                    .child(status_tag),
-                                            )
-                                            .child(div().text_xs().text_color(muted_fg).child(help))
-                                            .when(incomplete, |col| {
-                                                col.child(
+                                        h_flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(div().text_sm().font_semibold().child(title))
+                                            .child(status_tag)
+                                            .when(show_unsaved, |r| {
+                                                r.child(semantic_pill_tag(
+                                                    self.labels.status_unsaved.clone(),
+                                                    warning,
+                                                    cx,
+                                                ))
+                                            })
+                                            .when_some(runtime_note, |r, note| {
+                                                let tip: SharedString = note.into();
+                                                r.child(
                                                     div()
-                                                        .text_xs()
-                                                        .text_color(danger)
-                                                        .child(self.labels.incomplete.clone()),
+                                                        .id("optiscaler-runtime-note")
+                                                        .flex_shrink_0()
+                                                        .text_color(muted_fg)
+                                                        .tooltip(move |window, cx| {
+                                                            plain_tooltip(tip.clone(), window, cx)
+                                                        })
+                                                        .child(Icon::new(IconName::Info).xsmall()),
                                                 )
                                             }),
-                                    ),
-                            )
-                            .child(actions),
+                                    )
+                                    .child(div().text_xs().text_color(muted_fg).child(help))
+                                    .when(incomplete, |col| {
+                                        col.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(danger)
+                                                .child(self.labels.incomplete.clone()),
+                                        )
+                                    }),
+                            ),
                     )
+                    .child(actions)
                     .into_any_element()
             }
             None => {
@@ -218,56 +265,232 @@ impl OptiscalerPanel {
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, window, cx| this.ask_install(window, cx)));
 
-                group_panel(cx)
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .px_4()
+                    .py_3p5()
                     .child(
                         h_flex()
-                            .w_full()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .px_4()
-                            .py_3p5()
+                            .flex_1()
+                            .min_w(rems(16.))
+                            .items_start()
+                            .gap_3()
+                            .child(emblem)
                             .child(
-                                h_flex()
+                                v_flex()
                                     .flex_1()
-                                    .min_w(rems(16.))
-                                    .items_start()
-                                    .gap_3()
-                                    .child(emblem)
+                                    .min_w_0()
+                                    .gap_1()
                                     .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_1()
+                                        h_flex()
+                                            .flex_wrap()
+                                            .items_center()
+                                            .gap_2()
                                             .child(
-                                                h_flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .font_semibold()
-                                                            .child(self.labels.label.clone()),
-                                                    )
-                                                    .child(
-                                                        Tag::secondary().xsmall().outline().child(
-                                                            self.labels
-                                                                .status_not_installed
-                                                                .clone(),
-                                                        ),
-                                                    ),
+                                                div()
+                                                    .text_sm()
+                                                    .font_semibold()
+                                                    .child(self.labels.label.clone()),
                                             )
-                                            .child(
-                                                div().text_xs().text_color(muted_fg).child(help),
-                                            ),
-                                    ),
-                            )
-                            .child(div().flex_shrink_0().child(install_btn)),
+                                            .child(neutral_pill_tag(
+                                                self.labels.status_not_installed.clone(),
+                                                cx,
+                                            )),
+                                    )
+                                    .child(div().text_xs().text_color(muted_fg).child(help)),
+                            ),
                     )
+                    .child(div().flex_shrink_0().child(install_btn))
                     .into_any_element()
             }
-        }
+        };
+
+        // Integrated borderless tonal Target footer (eliminates detached footer box).
+        let target_folder = self.target_dir(status, cx);
+        let open_folder_btn = {
+            let folder = target_folder.clone();
+            Button::new("optiscaler-open-folder")
+                .ghost()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::FolderOpen)
+                .label(self.labels.open_folder.clone())
+                .disabled(folder.is_none())
+                .on_click(move |_, _, cx| {
+                    if let Some(dir) = &folder {
+                        cx.open_with_system(dir);
+                    }
+                })
+        };
+        let open_ini_btn = status.manifest.as_ref().map(|m| {
+            let ini = m.dir.join("OptiScaler.ini");
+            Button::new("optiscaler-open-ini")
+                .ghost()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::FileText)
+                .label(self.labels.open_ini.clone())
+                .on_click(move |_, _, cx| cx.open_with_system(&ini))
+        });
+        let open_fake_ini_btn = status.manifest.as_ref().and_then(|m| {
+            m.files
+                .iter()
+                .any(|r| r.path == Path::new("fakenvapi.ini"))
+                .then(|| {
+                    let ini = m.dir.join("fakenvapi.ini");
+                    Button::new("optiscaler-open-fakenvapi-ini")
+                        .ghost()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::FileText)
+                        .label(self.labels.open_fakenvapi_ini.clone())
+                        .on_click(move |_, _, cx| cx.open_with_system(&ini))
+                })
+        });
+
+        let target_info: AnyElement = match target_parts(status, self.chosen_exe.as_deref()) {
+            Some((program, folder, is_helper)) => {
+                let helper_tip = self.labels.target_helper_tip.clone();
+                let short_folder = shorten_home(&folder);
+                let full_folder: SharedString = folder.clone().into();
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(muted_fg)
+                            .flex_shrink_0()
+                            .child(self.labels.target_short.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .flex_shrink_0()
+                            .child(program),
+                    )
+                    .when(is_helper, |row| {
+                        row.child(
+                            div()
+                                .id("optiscaler-helper-exe-badge")
+                                .flex_shrink_0()
+                                .tooltip(move |window, cx| {
+                                    plain_tooltip(helper_tip.clone(), window, cx)
+                                })
+                                .child(semantic_pill_tag(
+                                    self.labels.target_helper_badge.clone(),
+                                    warning,
+                                    cx,
+                                )),
+                        )
+                    })
+                    .when(!folder.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .id("optiscaler-target-folder")
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .text_color(muted_fg)
+                                .tooltip(move |window, cx| {
+                                    plain_tooltip(full_folder.clone(), window, cx)
+                                })
+                                .child(short_folder),
+                        )
+                    })
+                    .into_any_element()
+            }
+            None => h_flex()
+                .flex_1()
+                .min_w(rems(12.))
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(muted_fg)
+                        .flex_shrink_0()
+                        .child(self.labels.target_short.clone()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(muted_fg)
+                        .min_w_0()
+                        .truncate()
+                        .child(self.labels.target_auto.clone()),
+                )
+                .into_any_element(),
+        };
+
+        let target_strip = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_2p5()
+            .bg(secondary.opacity(0.32))
+            .border_t_1()
+            .border_color(border)
+            .child(target_info)
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        Button::new("optiscaler-choose")
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(self.labels.choose_program.clone())
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.choose_program(window, cx)),
+                            ),
+                    )
+                    .child(open_folder_btn)
+                    .children(open_ini_btn)
+                    .children(open_fake_ini_btn),
+            );
+
+        let pre_install_strip = (!installed).then(|| {
+            div()
+                .border_t_1()
+                .border_color(border)
+                .child(disclosure_row(
+                    "optiscaler-pre-install-options",
+                    Some(IconName::SlidersHorizontal),
+                    self.labels.configure_before_install.clone(),
+                    Some(pre_install_summary(&self.config, &self.labels)),
+                    self.pre_install_open,
+                    cx,
+                    cx.listener(|this, _, _, cx| {
+                        this.pre_install_open = !this.pre_install_open;
+                        cx.notify();
+                    }),
+                ))
+        });
+
+        group_panel(cx)
+            .overflow_hidden()
+            .child(top_row)
+            .child(target_strip)
+            .children(pre_install_strip)
+            .into_any_element()
     }
 }

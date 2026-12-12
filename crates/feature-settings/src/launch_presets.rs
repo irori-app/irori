@@ -2,33 +2,34 @@
 //! settings (Irori's own and the user's), applied to the game being edited,
 //! to the game defaults or to several games at once, and saved from them.
 
-use std::collections::HashSet;
-use std::ops::Range;
-use std::rc::Rc;
+mod dialog;
+use dialog::open_apply_dialog;
+#[cfg(test)]
+pub(crate) use dialog::{filter_games, installed_games};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex, v_virtual_list,
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString, Size,
-    Styled as _, Subscription, Window, div, px, rems, size,
+    AnyElement, AppContext as _, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::{GameId, LaunchPreset};
+use irori_runtime::graphics::HostGraphics;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hairline_strong, hover_wash};
 use irori_ui::{backend, models};
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{muted, panel};
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, neutral_pill_tag};
 
 /// Translation key stem of a built-in preset (`builtin:steam-deck-handheld`
 /// → `settings.presets.builtin.steam_deck_handheld`).
@@ -58,7 +59,7 @@ pub(crate) fn preset_name(preset: &LaunchPreset) -> SharedString {
 }
 
 /// What the preset does: Irori's own description, or the settings it holds.
-fn preset_description(preset: &LaunchPreset) -> SharedString {
+pub(super) fn preset_description(preset: &LaunchPreset) -> SharedString {
     if let Some(stem) = builtin_key(&preset.id) {
         return t(&format!("{stem}.description"));
     }
@@ -91,9 +92,18 @@ fn preset_tags(preset: &LaunchPreset) -> Vec<SharedString> {
     tags
 }
 
+/// Whether NVIDIA-only built-in presets should be hidden on this host/target.
+pub(super) fn should_hide_nvidia_preset(target: &FormTarget, has_nvidia_gpu: Option<bool>) -> bool {
+    matches!(target, FormTarget::Game(_) | FormTarget::Defaults) && has_nvidia_gpu == Some(false)
+}
+
 pub(crate) struct LaunchPresetsPanel {
     target: FormTarget,
     presets: Vec<LaunchPreset>,
+    /// Probed on Linux to hide NVIDIA-only built-in presets on AMD/Intel hosts.
+    has_nvidia_gpu: Option<bool>,
+    /// Selected preset id whose tonal preview shelf is expanded.
+    selected: Option<String>,
     /// The "Save as preset" name field while it is open.
     naming: Option<Entity<InputState>>,
     error: Option<SharedString>,
@@ -103,17 +113,47 @@ pub(crate) struct LaunchPresetsPanel {
 }
 
 impl LaunchPresetsPanel {
-    pub(crate) fn new(target: FormTarget, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(target: FormTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
+        let probe_nvidia = matches!(target, FormTarget::Game(_) | FormTarget::Defaults);
+        if probe_nvidia && cfg!(target_os = "linux") {
+            let b = backend(cx);
+            let app = b.settings.app();
+            let job = irori_ui::run(cx, async move {
+                b.spawn_blocking(move || HostGraphics::probe(&app).has_nvidia_driver())
+                    .await
+                    .map_err(anyhow::Error::from)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                if let Ok(has_nv) = job.await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.has_nvidia_gpu = Some(has_nv);
+                        if !has_nv && this.selected.as_deref() == Some("builtin:low-latency-nvidia")
+                        {
+                            this.selected = None;
+                        }
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
         Self {
             target,
             presets: backend(cx).settings.launch_presets(),
+            has_nvidia_gpu: None,
+            selected: None,
             naming: None,
             error: None,
             language: LanguageStamp::new(),
             _naming_subscription: None,
             _subscriptions: vec![cx.observe(&settings, |this, _, cx| {
                 this.presets = backend(cx).settings.launch_presets();
+                if let Some(sel) = &this.selected
+                    && !this.presets.iter().any(|p| p.id == *sel)
+                {
+                    this.selected = None;
+                }
                 cx.notify();
             })],
         }
@@ -200,6 +240,7 @@ impl LaunchPresetsPanel {
             },
         ));
         input.focus_handle(cx).focus(window, cx);
+        self.selected = None;
         self.naming = Some(input);
         self.error = None;
         cx.notify();
@@ -268,9 +309,80 @@ impl LaunchPresetsPanel {
         });
     }
 
-    fn render_row(&self, ix: usize, preset: &LaunchPreset, cx: &mut Context<Self>) -> AnyElement {
+    fn render_chip(&self, ix: usize, preset: &LaunchPreset, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let primary = theme.primary;
+        let fg = theme.foreground;
+        let muted_fg = theme.muted_foreground;
+        let active_fg = legible(
+            primary,
+            &[theme.background, theme.secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let pill_border = hairline_strong(cx);
+        let hover = hover_wash(cx);
+        let active = self.selected.as_deref() == Some(preset.id.as_str());
+        let id = preset.id.clone();
+        let name = preset_name(preset);
+        h_flex()
+            .id(ElementId::Name(format!("preset-chip-{ix}").into()))
+            .keyboard_focusable(cx)
+            .cursor_pointer()
+            .items_center()
+            .gap_1p5()
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .border_1()
+            .text_xs()
+            .when(active, |el| {
+                el.bg(primary.opacity(0.16))
+                    .border_color(primary)
+                    .text_color(active_fg)
+                    .font_semibold()
+            })
+            .when(!active, |el| {
+                el.bg(theme.muted.opacity(0.45))
+                    .border_color(pill_border)
+                    .text_color(fg)
+                    .font_medium()
+                    .hover(move |s| s.bg(hover).border_color(primary.opacity(0.6)))
+            })
+            .child(
+                Icon::new(if preset.is_builtin() {
+                    IconName::Sparkles
+                } else {
+                    IconName::Bookmark
+                })
+                .size(rems(0.78))
+                .flex_shrink_0()
+                .text_color(if active { active_fg } else { muted_fg }),
+            )
+            .child(name)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.naming = None;
+                this._naming_subscription = None;
+                this.error = None;
+                if this.selected.as_deref() == Some(id.as_str()) {
+                    this.selected = None;
+                } else {
+                    this.selected = Some(id.clone());
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn render_selected_shelf(
+        &self,
+        ix: usize,
+        preset: &LaunchPreset,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let muted_fg = theme.muted_foreground;
+        let border = hairline_color(cx);
         let name = preset_name(preset);
         let tags = preset_tags(preset);
         let is_defaults = self.game().is_none();
@@ -283,21 +395,25 @@ impl LaunchPresetsPanel {
         let (apply, to_games, remove) = (preset.clone(), preset.clone(), preset.clone());
         let apply_btn = {
             let btn = Button::new(ElementId::Name(format!("preset-apply-{ix}").into()))
-                .xsmall()
+                .small()
+                .rounded(CAPSULE_RADIUS)
                 .label(apply_label)
                 .accessibility_label(t_args("settings.presets.apply_named", &[("preset", &name)]))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.apply(apply.clone(), window, cx)),
-                );
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.apply(apply.clone(), window, cx);
+                    this.selected = None;
+                    cx.notify();
+                }));
             if prefer_games {
-                btn.ghost()
-            } else {
                 btn.outline()
+            } else {
+                btn.primary()
             }
         };
         let games_btn = {
             let btn = Button::new(ElementId::Name(format!("preset-games-{ix}").into()))
-                .xsmall()
+                .small()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::Layers)
                 .label(t("settings.presets.apply_to_games"))
                 .accessibility_label(t_args(
@@ -306,75 +422,24 @@ impl LaunchPresetsPanel {
                 ))
                 .on_click(move |_, window, cx| open_apply_dialog(to_games.clone(), window, cx));
             if prefer_games {
-                btn.outline()
+                btn.primary()
             } else {
-                btn.ghost()
+                btn.outline()
             }
         };
-        let actions = if prefer_games {
-            h_flex()
-                .gap_1p5()
-                .flex_shrink_0()
-                .child(games_btn)
-                .child(apply_btn)
-        } else {
-            h_flex()
-                .gap_1p5()
-                .flex_shrink_0()
-                .child(apply_btn)
-                .child(games_btn)
-        };
-        h_flex()
-            .id(ElementId::Name(format!("preset-row-{ix}").into()))
-            .w_full()
-            .gap_3()
-            .px_3()
-            .py_2()
-            .when(ix > 0, |r| r.border_t_1().border_color(border))
-            .child(
-                Icon::new(if preset.is_builtin() {
-                    IconName::Sparkles
-                } else {
-                    IconName::Bookmark
-                })
-                .small()
-                .text_color(muted_fg),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_medium()
-                            .child(name.clone()),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(preset_description(preset)),
-                    )
-                    .when(!tags.is_empty(), |col| {
-                        col.child(
-                            h_flex().flex_wrap().gap_1().pt_0p5().children(
-                                tags.into_iter()
-                                    .map(|tag| Tag::secondary().xsmall().outline().child(tag)),
-                            ),
-                        )
-                    }),
-            )
-            .child(actions)
+        let actions = h_flex()
+            .gap_1p5()
+            .flex_wrap()
+            .flex_shrink_0()
+            .items_center()
+            .child(apply_btn)
+            .child(games_btn)
             .when(!preset.is_builtin(), |row| {
                 row.child(
                     Button::new(ElementId::Name(format!("preset-remove-{ix}").into()))
                         .ghost()
-                        .xsmall()
+                        .small()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::Trash)
                         .tooltip(t("settings.common.remove"))
                         .accessibility_label(t_args(
@@ -386,6 +451,54 @@ impl LaunchPresetsPanel {
                         })),
                 )
             })
+            .child(
+                Button::new("preset-shelf-close")
+                    .ghost()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::Close)
+                    .tooltip(t("settings.common.cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.selected = None;
+                        cx.notify();
+                    })),
+            );
+        h_flex()
+            .id(ElementId::Name(format!("preset-row-{ix}").into()))
+            .w_full()
+            .items_start()
+            .justify_between()
+            .flex_wrap()
+            .gap_3()
+            .px_4()
+            .py_3()
+            .bg(theme.muted.opacity(0.45))
+            .border_t_1()
+            .border_color(border)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w(rems(16.))
+                    .gap_1()
+                    .child(div().text_sm().font_semibold().child(name))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child(preset_description(preset)),
+                    )
+                    .when(!tags.is_empty(), |col| {
+                        col.child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .pt_1()
+                                .children(tags.into_iter().map(|tag| neutral_pill_tag(tag, cx))),
+                        )
+                    }),
+            )
+            .child(actions)
             .into_any_element()
     }
 }
@@ -395,344 +508,135 @@ impl Render for LaunchPresetsPanel {
         if self.language.changed() && self.naming.is_some() {
             cx.defer_in(window, |this, window, cx| this.open_naming(window, cx));
         }
-        let muted_fg = cx.theme().muted_foreground;
-        let danger = cx.theme().danger;
-        let presets = self.presets.clone();
-        let list = panel(cx).when(presets.is_empty(), |p| {
-            p.child(
-                div()
-                    .p_3()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child(t("settings.presets.empty")),
+        let (muted_fg, danger, shelf_bg) = {
+            let theme = cx.theme();
+            (
+                theme.muted_foreground,
+                theme.danger,
+                theme.muted.opacity(0.45),
             )
-        });
-        let list = presets
+        };
+        let border = hairline_color(cx);
+        let hide_nvidia = should_hide_nvidia_preset(&self.target, self.has_nvidia_gpu);
+        let presets: Vec<LaunchPreset> = self
+            .presets
             .iter()
-            .enumerate()
-            .fold(list, |list, (ix, p)| list.child(self.render_row(ix, p, cx)));
+            .filter(|p| !(hide_nvidia && p.id == "builtin:low-latency-nvidia"))
+            .cloned()
+            .collect();
+        let chips = h_flex()
+            .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(muted_fg)
+                    .child(t("settings.group.presets").to_uppercase()),
+            )
+            .when(presets.is_empty(), |row| {
+                row.child(
+                    div()
+                        .text_xs()
+                        .text_color(muted_fg)
+                        .child(t("settings.presets.empty")),
+                )
+            })
+            .children(
+                presets
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, p)| self.render_chip(ix, p, cx)),
+            );
         let save_help = if self.game().is_some() {
             t("settings.presets.save_help_game")
         } else {
             t("settings.presets.save_help_defaults")
         };
-        let footer = match &self.naming {
-            Some(input) => h_flex()
+        let header = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2p5()
+            .px_4()
+            .py_2p5()
+            .child(chips)
+            .child(
+                Button::new("preset-new")
+                    .outline()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::Plus)
+                    .label(t("settings.presets.save_as"))
+                    .tooltip(save_help)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.naming.is_some() {
+                            this.close_naming(cx);
+                        } else {
+                            this.open_naming(window, cx);
+                        }
+                    })),
+            );
+        let selected_shelf = self.selected.as_deref().and_then(|sel| {
+            presets
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.id == sel)
+                .map(|(ix, p)| self.render_selected_shelf(ix, p, cx))
+        });
+        let naming_shelf = self.naming.as_ref().map(|input| {
+            v_flex()
+                .w_full()
                 .gap_2()
-                .child(div().flex_1().min_w_0().child(Input::new(input)))
+                .px_4()
+                .py_3()
+                .bg(shelf_bg)
+                .border_t_1()
+                .border_color(border)
                 .child(
-                    Button::new("preset-save")
-                        .primary()
-                        .icon(IconName::Check)
-                        .label(t("settings.common.save"))
-                        .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .flex_wrap()
+                        .child(
+                            capsule_input_shell(cx)
+                                .flex_1()
+                                .min_w_40()
+                                .child(Input::new(input).appearance(false)),
+                        )
+                        .child(
+                            Button::new("preset-save")
+                                .primary()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Check)
+                                .label(t("settings.common.save"))
+                                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
+                        )
+                        .child(
+                            Button::new("preset-save-cancel")
+                                .ghost()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(t("settings.common.cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| this.close_naming(cx))),
+                        ),
                 )
-                .child(
-                    Button::new("preset-save-cancel")
-                        .ghost()
-                        .label(t("settings.common.cancel"))
-                        .on_click(cx.listener(|this, _, _, cx| this.close_naming(cx))),
-                )
-                .into_any_element(),
-            None => h_flex()
-                .gap_2()
-                .child(
-                    Button::new("preset-new")
-                        .outline()
-                        .icon(IconName::Plus)
-                        .label(t("settings.presets.save_as"))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_naming(window, cx))),
-                )
-                .into_any_element(),
-        };
+                .when_some(self.error.clone(), |col, e| {
+                    col.child(div().text_xs().text_color(danger).child(e))
+                })
+        });
         v_flex()
             .id("launch-presets")
             .w_full()
-            .gap_2()
-            .child(list)
-            .child(footer)
-            .when_some(self.error.clone(), |col, e| {
-                col.child(div().text_xs().text_color(danger).child(e))
-            })
-            .child(muted(save_help, cx).text_xs())
+            .child(header)
+            .children(selected_shelf)
+            .children(naming_shelf)
     }
-}
-
-/// Height of one game row in the apply dialog, in rems.
-const ROW_REMS: f32 = 2.5;
-/// Rows visible before the list scrolls.
-const VISIBLE_ROWS: usize = 9;
-
-/// Installed games whose title contains `query` (case-insensitive), in
-/// library order.
-pub(crate) fn filter_games(games: &[(GameId, String)], query: &str) -> Vec<usize> {
-    let query = query.trim().to_lowercase();
-    games
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, title))| query.is_empty() || title.to_lowercase().contains(&query))
-        .map(|(ix, _)| ix)
-        .collect()
-}
-
-/// Open the dialog that applies `preset` to the games the user picks.
-pub(crate) fn open_apply_dialog(preset: LaunchPreset, window: &mut Window, cx: &mut App) {
-    let title = t_args(
-        "settings.presets.dialog.title",
-        &[("preset", &preset_name(&preset))],
-    );
-    let view = cx.new(|cx| ApplyPresetDialog::new(preset, window, cx));
-    let search = view.read(cx).search.clone();
-    let focus = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |dialog, window, cx| {
-        if focus.replace(false) {
-            search.focus_handle(cx).focus(window, cx);
-        }
-        dialog
-            .title(title.clone())
-            .w(window.rem_size() * 34.)
-            .child(view.clone())
-    });
-}
-
-struct ApplyPresetDialog {
-    preset: LaunchPreset,
-    /// Installed games in library order.
-    games: Vec<(GameId, String)>,
-    /// Indices into `games` matching the search.
-    shown: Vec<usize>,
-    selected: HashSet<GameId>,
-    search: Entity<InputState>,
-    sizes: Rc<Vec<Size<Pixels>>>,
-    sized_for: (usize, Pixels),
-    applying: bool,
-    _subscriptions: Vec<Subscription>,
-}
-
-impl ApplyPresetDialog {
-    fn new(preset: LaunchPreset, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let games = installed_games(&backend(cx).library());
-        let search = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t("settings.presets.dialog.search")));
-        let subscription = cx.subscribe_in(
-            &search,
-            window,
-            |this: &mut Self, state, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.shown = filter_games(&this.games, &state.read(cx).value());
-                    cx.notify();
-                }
-            },
-        );
-        Self {
-            shown: filter_games(&games, ""),
-            games,
-            preset,
-            selected: HashSet::new(),
-            search,
-            sizes: Rc::new(Vec::new()),
-            sized_for: (usize::MAX, px(0.)),
-            applying: false,
-            _subscriptions: vec![subscription],
-        }
-    }
-
-    fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ids: Vec<GameId> = self
-            .games
-            .iter()
-            .filter(|(id, _)| self.selected.contains(id))
-            .map(|(id, _)| id.clone())
-            .collect();
-        if ids.is_empty() {
-            return;
-        }
-        self.applying = true;
-        cx.notify();
-        let b = backend(cx);
-        let preset = self.preset.clone();
-        let count = ids.len();
-        // Reads each game's settings file, so it runs off the UI thread.
-        let task = irori_ui::run(cx, async move {
-            let worker = b.clone();
-            b.spawn_blocking(move || worker.settings.apply_launch_preset(&preset, &ids))
-                .await
-                .map_err(anyhow::Error::from)
-        });
-        let name = preset_name(&self.preset);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.applying = false;
-                match result {
-                    Ok(()) => {
-                        window.close_dialog(cx);
-                        window.push_notification(
-                            Notification::success(t_args(
-                                if count == 1 {
-                                    "settings.presets.applied_games_one"
-                                } else {
-                                    "settings.presets.applied_games_other"
-                                },
-                                &[("preset", &name), ("count", &count.to_string())],
-                            )),
-                            cx,
-                        );
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.presets.apply_failed")),
-                            cx,
-                        );
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn render_rows(&self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        range
-            .filter_map(|row| {
-                let ix = *self.shown.get(row)?;
-                let (id, title) = self.games.get(ix)?;
-                let checked = self.selected.contains(id);
-                let id = id.clone();
-                Some(
-                    h_flex()
-                        .w_full()
-                        .h(rems(ROW_REMS))
-                        .px_3()
-                        .child(
-                            Checkbox::new(ElementId::Name(format!("preset-game-{ix}").into()))
-                                .checked(checked)
-                                .label(title.clone())
-                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                    if *on {
-                                        this.selected.insert(id.clone());
-                                    } else {
-                                        this.selected.remove(&id);
-                                    }
-                                    cx.notify();
-                                })),
-                        )
-                        .into_any_element(),
-                )
-            })
-            .collect()
-    }
-}
-
-impl Render for ApplyPresetDialog {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (muted_fg, border, radius) = (theme.muted_foreground, theme.border, theme.radius_lg);
-        let row_h = window.rem_size() * ROW_REMS;
-        let count = self.shown.len();
-        if self.sized_for != (count, row_h) {
-            self.sizes = Rc::new(vec![size(px(0.), row_h); count]);
-            self.sized_for = (count, row_h);
-        }
-        let selected = self.selected.len();
-        let all_shown = count > 0
-            && self
-                .shown
-                .iter()
-                .all(|ix| self.selected.contains(&self.games[*ix].0));
-        let list: AnyElement = if self.games.is_empty() {
-            muted(t("settings.presets.dialog.no_games"), cx).into_any_element()
-        } else if count == 0 {
-            muted(t("settings.common.no_match"), cx).into_any_element()
-        } else {
-            div()
-                .id("preset-games")
-                .w_full()
-                .h(rems(ROW_REMS * count.min(VISIBLE_ROWS) as f32))
-                .rounded(radius)
-                .border_1()
-                .border_color(border)
-                .overflow_hidden()
-                .child(
-                    v_virtual_list(
-                        cx.entity(),
-                        "preset-game-rows",
-                        self.sizes.clone(),
-                        |this, range, _, cx| this.render_rows(range, cx),
-                    )
-                    .size_full(),
-                )
-                .into_any_element()
-        };
-        v_flex()
-            .w_full()
-            .gap_3()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child(preset_description(&self.preset)),
-            )
-            .child(Input::new(&self.search))
-            .when(count > 0, |col| {
-                col.child(
-                    Checkbox::new("preset-games-all")
-                        .checked(all_shown)
-                        .label(t("settings.presets.dialog.select_shown"))
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            for ix in this.shown.clone() {
-                                let id = this.games[ix].0.clone();
-                                if *on {
-                                    this.selected.insert(id);
-                                } else {
-                                    this.selected.remove(&id);
-                                }
-                            }
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(list)
-            .child(muted(t("settings.presets.dialog.help"), cx).text_xs())
-            .child(
-                h_flex()
-                    .gap_2()
-                    .justify_end()
-                    .child(
-                        Button::new("preset-dialog-cancel")
-                            .ghost()
-                            .label(t("settings.common.cancel"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(
-                        Button::new("preset-dialog-apply")
-                            .primary()
-                            .label(if selected == 1 {
-                                t("settings.presets.dialog.apply_one")
-                            } else {
-                                t_args(
-                                    "settings.presets.dialog.apply_other",
-                                    &[("count", &selected.to_string())],
-                                )
-                            })
-                            .loading(self.applying)
-                            .disabled(selected == 0 || self.applying)
-                            .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))),
-                    ),
-            )
-    }
-}
-
-/// Installed games a preset can apply to, each installed copy of an entry
-/// on its own: settings belong to a copy, not to the entry.
-fn installed_games(library: &irori_services::LibrarySnapshot) -> Vec<(GameId, String)> {
-    library
-        .all_games()
-        .filter(|g| g.is_installed)
-        .map(|g| (g.id(), g.title.clone()))
-        .collect()
 }
 
 #[cfg(test)]

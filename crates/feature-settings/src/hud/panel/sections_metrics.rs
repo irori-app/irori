@@ -1,33 +1,37 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-    div, px,
+    div, rems,
 };
+use irori_ui::surface::hairline_color;
 
-use crate::widgets::group_panel;
+use crate::widgets::{CAPSULE_RADIUS, group_panel};
 
-use super::HudPanel;
-use super::helpers::{locked_metric_chip, metric_chip};
+use super::helpers::{info_button, locked_metric_chip, metric_chip};
+use super::{HudPanel, HudPanelScope};
 
 impl HudPanel {
     pub(super) fn render_metrics_tab(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
-        let (border, bg, muted_fg, mono_font) = {
+        let (muted_fg, mono_font) = {
             let theme = cx.theme();
-            (
-                theme.border,
-                theme.background,
-                theme.muted_foreground,
-                theme.mono_font_family.clone(),
-            )
+            (theme.muted_foreground, theme.mono_font_family.clone())
         };
+        let border = hairline_color(cx);
         let p = self.active_mangohud();
         let gpu_locked = p.gpu_stats_locked();
         let cpu_locked = p.cpu_stats_locked();
+        let show_wine = !matches!(
+            self.scope,
+            HudPanelScope::PerGame {
+                is_native_linux: true,
+                ..
+            }
+        );
+        let show_device_battery = self.env.has_battery || p.device_battery;
 
         let gpu_chips = h_flex()
             .flex_wrap()
@@ -337,46 +341,7 @@ impl HudPanel {
                 }),
             ));
 
-        let fps_label_row = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .pt_2p5()
-            .border_t_1()
-            .border_color(border.opacity(0.65))
-            .when(!p.fps, |row| row.opacity(0.55))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .child(self.labels.metric_fps_use_label.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted_fg)
-                            .child(self.labels.metric_fps_use_label_help.clone()),
-                    ),
-            )
-            .child(
-                Switch::new("hud-metric-fps-use-label")
-                    .checked(p.fps_use_label)
-                    .disabled(!p.fps)
-                    .accessibility_label(self.labels.metric_fps_use_label.clone())
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.edit_mangohud(window, cx, |p| {
-                            p.fps_use_label = *on;
-                        });
-                    })),
-            );
-
-        let runtime_chips = h_flex()
+        let runtime_main_chips = h_flex()
             .flex_wrap()
             .gap_1p5()
             .child(metric_chip(
@@ -387,66 +352,6 @@ impl HudPanel {
                 cx.listener(|this, _, window, cx| {
                     this.edit_mangohud(window, cx, |p| {
                         p.resolution = !p.resolution;
-                        p.mark_custom();
-                    });
-                }),
-            ))
-            .child(metric_chip(
-                "hud-metric-refresh-rate",
-                self.labels.metric_refresh_rate.clone(),
-                self.labels.metric_refresh_rate_help.clone(),
-                p.refresh_rate,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.refresh_rate = !p.refresh_rate;
-                        p.mark_custom();
-                    });
-                }),
-            ))
-            .child(metric_chip(
-                "hud-metric-wine",
-                self.labels.metric_wine.clone(),
-                self.labels.metric_wine_help.clone(),
-                p.wine,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.wine = !p.wine;
-                        p.mark_custom();
-                    });
-                }),
-            ))
-            .child(metric_chip(
-                "hud-metric-winesync",
-                self.labels.metric_winesync.clone(),
-                self.labels.metric_winesync_help.clone(),
-                p.winesync,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.winesync = !p.winesync;
-                        p.mark_custom();
-                    });
-                }),
-            ))
-            .child(metric_chip(
-                "hud-metric-fsr",
-                self.labels.metric_fsr.clone(),
-                self.labels.metric_fsr_help.clone(),
-                p.fsr,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.fsr = !p.fsr;
-                        p.mark_custom();
-                    });
-                }),
-            ))
-            .child(metric_chip(
-                "hud-metric-hdr",
-                self.labels.metric_hdr.clone(),
-                self.labels.metric_hdr_help.clone(),
-                p.hdr,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.hdr = !p.hdr;
                         p.mark_custom();
                     });
                 }),
@@ -475,18 +380,48 @@ impl HudPanel {
                     });
                 }),
             ))
-            .child(metric_chip(
-                "hud-metric-device-battery",
-                self.labels.metric_device_battery.clone(),
-                self.labels.metric_device_battery_help.clone(),
-                p.device_battery,
-                cx.listener(|this, _, window, cx| {
-                    this.edit_mangohud(window, cx, |p| {
-                        p.device_battery = !p.device_battery;
-                        p.mark_custom();
-                    });
-                }),
-            ))
+            .when(show_wine || p.wine, |row| {
+                row.child(metric_chip(
+                    "hud-metric-wine",
+                    self.labels.metric_wine.clone(),
+                    self.labels.metric_wine_help.clone(),
+                    p.wine,
+                    cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.wine = !p.wine;
+                            p.mark_custom();
+                        });
+                    }),
+                ))
+            })
+            .when(show_wine || p.winesync, |row| {
+                row.child(metric_chip(
+                    "hud-metric-winesync",
+                    self.labels.metric_winesync.clone(),
+                    self.labels.metric_winesync_help.clone(),
+                    p.winesync,
+                    cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.winesync = !p.winesync;
+                            p.mark_custom();
+                        });
+                    }),
+                ))
+            })
+            .when(show_device_battery, |row| {
+                row.child(metric_chip(
+                    "hud-metric-device-battery",
+                    self.labels.metric_device_battery.clone(),
+                    self.labels.metric_device_battery_help.clone(),
+                    p.device_battery,
+                    cx.listener(|this, _, window, cx| {
+                        this.edit_mangohud(window, cx, |p| {
+                            p.device_battery = !p.device_battery;
+                            p.mark_custom();
+                        });
+                    }),
+                ))
+            })
             .child(metric_chip(
                 "hud-metric-battery",
                 self.labels.metric_gamepad_battery.clone(),
@@ -499,6 +434,69 @@ impl HudPanel {
                     });
                 }),
             ));
+
+        let gamescope_footer = v_flex()
+            .w_full()
+            .pt_2p5()
+            .border_t_1()
+            .border_color(border)
+            .gap_1p5()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child(self.labels.metrics_gamescope_only.clone()),
+                    )
+                    .child(info_button(
+                        "hud-metrics-gamescope-info",
+                        self.labels.metrics_gamescope_only_help.clone(),
+                    )),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .child(metric_chip(
+                        "hud-metric-refresh-rate",
+                        self.labels.metric_refresh_rate.clone(),
+                        self.labels.metric_refresh_rate_help.clone(),
+                        p.refresh_rate,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| {
+                                p.refresh_rate = !p.refresh_rate;
+                                p.mark_custom();
+                            });
+                        }),
+                    ))
+                    .child(metric_chip(
+                        "hud-metric-fsr",
+                        self.labels.metric_fsr.clone(),
+                        self.labels.metric_fsr_help.clone(),
+                        p.fsr,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| {
+                                p.fsr = !p.fsr;
+                                p.mark_custom();
+                            });
+                        }),
+                    ))
+                    .child(metric_chip(
+                        "hud-metric-hdr",
+                        self.labels.metric_hdr.clone(),
+                        self.labels.metric_hdr_help.clone(),
+                        p.hdr,
+                        cx.listener(|this, _, window, cx| {
+                            this.edit_mangohud(window, cx, |p| {
+                                p.hdr = !p.hdr;
+                                p.mark_custom();
+                            });
+                        }),
+                    )),
+            );
 
         type ClickAction =
             Box<dyn Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App)>;
@@ -534,7 +532,7 @@ impl HudPanel {
                                 .gap_2()
                                 .child(
                                     div()
-                                        .size(px(10.))
+                                        .size(rems(0.55))
                                         .flex_shrink_0()
                                         .rounded_full()
                                         .bg(dot_color)
@@ -552,12 +550,6 @@ impl HudPanel {
                                 .child(
                                     div()
                                         .flex_shrink_0()
-                                        .px_1p5()
-                                        .py(px(1.))
-                                        .rounded(px(5.))
-                                        .bg(bg)
-                                        .border_1()
-                                        .border_color(border)
                                         .font_family(mono_font.clone())
                                         .text_xs()
                                         .text_color(muted_fg)
@@ -568,25 +560,21 @@ impl HudPanel {
                             h_flex()
                                 .flex_shrink_0()
                                 .items_center()
-                                .gap_1()
+                                .gap_0p5()
                                 .child(
                                     Button::new(all_id)
                                         .ghost()
                                         .xsmall()
+                                        .rounded(CAPSULE_RADIUS)
                                         .disabled(on_count == total_count)
                                         .label(self.labels.metrics_all.clone())
                                         .on_click(move |ev, window, cx| on_all(ev, window, cx)),
                                 )
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(border)
-                                        .child(SharedString::new_static("|")),
-                                )
-                                .child(
                                     Button::new(clear_id)
                                         .ghost()
                                         .xsmall()
+                                        .rounded(CAPSULE_RADIUS)
                                         .disabled(on_count == 0)
                                         .label(self.labels.metrics_clear.clone())
                                         .on_click(move |ev, window, cx| on_clear(ev, window, cx)),
@@ -601,27 +589,6 @@ impl HudPanel {
             self.display.band_count_badges.clone();
         let [gpu_counts, cpu_counts, fps_counts, runtime_counts] = self.display.band_counts;
         let [gpu_dot, cpu_dot, fps_dot, runtime_dot] = self.display.band_dots;
-
-        let header = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .pt_2()
-            .pb_1()
-            .child(irori_ui::style::caption(
-                self.labels.group_visible_metrics.clone(),
-                cx,
-            ))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .whitespace_nowrap()
-                    .text_xs()
-                    .font_family(mono_font.clone())
-                    .text_color(muted_fg)
-                    .child(self.display.metrics_total_active.clone()),
-            );
 
         let set_gpu = |p: &mut irori_core::MangoHudProfile, on: bool| {
             p.gpu_stats = on;
@@ -655,16 +622,20 @@ impl HudPanel {
             p.present_mode = on;
             p.mark_custom();
         };
-        let set_runtime = |p: &mut irori_core::MangoHudProfile, on: bool| {
+        let set_runtime = move |p: &mut irori_core::MangoHudProfile, on: bool| {
             p.resolution = on;
             p.refresh_rate = on;
-            p.wine = on;
-            p.winesync = on;
+            if show_wine || !on {
+                p.wine = on;
+                p.winesync = on;
+            }
             p.fsr = on;
             p.hdr = on;
             p.gamemode = on;
             p.throttling_status = on;
-            p.device_battery = on;
+            if show_device_battery || !on {
+                p.device_battery = on;
+            }
             p.gamepad_battery = on;
             p.mark_custom();
         };
@@ -717,7 +688,7 @@ impl HudPanel {
                 this.edit_mangohud(window, cx, |p| set_fps(p, false));
             })),
             fps_chips,
-            Some(fps_label_row),
+            None,
         );
 
         let runtime_band = band(
@@ -733,11 +704,11 @@ impl HudPanel {
             Box::new(cx.listener(move |this, _, window, cx| {
                 this.edit_mangohud(window, cx, |p| set_runtime(p, false));
             })),
-            runtime_chips,
-            None,
+            runtime_main_chips,
+            Some(gamescope_footer),
         );
 
-        let body = if wide {
+        if wide {
             v_flex()
                 .w_full()
                 .gap_3()
@@ -785,12 +756,6 @@ impl HudPanel {
                 .child(div().border_t_1().border_color(border).child(fps_band))
                 .child(div().border_t_1().border_color(border).child(runtime_band))
                 .into_any_element()
-        };
-
-        v_flex()
-            .w_full()
-            .child(header)
-            .child(body)
-            .into_any_element()
+        }
     }
 }

@@ -23,6 +23,9 @@ use irori_core::HudBackend;
 use irori_services::mangohud::install::{
     MangoHudInstallMethod, install_flatpak_extension, launch_native_terminal,
 };
+use irori_ui::surface::hairline_color;
+
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::HudPanel;
 
@@ -221,18 +224,20 @@ impl HudPanel {
             );
         };
 
-        let (radius, bg, border, fg, warning, danger, mono_font) = {
+        let (radius, bg, fg, warning, danger, mono_font) = {
             let th = cx.theme();
             (
                 th.radius,
                 th.background,
-                th.border,
                 th.foreground,
                 th.warning,
                 th.danger,
                 th.mono_font_family.clone(),
             )
         };
+        let border = hairline_color(cx);
+        let warning_fg =
+            irori_ui::style::legible(warning, &[bg], irori_ui::style::TEXT_CONTRAST, cx);
 
         let command_text = SharedString::from(plan.command.clone());
         let command_for_text = plan.command.clone();
@@ -252,6 +257,7 @@ impl HudPanel {
 
         let copy_btn = Button::new("hud-mangohud-copy-btn")
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .icon(copy_icon);
         let copy_btn = if has_primary_action {
             copy_btn.ghost().compact().tooltip(copy_tip)
@@ -311,6 +317,7 @@ impl HudPanel {
                 command_bar = command_bar.child(
                     Button::new("hud-mangohud-install-flatpak")
                         .xsmall()
+                        .rounded(CAPSULE_RADIUS)
                         .primary()
                         .icon(IconName::Download)
                         .loading(installing)
@@ -342,6 +349,7 @@ impl HudPanel {
                     .child(
                         Button::new("hud-mangohud-install-terminal")
                             .xsmall()
+                            .rounded(CAPSULE_RADIUS)
                             .primary()
                             .icon(IconName::Terminal)
                             .label(self.labels.missing_install_terminal.clone())
@@ -353,6 +361,7 @@ impl HudPanel {
                         bar.child(
                             Button::new("hud-mangohud-recheck")
                                 .xsmall()
+                                .rounded(CAPSULE_RADIUS)
                                 .outline()
                                 .icon(IconName::RefreshCw)
                                 .loading(rechecking)
@@ -398,7 +407,7 @@ impl HudPanel {
                                     div().pt_0p5().flex_shrink_0().child(
                                         Icon::new(IconName::TriangleAlert)
                                             .small()
-                                            .text_color(warning),
+                                            .text_color(warning_fg),
                                     ),
                                 )
                                 .child(
@@ -410,13 +419,13 @@ impl HudPanel {
                                             div()
                                                 .text_sm()
                                                 .font_semibold()
-                                                .text_color(warning)
+                                                .text_color(warning_fg)
                                                 .child(self.labels.missing_title.clone()),
                                         )
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .text_color(warning)
+                                                .text_color(warning_fg)
                                                 .child(self.labels.missing_description.clone()),
                                         ),
                                 ),
