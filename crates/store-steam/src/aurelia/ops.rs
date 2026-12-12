@@ -97,15 +97,12 @@ impl SteamStore {
     pub async fn refresh_aurelia_binary(&self) -> Option<super::LocatedAurelia> {
         let app = (self.settings)();
         if !app.steam_use_aurelia && app.aurelia_path.is_none() {
-            // Even when disabled, check whether managed binary exists without
-            // spawning anything so the Steam card can show accurate status.
-            let found = irori_core::task::spawn_blocking(|| {
-                let managed = super::download::managed_binary();
-                super::download::locate_from(None, Some(&managed), &|_| None)
-            })
-            .await
-            .ok()
-            .flatten();
+            // Even when disabled, look for a managed or `PATH` binary without
+            // spawning anything so enabling reuses it instead of downloading.
+            let found = irori_core::task::spawn_blocking(|| super::download::locate_sync(None))
+                .await
+                .ok()
+                .flatten();
             *self.aurelia_binary.write() = found.clone();
             return found;
         }

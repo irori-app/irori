@@ -659,6 +659,7 @@ async fn steam_store_ops_and_automatic_vac_fallback_end_to_end() {
     assert!(!store.supports_cloud_saves());
 
     // Enabled without binary -> manages_installs is still false
+    store.set_located_aurelia(None);
     settings_state.write().steam_use_aurelia = true;
     assert!(!store.manages_installs());
 
