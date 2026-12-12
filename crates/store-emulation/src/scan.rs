@@ -14,6 +14,8 @@
 mod report;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wave3_tests;
 
 pub use report::{FolderScanSummary, UnrecognizedReason};
 
@@ -70,8 +72,11 @@ pub struct RomEntry {
 /// matching, RVZ/WIA headers, CHD content sniffing, Genesis `.bin`, zipped
 /// single ROMs, new CD/cartridge systems, and per-folder overrides; 8:
 /// ZX Spectrum, Atari 5200, Vectrex, X68000, NAOMI, Xbox 360, Amstrad CPC
-/// header disambiguation against Apple IIGS, and ES-DE folder aliases).
-pub const DETECTION_RULES: u32 = 8;
+/// header disambiguation against Apple IIGS, and ES-DE folder aliases; 9:
+/// PC-FX, Intellivision, Odyssey 2, Pokemon Mini, Atari 800, Amiga, C64,
+/// Atari ST, C64 `.tap` and Atari 800 `.cas` header disambiguation, and
+/// extended `.m3u` disk labels).
+pub const DETECTION_RULES: u32 = 9;
 
 /// What a file was detected as last time.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -510,7 +515,7 @@ fn scan_files(
         let app_name = app_name_of(&system.id, &first.path);
         let (path, disc_paths) = if discs.len() > 1 {
             let disc_paths: Vec<PathBuf> = discs.iter().map(|c| c.path.clone()).collect();
-            let path = if system.disc_images {
+            let path = if system.disc_images || system.has_extension("m3u") {
                 write_playlist(playlists, &app_name, &disc_paths).unwrap_or(first.path.clone())
             } else {
                 first.path.clone()
@@ -857,7 +862,7 @@ fn gdi_tracks(gdi: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Files an `.m3u` playlist lists.
+/// Files an `.m3u` playlist lists (stripping optional RetroArch `|label` suffixes).
 fn playlist_entries(m3u: &Path) -> Vec<PathBuf> {
     let Ok(text) = std::fs::read_to_string(m3u) else {
         return Vec::new();
@@ -866,6 +871,8 @@ fn playlist_entries(m3u: &Path) -> Vec<PathBuf> {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split('|').next().unwrap_or(l).trim())
+        .filter(|l| !l.is_empty())
         .map(|l| join_owned_rel(dir, l))
         .collect()
 }

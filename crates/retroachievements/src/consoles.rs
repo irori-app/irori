@@ -33,15 +33,19 @@ pub fn console_for(system: &str) -> Option<Console> {
         "jaguar" => (17, Method::Whole),
         "nds" => (18, Method::NintendoDs),
         "ps2" => (21, Method::PlayStation2),
+        "odyssey2" => (23, Method::Whole),
+        "pokemini" => (24, Method::Whole),
         "atari2600" => (25, Method::Whole),
         "arcade" => (27, Method::Arcade),
         "virtualboy" => (28, Method::Whole),
         "msx" => (29, Method::Whole),
+        "c64" => (30, Method::Whole),
         "sg1000" => (33, Method::Whole),
         "amstradcpc" => (37, Method::Whole),
         "saturn" => (39, Method::SegaCd),
         "psp" => (41, Method::Psp),
         "coleco" => (44, Method::Whole),
+        "intellivision" => (45, Method::Whole),
         "vectrex" => (46, Method::Whole),
         "atari5200" => (50, Method::Whole),
         "atari7800" => (51, Method::Atari7800),
@@ -60,7 +64,39 @@ mod tests {
     fn maps_systems() {
         assert_eq!(console_for("psx").unwrap().id, 12);
         assert_eq!(console_for("nes").unwrap().method, Method::Nes);
+        assert_eq!(
+            console_for("odyssey2"),
+            Some(Console {
+                id: 23,
+                method: Method::Whole,
+            })
+        );
+        assert_eq!(
+            console_for("pokemini"),
+            Some(Console {
+                id: 24,
+                method: Method::Whole,
+            })
+        );
+        assert_eq!(
+            console_for("c64"),
+            Some(Console {
+                id: 30,
+                method: Method::Whole,
+            })
+        );
+        assert_eq!(
+            console_for("intellivision"),
+            Some(Console {
+                id: 45,
+                method: Method::Whole,
+            })
+        );
         assert!(console_for("dos").is_none());
         assert!(console_for("ps5").is_none());
+        assert!(console_for("pcfx").is_none());
+        assert!(console_for("amiga").is_none());
+        assert!(console_for("atarist").is_none());
+        assert!(console_for("atari800").is_none());
     }
 }

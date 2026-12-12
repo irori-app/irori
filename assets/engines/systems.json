@@ -1783,6 +1783,12 @@
         "microsoft msx",
         "microsoft msx2"
       ],
+      "headers": [
+        {
+          "offset": 0,
+          "hex": "1fa6debacc137d74"
+        }
+      ],
       "engines": [
         "openmsx",
         "retroarch:bluemsx",
@@ -1840,6 +1846,12 @@
         "zxspectrum",
         "zx spectrum",
         "spectrum"
+      ],
+      "notHeaders": [
+        {
+          "offset": 0,
+          "ascii": "C64-TAPE-RAW"
+        }
       ],
       "engines": [
         "retroarch:fuse"
@@ -1926,6 +1938,7 @@
         "x68000",
         "x68k"
       ],
+      "multiDisc": true,
       "bios": {
         "rule": "all",
         "files": [
@@ -2058,8 +2071,441 @@
           "ascii": "AMS!"
         }
       ],
+      "multiDisc": true,
       "engines": [
         "retroarch:cap32"
+      ]
+    },
+    {
+      "id": "pcfx",
+      "name": "NEC PC-FX",
+      "short": "PC-FX",
+      "maker": "NEC",
+      "year": 1994,
+      "libretro": "NEC - PC-FX",
+      "colors": [
+        "#1e2433",
+        "#e03a3a"
+      ],
+      "extensions": [
+        "chd",
+        "cue",
+        "ccd",
+        "m3u"
+      ],
+      "discImages": true,
+      "multiDisc": true,
+      "folders": [
+        "pcfx",
+        "pc-fx",
+        "pc fx",
+        "nec pc-fx"
+      ],
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "pcfx.rom",
+            "region": "JP",
+            "md5": [
+              "08e36edbea28a017f79f8d4f7ff9b6d7"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:mednafen_pcfx"
+      ]
+    },
+    {
+      "id": "intellivision",
+      "name": "Intellivision",
+      "short": "INTV",
+      "maker": "Mattel",
+      "year": 1979,
+      "libretro": "Mattel - Intellivision",
+      "colors": [
+        "#3b2618",
+        "#d4a024"
+      ],
+      "extensions": [
+        "int",
+        "bin",
+        "rom"
+      ],
+      "folders": [
+        "intellivision",
+        "intv",
+        "mattel intellivision",
+        "mattel electronics intellivision"
+      ],
+      "bios": {
+        "rule": "all",
+        "files": [
+          {
+            "name": "exec.bin",
+            "md5": [
+              "62e761035cb657903761800f4437b8af"
+            ]
+          },
+          {
+            "name": "grom.bin",
+            "md5": [
+              "0cd5946c6473e42e8e4c2137785e427f"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:freeintv"
+      ]
+    },
+    {
+      "id": "odyssey2",
+      "name": "Magnavox Odyssey 2",
+      "short": "O2",
+      "maker": "Magnavox",
+      "year": 1978,
+      "libretro": "Magnavox - Odyssey2",
+      "colors": [
+        "#252525",
+        "#d94e1f"
+      ],
+      "extensions": [
+        "bin"
+      ],
+      "folders": [
+        "odyssey2",
+        "odyssey 2",
+        "magnavox odyssey 2",
+        "magnavox odyssey2",
+        "videopac",
+        "videopac+",
+        "philips videopac",
+        "philips videopac+",
+        "philips videopac g7000",
+        "g7000"
+      ],
+      "folderOnly": true,
+      "bios": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "o2rom.bin",
+            "region": "US",
+            "md5": [
+              "562d5ebf9e030a40d6fabfc2f33139fd"
+            ]
+          },
+          {
+            "name": "c52.bin",
+            "region": "FR",
+            "md5": [
+              "f1071cdb0b6b10dde94d3bc8a6146387"
+            ]
+          },
+          {
+            "name": "g7400.bin",
+            "region": "EU",
+            "md5": [
+              "c500ff71236068e0dc0d0603d265ae76"
+            ]
+          },
+          {
+            "name": "jopac.bin",
+            "region": "FR",
+            "md5": [
+              "279008e4a0db2dc5f1c048853b033828"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:o2em"
+      ]
+    },
+    {
+      "id": "pokemini",
+      "name": "Pokémon mini",
+      "short": "PM",
+      "maker": "Nintendo",
+      "year": 2001,
+      "libretro": "Nintendo - Pokemon Mini",
+      "colors": [
+        "#1e4f9c",
+        "#f5c518"
+      ],
+      "extensions": [
+        "min"
+      ],
+      "folders": [
+        "pokemini",
+        "pokemon mini",
+        "pokémon mini",
+        "pokemonmini"
+      ],
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "bios.min",
+            "md5": [
+              "1e4fb124a3a886865acb574f388c803d"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:pokemini"
+      ]
+    },
+    {
+      "id": "atari800",
+      "name": "Atari 800 / XL / XE",
+      "short": "A800",
+      "maker": "Atari",
+      "year": 1979,
+      "libretro": "Atari - 8-bit Family",
+      "colors": [
+        "#2e2620",
+        "#d49b38"
+      ],
+      "extensions": [
+        "atr",
+        "atx",
+        "xex",
+        "car",
+        "xfd",
+        "dcm",
+        "cas",
+        "bin",
+        "rom",
+        "m3u"
+      ],
+      "folders": [
+        "atari800",
+        "atari 800",
+        "atari8bit",
+        "atari 8-bit",
+        "atari 8-bit family",
+        "atarixe",
+        "atari xe",
+        "atari xegs",
+        "atarixl",
+        "atari xl",
+        "atari 400",
+        "atari 400 800",
+        "xegs"
+      ],
+      "headers": [
+        {
+          "offset": 0,
+          "ascii": "FUJI"
+        }
+      ],
+      "multiDisc": true,
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "ATARIXL.ROM",
+            "md5": [
+              "06daac977823773a3eea3422fd26a703"
+            ]
+          },
+          {
+            "name": "ATARIOSB.ROM",
+            "region": "US",
+            "md5": [
+              "4177f386a3bac989a981d3fe3388cb6c",
+              "a3e8d617c95d08031fe1b20d541434b2"
+            ]
+          },
+          {
+            "name": "ATARIOSA.ROM",
+            "region": "EU",
+            "md5": [
+              "eb1f32f5d9f382db1bbfb8d7f9cb343a"
+            ]
+          },
+          {
+            "name": "ATARIBAS.ROM",
+            "md5": [
+              "0bac0c6a50104045d902df4503a4c30b"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:atari800"
+      ]
+    },
+    {
+      "id": "amiga",
+      "name": "Commodore Amiga",
+      "short": "Amiga",
+      "maker": "Commodore",
+      "year": 1985,
+      "libretro": "Commodore - Amiga",
+      "colors": [
+        "#1c1c28",
+        "#e03a3a"
+      ],
+      "extensions": [
+        "adf",
+        "adz",
+        "dms",
+        "fdi",
+        "hdf",
+        "hdz",
+        "lha",
+        "uae",
+        "rp9",
+        "m3u"
+      ],
+      "folders": [
+        "amiga",
+        "commodore amiga",
+        "amiga500",
+        "amiga 500",
+        "amiga600",
+        "amiga 600",
+        "amiga1200",
+        "amiga 1200"
+      ],
+      "multiDisc": true,
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "kick34005.A500",
+            "md5": [
+              "82a21c1890cae844b3df741f2762d48d"
+            ]
+          },
+          {
+            "name": "kick40063.A600",
+            "md5": [
+              "e40a5dfb3d017ba8779faba30cbd1c8e"
+            ]
+          },
+          {
+            "name": "kick40068.A1200",
+            "md5": [
+              "646773759326fbac3b2311fd8c8793ee"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:puae"
+      ]
+    },
+    {
+      "id": "c64",
+      "name": "Commodore 64",
+      "short": "C64",
+      "maker": "Commodore",
+      "year": 1982,
+      "libretro": "Commodore - 64",
+      "colors": [
+        "#40318d",
+        "#7869c4"
+      ],
+      "extensions": [
+        "d64",
+        "d71",
+        "d80",
+        "d81",
+        "d82",
+        "g64",
+        "g41",
+        "x64",
+        "t64",
+        "tap",
+        "prg",
+        "p00",
+        "crt",
+        "nib",
+        "nbz",
+        "d6z",
+        "d7z",
+        "d8z",
+        "g6z",
+        "g4z",
+        "x6z",
+        "d2m",
+        "d4m",
+        "m3u"
+      ],
+      "folders": [
+        "c64",
+        "commodore 64",
+        "commodore64",
+        "c-64",
+        "cbm64"
+      ],
+      "headers": [
+        {
+          "offset": 0,
+          "ascii": "C64-TAPE-RAW"
+        },
+        {
+          "offset": 0,
+          "ascii": "C64 CARTRIDGE   "
+        }
+      ],
+      "multiDisc": true,
+      "engines": [
+        "retroarch:vice_x64sc"
+      ]
+    },
+    {
+      "id": "atarist",
+      "name": "Atari ST",
+      "short": "ST",
+      "maker": "Atari",
+      "year": 1985,
+      "libretro": "Atari - ST",
+      "colors": [
+        "#5c5e63",
+        "#2b6cb0"
+      ],
+      "extensions": [
+        "st",
+        "stx",
+        "msa",
+        "m3u"
+      ],
+      "folders": [
+        "atarist",
+        "atari st",
+        "atariste",
+        "atari ste"
+      ],
+      "multiDisc": true,
+      "bios": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "tos.img",
+            "md5": [
+              "c1c57ce48e8ee4135885cee9e63a68a2",
+              "b2a8570de2e850c5acf81cb80512d9f6",
+              "736adb2dc835df4d323191fdc8926cc9",
+              "036c5ae4f885cbf62c9bed651c6c58a8",
+              "d0f682ee6237497004339fb02172638b",
+              "c87a52c277f7952b41c639fc7bf0a43b",
+              "c9093f27159e7d13ac0d1501a95e53d4",
+              "e690bec90d902024beed549d22150755",
+              "4a0d4f282c3f2a0196681adf88862dd4"
+            ]
+          }
+        ]
+      },
+      "engines": [
+        "retroarch:hatarib",
+        "retroarch:hatari"
       ]
     }
   ]

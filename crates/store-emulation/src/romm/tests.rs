@@ -65,9 +65,9 @@ fn check_auth(req: &irori_depot::test_server::Req) -> bool {
 }
 
 #[test]
-fn maps_all_59_systems_and_common_romm_igdb_slugs() {
+fn maps_all_67_systems_and_common_romm_igdb_slugs() {
     let all_systems = systems::all();
-    assert_eq!(all_systems.len(), 59);
+    assert_eq!(all_systems.len(), 67);
 
     // Every single system in `systems.json` must map cleanly from its own id
     // (and from its libretro name when present, except `win3x` which shares
@@ -129,6 +129,14 @@ fn maps_all_59_systems_and_common_romm_igdb_slugs() {
         ("acpc", "amstradcpc"),
         ("dc", "dreamcast"),
         ("atomiswave", "naomi"),
+        ("pc-fx", "pcfx"),
+        ("intv", "intellivision"),
+        ("videopac", "odyssey2"),
+        ("pokemon-mini", "pokemini"),
+        ("atari-8-bit", "atari800"),
+        ("commodore-amiga", "amiga"),
+        ("commodore-64", "c64"),
+        ("atari-st", "atarist"),
     ];
     for (slug, expected) in cases {
         let p = Platform {

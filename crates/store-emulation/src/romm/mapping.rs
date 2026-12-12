@@ -1,9 +1,9 @@
-//! Automatic mapping from RomM platforms to Irori's 59 emulation systems
+//! Automatic mapping from RomM platforms to Irori's 67 emulation systems
 //! (`assets/engines/systems.json`).
 //!
 //! Matching priority:
 //! 1. `platform.libretro_slug` against `system.libretro`
-//! 2. Curated RomM / IGDB slug table covering all 59 systems
+//! 2. Curated RomM / IGDB slug table covering all 67 systems
 //! 3. `system.id` and `system.folders` fallback
 
 use irori_engines::systems;
@@ -126,7 +126,7 @@ fn normalize_slug(raw: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// Curated RomM / IGDB / ScreenScraper slugs covering all 59 systems in
+/// Curated RomM / IGDB / ScreenScraper slugs covering all 67 systems in
 /// `assets/engines/systems.json`.
 fn curated_slug(slug: &str) -> Option<&'static str> {
     let mapped = match slug {
@@ -163,6 +163,7 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         "nds" | "ds" | "nintendo-ds" | "dsi" | "nintendo-dsi" => "nds",
         "3ds" | "n3ds" | "nintendo-3ds" | "new-nintendo-3ds" => "3ds",
         "virtualboy" | "virtual-boy" | "vb" | "nintendo-virtual-boy" => "virtualboy",
+        "pokemini" | "pokemon-mini" | "nintendo-pokemon-mini" => "pokemini",
 
         // Sega
         "sg1000" | "sg-1000" | "sega-sg-1000" | "sega-sg1000" | "multivision" => "sg1000",
@@ -236,11 +237,16 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         | "turbografx-16-slash-pc-engine-cd"
         | "tgcd"
         | "tg-cd" => "pcecd",
+        "pcfx" | "pc-fx" | "nec-pc-fx" => "pcfx",
 
         // Atari / SNK / Bandai / Panasonic / Philips / Coleco / GCE
         "atari2600" | "atari-2600" | "a2600" | "vcs" | "atari-vcs" => "atari2600",
         "atari5200" | "atari-5200" | "a5200" => "atari5200",
         "atari7800" | "atari-7800" | "a7800" => "atari7800",
+        "atari800" | "atari-800" | "atari-8bit" | "atari-8-bit" | "atari-8-bit-family"
+        | "atari-xl" | "atari-xe" | "atarixe" | "atarixl" | "atari-xegs" | "xegs" | "atari-400" => {
+            "atari800"
+        }
         "lynx" | "atari-lynx" | "atarilynx" => "lynx",
         "jaguar" | "atari-jaguar" | "atarijaguar" | "jaguar-cd" | "atari-jaguar-cd" => "jaguar",
         "3do" | "3do-interactive-multiplayer" | "panasonic-3do" | "the-3do-company-3do" => "3do",
@@ -265,6 +271,16 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         | "bandai-wonderswan"
         | "bandai-wonderswan-color" => "wonderswan",
         "coleco" | "colecovision" | "coleco-colecovision" => "coleco",
+        "intellivision" | "intv" | "mattel-intellivision" => "intellivision",
+        "odyssey2"
+        | "odyssey-2"
+        | "odyssey--1"
+        | "magnavox-odyssey-2"
+        | "videopac"
+        | "videopac-g7000"
+        | "philips-videopac"
+        | "philips-videopac-g7000"
+        | "g7000" => "odyssey2",
         "vectrex" | "gce-vectrex" => "vectrex",
 
         // Arcade & computers & specialized systems
@@ -286,6 +302,21 @@ fn curated_slug(slug: &str) -> Option<&'static str> {
         "zxspectrum" | "zx-spectrum" | "zxs" | "sinclair-zx-spectrum" | "spectrum" => "zxspectrum",
         "x68000" | "x68k" | "sharp-x68000" => "x68000",
         "amstradcpc" | "amstrad-cpc" | "acpc" | "cpc" | "gx4000" | "amstrad-gx4000" => "amstradcpc",
+        "amiga"
+        | "commodore-amiga"
+        | "amiga500"
+        | "amiga-500"
+        | "amiga600"
+        | "amiga-600"
+        | "amiga1200"
+        | "amiga-1200"
+        | "amiga-cd32"
+        | "amigacd32"
+        | "cd32"
+        | "commodore-amiga-cd32" => "amiga",
+        "c64" | "c-64" | "cbm64" | "commodore-64" | "commodore64" | "c64-slash-128" | "c128"
+        | "commodore-128" => "c64",
+        "atarist" | "atari-st" | "atariste" | "atari-ste" | "atari-st-slash-ste" => "atarist",
 
         _ => return None,
     };
