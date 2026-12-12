@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "Увімкнено {enabled} із {total}",
   "manage.romm.platforms.empty": "На цьому сервері RomM платформ не знайдено.",
   "manage.romm.platforms.unmapped": "Не зіставлено",
-  "manage.romm.platforms.save_failed": "Не вдалося зберегти налаштування платформ RomM"
+  "manage.romm.platforms.save_failed": "Не вдалося зберегти налаштування платформ RomM",
+  "manage.emulators.platform.recommended": "Рекомендовано",
+  "manage.emulators.tag.closed_source": "Закритий код",
+  "manage.emulators.recommended.default": "Рекомендовано для {system}",
+  "manage.emulators.recommended.accuracy": "Рекомендовано для {system} · найкраща точність",
+  "manage.emulators.recommended.compatibility": "Рекомендовано для {system} · найкраща сумісність",
+  "manage.emulators.recommended.performance": "Рекомендовано для {system} · найкраща продуктивність",
+  "manage.emulators.recommended.features": "Рекомендовано для {system} · найбільше функцій"
 }

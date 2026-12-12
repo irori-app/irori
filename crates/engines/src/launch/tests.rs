@@ -365,8 +365,193 @@ fn options_of_other_hosts_add_nothing() {
         engine_home: String::new(),
         engine_dir: String::new(),
         xdg_data: String::new(),
+        xdg_config: String::new(),
+        flatpak_data: String::new(),
+        flatpak_config: String::new(),
     };
     let mut out = Vec::new();
     expand_args(&template, &BTreeMap::new(), &vars, &mut out);
     assert_eq!(out, [OsString::from("r")]);
+}
+
+#[test]
+fn resolves_flatpak_bios_dir_from_explicit_field_and_xdg_remapping() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake_home = dir.path();
+    let inst = installation("flycast", Origin::Flatpak, Path::new("flatpak"));
+    let (app_root, flatpak_data, flatpak_config) = flatpak_sandbox_dirs(&inst, fake_home);
+    assert_eq!(
+        app_root,
+        Some(fake_home.join(".var/app/org.example.flycast"))
+    );
+    let vars = Vars {
+        rom: String::new(),
+        rom_dir: String::new(),
+        rom_dir_name: String::new(),
+        home: fake_home.display().to_string(),
+        engine_home: String::new(),
+        engine_dir: "/opt/engine".into(),
+        xdg_data: fake_home.join(".local/share").display().to_string(),
+        xdg_config: fake_home.join(".config").display().to_string(),
+        flatpak_data,
+        flatpak_config,
+    };
+
+    // 1. Explicit `flatpakBiosDir` wins over `biosDir.linux`.
+    let explicit = EngineManifest::parse(
+        r#"{
+            "id": "flycast",
+            "name": "Flycast",
+            "license": "GPL-2.0-only",
+            "systems": ["naomi"],
+            "sources": [{"type": "flatpak", "id": "org.example.flycast"}],
+            "biosDir": {"linux": "{xdg_data}/flycast/data"},
+            "flatpakBiosDir": "{flatpak_data}/custom/data"
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(
+        resolve_bios_dir(&explicit, &inst, Os::Linux, &vars),
+        Some(fake_home.join(".var/app/org.example.flycast/data/custom/data"))
+    );
+
+    // 2. Without `flatpakBiosDir`, `{xdg_data}` and `{home}/.config` remap into sandbox.
+    let duck = crate::engine("duckstation").unwrap();
+    assert_eq!(
+        resolve_bios_dir(&duck, &inst, Os::Linux, &vars),
+        Some(fake_home.join(".var/app/org.example.flycast/data/duckstation/bios"))
+    );
+    let pcsx2 = crate::engine("pcsx2").unwrap();
+    assert_eq!(
+        resolve_bios_dir(&pcsx2, &inst, Os::Linux, &vars),
+        Some(fake_home.join(".var/app/org.example.flycast/config/PCSX2/bios"))
+    );
+
+    // 3. Non-Flatpak still resolves to host XDG path.
+    let sys_inst = installation("duckstation", Origin::System, Path::new("/usr/bin/ds"));
+    assert_eq!(
+        resolve_bios_dir(&duck, &sys_inst, Os::Linux, &vars),
+        Some(fake_home.join(".local/share/duckstation/bios"))
+    );
+}
+
+#[test]
+fn flatpak_filesystem_grants_stay_minimal_and_preserve_rw_over_ro() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_root = dir.path().join(".var/app/org.example.Emu");
+    let rom_dir = dir.path().join("roms");
+    let bios_dir = dir.path().join("bios/psx");
+    let sandbox_bios = app_root.join("data/emu/bios");
+    for d in [&rom_dir, &bios_dir, &sandbox_bios] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+
+    let mut rw = vec![rom_dir.clone(), sandbox_bios.clone()];
+    // Duplicate rom_dir in RO must NOT downgrade RW to RO; sandbox dir is skipped.
+    let mut ro = vec![
+        rom_dir.clone(),
+        bios_dir.clone(),
+        bios_dir.clone(),
+        sandbox_bios,
+    ];
+    let spec = append_flatpak_filesystems(
+        CommandSpec::new("flatpak").arg("run"),
+        Some(&app_root),
+        &mut rw,
+        &mut ro,
+    );
+    let args: Vec<String> = spec
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        args,
+        vec![
+            "run".to_string(),
+            format!("--filesystem={}", rom_dir.display()),
+            format!("--filesystem={}:ro", bios_dir.display()),
+        ]
+    );
+}
+
+#[test]
+fn flatpak_launch_links_bios_with_layout_and_grants_only_used_source_dir_ro() {
+    let root = crate::test_root("launch-flatpak-bios");
+    let rom = root.join("roms/naomi/mvc2.zip");
+    let bios_used = root.join("bios/naomi");
+    let bios_unused = root.join("bios/unused");
+    let target_bios = root.join("sandbox-bios");
+    for d in [rom.parent().unwrap(), &bios_used, &bios_unused] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(&rom, b"PK").unwrap();
+    let naomi_bios = bios_used.join("naomi.zip");
+    std::fs::write(&naomi_bios, b"PKnaomi").unwrap();
+    let index = BiosIndex {
+        root: bios_used.clone(),
+        roots: vec![bios_used.clone(), bios_unused.clone()],
+        files: vec![crate::bios::IndexedFile {
+            path: naomi_bios,
+            size: 7,
+            mtime: 0,
+            md5: "00".into(),
+        }],
+    };
+    let manifest = EngineManifest::parse(
+        &serde_json::json!({
+            "id": "flycast-test",
+            "name": "Flycast Test",
+            "license": "GPL-2.0-only",
+            "systems": ["naomi"],
+            "sources": [{"type": "flatpak", "id": "org.flycast.Flycast"}],
+            "flatpakBiosDir": target_bios.display().to_string(),
+            "biosLayout": { "ignoreSystemSubdir": true },
+            "launch": { "args": ["{rom}"] }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let inst = Installation {
+        engine: "flycast-test".into(),
+        origin: Origin::Flatpak,
+        version: None,
+        program: PathBuf::from("flatpak"),
+        flatpak: Some("org.flycast.Flycast".into()),
+        dir: None,
+        size: 0,
+    };
+    let spec = command(&LaunchInput {
+        manifest: &manifest,
+        installation: &inst,
+        game: &GameFile {
+            path: rom.clone(),
+            system: "naomi".into(),
+        },
+        core: None,
+        values: &BTreeMap::new(),
+        bios: &index,
+        own_settings: false,
+    })
+    .unwrap();
+    // Linked directly in target_bios (ignoring RetroArch's `dc` subdir).
+    assert!(target_bios.join("naomi.zip").exists());
+    assert!(!target_bios.join("dc/naomi.zip").exists());
+
+    let args: Vec<String> = spec
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let canon_used = std::fs::canonicalize(&bios_used).unwrap();
+    let canon_unused = std::fs::canonicalize(&bios_unused).unwrap();
+    assert!(args.contains(&format!("--filesystem={}", rom.parent().unwrap().display())));
+    assert!(args.contains(&format!("--filesystem={}", target_bios.display())));
+    assert!(args.contains(&format!("--filesystem={}:ro", canon_used.display())));
+    assert!(
+        !args
+            .iter()
+            .any(|a| a.contains(&canon_unused.display().to_string())),
+        "unused BIOS root must not be shared: {args:?}"
+    );
 }

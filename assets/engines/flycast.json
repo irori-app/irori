@@ -5,7 +5,8 @@
   "homepage": "https://github.com/flyinghead/flycast",
   "kind": "standalone",
   "systems": [
-    "dreamcast"
+    "dreamcast",
+    "naomi"
   ],
   "sources": [
     {
@@ -63,5 +64,13 @@
       "default": true
     }
   ],
+  "biosDir": {
+    "linux": "{xdg_data}/flycast",
+    "macos": "{home}/Library/Application Support/Flycast/data",
+    "windows": "{engine_dir}/data"
+  },
+  "biosLayout": {
+    "ignoreSystemSubdir": true
+  },
   "exitHotkey": "Esc"
 }

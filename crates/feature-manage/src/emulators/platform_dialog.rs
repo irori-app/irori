@@ -43,8 +43,10 @@ use crate::common::notify_error;
 use crate::format;
 
 struct RowCtx<'a> {
+    system: &'a systems::System,
     statuses: &'a [EngineStatus],
     cur_def: Option<&'a EngineRef>,
+    recommended: Option<EngineRef>,
     inst_total: usize,
     host: Host,
     has_fp: bool,
@@ -460,7 +462,14 @@ impl PlatformDialog {
                 .unwrap_or_default();
         }
         if inst {
-            return single_install_meta(st).unwrap_or_else(|| m.license.clone());
+            let mut p = Vec::new();
+            if let Some(meta) = single_install_meta(st) {
+                p.push(meta);
+            }
+            if !m.license.is_empty() {
+                p.push(t_args("manage.emulators.license", &[("license", &m.license)]).to_string());
+            }
+            return p.join(" · ");
         }
         if !can_dl && !m.custom {
             return not_downloadable_text(m, host).to_string();
@@ -475,7 +484,7 @@ impl PlatformDialog {
             p.push(t("manage.emulators.tag.flathub").to_string());
         }
         if !m.license.is_empty() {
-            p.push(m.license.clone());
+            p.push(t_args("manage.emulators.license", &[("license", &m.license)]).to_string());
         }
         p.join(" · ")
     }
@@ -564,6 +573,7 @@ impl PlatformDialog {
         };
         let is_inst = Self::choice_installed(choice, row_ctx.statuses);
         let is_def = is_inst && row_ctx.cur_def == Some(choice);
+        let is_recommended = row_ctx.recommended.as_ref() == Some(choice);
         let any_ready = row_ctx.inst_total > 0;
         let can_dl = can_install_engine(m, row_ctx.host, row_ctx.has_fp)
             || (choice.core.is_some() && st.is_installed());
@@ -621,7 +631,7 @@ impl PlatformDialog {
             Button::new(eid("platform-install", ix))
                 .debug_selector(move || sel.clone())
                 .map(|b| {
-                    if ix == 0 && !any_ready {
+                    if is_recommended && !any_ready {
                         b.primary()
                     } else {
                         b.outline()
@@ -665,7 +675,20 @@ impl PlatformDialog {
                 .into_any_element()
         };
 
-        let title_row = render_row_tags(ix, choice, m, is_inst, is_def, row_ctx, cx);
+        let flags = render::RowFlags {
+            ix,
+            inst: is_inst,
+            def: is_def,
+            recommended: is_recommended,
+        };
+        let title_row = render_row_tags(choice, m, flags, row_ctx, cx);
+        let reason_line = is_recommended.then(|| {
+            recommendation_reason_text(
+                row_ctx.system.recommendation_reason_for(choice),
+                &row_ctx.system.name,
+            )
+        });
+        let fg = cx.theme().foreground;
         Some(
             h_flex()
                 .id(eid("platform-launcher", ix))
@@ -688,6 +711,16 @@ impl PlatformDialog {
                         .min_w_0()
                         .gap_1()
                         .child(title_row)
+                        .when_some(reason_line, |col, reason| {
+                            col.child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .text_color(fg)
+                                    .truncate()
+                                    .child(reason),
+                            )
+                        })
                         .when(!sub.is_empty(), |col| {
                             col.child(muted_xs(sub, cx).truncate())
                         }),
@@ -699,4 +732,5 @@ impl PlatformDialog {
 }
 
 mod render;
+pub(super) use render::recommendation_reason_text;
 use render::{build_more_menu, render_row_tags};

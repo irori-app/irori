@@ -1,0 +1,78 @@
+{
+  "id": "ymir",
+  "name": "Ymir",
+  "license": "GPL-3.0",
+  "homepage": "https://github.com/ymir-emu/Ymir",
+  "kind": "standalone",
+  "systems": [
+    "saturn"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "ymir-emu/Ymir",
+      "assets": {
+        "linux-x86_64": "^ymir-linux-x86_64-SSE2-v\\d[\\w.+-]*\\.tar\\.xz$",
+        "linux-aarch64": "^ymir-linux-AArch64-NEON-v\\d[\\w.+-]*\\.tar\\.xz$",
+        "macos-aarch64": "^ymir-macos-(arm64|universal)-v\\d[\\w.+-]*\\.zip$",
+        "macos-x86_64": "^ymir-macos-(x64|universal)-v\\d[\\w.+-]*\\.zip$",
+        "windows-x86_64": "^ymir-windows-x86_64-SSE2-v\\d[\\w.+-]*\\.zip$",
+        "windows-aarch64": "^ymir-windows-ARM64-v\\d[\\w.+-]*\\.zip$"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "io.github.strikerx3.ymir"
+    },
+    {
+      "type": "path",
+      "names": [
+        "ymir-sdl3",
+        "ymir"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "ymir-sdl3.app"
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "ymir-sdl3"
+    ],
+    "macos": [
+      "ymir-sdl3.app",
+      "Ymir.app"
+    ],
+    "windows": [
+      "ymir-sdl3.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      "-u",
+      {
+        "if": "fullscreen",
+        "args": [
+          "-f"
+        ]
+      },
+      "-d",
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "biosDir": {
+    "linux": "{xdg_data}/StrikerX3/Ymir/roms/ipl",
+    "macos": "{home}/Library/Application Support/StrikerX3/Ymir/roms/ipl",
+    "windows": "{home}/AppData/Roaming/StrikerX3/Ymir/roms/ipl"
+  },
+  "flatpakBiosDir": "{flatpak_data}/StrikerX3/Ymir/roms/ipl",
+  "exitHotkey": "Alt+F4"
+}

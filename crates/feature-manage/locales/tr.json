@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{total} platformdan {enabled} etkin",
   "manage.romm.platforms.empty": "Bu RomM sunucusunda platform bulunamadı.",
   "manage.romm.platforms.unmapped": "Eşlenmemiş",
-  "manage.romm.platforms.save_failed": "RomM platform ayarları kaydedilemedi"
+  "manage.romm.platforms.save_failed": "RomM platform ayarları kaydedilemedi",
+  "manage.emulators.platform.recommended": "Önerilen",
+  "manage.emulators.tag.closed_source": "Kapalı kaynak",
+  "manage.emulators.recommended.default": "{system} için önerilen",
+  "manage.emulators.recommended.accuracy": "{system} için önerilen · en yüksek doğruluk",
+  "manage.emulators.recommended.compatibility": "{system} için önerilen · en yüksek uyumluluk",
+  "manage.emulators.recommended.performance": "{system} için önerilen · en iyi performans",
+  "manage.emulators.recommended.features": "{system} için önerilen · en fazla özellik"
 }

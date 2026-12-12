@@ -190,7 +190,7 @@ fn platform_logo_box(id: &str) -> (Rems, Rems) {
 
 /// Whether `manifest` can be installed in one click on `host`.
 pub(crate) fn can_install_engine(manifest: &EngineManifest, host: Host, has_flatpak: bool) -> bool {
-    manifest.downloadable_on(host) || manifest.installable_via_flatpak(host, has_flatpak)
+    manifest.installable_on(host, has_flatpak)
 }
 
 /// Only systems with games in the library raise missing-emulator or BIOS alerts.
@@ -561,7 +561,16 @@ impl EmulatorsView {
         let needs_att = system_needs_attention(games, ready, bios_warn);
         let has_update = ready && self.system_has_update(&sys.id, statuses);
         let dl_pct = self.system_download_percent(&sys.id, cx);
+        let (host, has_fp) = (Host::current(), irori_engines::flatpak::is_available());
         let choices = irori_engines::choices_for(&sys.id);
+        let recommended = sys.recommended_engine_for(host, has_fp);
+        let lead_choice = chosen
+            .as_ref()
+            .or(recommended.as_ref())
+            .or_else(|| choices.first());
+        let lead_closed_source = lead_choice
+            .and_then(|c| irori_engines::engine(&c.engine))
+            .is_some_and(|m| m.is_closed_source());
         let all_experimental = !choices.is_empty()
             && choices.iter().all(|c| {
                 statuses
@@ -623,6 +632,13 @@ impl EmulatorsView {
                         .child(t("manage.emulators.tag.experimental"))
                         .into_any_element(),
                 );
+            } else if lead_closed_source {
+                badges.push(
+                    Tag::secondary()
+                        .xsmall()
+                        .child(t("manage.emulators.tag.closed_source"))
+                        .into_any_element(),
+                );
             }
         }
 
@@ -633,11 +649,7 @@ impl EmulatorsView {
             )
             .to_string()
         } else {
-            let lead = chosen
-                .as_ref()
-                .or_else(|| choices.first())
-                .map(choice_name)
-                .unwrap_or_default();
+            let lead = lead_choice.map(choice_name).unwrap_or_default();
             let extra = choices.len().saturating_sub(1);
             let base = if extra > 0 && !lead.is_empty() {
                 format!("{lead} +{extra}")
@@ -653,11 +665,9 @@ impl EmulatorsView {
             }
         };
 
-        let host = Host::current();
-        let has_fp = irori_engines::flatpak::is_available();
         let quick_install: Option<(EngineRef, bool)> = (!ready && dl_pct.is_none())
             .then(|| {
-                let choice = choices.first()?;
+                let choice = recommended.as_ref().or_else(|| choices.first())?;
                 let st = statuses.iter().find(|s| s.manifest.id == choice.engine)?;
                 let can_dl = can_install_engine(&st.manifest, host, has_fp)
                     || (choice.core.is_some() && st.is_installed());
@@ -901,8 +911,9 @@ impl Render for EmulatorsView {
                 if count > 0
                     && !ready
                     && self.system_download_percent(&sys.id, cx).is_none()
-                    && let Some(choice) =
-                        chosen.or_else(|| irori_engines::choices_for(&sys.id).into_iter().next())
+                    && let Some(choice) = chosen
+                        .or_else(|| sys.recommended_engine_for(host, has_fp))
+                        .or_else(|| irori_engines::choices_for(&sys.id).into_iter().next())
                     && let Some(st) = statuses.iter().find(|s| s.manifest.id == choice.engine)
                     && (can_install_engine(&st.manifest, host, has_fp)
                         || (choice.core.is_some() && st.is_installed()))

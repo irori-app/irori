@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "Povoleno {enabled} z {total}",
   "manage.romm.platforms.empty": "Na tomto serveru RomM nebyly nalezeny žádné platformy.",
   "manage.romm.platforms.unmapped": "Nepřiřazeno",
-  "manage.romm.platforms.save_failed": "Nastavení platforem RomM se nepodařilo uložit"
+  "manage.romm.platforms.save_failed": "Nastavení platforem RomM se nepodařilo uložit",
+  "manage.emulators.platform.recommended": "Doporučeno",
+  "manage.emulators.tag.closed_source": "Uzavřený zdroj",
+  "manage.emulators.recommended.default": "Doporučeno pro {system}",
+  "manage.emulators.recommended.accuracy": "Doporučeno pro {system} · nejlepší přesnost",
+  "manage.emulators.recommended.compatibility": "Doporučeno pro {system} · nejlepší kompatibilita",
+  "manage.emulators.recommended.performance": "Doporučeno pro {system} · nejlepší výkon",
+  "manage.emulators.recommended.features": "Doporučeno pro {system} · nejvíce funkcí"
 }

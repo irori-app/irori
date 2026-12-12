@@ -1741,5 +1741,11 @@
   "manage.romm.platforms.enabled_count": "{enabled} of {total} enabled",
   "manage.romm.platforms.empty": "No platforms found on this RomM server.",
   "manage.romm.platforms.unmapped": "Unmapped",
-  "manage.romm.platforms.save_failed": "Couldn’t save RomM platform settings"
+  "manage.romm.platforms.save_failed": "Couldn’t save RomM platform settings",
+  "manage.emulators.tag.closed_source": "Closed-source",
+  "manage.emulators.recommended.default": "Recommended for {system}",
+  "manage.emulators.recommended.accuracy": "Recommended for {system} · best accuracy",
+  "manage.emulators.recommended.compatibility": "Recommended for {system} · best compatibility",
+  "manage.emulators.recommended.performance": "Recommended for {system} · best performance",
+  "manage.emulators.recommended.features": "Recommended for {system} · most features"
 }

@@ -230,6 +230,10 @@ impl Render for SetupGuide {
                             .into_any_element()
                     };
                     let engine = choice.as_ref().map(choice_name).unwrap_or_default();
+                    let closed_source = choice
+                        .as_ref()
+                        .and_then(|c| irori_engines::engine(&c.engine))
+                        .is_some_and(|m| m.is_closed_source());
                     let meta = if *count == 1 {
                         t_args("manage.setup.emulators.row_one", &[("engine", &engine)])
                     } else {
@@ -248,7 +252,20 @@ impl Render for SetupGuide {
                             v_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().text_sm().font_medium().truncate().child(name))
+                                .child(
+                                    h_flex()
+                                        .gap_1p5()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .child(div().text_sm().font_medium().truncate().child(name))
+                                        .when(closed_source, |r| {
+                                            r.child(
+                                                Tag::secondary()
+                                                    .xsmall()
+                                                    .child(t("manage.emulators.tag.closed_source")),
+                                            )
+                                        }),
+                                )
                                 .child(div().text_xs().text_color(muted).truncate().child(meta)),
                         )
                         .child(state)

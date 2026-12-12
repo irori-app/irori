@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{enabled} av {total} aktiverade",
   "manage.romm.platforms.empty": "Inga plattformar hittades på den här RomM-servern.",
   "manage.romm.platforms.unmapped": "Okopplad",
-  "manage.romm.platforms.save_failed": "Kunde inte spara RomM-plattformsinställningar"
+  "manage.romm.platforms.save_failed": "Kunde inte spara RomM-plattformsinställningar",
+  "manage.emulators.platform.recommended": "Rekommenderas",
+  "manage.emulators.tag.closed_source": "Stängd källkod",
+  "manage.emulators.recommended.default": "Rekommenderas för {system}",
+  "manage.emulators.recommended.accuracy": "Rekommenderas för {system} · bäst precision",
+  "manage.emulators.recommended.compatibility": "Rekommenderas för {system} · bäst kompatibilitet",
+  "manage.emulators.recommended.performance": "Rekommenderas för {system} · bäst prestanda",
+  "manage.emulators.recommended.features": "Rekommenderas för {system} · flest funktioner"
 }

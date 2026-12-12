@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "Nu s-a putut elimina {title}",
   "game.uninstall.romm_safe_title": "Se șterge doar copia locală a ROM-ului",
   "game.uninstall.romm_safe_body": "Dezinstalarea șterge doar copia ROM descărcată pe acest computer. ROM-ul rămâne pe serverul tău RomM pentru a-l putea reinstala mai târziu.",
-  "game.aurelia.login_button": "Conectare la Aurelia"
+  "game.aurelia.login_button": "Conectare la Aurelia",
+  "game.play_with.recommended": "Recomandat",
+  "game.play_with.closed_source": "Sursă închisă",
+  "game.play_with.experimental": "Experimental",
+  "game.play_with.recommended_default": "Recomandat pentru {system}",
+  "game.play_with.recommended_accuracy": "Recomandat pentru {system} · cea mai bună precizie",
+  "game.play_with.recommended_compatibility": "Recomandat pentru {system} · cea mai bună compatibilitate",
+  "game.play_with.recommended_performance": "Recomandat pentru {system} · cea mai bună performanță",
+  "game.play_with.recommended_features": "Recomandat pentru {system} · cele mai multe funcții"
 }

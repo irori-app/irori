@@ -1,0 +1,125 @@
+{
+  "id": "openmsx",
+  "name": "openMSX",
+  "license": "GPL-2.0-or-later",
+  "homepage": "https://openmsx.org",
+  "kind": "standalone",
+  "systems": [
+    "msx"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "openMSX/openMSX",
+      "assets": {
+        "macos-aarch64": "^openmsx-[\\d.]+-mac-aarch64-bin\\.dmg$",
+        "macos-x86_64": "^openmsx-[\\d.]+-mac-x86_64-bin\\.dmg$",
+        "windows-x86_64": "^openmsx-[\\d.]+-windows-vc-x64-bin\\.zip$"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "org.openmsx.openMSX"
+    },
+    {
+      "type": "path",
+      "names": [
+        "openmsx"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "openMSX.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\openMSX\\openmsx.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "openmsx"
+    ],
+    "macos": [
+      "openMSX.app"
+    ],
+    "windows": [
+      "openmsx.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "-command",
+          "set fullscreen on"
+        ]
+      },
+      {
+        "unless": "fullscreen",
+        "args": [
+          "-command",
+          "set fullscreen off"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "biosDir": {
+    "linux": "{home}/.openMSX/share/systemroms",
+    "macos": "{home}/.openMSX/share/systemroms",
+    "windows": "{engine_dir}/share/systemroms"
+  },
+  "flatpakBiosDir": "{home}/.openMSX/share/systemroms",
+  "biosLayout": {
+    "systemBios": {
+      "msx": {
+        "rule": "optional",
+        "files": [
+          {
+            "name": "MSX.ROM",
+            "md5": [
+              "364a1a579fe5cb8dba54519bcfcdac0d",
+              "aa95aea2563cd5ec0a0919b44cc17d47"
+            ]
+          },
+          {
+            "name": "MSX2.ROM",
+            "md5": [
+              "ec3a01c91f24fbddcbcab0ad301bc9ef"
+            ]
+          },
+          {
+            "name": "MSX2EXT.ROM",
+            "md5": [
+              "2183c2aff17cf4297bdb496de78c2e8a"
+            ]
+          },
+          {
+            "name": "MSX2P.ROM",
+            "md5": [
+              "6d8c0ca64e726c82a4b726e9b01cdf1e"
+            ]
+          },
+          {
+            "name": "MSX2PEXT.ROM",
+            "md5": [
+              "7c8243c71d8f143b2531f01afa6a05dc"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "exitHotkey": "Alt+F4"
+}

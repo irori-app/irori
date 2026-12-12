@@ -270,7 +270,7 @@ These stay completely idle until you enable them or click the feature:
 | Gaming news RSS/Atom feeds (when opening Gaming news) | `rockpapershotgun.com`, `eurogamer.net`, `gamingonlinux.com`, `pcgamesn.com`, `polygon.com`, plus any custom feeds you add |
 | Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `github.com`, `gitlab.com` |
 | RomM self-hosted ROM library (opt-in, manual sync and downloads only) | User-configured RomM server URL (`https://` with OS trust store or opt-in TOFU certificate pinning for self-signed LAN servers; `http://` restricted to loopback and private LAN by default; Bearer token sent only to the configured server origin) |
-| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
+| Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `richwhitehouse.com` (BigPEmu releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
 | Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
 
 <details>

@@ -6,7 +6,7 @@
 //! - `.zip` and `.7z` archives (reads only the file list without extracting,
 //!   peeking at most 512 bytes for a single ambiguous `.bin` inside a `.zip`);
 //! - `.chd`, `.iso`, `.bin`/`.img`, and `.cue` disc images (Sega CD, Saturn,
-//!   Dreamcast, 3DO, CD-i, PC Engine CD, Neo Geo CD, PlayStation 1/2/3, PSP).
+//!   Dreamcast, 3DO, CD-i, PC Engine CD, PC-FX, Neo Geo CD, PlayStation 1/2/3, PSP).
 //!
 //! Blocking I/O; run on the blocking pool.
 
@@ -346,6 +346,10 @@ fn identify_disc(reader: &mut dyn SectorRead, is_dvd: bool) -> Option<&'static S
         if sec0.get(..7) == Some(&[0x01, 0x5a, 0x5a, 0x5a, 0x5a, 0x5a, 0x01]) {
             return systems::get("3do");
         }
+        // NEC PC-FX boot header sits at offset 0 of data track sector 0.
+        if !is_dvd && sec0.get(..15) == Some(b"PC-FX:Hu_CD-ROM".as_slice()) {
+            return systems::get("pcfx");
+        }
     }
 
     // PC Engine CD / TurboGrafx-CD IPL marker sits in sector 1 at offset 0x20.
@@ -507,4 +511,47 @@ fn first_cue_data_track(cue: &Path) -> Option<(PathBuf, TrackKind)> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct MemSectors(Vec<[u8; SECTOR]>);
+
+    impl SectorRead for MemSectors {
+        fn sector(&mut self, lba: u32) -> Option<[u8; SECTOR]> {
+            self.0.get(lba as usize).copied()
+        }
+    }
+
+    #[test]
+    fn detects_pcfx_from_sector_zero_header() {
+        let mut sec0 = [0u8; SECTOR];
+        sec0[..15].copy_from_slice(b"PC-FX:Hu_CD-ROM");
+        let mut reader = MemSectors(vec![sec0]);
+        assert_eq!(
+            identify_disc(&mut reader, false).map(|s| s.id.as_str()),
+            Some("pcfx")
+        );
+        assert_eq!(identify_disc(&mut reader, true), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("Battle Heat (Japan).bin");
+        let cue = dir.path().join("Battle Heat (Japan).cue");
+        std::fs::write(&bin, sec0).unwrap();
+        std::fs::write(
+            &cue,
+            "FILE \"Battle Heat (Japan).bin\" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        assert_eq!(
+            detect_disc(&cue, "cue").map(|s| s.id.as_str()),
+            Some("pcfx")
+        );
+        assert_eq!(
+            detect_disc(&bin, "bin").map(|s| s.id.as_str()),
+            Some("pcfx")
+        );
+    }
 }

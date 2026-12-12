@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "Impossible de retirer {title}",
   "game.uninstall.romm_safe_title": "Seule la copie locale de la ROM est supprimée",
   "game.uninstall.romm_safe_body": "La désinstallation supprime uniquement la copie de la ROM téléchargée sur cet ordinateur. La ROM reste sur votre serveur RomM pour pouvoir la réinstaller plus tard.",
-  "game.aurelia.login_button": "Se connecter à Aurelia"
+  "game.aurelia.login_button": "Se connecter à Aurelia",
+  "game.play_with.recommended": "Recommandé",
+  "game.play_with.closed_source": "Code fermé",
+  "game.play_with.experimental": "Expérimental",
+  "game.play_with.recommended_default": "Recommandé pour {system}",
+  "game.play_with.recommended_accuracy": "Recommandé pour {system} · meilleure précision",
+  "game.play_with.recommended_compatibility": "Recommandé pour {system} · meilleure compatibilité",
+  "game.play_with.recommended_performance": "Recommandé pour {system} · meilleures performances",
+  "game.play_with.recommended_features": "Recommandé pour {system} · plus complet"
 }

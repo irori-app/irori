@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "{title} を削除できませんでした",
   "game.uninstall.romm_safe_title": "ローカルの ROM コピーのみ削除されます",
   "game.uninstall.romm_safe_body": "アンインストールしても、このコンピューターにダウンロードされた ROM コピーのみが削除されます。ROM は RomM サーバーに残るため、後で再インストールできます。",
-  "game.aurelia.login_button": "Aurelia にログイン"
+  "game.aurelia.login_button": "Aurelia にログイン",
+  "game.play_with.recommended": "推奨",
+  "game.play_with.closed_source": "クローズドソース",
+  "game.play_with.experimental": "実験的",
+  "game.play_with.recommended_default": "{system}に推奨",
+  "game.play_with.recommended_accuracy": "{system}に推奨 · 最高精度",
+  "game.play_with.recommended_compatibility": "{system}に推奨 · 最高互換性",
+  "game.play_with.recommended_performance": "{system}に推奨 · 最高パフォーマンス",
+  "game.play_with.recommended_features": "{system}に推奨 · 多機能"
 }

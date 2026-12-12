@@ -1194,5 +1194,13 @@
   "game.romm.remove_failed": "Hru {title} nelze odebrat",
   "game.uninstall.romm_safe_title": "Smaže se jen místní kopie ROM",
   "game.uninstall.romm_safe_body": "Odinstalování smaže jen staženou kopii ROM v tomto počítači. ROM zůstane na vašem serveru RomM, takže ji můžete později znovu nainstalovat.",
-  "game.aurelia.login_button": "Přihlásit se do Aurelie"
+  "game.aurelia.login_button": "Přihlásit se do Aurelie",
+  "game.play_with.recommended": "Doporučeno",
+  "game.play_with.closed_source": "Uzavřený zdroj",
+  "game.play_with.experimental": "Experimentální",
+  "game.play_with.recommended_default": "Doporučeno pro {system}",
+  "game.play_with.recommended_accuracy": "Doporučeno pro {system} · nejlepší přesnost",
+  "game.play_with.recommended_compatibility": "Doporučeno pro {system} · nejlepší kompatibilita",
+  "game.play_with.recommended_performance": "Doporučeno pro {system} · nejlepší výkon",
+  "game.play_with.recommended_features": "Doporučeno pro {system} · nejvíce funkcí"
 }

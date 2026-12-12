@@ -9,7 +9,8 @@
     "gamegear", "segacd", "pce", "pcecd", "psx", "psp", "dreamcast", "arcade",
     "saturn", "3do", "cdi", "neogeocd", "32x", "sg1000", "atari2600",
     "atari7800", "lynx", "jaguar", "virtualboy", "wonderswan", "ngp", "msx", "coleco",
-    "zxspectrum", "atari5200", "vectrex", "x68000", "naomi", "amstradcpc"
+    "zxspectrum", "atari5200", "vectrex", "x68000", "naomi", "amstradcpc",
+    "pcfx", "intellivision", "odyssey2", "pokemini", "atari800", "amiga", "c64", "atarist"
   ],
   "sources": [
     {
@@ -61,6 +62,7 @@
     { "id": "bsnes", "name": "bsnes", "license": "GPL-3.0", "systems": ["snes"] },
     { "id": "mupen64plus_next", "name": "Mupen64Plus-Next", "license": "GPL-2.0", "systems": ["n64"] },
     { "id": "gambatte", "name": "Gambatte", "license": "GPL-2.0", "systems": ["gb", "gbc"] },
+    { "id": "sameboy", "name": "SameBoy", "license": "MIT", "systems": ["gb", "gbc"] },
     { "id": "mgba", "name": "mGBA", "license": "MPL-2.0", "systems": ["gba"] },
     { "id": "melondsds", "name": "melonDS DS", "license": "GPL-3.0", "systems": ["nds"] },
     {
@@ -70,8 +72,8 @@
       "systems": ["sms", "genesis", "gamegear", "segacd", "sg1000"]
     },
     { "id": "picodrive", "name": "PicoDrive", "license": "MAME-like (non-commercial)", "systems": ["32x"] },
-    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
     { "id": "mednafen_pce", "name": "Beetle PCE", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
+    { "id": "mednafen_pce_fast", "name": "Beetle PCE Fast", "license": "GPL-2.0", "systems": ["pce", "pcecd"] },
     { "id": "mednafen_saturn", "name": "Beetle Saturn", "license": "GPL-2.0", "systems": ["saturn"] },
     { "id": "yabasanshiro", "name": "YabaSanshiro", "license": "GPL-2.0", "systems": ["saturn"] },
     { "id": "opera", "name": "Opera", "license": "LGPL-2.1", "systems": ["3do"] },
@@ -94,9 +96,17 @@
     { "id": "gearcoleco", "name": "Gearcoleco", "license": "GPL-3.0", "systems": ["coleco"] },
     { "id": "fuse", "name": "Fuse", "license": "GPL-3.0", "systems": ["zxspectrum"] },
     { "id": "a5200", "name": "a5200", "license": "GPL-2.0", "systems": ["atari5200"] },
-    { "id": "atari800", "name": "Atari800", "license": "GPL-2.0", "systems": ["atari5200"] },
+    { "id": "atari800", "name": "Atari800", "license": "GPL-2.0", "systems": ["atari5200", "atari800"] },
     { "id": "vecx", "name": "vecx", "license": "GPL-3.0", "systems": ["vectrex"] },
     { "id": "px68k", "name": "PX68k", "license": "PX68k (non-commercial)", "systems": ["x68000"] },
-    { "id": "cap32", "name": "Caprice32", "license": "GPL-2.0", "systems": ["amstradcpc"] }
+    { "id": "cap32", "name": "Caprice32", "license": "GPL-2.0", "systems": ["amstradcpc"] },
+    { "id": "mednafen_pcfx", "name": "Beetle PC-FX", "license": "GPL-2.0", "systems": ["pcfx"] },
+    { "id": "freeintv", "name": "FreeIntv", "license": "GPL-2.0-or-later", "systems": ["intellivision"] },
+    { "id": "o2em", "name": "O2EM", "license": "Artistic-2.0", "systems": ["odyssey2"] },
+    { "id": "pokemini", "name": "PokeMini", "license": "GPL-3.0", "systems": ["pokemini"] },
+    { "id": "puae", "name": "PUAE", "license": "GPL-2.0", "systems": ["amiga"] },
+    { "id": "vice_x64sc", "name": "VICE x64sc", "license": "GPL-2.0", "systems": ["c64"] },
+    { "id": "hatarib", "name": "hatariB", "license": "GPL-2.0", "systems": ["atarist"] },
+    { "id": "hatari", "name": "Hatari", "license": "GPL-2.0", "systems": ["atarist"] }
   ]
 }

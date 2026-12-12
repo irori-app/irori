@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "已啟用 {enabled}/{total}",
   "manage.romm.platforms.empty": "在此 RomM 伺服器上找不到任何平台。",
   "manage.romm.platforms.unmapped": "未對應",
-  "manage.romm.platforms.save_failed": "無法儲存 RomM 平台設定"
+  "manage.romm.platforms.save_failed": "無法儲存 RomM 平台設定",
+  "manage.emulators.platform.recommended": "推薦",
+  "manage.emulators.tag.closed_source": "閉源",
+  "manage.emulators.recommended.default": "{system} 推薦",
+  "manage.emulators.recommended.accuracy": "{system} 推薦 · 最高精度",
+  "manage.emulators.recommended.compatibility": "{system} 推薦 · 最佳相容性",
+  "manage.emulators.recommended.performance": "{system} 推薦 · 最佳效能",
+  "manage.emulators.recommended.features": "{system} 推薦 · 功能最全"
 }

@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{enabled} di {total} attive",
   "manage.romm.platforms.empty": "Nessuna piattaforma trovata su questo server RomM.",
   "manage.romm.platforms.unmapped": "Non associata",
-  "manage.romm.platforms.save_failed": "Impossibile salvare le impostazioni delle piattaforme RomM"
+  "manage.romm.platforms.save_failed": "Impossibile salvare le impostazioni delle piattaforme RomM",
+  "manage.emulators.platform.recommended": "Consigliato",
+  "manage.emulators.tag.closed_source": "Codice chiuso",
+  "manage.emulators.recommended.default": "Consigliato per {system}",
+  "manage.emulators.recommended.accuracy": "Consigliato per {system} · massima precisione",
+  "manage.emulators.recommended.compatibility": "Consigliato per {system} · massima compatibilità",
+  "manage.emulators.recommended.performance": "Consigliato per {system} · migliori prestazioni",
+  "manage.emulators.recommended.features": "Consigliato per {system} · più funzioni"
 }

@@ -10,12 +10,14 @@
 //! manifest cannot run code.
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::host::{Host, Os};
+use crate::systems::BiosSpec;
 
 /// How an engine is driven beyond its launch template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -75,7 +77,8 @@ pub enum Source {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         base: Option<String>,
     },
-    /// An installed Flatpak (Linux). Detected, never installed.
+    /// A Flatpak application on Linux (detected if installed, and installable
+    /// from Flathub when no managed build exists for the host).
     Flatpak { id: String },
     /// Program names searched on `PATH`.
     Path { names: Vec<String> },
@@ -221,6 +224,66 @@ impl<T> PerOs<T> {
     }
 }
 
+/// How an engine arranges BIOS files inside its `biosDir` compared to
+/// `systems.json`'s default (RetroArch) layout.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BiosLayout {
+    /// Ignore `BiosFile::subdir` declared on the system (those subdirs are
+    /// usually RetroArch core conventions such as `"dc"` for `naomi`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_system_subdir: bool,
+    /// Relative subdirectory inside `biosDir` for a given system id (for
+    /// example `"segacd": "Mega CD"`). Overrides the system file's `subdir`
+    /// for that system; an empty string places files at the `biosDir` root.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub system_subdirs: BTreeMap<String, String>,
+    /// Rename expected BIOS filenames for this engine: maps a canonical
+    /// `BiosFile::name` (matched ASCII case-insensitively) to the relative
+    /// path (`"bios.us.rom"` or `"Mega CD/bios.us.rom"`) this engine expects.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub file_names: BTreeMap<String, String>,
+    /// Per-system BIOS spec override when an engine expects a different BIOS
+    /// rule or file list than `System::bios`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub system_bios: BTreeMap<String, BiosSpec>,
+}
+
+impl BiosLayout {
+    pub fn is_default(&self) -> bool {
+        !self.ignore_system_subdir
+            && self.system_subdirs.is_empty()
+            && self.file_names.is_empty()
+            && self.system_bios.is_empty()
+    }
+
+    /// Look up an engine-specific target filename for `canonical_name`
+    /// (exact match first, then ASCII case-insensitive).
+    pub fn file_name_for(&self, canonical_name: &str) -> Option<&str> {
+        self.file_names
+            .get(canonical_name)
+            .or_else(|| {
+                self.file_names
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(canonical_name))
+                    .map(|(_, v)| v)
+            })
+            .map(String::as_str)
+    }
+}
+
+/// Whether `rel` is a safe non-empty relative path containing only normal
+/// path components (no leading `/`, no `..`, no `.`, no Windows backslashes).
+pub(crate) fn is_safe_relative_path(rel: &str) -> bool {
+    if rel.is_empty() || rel.contains('\\') {
+        return false;
+    }
+    let path = Path::new(rel);
+    !path.is_absolute()
+        && path.components().next().is_some()
+        && path.components().all(|c| matches!(c, Component::Normal(_)))
+}
+
 /// Everything Irori knows about one engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,6 +310,16 @@ pub struct EngineManifest {
     /// Engines configured by Irori (RetroArch) have none.
     #[serde(default)]
     pub bios_dir: PerOs<Option<String>>,
+    /// Where a Flatpak installation of this engine looks for BIOS files
+    /// inside its sandbox (`{flatpak_data}`, `{flatpak_config}`, `{home}`).
+    /// When omitted, `biosDir.linux` XDG paths are automatically remapped
+    /// into `~/.var/app/<app_id>/{data,config}` for Flatpak launches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flatpak_bios_dir: Option<String>,
+    /// Per-engine BIOS layout overrides (ignoring RetroArch subdirs,
+    /// per-system subdirs, filename remapping, or per-system BIOS specs).
+    #[serde(default, skip_serializing_if = "BiosLayout::is_default")]
+    pub bios_layout: BiosLayout,
     /// A file whose presence beside the program makes the engine keep its
     /// settings in its own folder, per OS.
     #[serde(default)]
@@ -257,6 +330,10 @@ pub struct EngineManifest {
     /// The engine is experimental: shown with a warning, never recommended.
     #[serde(default)]
     pub experimental: bool,
+    /// The engine is closed-source (proprietary / freeware binaries without
+    /// open source code). Shown with a clear indicator in the UI.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed_source: bool,
     /// x86-64 processor features the engine's games use without checking
     /// (`avx2`, `bmi2`, …). A game doesn't start on a processor lacking one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -342,6 +419,51 @@ impl EngineManifest {
                     .with_context(|| format!("{}: bad pattern {pattern}", self.id))?;
             }
         }
+        for (sys, sub) in &self.bios_layout.system_subdirs {
+            if !sub.is_empty() && !is_safe_relative_path(sub) {
+                bail!(
+                    "{}: biosLayout.systemSubdirs[{sys:?}] has unsafe path {sub:?}",
+                    self.id
+                );
+            }
+        }
+        for (src, dst) in &self.bios_layout.file_names {
+            if !is_safe_relative_path(dst) {
+                bail!(
+                    "{}: biosLayout.fileNames[{src:?}] has unsafe path {dst:?}",
+                    self.id
+                );
+            }
+        }
+        for (sys, spec) in &self.bios_layout.system_bios {
+            for file in &spec.files {
+                if file.pattern.is_none() && !is_safe_relative_path(&file.name) {
+                    bail!(
+                        "{}: biosLayout.systemBios[{sys:?}] file {:?} has unsafe name",
+                        self.id,
+                        file.name
+                    );
+                }
+                if let Some(sub) = file.subdir.as_deref()
+                    && !sub.is_empty()
+                    && !is_safe_relative_path(sub)
+                {
+                    bail!(
+                        "{}: biosLayout.systemBios[{sys:?}] file {:?} has unsafe subdir {sub:?}",
+                        self.id,
+                        file.name
+                    );
+                }
+                if let Some(pattern) = file.pattern.as_deref() {
+                    regex::Regex::new(pattern).with_context(|| {
+                        format!(
+                            "{}: biosLayout.systemBios[{sys:?}] bad pattern {pattern}",
+                            self.id
+                        )
+                    })?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -397,6 +519,43 @@ impl EngineManifest {
             && !self.downloadable_on(host)
             && self.flatpak_id().is_some()
     }
+
+    /// Whether Irori can install this engine in one click on `host`
+    /// (via a managed download or Flathub when `has_flatpak` is true).
+    pub fn installable_on(&self, host: Host, has_flatpak: bool) -> bool {
+        self.downloadable_on(host) || self.installable_via_flatpak(host, has_flatpak)
+    }
+
+    /// Whether this engine is closed-source: either marked explicitly via
+    /// `closedSource: true` or declared with a closed-source license string
+    /// (`"Freeware"`, `"Proprietary"`, `"Closed-source"`).
+    pub fn is_closed_source(&self) -> bool {
+        self.closed_source
+            || self.license.eq_ignore_ascii_case("freeware")
+            || self.license.eq_ignore_ascii_case("proprietary")
+            || self.license.eq_ignore_ascii_case("closed-source")
+    }
+
+    /// Systems for which this engine is the recommended default on the
+    /// current host.
+    pub fn recommended_systems(&self) -> Vec<&'static crate::System> {
+        self.recommended_systems_for(Host::current(), crate::flatpak::is_available())
+    }
+
+    /// Deterministic host-aware version of [`EngineManifest::recommended_systems`].
+    pub fn recommended_systems_for(
+        &self,
+        host: Host,
+        has_flatpak: bool,
+    ) -> Vec<&'static crate::System> {
+        crate::systems::all()
+            .iter()
+            .filter(|s| {
+                s.recommended_engine_for(host, has_flatpak)
+                    .is_some_and(|r| r.engine == self.id)
+            })
+            .collect()
+    }
 }
 
 impl EngineOption {
@@ -430,60 +589,4 @@ pub fn merge_patch(base: &mut Value, patch: &Value) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn built_in_manifests_parse_and_validate() {
-        for (id, json) in crate::BUILT_IN {
-            let m = EngineManifest::parse(json).unwrap_or_else(|e| panic!("{id}: {e:#}"));
-            assert_eq!(&m.id, id);
-            assert!(!m.systems.is_empty(), "{id} plays no system");
-            assert!(!m.exit_hotkey.is_empty(), "{id} has no exit hotkey");
-        }
-    }
-
-    #[test]
-    fn rejects_unknown_options_in_templates() {
-        let json = json!({
-            "id": "x", "name": "X", "license": "MIT", "systems": ["nes"], "sources": [],
-            "launch": {"args": [{"if": "nope", "args": ["-f"]}]}
-        });
-        let e = EngineManifest::parse(&json.to_string()).unwrap_err();
-        assert!(format!("{e:#}").contains("unknown option nope"));
-    }
-
-    #[test]
-    fn option_values_fall_back_to_defaults_for_bad_values() {
-        let m = EngineManifest::parse(crate::BUILT_IN[0].1).unwrap();
-        let mut set = BTreeMap::new();
-        set.insert("fullscreen".to_string(), json!("yes"));
-        set.insert("video_driver".to_string(), json!("vulkan"));
-        let values = m.option_values(&set);
-        assert_eq!(values["fullscreen"], json!(true));
-        assert_eq!(values["video_driver"], json!("vulkan"));
-    }
-
-    #[test]
-    fn merge_patch_merges_objects_and_removes_nulls() {
-        let mut base = json!({"a": 1, "b": {"c": 2, "d": 3}});
-        merge_patch(&mut base, &json!({"b": {"c": null, "e": 4}, "f": [1]}));
-        assert_eq!(base, json!({"a": 1, "b": {"d": 3, "e": 4}, "f": [1]}));
-    }
-
-    #[test]
-    fn visibility_checks_host_and_other_option() {
-        let v = Visibility {
-            hosts: vec![Os::Linux],
-            option: Some("fullscreen".into()),
-            is: Some(json!(true)),
-        };
-        let mut values = BTreeMap::new();
-        values.insert("fullscreen".to_string(), json!(true));
-        assert!(v.visible(Os::Linux, &values));
-        assert!(!v.visible(Os::Macos, &values));
-        values.insert("fullscreen".to_string(), json!(false));
-        assert!(!v.visible(Os::Linux, &values));
-    }
-}
+mod tests;

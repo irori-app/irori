@@ -1,0 +1,136 @@
+{
+  "id": "ares",
+  "name": "ares",
+  "license": "ISC",
+  "homepage": "https://ares-emu.net",
+  "kind": "standalone",
+  "systems": [
+    "n64",
+    "snes",
+    "genesis",
+    "segacd",
+    "32x",
+    "sms",
+    "gamegear",
+    "sg1000",
+    "pce",
+    "pcecd",
+    "wonderswan",
+    "ngp",
+    "coleco",
+    "msx"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "ares-emulator/ares",
+      "assets": {
+        "macos-aarch64": "^ares-macos-universal\\.zip$",
+        "macos-x86_64": "^ares-macos-universal\\.zip$",
+        "windows-x86_64": "^ares-windows-x64\\.zip$",
+        "windows-aarch64": "^ares-windows-(clang-cl-)?arm64\\.zip$"
+      }
+    },
+    {
+      "type": "flatpak",
+      "id": "dev.ares.ares"
+    },
+    {
+      "type": "path",
+      "names": [
+        "ares"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "ares.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\ares\\ares.exe",
+        "%LOCALAPPDATA%\\Programs\\ares\\ares.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "ares"
+    ],
+    "macos": [
+      "ares.app"
+    ],
+    "windows": [
+      "ares.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "--fullscreen"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "biosDir": {
+    "linux": "{xdg_data}/ares/Firmware",
+    "macos": "{home}/Library/Application Support/ares/Firmware",
+    "windows": "{home}/AppData/Local/ares/Firmware"
+  },
+  "flatpakBiosDir": "{flatpak_data}/ares/Firmware",
+  "biosLayout": {
+    "ignoreSystemSubdir": true,
+    "systemBios": {
+      "coleco": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "colecovision.rom",
+            "pattern": "(?i)^coleco.*\\.(rom|bin|col)$"
+          }
+        ]
+      },
+      "msx": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "MSX.ROM",
+            "pattern": "(?i)^(msx1?|msx[-_]?japan.*|px-7.*|phc-23.*)\\.(rom|bin)$"
+          },
+          {
+            "name": "MSX2.ROM",
+            "pattern": "(?i)^(msx2(j|[-_]?main)?|fs-a1.*bios2)\\.(rom|bin)$"
+          },
+          {
+            "name": "MSX2EXT.ROM",
+            "pattern": "(?i)^(msx2(j?ext|[-_]?sub)|fs-a1.*sub)\\.(rom|bin)$"
+          }
+        ]
+      },
+      "ngp": {
+        "rule": "anyOf",
+        "files": [
+          {
+            "name": "ngp_bios.rom",
+            "pattern": "(?i)^(ngp([^c].*)?|neo.?geo.?pocket([^c].*)?bios.*)\\.(rom|bin|ngp)$"
+          },
+          {
+            "name": "ngpc_bios.rom",
+            "pattern": "(?i)^(ngpc.*|neo.?geo.?pocket.?color.*bios.*)\\.(rom|bin|ngc)$"
+          }
+        ]
+      }
+    }
+  },
+  "exitHotkey": "Alt+F4"
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+  <path d="M7.5 2h9A1.5 1.5 0 0 1 18 3.5V20H6V3.5A1.5 1.5 0 0 1 7.5 2zM8 4v15h8V4H8z"/>
+  <rect x="4.5" y="19.5" width="15" height="2.5" rx="1"/>
+  <rect x="9" y="5.5" width="6" height="2.2" rx="0.5"/>
+  <rect x="9" y="9.8" width="3.5" height="1.2"/>
+  <rect x="9" y="12.1" width="3.5" height="1.2"/>
+  <circle cx="14.2" cy="11.5" r="1.2"/>
+  <circle cx="10.2" cy="16.2" r="1.1"/>
+  <circle cx="13.8" cy="16.2" r="1.1"/>
+</svg>

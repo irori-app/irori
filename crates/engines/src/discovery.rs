@@ -236,9 +236,17 @@ pub fn locate_program(dir: &Path, names: &[String]) -> Option<PathBuf> {
         let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
         irori_core::util::sort_by_key(&mut entries, |e| e.file_name());
         for e in &entries {
+            let path = e.path();
+            if path.is_dir()
+                && path
+                    .extension()
+                    .is_none_or(|x| !x.eq_ignore_ascii_case("app"))
+            {
+                continue;
+            }
             let name = e.file_name();
             if matches(pattern, &name.to_string_lossy()) {
-                return Some(e.path());
+                return Some(path);
             }
         }
         if depth == 0 {
@@ -342,6 +350,21 @@ mod tests {
         );
         assert!(locate_program(dir.path(), &["PPSSPP-*.AppImage".into()]).is_some());
         assert!(locate_program(dir.path(), &["nothing".into()]).is_none());
+
+        // A directory sharing the executable's name (`bigpemu/bigpemu`) must be
+        // descended into rather than returned as the program, while `.app`
+        // bundles are still matched as directories.
+        std::fs::create_dir_all(dir.path().join("bigpemu")).unwrap();
+        std::fs::write(dir.path().join("bigpemu/bigpemu"), b"ELF").unwrap();
+        assert_eq!(
+            locate_program(dir.path(), &["bigpemu".into()]).unwrap(),
+            dir.path().join("bigpemu/bigpemu")
+        );
+        std::fs::create_dir_all(dir.path().join("SameBoy.app/Contents")).unwrap();
+        assert_eq!(
+            locate_program(dir.path(), &["SameBoy.app".into()]).unwrap(),
+            dir.path().join("SameBoy.app")
+        );
     }
 
     #[test]

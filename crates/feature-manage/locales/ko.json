@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "{total}개 중 {enabled}개 활성화됨",
   "manage.romm.platforms.empty": "이 RomM 서버에서 플랫폼을 찾지 못했습니다.",
   "manage.romm.platforms.unmapped": "매핑 안 됨",
-  "manage.romm.platforms.save_failed": "RomM 플랫폼 설정을 저장하지 못했습니다"
+  "manage.romm.platforms.save_failed": "RomM 플랫폼 설정을 저장하지 못했습니다",
+  "manage.emulators.platform.recommended": "권장",
+  "manage.emulators.tag.closed_source": "클로즈드 소스",
+  "manage.emulators.recommended.default": "{system}에 권장",
+  "manage.emulators.recommended.accuracy": "{system}에 권장 · 최고 정확도",
+  "manage.emulators.recommended.compatibility": "{system}에 권장 · 최고 호환성",
+  "manage.emulators.recommended.performance": "{system}에 권장 · 최고 성능",
+  "manage.emulators.recommended.features": "{system}에 권장 · 가장 많은 기능"
 }

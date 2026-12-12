@@ -66,3 +66,11 @@ Each file has its root `viewBox` and intrinsic raster dimensions normalized for 
 | `x68000.svg` | Sharp X68000 | Original Irori vector mark | GPL-3.0-or-later |
 | `xbox360.svg` | Xbox 360 | Original Irori vector mark | GPL-3.0-or-later |
 | `zxspectrum.svg` | ZX Spectrum | Original Irori vector mark | GPL-3.0-or-later |
+| `amiga.svg` | Commodore Amiga | Original Irori vector mark | GPL-3.0-or-later |
+| `atari800.svg` | Atari 8-bit (400/800/XL/XE) | Original Irori vector mark | GPL-3.0-or-later |
+| `atarist.svg` | Atari ST | Original Irori vector mark | GPL-3.0-or-later |
+| `c64.svg` | Commodore 64 | Original Irori vector mark | GPL-3.0-or-later |
+| `intellivision.svg` | Mattel Intellivision | Original Irori vector mark | GPL-3.0-or-later |
+| `odyssey2.svg` | Magnavox Odyssey² | Original Irori vector mark | GPL-3.0-or-later |
+| `pcfx.svg` | NEC PC-FX | Original Irori vector mark | GPL-3.0-or-later |
+| `pokemini.svg` | Nintendo Pokémon mini | Original Irori vector mark | GPL-3.0-or-later |

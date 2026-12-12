@@ -1552,5 +1552,12 @@
   "manage.romm.platforms.enabled_count": "Включено {enabled} из {total}",
   "manage.romm.platforms.empty": "На этом сервере RomM платформы не найдены.",
   "manage.romm.platforms.unmapped": "Не сопоставлена",
-  "manage.romm.platforms.save_failed": "Не удалось сохранить настройки платформ RomM"
+  "manage.romm.platforms.save_failed": "Не удалось сохранить настройки платформ RomM",
+  "manage.emulators.platform.recommended": "Рекомендуется",
+  "manage.emulators.tag.closed_source": "Закрытый код",
+  "manage.emulators.recommended.default": "Рекомендуется для {system}",
+  "manage.emulators.recommended.accuracy": "Рекомендуется для {system} · лучшая точность",
+  "manage.emulators.recommended.compatibility": "Рекомендуется для {system} · лучшая совместимость",
+  "manage.emulators.recommended.performance": "Рекомендуется для {system} · лучшая производительность",
+  "manage.emulators.recommended.features": "Рекомендуется для {system} · больше функций"
 }

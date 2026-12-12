@@ -1,0 +1,80 @@
+{
+  "id": "sameboy",
+  "name": "SameBoy",
+  "license": "MIT",
+  "homepage": "https://sameboy.github.io",
+  "kind": "standalone",
+  "systems": [
+    "gb",
+    "gbc"
+  ],
+  "sources": [
+    {
+      "type": "github",
+      "repo": "LIJI32/SameBoy",
+      "assets": {
+        "macos-aarch64": "^sameboy_cocoa_v[\\d.]+\\.zip$",
+        "macos-x86_64": "^sameboy_cocoa_v[\\d.]+\\.zip$",
+        "windows-x86_64": "^sameboy_winsdl_v[\\d.]+\\.zip$"
+      },
+      "checksums": "^SHA2-256SUMS$"
+    },
+    {
+      "type": "flatpak",
+      "id": "io.github.sameboy.SameBoy"
+    },
+    {
+      "type": "path",
+      "names": [
+        "sameboy"
+      ]
+    },
+    {
+      "type": "macApp",
+      "bundle": "SameBoy.app"
+    },
+    {
+      "type": "windows",
+      "paths": [
+        "%ProgramFiles%\\SameBoy\\sameboy.exe",
+        "%LOCALAPPDATA%\\SameBoy\\sameboy.exe"
+      ]
+    }
+  ],
+  "binaries": {
+    "linux": [
+      "sameboy"
+    ],
+    "macos": [
+      "SameBoy.app"
+    ],
+    "windows": [
+      "sameboy.exe"
+    ]
+  },
+  "launch": {
+    "args": [
+      {
+        "if": "fullscreen",
+        "args": [
+          "--fullscreen"
+        ]
+      },
+      "{rom}"
+    ]
+  },
+  "options": [
+    {
+      "id": "fullscreen",
+      "kind": "toggle",
+      "default": true,
+      "visibleWhen": {
+        "hosts": [
+          "linux",
+          "windows"
+        ]
+      }
+    }
+  ],
+  "exitHotkey": "Esc"
+}
