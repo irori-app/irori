@@ -93,13 +93,21 @@ fn labeled_m3u_playlists_hide_referenced_disks() {
 fn loose_multi_disk_amiga_set_groups_with_generated_m3u_and_gamecube_keeps_disc1() {
     let dir = tempfile::tempdir().unwrap();
     let roms = dir.path().join("roms");
-    let d1 = roms.join("amiga/Secret of Monkey Island (Europe) (Disk 1 of 2).adf");
-    let d2 = roms.join("amiga/Secret of Monkey Island (Europe) (Disk 2 of 2).adf");
+    let d1 = roms
+        .join("amiga")
+        .join("Secret of Monkey Island (Europe) (Disk 1 of 2).adf");
+    let d2 = roms
+        .join("amiga")
+        .join("Secret of Monkey Island (Europe) (Disk 2 of 2).adf");
     touch(&d1, b"disk1");
     touch(&d2, b"disk2");
 
-    let gc1 = roms.join("gamecube/Tales of Symphonia (USA) (Disc 1).rvz");
-    let gc2 = roms.join("gamecube/Tales of Symphonia (USA) (Disc 2).rvz");
+    let gc1 = roms
+        .join("gamecube")
+        .join("Tales of Symphonia (USA) (Disc 1).rvz");
+    let gc2 = roms
+        .join("gamecube")
+        .join("Tales of Symphonia (USA) (Disc 2).rvz");
     touch(&gc1, b"RVZ\x01");
     touch(&gc2, b"RVZ\x01");
 
