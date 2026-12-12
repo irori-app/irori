@@ -180,7 +180,9 @@ pub(super) async fn permissions() -> Vec<(PowerAction, Permission)> {
             out.push((action, permission));
         }
     }
-    let logout = if current_logout_way(system.as_ref()).await.is_some() {
+    let logout = if irori_core::platform::in_standalone_session()
+        || current_logout_way(system.as_ref()).await.is_some()
+    {
         Permission::Yes
     } else {
         Permission::Unavailable

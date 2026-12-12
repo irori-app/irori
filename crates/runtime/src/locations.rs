@@ -71,10 +71,16 @@ pub fn is_flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some()
 }
 
-/// Steam Deck game mode (gamescope session): MangoHud and gamescope are
-/// provided by the session and must not be stacked.
+/// Whether the outer compositor is already gamescope, so per-game gamescope
+/// wrappers must not be stacked.
+pub fn is_gamescope_session() -> bool {
+    irori_core::platform::in_gamescope_session()
+}
+
+/// Steam Deck game mode (gamescope session owned by Steam): MangoHud and
+/// gamescope are provided by the session and must not be stacked.
 pub fn is_steam_deck_game_mode() -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|v| v == "gamescope")
+    irori_core::platform::in_steam_gamepad_ui()
 }
 
 /// The user's real home as seen by the host (`~/.var/app/<id>` inside a

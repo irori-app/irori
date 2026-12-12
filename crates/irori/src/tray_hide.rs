@@ -120,7 +120,9 @@ pub fn tray_running(cx: &App) -> bool {
     let Some(TrayHide(app)) = cx.try_global::<TrayHide>() else {
         return false;
     };
-    app.lock().tray.is_some() && !irori_core::platform::in_steam_gamepad_ui()
+    app.lock().tray.is_some()
+        && !irori_core::platform::in_steam_gamepad_ui()
+        && !irori_core::platform::in_standalone_session()
 }
 
 /// Whether a game starting may close the window to the tray now.
@@ -132,7 +134,8 @@ pub fn available(cx: &App) -> bool {
     can_hide_to_tray(
         irori_ui::backend(cx).settings.app().exit_to_tray,
         tray_running,
-        irori_core::platform::in_steam_gamepad_ui(),
+        irori_core::platform::in_steam_gamepad_ui()
+            || irori_core::platform::in_standalone_session(),
     )
 }
 

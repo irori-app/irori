@@ -30,6 +30,8 @@ arch=$(rpm --eval '%{_arch}')
 dnf install -y --setopt=install_weak_deps=False "$work"/rpms/"$arch"/irori-"$version"-*."$arch".rpm
 irori --version
 dnf install -y "$work"/rpms/"$arch"/irori-sign-in-"$version"-*."$arch".rpm
+rpm -qpl "$work"/rpms/"$arch"/irori-session-"$version"-*."$arch".rpm | grep -qx "/usr/bin/irori-session"
+rpm -qpl "$work"/rpms/"$arch"/irori-session-"$version"-*."$arch".rpm | grep -qx "/usr/share/wayland-sessions/irori-session.desktop"
 set +e
 irori-sign-in --unsupported 2> "$work/error.txt"
 status=$?

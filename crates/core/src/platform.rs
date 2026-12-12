@@ -1,6 +1,9 @@
 //! Host capabilities. A game's build platform is independent of its host.
 use crate::{InstallPlatform, WineKind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static STANDALONE_SESSION: AtomicBool = AtomicBool::new(false);
 
 /// The desktop operating systems supported by Irori.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,17 +268,58 @@ pub fn find_linux_steam(home: &Path, marker: &str) -> Option<PathBuf> {
         .cloned()
 }
 
+/// Mark this process as running inside Irori's own standalone display-manager
+/// session (`irori --session`).
+pub fn enable_standalone_session() {
+    STANDALONE_SESSION.store(true, Ordering::Relaxed);
+}
+
+/// Whether this process runs inside Irori's own standalone Linux session
+/// (`irori --session` or `IRORI_SESSION=1`).
+pub fn in_standalone_session() -> bool {
+    STANDALONE_SESSION.load(Ordering::Relaxed)
+        || standalone_session_from(|key| std::env::var(key).ok())
+}
+
+/// [`in_standalone_session`] over an environment lookup.
+pub fn standalone_session_from(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("IRORI_SESSION").is_some_and(|v| v.trim() == "1" || v.trim().eq_ignore_ascii_case("true"))
+}
+
+/// Whether the outer Wayland/X11 session compositor is `gamescope` (either
+/// SteamOS Game Mode or Irori's standalone session with the gamescope
+/// fallback), so per-game gamescope wrappers must not be nested.
+pub fn in_gamescope_session() -> bool {
+    gamescope_session_from(|key| std::env::var(key).ok())
+}
+
+/// [`in_gamescope_session`] over an environment lookup.
+pub fn gamescope_session_from(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("XDG_CURRENT_DESKTOP").is_some_and(|v| {
+        v.split(':')
+            .any(|part| part.trim().eq_ignore_ascii_case("gamescope"))
+    })
+}
+
 /// Whether Irori runs inside Steam's controller interface: the Steam Deck's
-/// Game Mode (a gamescope session) or Steam Big Picture, which marks the
-/// programs it starts with `SteamGamepadUI=1`.
+/// Game Mode (a gamescope session owned by Steam) or Steam Big Picture, which
+/// marks the programs it starts with `SteamGamepadUI=1`.
+///
+/// An Irori standalone session (`--session` / `IRORI_SESSION=1`) running on
+/// gamescope without `SteamGamepadUI=1` is not owned by Steam.
 pub fn in_steam_gamepad_ui() -> bool {
-    steam_gamepad_ui_from(|key| std::env::var(key).ok())
+    let standalone = STANDALONE_SESSION.load(Ordering::Relaxed);
+    steam_gamepad_ui_with(|key| std::env::var(key).ok(), standalone)
 }
 
 /// [`in_steam_gamepad_ui`] over an environment lookup.
 pub fn steam_gamepad_ui_from(var: impl Fn(&str) -> Option<String>) -> bool {
-    var("XDG_CURRENT_DESKTOP").is_some_and(|v| v.eq_ignore_ascii_case("gamescope"))
-        || var("SteamGamepadUI").is_some_and(|v| v.trim() == "1")
+    steam_gamepad_ui_with(var, false)
+}
+
+fn steam_gamepad_ui_with(var: impl Fn(&str) -> Option<String>, standalone_flag: bool) -> bool {
+    var("SteamGamepadUI").is_some_and(|v| v.trim() == "1")
+        || (gamescope_session_from(&var) && !standalone_flag && !standalone_session_from(&var))
 }
 
 pub fn null_device() -> &'static str {
@@ -331,6 +375,25 @@ mod tests {
             "KDE"
         )])));
         assert!(!steam_gamepad_ui_from(env(&[])));
+
+        // Standalone Irori session on gamescope is still a gamescope session
+        // (no nested gamescope) but is not Steam's Game Mode.
+        let standalone_gs = env(&[
+            ("XDG_CURRENT_DESKTOP", "Irori:gamescope"),
+            ("IRORI_SESSION", "1"),
+        ]);
+        assert!(standalone_session_from(standalone_gs));
+        assert!(gamescope_session_from(standalone_gs));
+        assert!(!steam_gamepad_ui_from(standalone_gs));
+        assert!(!steam_gamepad_ui_with(
+            env(&[("XDG_CURRENT_DESKTOP", "gamescope")]),
+            true
+        ));
+        assert!(steam_gamepad_ui_from(env(&[
+            ("XDG_CURRENT_DESKTOP", "gamescope"),
+            ("IRORI_SESSION", "1"),
+            ("SteamGamepadUI", "1"),
+        ])));
     }
     #[test]
     fn host_build_matrix() {

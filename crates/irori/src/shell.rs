@@ -952,7 +952,11 @@ impl Render for AppShell {
             .on_action(
                 cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
             )
-            .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| window.toggle_fullscreen()))
+            .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| {
+                if !irori_core::platform::in_standalone_session() {
+                    window.toggle_fullscreen();
+                }
+            }))
             .on_action(cx.listener(|_, _: &EnterBigPicture, _, cx| {
                 if *navigator(cx).read(cx).current() != Route::Onboarding {
                     nav::navigate(Route::BigPicture, cx);
@@ -1110,7 +1114,9 @@ pub fn launch_game(id: GameId, window: &mut Window, cx: &mut App) {
 /// Default route at startup: the welcome flow until the user finished or
 /// skipped it, else the library.
 pub fn initial_route(cx: &App) -> Route {
-    if wants_onboarding(cx) {
+    if irori_core::platform::in_standalone_session() {
+        Route::BigPicture
+    } else if wants_onboarding(cx) {
         Route::Onboarding
     } else {
         Route::Library

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Irori
+Comment=Start Irori directly in Big Picture mode
+Exec=irori-session
+TryExec=irori-session
+Icon=irori
+DesktopNames=Irori
