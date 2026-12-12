@@ -145,7 +145,7 @@ pub(crate) fn hud_changed(app: &AppSettings) -> bool {
             app.hud.mode != irori_core::GlobalHudMode::Off || app.game.show_mangohud
         }
         irori_core::HudBackend::MetalHud => {
-            app.hud.mode != irori_core::GlobalHudMode::Off || app.game.show_fps
+            app.hud.mode == irori_core::GlobalHudMode::IroriProfile || app.game.show_fps
         }
     }
 }

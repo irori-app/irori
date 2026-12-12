@@ -20,9 +20,13 @@ impl Render for HudPanel {
         }
 
         let editing = self.is_editing_profile();
+        let using_user_config = self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig
+            && (matches!(self.scope, HudPanelScope::Global)
+                || self.game.mode == GameHudMode::InheritGlobal);
         let steam_preview = self.is_steam()
             && self.display.steam_snippet.is_some()
-            && self.game.mode != GameHudMode::Disabled;
+            && self.game.mode != GameHudMode::Disabled
+            && !using_user_config;
 
         let viewport_rem = irori_ui::style::visible_size(window).width / window.rem_size();
         let split_studio = viewport_rem >= 84.0;

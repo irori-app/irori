@@ -246,6 +246,11 @@ pub struct MangoUse {
     pub shown: bool,
     /// Only the frame limit loads it: Irori starts it itself.
     pub limit_only: bool,
+    /// Whether Irori generates a per-session `MANGOHUD_CONFIGFILE`
+    /// (`<state>/mangohud/<runner>-<app>.conf`). False when using the user's
+    /// own MangoHud config without Irori-managed frame-limit, VSync, or
+    /// start-hidden overrides so MangoHud reads its native config search path.
+    pub uses_session_file: bool,
 }
 
 /// The launch's frame limit and limiter ([`frame_limit`]), the settings
@@ -267,15 +272,19 @@ fn frame_limits(
         linux: cfg!(target_os = "linux"),
         gamescope: linux && wrappers::gamescope_enabled(&settings.gamescope),
         mangohud: has_mangohud,
+        mangohud_shown: linux && shown,
         wine: platform.needs_wine(),
     };
     let limit = frame_limit::resolve(settings, cx);
     let limits = linux && limit.is_some_and(|l| l.limiter == frame_limit::Limiter::MangoHud);
     let vsync_override = has_mangohud && settings.vsync != irori_core::HudVsync::Default;
+    let loads = linux && (shown || limits || vsync_override);
+    let needs_session_override = limits || vsync_override || settings.mangohud_hidden;
     let mango = MangoUse {
-        loads: linux && (shown || limits || vsync_override),
+        loads,
         shown: linux && shown,
         limit_only: (limits || vsync_override) && !shown,
+        uses_session_file: loads && (!hud_plan.external_config || needs_session_override),
     };
     (frame_limit::apply(settings, limit), limit, mango)
 }
@@ -291,6 +300,7 @@ async fn mangohud_env(
     vars: &mut env::EnvMap,
     host: &HostEnv,
     shown: bool,
+    inject_timing: bool,
 ) {
     let ours = limit.filter(|l| l.limiter == frame_limit::Limiter::MangoHud);
     let limits = limit.is_none() || ours.is_some();
@@ -305,7 +315,7 @@ async fn mangohud_env(
             hidden,
             ours.map(|l| l.fps),
             limits,
-            !shown,
+            inject_timing,
             method,
             vsync,
         );
@@ -411,16 +421,29 @@ pub async fn prepare_hud_plan_for_paths(
     let mut mangohud_dir: Option<PathBuf> = None;
     let mut mangohud_bin_path: Option<PathBuf> = None;
 
-    if backend == irori_core::HudBackend::MangoHud
-        && !deck_game_mode
-        && let irori_core::ResolvedHud::MangoHudProfile(ref profile) = resolved
-    {
-        let (bin, file, presets_path, dir) =
-            hud::prepare_mangohud_files(paths, app, settings, game_id, profile, write).await?;
-        mangohud_bin_path = bin;
-        config_file = Some(file);
-        presets_file = Some(presets_path);
-        mangohud_dir = Some(dir);
+    if backend == irori_core::HudBackend::MangoHud && !deck_game_mode {
+        match resolved {
+            irori_core::ResolvedHud::MangoHudProfile(ref profile) => {
+                let (bin, file, presets_path, dir) =
+                    hud::prepare_mangohud_files(paths, app, settings, game_id, profile, write)
+                        .await?;
+                mangohud_bin_path = bin;
+                config_file = Some(file);
+                presets_file = Some(presets_path);
+                mangohud_dir = Some(dir);
+            }
+            irori_core::ResolvedHud::MangoHudUserConfig => {
+                let linux_env = irori_core::task::spawn_blocking(
+                    hud::hardware_linux::detect_linux_hud_env_effective,
+                )
+                .await
+                .unwrap_or_else(|_| hud::hardware_linux::detect_linux_hud_env_effective());
+                mangohud_bin_path = linux_env.mangohud_bin_path;
+                let host = HostEnv::current();
+                mangohud_dir = hud::launch_env::user_mangohud_config_dir(&host);
+            }
+            _ => {}
+        }
     }
 
     Ok(hud::launch_env::build_hud_launch_plan(
@@ -1073,8 +1096,9 @@ pub async fn prepare_launch_with_report(
         Some(wc) => with_wine(&facts.settings, &wc.wine),
         None => facts.settings.clone(),
     };
-    if facts.mango.loads {
+    if facts.mango.uses_session_file {
         let shown = facts.mango.shown;
+        let inject_timing = !shown || facts.hud_plan.external_config;
         mangohud_env(
             target.id,
             &effective,
@@ -1082,6 +1106,7 @@ pub async fn prepare_launch_with_report(
             &mut vars,
             &facts.host,
             shown,
+            inject_timing,
         )
         .await;
     }
@@ -1278,7 +1303,7 @@ pub async fn preview_launch(
         Some(wc) => with_wine(&facts.settings, &wc.wine),
         None => facts.settings.clone(),
     };
-    if facts.mango.loads {
+    if facts.mango.uses_session_file {
         let ours = facts
             .limit
             .filter(|l| l.limiter == frame_limit::Limiter::MangoHud);

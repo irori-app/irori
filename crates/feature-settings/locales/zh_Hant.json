@@ -3502,5 +3502,10 @@
   "settings.nav.highlight_changed": "醒目顯示已變更項目",
   "settings.nav.highlight_changed_tip": "醒目顯示與 Irori 預設值不同的設定",
   "settings.nav.highlight_changed_none": "所有設定皆為預設值",
-  "settings.nav.highlight_changed_count": "正在醒目顯示 {count} 項與預設值不同的設定"
+  "settings.nav.highlight_changed_count": "正在醒目顯示 {count} 項與預設值不同的設定",
+  "settings.hud.mode.irori_profile_linux": "Irori 設定檔",
+  "settings.hud.mode.user_config": "MangoHud 設定",
+  "settings.hud.mode.user_config_note": "MangoHud 已啟用並使用您自己的設定檔（{path}）、各遊戲設定與 presets.conf。切換至 Irori 設定檔即可在此編輯版面。",
+  "settings.game_defaults.performance.hud_active_user_config": "MangoHud 已使用您自己的 MangoHud.conf 全域啟用。",
+  "settings.game_defaults.pill.stats_user_config": "FPS 覆疊：MangoHud 設定"
 }

@@ -44,6 +44,8 @@ pub struct LimitContext {
     pub gamescope: bool,
     /// MangoHud is installed (and can be loaded).
     pub mangohud: bool,
+    /// MangoHud is already shown by the resolved HUD mode (Irori profile or user config).
+    pub mangohud_shown: bool,
     /// The game runs through Wine or Proton, where DXVK can be.
     pub wine: bool,
 }
@@ -88,7 +90,9 @@ pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> 
         match chosen.filter(|l| can(*l)) {
             Some(limiter) => limiter,
             None if cx.gamescope => Limiter::Gamescope,
-            None if cx.mangohud && settings.show_mangohud => Limiter::MangoHud,
+            None if cx.mangohud && (cx.mangohud_shown || settings.show_mangohud) => {
+                Limiter::MangoHud
+            }
             None if cx.wine => Limiter::Dxvk,
             None if cx.mangohud => Limiter::MangoHud,
             None => return None,
@@ -139,6 +143,7 @@ mod tests {
         linux: true,
         gamescope: false,
         mangohud: false,
+        mangohud_shown: false,
         wine: false,
     };
 
@@ -165,6 +170,15 @@ mod tests {
         };
         assert_eq!(
             resolve(&shown, no_scope).map(|l| l.limiter),
+            Some(Limiter::MangoHud)
+        );
+        // MangoHud shown by resolved HUD mode (without legacy show_mangohud): picks MangoHud.
+        let shown_by_hud = LimitContext {
+            mangohud_shown: true,
+            ..no_scope
+        };
+        assert_eq!(
+            resolve(&auto, shown_by_hud).map(|l| l.limiter),
             Some(Limiter::MangoHud)
         );
         // A native game: only MangoHud, loaded hidden, can limit it.

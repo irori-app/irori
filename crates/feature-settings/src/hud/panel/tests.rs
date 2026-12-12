@@ -855,3 +855,93 @@ fn per_game_inherit_global_renders_expanded_and_auto_switches_to_custom_on_edit(
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn mangohud_user_config_hides_editor_and_renders_global_and_per_game(cx: &mut TestAppContext) {
+    let _guard = crate::lock_test_settings();
+    let (handle, panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MangoHud));
+    cx.update_window(handle, |_, window, cx| {
+        panel.update(cx, |p, cx| {
+            p.set_global_mode(GlobalHudMode::MangoHudUserConfig, window, cx);
+            assert_eq!(p.effective_global_mode(), GlobalHudMode::MangoHudUserConfig);
+            assert!(p.global_on());
+            assert!(
+                !p.is_editing_profile(),
+                "MangoHudUserConfig hides the Irori layout editor"
+            );
+            assert!(
+                p.display.user_config_note.contains("MangoHud"),
+                "expected config path note, got: {}",
+                p.display.user_config_note
+            );
+            let snippet = p
+                .display
+                .steam_snippet
+                .as_deref()
+                .expect("expected Steam launch snippet for MangoHudUserConfig");
+            assert!(
+                !snippet.contains("MANGOHUD_CONFIGFILE"),
+                "unexpected MANGOHUD_CONFIGFILE in snippet: {snippet}"
+            );
+            assert!(
+                !snippet.contains("MANGOHUD_PRESETSFILE"),
+                "unexpected MANGOHUD_PRESETSFILE in snippet: {snippet}"
+            );
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+
+    // Per-game InheritGlobal under MangoHudUserConfig collapses the editor until Custom is chosen.
+    let game_id = GameId::new(Runner::Steam, "559");
+    let (g_handle, g_panel) = open_hud(
+        cx,
+        HudPanelScope::PerGame {
+            id: game_id,
+            is_native_linux: true,
+            is_steam: true,
+        },
+        Some(HudBackend::MangoHud),
+    );
+    cx.update_window(g_handle, |_, window, cx| {
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::MangoHudUserConfig;
+        });
+        g_panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            assert_eq!(p.game.mode, GameHudMode::InheritGlobal);
+            assert!(!p.is_editing_profile());
+            assert!(
+                p.display.inherit_summary.contains("MangoHud"),
+                "inherit summary: {}",
+                p.display.inherit_summary
+            );
+
+            p.set_game_mode(GameHudMode::Custom, window, cx);
+            assert!(p.is_editing_profile());
+
+            p.set_game_mode(GameHudMode::Disabled, window, cx);
+            assert!(!p.is_editing_profile());
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+
+    // MetalHud treats MangoHudUserConfig as Off and renders cleanly.
+    let (m_handle, m_panel) = open_hud(cx, HudPanelScope::Global, Some(HudBackend::MetalHud));
+    cx.update_window(m_handle, |_, window, cx| {
+        irori_ui::backend(cx).settings.update_app(|a| {
+            a.hud.mode = GlobalHudMode::MangoHudUserConfig;
+        });
+        m_panel.update(cx, |p, cx| {
+            p.reload_from_settings(window, cx);
+            assert_eq!(p.effective_global_mode(), GlobalHudMode::Off);
+            assert!(!p.is_editing_profile());
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+}

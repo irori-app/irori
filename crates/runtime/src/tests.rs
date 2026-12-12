@@ -685,3 +685,95 @@ fn build_prefix_command_uses_resolved_umu_game_id_and_preserves_user_override() 
         Some("umu-0")
     );
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn mangohud_user_config_skips_config_files_unless_irori_overrides_timing() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = irori_core::Paths::under(dir.path());
+    let mut app = AppSettings::default();
+    app.hud.mode = irori_core::GlobalHudMode::MangoHudUserConfig;
+    let id = GameId::new(Runner::Gog, "mh-user-cfg");
+    let g = game();
+    let mut gs = GameSettings::default();
+    gs.environment_options.push(irori_core::EnvVar {
+        key: "MANGOHUD_CONFIG".into(),
+        value: "read_cfg,fps".into(),
+    });
+
+    // Plan writes no Irori-managed config files and preserves MANGOHUD_CONFIG.
+    let plan = prepare_hud_plan_for_paths(
+        &paths,
+        &app,
+        &gs,
+        Some(&id),
+        InstallPlatform::Linux,
+        false,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(plan.external_config);
+    assert_eq!(plan.env_set.get("MANGOHUD").map(String::as_str), Some("1"));
+    assert!(!plan.env_set.contains_key("MANGOHUD_CONFIGFILE"));
+    assert!(!plan.env_set.contains_key("MANGOHUD_PRESETSFILE"));
+    assert!(!plan.env_remove.iter().any(|k| k == "MANGOHUD_CONFIG"));
+    assert!(!paths.mangohud_config_file("global").exists());
+    assert!(!paths.mangohud_presets_file("global").exists());
+
+    // Gamescope uses --mangoapp and still writes no config files.
+    let gs_plan = prepare_hud_plan_for_paths(
+        &paths,
+        &app,
+        &gs,
+        Some(&id),
+        InstallPlatform::Linux,
+        true,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(gs_plan.external_config);
+    assert!(gs_plan.use_mangoapp);
+    assert!(!gs_plan.env_set.contains_key("MANGOHUD"));
+    assert!(!gs_plan.env_set.contains_key("MANGOHUD_CONFIGFILE"));
+
+    // Preview launch without FPS cap or VSync skips session file generation completely.
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Linux,
+    };
+    let preview = preview_launch(&app, &gs, target).await.unwrap();
+    let preview_env: std::collections::BTreeMap<&str, &str> = preview
+        .env
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(preview_env.get("MANGOHUD").copied(), Some("1"));
+    assert!(!preview_env.contains_key("MANGOHUD_CONFIGFILE"));
+    assert!(!preview_env.contains_key("MANGOHUD_PRESETSFILE"));
+    assert_eq!(
+        preview_env.get("MANGOHUD_CONFIG").copied(),
+        Some("read_cfg,fps")
+    );
+
+    // With an Irori FPS cap via MangoHud, session file generation kicks in so the limiter applies.
+    let capped = GameSettings {
+        enable_dxvk_fps_limit: true,
+        dxvk_fps_cap: "60".into(),
+        ..Default::default()
+    };
+    let capped_preview = preview_launch(&app, &capped, target).await.unwrap();
+    let capped_env: std::collections::BTreeMap<&str, &str> = capped_preview
+        .env
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(capped_env.get("MANGOHUD").copied(), Some("1"));
+    assert!(
+        capped_env.contains_key("MANGOHUD_CONFIGFILE"),
+        "expected session file when MangoHud applies Irori FPS limit"
+    );
+    assert!(!capped_env.contains_key("MANGOHUD_PRESETSFILE"));
+}

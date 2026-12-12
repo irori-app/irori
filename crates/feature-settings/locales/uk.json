@@ -3502,5 +3502,10 @@
   "settings.nav.highlight_changed": "Підсвітити змінені",
   "settings.nav.highlight_changed_tip": "Підсвічує налаштування, що відрізняються від типових значень Irori",
   "settings.nav.highlight_changed_none": "Усі налаштування мають типові значення",
-  "settings.nav.highlight_changed_count": "Підсвічено {count} налаштувань, змінених від типових"
+  "settings.nav.highlight_changed_count": "Підсвічено {count} налаштувань, змінених від типових",
+  "settings.hud.mode.irori_profile_linux": "Профіль Irori",
+  "settings.hud.mode.user_config": "Конфіг MangoHud",
+  "settings.hud.mode.user_config_note": "MangoHud увімкнено з вашим файлом конфігурації ({path}), конфігами для окремих ігор і presets.conf. Перемкніться на Профіль Irori, щоб редагувати макет тут.",
+  "settings.game_defaults.performance.hud_active_user_config": "MangoHud увімкнено глобально з використанням вашого MangoHud.conf.",
+  "settings.game_defaults.pill.stats_user_config": "Оверлей FPS: Конфіг MangoHud"
 }

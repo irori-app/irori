@@ -3502,5 +3502,10 @@
   "settings.nav.highlight_changed": "Highlight changed",
   "settings.nav.highlight_changed_tip": "Highlight settings that differ from Irori’s defaults",
   "settings.nav.highlight_changed_none": "All settings are at their defaults",
-  "settings.nav.highlight_changed_count": "Highlighting {count} settings changed from defaults"
+  "settings.nav.highlight_changed_count": "Highlighting {count} settings changed from defaults",
+  "settings.hud.mode.irori_profile_linux": "Irori profile",
+  "settings.hud.mode.user_config": "MangoHud config",
+  "settings.hud.mode.user_config_note": "MangoHud is enabled using your own config ({path}), per-game configs, and presets.conf. Switch to Irori profile to edit the layout here.",
+  "settings.game_defaults.performance.hud_active_user_config": "MangoHud is enabled globally using your own MangoHud.conf.",
+  "settings.game_defaults.pill.stats_user_config": "FPS overlay: MangoHud config"
 }

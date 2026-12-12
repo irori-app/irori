@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, div, px,
 };
-use irori_core::{GameHudMode, GlobalHudMode, HudPreset};
+use irori_core::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
 
 use crate::widgets::{
@@ -25,33 +25,47 @@ impl HudPanel {
     fn render_mode_group(&self, _id: &'static str, cx: &mut Context<Self>) -> AnyElement {
         match &self.scope {
             HudPanelScope::Global => {
-                let on = self.global_on();
-                capsule_choice(
-                    [
-                        SegmentedOption {
-                            id: ElementId::Name("hud-mode-off".into()),
-                            debug_id: "hud-mode-off".into(),
-                            label: self.labels.mode_off.clone(),
-                            tooltip: None,
-                            selected: !on,
-                            on_click: Box::new(cx.listener(|this, _, window, cx| {
-                                this.set_global_mode(GlobalHudMode::Off, window, cx);
-                            })),
-                        },
-                        SegmentedOption {
-                            id: ElementId::Name("hud-mode-irori".into()),
-                            debug_id: "hud-mode-irori".into(),
-                            label: self.labels.mode_irori_profile.clone(),
-                            tooltip: None,
-                            selected: on,
-                            on_click: Box::new(cx.listener(|this, _, window, cx| {
-                                this.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
-                            })),
-                        },
-                    ],
-                    false,
-                    cx,
-                )
+                let current = self.effective_global_mode();
+                let irori_label = if self.backend == HudBackend::MangoHud {
+                    self.labels.mode_irori_profile_linux.clone()
+                } else {
+                    self.labels.mode_irori_profile.clone()
+                };
+                let mut options = vec![
+                    SegmentedOption {
+                        id: ElementId::Name("hud-mode-off".into()),
+                        debug_id: "hud-mode-off".into(),
+                        label: self.labels.mode_off.clone(),
+                        tooltip: None,
+                        selected: current == GlobalHudMode::Off,
+                        on_click: Box::new(cx.listener(|this, _, window, cx| {
+                            this.set_global_mode(GlobalHudMode::Off, window, cx);
+                        })),
+                    },
+                    SegmentedOption {
+                        id: ElementId::Name("hud-mode-irori".into()),
+                        debug_id: "hud-mode-irori".into(),
+                        label: irori_label,
+                        tooltip: None,
+                        selected: current == GlobalHudMode::IroriProfile,
+                        on_click: Box::new(cx.listener(|this, _, window, cx| {
+                            this.set_global_mode(GlobalHudMode::IroriProfile, window, cx);
+                        })),
+                    },
+                ];
+                if self.backend == HudBackend::MangoHud {
+                    options.push(SegmentedOption {
+                        id: ElementId::Name("hud-mode-user-config".into()),
+                        debug_id: "hud-mode-user-config".into(),
+                        label: self.labels.mode_user_config.clone(),
+                        tooltip: None,
+                        selected: current == GlobalHudMode::MangoHudUserConfig,
+                        on_click: Box::new(cx.listener(|this, _, window, cx| {
+                            this.set_global_mode(GlobalHudMode::MangoHudUserConfig, window, cx);
+                        })),
+                    });
+                }
+                capsule_choice(options, false, cx)
             }
             HudPanelScope::PerGame { .. } => {
                 let current = self.game.mode;
@@ -151,24 +165,40 @@ impl HudPanel {
             cx,
         ));
 
-        let status_note: Option<SharedString> = match &self.scope {
-            HudPanelScope::Global if self.global_on() => None,
-            HudPanelScope::Global => Some(self.labels.mode_off_note.clone()),
-            HudPanelScope::PerGame { .. } => match self.game.mode {
-                GameHudMode::InheritGlobal => Some(self.display.inherit_summary.clone()),
-                GameHudMode::Disabled => Some(self.labels.mode_disabled_note.clone()),
-                GameHudMode::Custom => None,
+        let mut status_notes: Vec<SharedString> = Vec::new();
+        match &self.scope {
+            HudPanelScope::Global => match self.effective_global_mode() {
+                GlobalHudMode::IroriProfile => {}
+                GlobalHudMode::MangoHudUserConfig => {
+                    status_notes.push(self.display.user_config_note.clone());
+                }
+                GlobalHudMode::Off => {
+                    status_notes.push(self.labels.mode_off_note.clone());
+                }
             },
-        };
+            HudPanelScope::PerGame { .. } => match self.game.mode {
+                GameHudMode::InheritGlobal => {
+                    status_notes.push(self.display.inherit_summary.clone());
+                    if self.effective_global_mode() == GlobalHudMode::MangoHudUserConfig {
+                        status_notes.push(self.display.user_config_note.clone());
+                    }
+                }
+                GameHudMode::Disabled => {
+                    status_notes.push(self.labels.mode_disabled_note.clone());
+                }
+                GameHudMode::Custom => {}
+            },
+        }
 
-        if let Some(note) = status_note {
+        if !status_notes.is_empty() {
             panel = panel.child(
-                div()
+                v_flex()
+                    .gap_1()
                     .border_t_1()
                     .border_color(border)
                     .px_4()
                     .py_3()
-                    .child(muted(note, cx)),
+                    .children(status_notes.into_iter().map(|note| muted(note, cx))),
             );
         }
 
@@ -482,7 +512,7 @@ impl HudPanel {
     }
 
     pub(super) fn render_opengl_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.show_opengl_compat() {
+        if !self.show_opengl_compat() || !self.is_editing_profile() {
             return None;
         }
         if self.game.mode == GameHudMode::Disabled {
