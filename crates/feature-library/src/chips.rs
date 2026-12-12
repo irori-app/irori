@@ -283,6 +283,7 @@ pub enum FilterChipKind {
     Released,
     ReleaseYears,
     Systems,
+    ExoCollections,
     Statuses,
     MaxAge,
     Modes,
@@ -311,6 +312,7 @@ impl FilterChipKind {
             FilterChipKind::Released => "released",
             FilterChipKind::ReleaseYears => "release-years",
             FilterChipKind::Systems => "systems",
+            FilterChipKind::ExoCollections => "exo-collections",
             FilterChipKind::Statuses => "statuses",
             FilterChipKind::MaxAge => "max-age",
             FilterChipKind::Modes => "modes",
@@ -467,6 +469,10 @@ pub fn active_filter_chips(
             .collect();
         push(&mut out, FilterChipKind::Systems, names.join(&sep));
     }
+    if !filter.exo_collections.is_empty() {
+        let names: Vec<&str> = filter.exo_collections.iter().map(String::as_str).collect();
+        push(&mut out, FilterChipKind::ExoCollections, names.join(&sep));
+    }
     if !filter.statuses.is_empty() {
         let names: Vec<String> = filter
             .statuses
@@ -592,6 +598,7 @@ pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
         FilterChipKind::Released => filter.released = ReleaseWindow::Any,
         FilterChipKind::ReleaseYears => filter.release_years.clear(),
         FilterChipKind::Systems => filter.systems.clear(),
+        FilterChipKind::ExoCollections => filter.exo_collections.clear(),
         FilterChipKind::Statuses => filter.statuses.clear(),
         FilterChipKind::MaxAge => {
             filter.max_age = None;

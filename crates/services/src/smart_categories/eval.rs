@@ -364,6 +364,7 @@ enum Test<'a> {
     LastPlayed(Option<u32>, Option<u32>),
     Hltb(Option<u32>, Option<u32>),
     System(&'a BTreeSet<String>),
+    ExoCollection(&'a BTreeSet<String>),
     Category(Vec<&'a BTreeSet<String>>),
     Query(Box<(ParsedQuery, Option<Query>)>),
     Favourite,
@@ -429,6 +430,7 @@ impl<'a> Test<'a> {
                 max_hours,
             } => Test::Hltb(*min_hours, *max_hours),
             Rule::System { systems } => Test::System(systems),
+            Rule::ExoCollection { collections } => Test::ExoCollection(collections),
             Rule::Category { names } => Test::Category(
                 names
                     .iter()
@@ -479,11 +481,13 @@ impl<'a> Test<'a> {
         Truth::from_bool(match self {
             Test::Unknown => return Truth::Unknown,
             Test::Store(stores) => stores.contains(&game.runner()),
-            Test::Tags(wanted) => f
-                .library
-                .store_tags(game)
-                .iter()
-                .any(|t| wanted.contains(&tag_key(t))),
+            Test::Tags(wanted) => {
+                f.library
+                    .store_tags(game)
+                    .iter()
+                    .any(|t| wanted.contains(&tag_key(t)))
+                    || game.genres.iter().any(|g| wanted.contains(&tag_key(g)))
+            }
             Test::Mode(modes) => f.library.game_modes(game).iter().any(|m| modes.contains(m)),
             Test::Status(statuses) => statuses.contains(&f.user.effective_status(&key())),
             Test::Age(limit, unrated) => {
@@ -516,6 +520,10 @@ impl<'a> Test<'a> {
                 .get(&key())
                 .is_some_and(|hours| within(*hours, *min, *max)),
             Test::System(systems) => game.system.as_ref().is_some_and(|s| systems.contains(s)),
+            Test::ExoCollection(wanted) => game
+                .exo_collection
+                .as_ref()
+                .is_some_and(|c| wanted.iter().any(|w| w.eq_ignore_ascii_case(c))),
             Test::Category(sets) => {
                 let key = key();
                 sets.iter().any(|m| m.contains(&key))
@@ -524,11 +532,15 @@ impl<'a> Test<'a> {
                 let (parsed, text) = &**q;
                 // Smart categories' games aren't known while categories are
                 // worked out (one may name another, or itself).
-                if !parsed.smart.is_empty() {
+                if !parsed.smart.is_empty()
+                    || !parsed.collections.is_empty()
+                    || !parsed.excluded_collections.is_empty()
+                {
                     return Truth::Unknown;
                 }
                 parsed.modes_match(f.library.game_modes(game))
-                    && parsed.tags_match(f.library.store_tags(game))
+                    && parsed.tags_match_with_genres(f.library.store_tags(game), &game.genres)
+                    && parsed.exo_match(game.exo_collection.as_deref())
                     && parsed.categories_match(f.user, &[key()])
                     && text.as_ref().is_none_or(|text| {
                         // The search index holds entries: score the entry.

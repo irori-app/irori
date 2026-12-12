@@ -54,6 +54,7 @@ pub use super::collection_tags::POPULAR_TAGS;
 pub(crate) fn is_simple_tag_collection(category: &SmartCategory) -> bool {
     !category.is_unreadable()
         && category.matching == Match::Any
+        && category.leave_out.is_empty()
         && category
             .rules
             .iter()
@@ -1279,28 +1280,39 @@ impl Render for CollectionDialog {
                     .pt_2()
                     .border_t_1()
                     .border_color(hairline)
-                    .child(h_flex().items_center().gap_2().child(count_pill).when_some(
-                        editing_id,
-                        |el, id| {
-                            el.child(
-                                Button::new("collection-advanced-rules")
-                                    .xsmall()
-                                    .outline()
-                                    .rounded_full()
-                                    .icon(IconName::Settings2)
-                                    .label(t("library.categories.edit_rules"))
-                                    .on_click(move |_, window, cx| {
-                                        window.close_dialog(cx);
-                                        super::smart::open_smart_category_editor(
-                                            Some(id.clone()),
-                                            None,
-                                            window,
-                                            cx,
-                                        );
-                                    }),
-                            )
-                        },
-                    ))
+                    .child(
+                        h_flex().items_center().gap_2().child(count_pill).child(
+                            Button::new("collection-advanced-rules")
+                                .xsmall()
+                                .outline()
+                                .rounded_full()
+                                .icon(IconName::Settings2)
+                                .label(t("library.categories.edit_rules"))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let id = editing_id.clone();
+                                    let mut draft = this.draft(cx);
+                                    draft.manual_only = false;
+                                    // `Rule::Tags` matches both store tags and genres, so drop
+                                    // the mirrored `Rule::Genre` row created by the simple dialog.
+                                    if let [first, second] = draft.rules.as_slice()
+                                        && let (
+                                            Some(Rule::Tags { tags }),
+                                            Some(Rule::Genre { genres }),
+                                        ) = (&first.rule, &second.rule)
+                                        && tags == genres
+                                    {
+                                        draft.rules.truncate(1);
+                                    }
+                                    window.close_dialog(cx);
+                                    super::smart::open_smart_category_editor(
+                                        id,
+                                        Some(draft),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        ),
+                    )
                     .child(
                         h_flex()
                             .justify_end()

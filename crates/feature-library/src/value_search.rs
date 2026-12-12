@@ -91,6 +91,8 @@ pub enum Value {
     Store(Runner),
     /// A systems catalog id.
     System(String),
+    /// A local eXo collection id (`"eXoDOS"`, `"eXoWin9x"`, etc.).
+    ExoCollection(String),
     Status(EffectiveStatus),
     GameMode(GameMode),
     Controller(ControllerSupport),
@@ -116,7 +118,7 @@ impl Value {
             Value::Install(_) => Section::Install,
             Value::Platform(_) => Section::Platform,
             Value::Store(_) => Section::Store,
-            Value::System(_) => Section::System,
+            Value::System(_) | Value::ExoCollection(_) => Section::System,
             Value::Status(_) => Section::Status,
             Value::GameMode(_) => Section::GameMode,
             Value::Controller(_) => Section::Controller,
@@ -136,6 +138,10 @@ impl Value {
             Value::Platform(p) => filter.platform == Some(*p),
             Value::Store(r) => filter.selected_stores().contains(r),
             Value::System(s) => filter.systems.contains(s),
+            Value::ExoCollection(c) => filter
+                .exo_collections
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(c)),
             Value::Status(s) => filter.statuses.contains(s),
             Value::GameMode(m) => filter.modes.contains(m),
             Value::Controller(c) => filter.controller == Some(*c),
@@ -173,6 +179,15 @@ impl Value {
             Value::System(s) => {
                 if !filter.systems.remove(s) {
                     filter.systems.insert(s.clone());
+                }
+            }
+            Value::ExoCollection(c) => {
+                let before = filter.exo_collections.len();
+                filter
+                    .exo_collections
+                    .retain(|x| !x.eq_ignore_ascii_case(c));
+                if filter.exo_collections.len() == before {
+                    filter.exo_collections.insert(c.clone());
                 }
             }
             Value::Status(s) => {
@@ -280,6 +295,7 @@ pub fn candidates(
     labels: &Labels<'_>,
 ) -> Vec<Candidate> {
     let mut systems: BTreeMap<String, usize> = BTreeMap::new();
+    let mut exo_collections: BTreeMap<String, usize> = BTreeMap::new();
     let mut statuses: BTreeMap<EffectiveStatus, usize> = BTreeMap::new();
     // key → (first name seen, count)
     let mut genres: HashMap<String, (String, usize)> = HashMap::new();
@@ -292,6 +308,9 @@ pub fn candidates(
         if let Some(s) = &g.system {
             *systems.entry(s.clone()).or_default() += 1;
         }
+        if let Some(exo) = &g.exo_collection {
+            *exo_collections.entry(exo.clone()).or_default() += 1;
+        }
         *statuses.entry(user.effective_status(&key)).or_default() += 1;
         count_names(&mut genres, &g.genres, genre_key);
         count_names(&mut tags, library.store_tags(g), tag_key);
@@ -302,6 +321,11 @@ pub fn candidates(
         systems
             .into_iter()
             .map(|(s, n)| Candidate::new(Value::System(s.clone()), (labels.system)(&s), n)),
+    );
+    out.extend(
+        exo_collections
+            .into_iter()
+            .map(|(c, n)| Candidate::new(Value::ExoCollection(c.clone()), c, n)),
     );
     out.extend(
         statuses
@@ -604,190 +628,5 @@ impl ValueCache {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use irori_core::{GameInfo, GameMode, Runner};
-
-    use super::*;
-
-    fn game(app: &str, genres: &[&str], tags: &[&str], modes: &[GameMode]) -> Arc<GameInfo> {
-        Arc::new(
-            GameInfo {
-                runner: Some(Runner::Steam),
-                app_name: app.into(),
-                title: app.into(),
-                genres: genres.iter().map(|s| s.to_string()).collect(),
-                store_tags: tags.iter().map(|s| Arc::from(*s)).collect(),
-                game_modes: modes.to_vec(),
-                developer: Some("Valve".into()),
-                publisher: Some("Devolver".into()),
-                ..Default::default()
-            }
-            .finalize(),
-        )
-    }
-
-    fn sample() -> (LibrarySnapshot, UserData) {
-        let games = vec![
-            game(
-                "1",
-                &["Role-playing", "Action"],
-                &["RPG", "Open World", "Action-RPG"],
-                &[GameMode::Single],
-            ),
-            game("2", &["role-playing "], &["Roguelike"], &[GameMode::Coop]),
-            game("3", &["Puzzle"], &["Rogue-like"], &[GameMode::Coop]),
-            game("4", &["Puzzle"], &[], &[]),
-        ];
-        let lib = LibrarySnapshot::new(
-            1,
-            irori_services::copies::Grouped {
-                entries: games,
-                ..Default::default()
-            },
-            HashMap::new(),
-        );
-        let mut user = UserData::default();
-        user.hidden.insert("steam:4".into());
-        (lib, user)
-    }
-
-    fn all(lib: &LibrarySnapshot, user: &UserData) -> Vec<Candidate> {
-        let labels = Labels {
-            system: &|s| s.to_uppercase(),
-            status: &|s| format!("{s:?}"),
-        };
-        candidates(lib, user, &labels)
-    }
-
-    #[test]
-    fn finds_values_of_every_section_with_counts() {
-        let (lib, user) = sample();
-        let values = all(&lib, &user);
-        let found = find(&values, "rogue");
-        let names: Vec<(&str, usize)> = found.iter().map(|c| (c.label.as_str(), c.count)).collect();
-        // One tag for both spellings, counted per game.
-        assert_eq!(names, [("Roguelike", 2)]);
-        // Genres are compared like the genre filter; hidden games don't count.
-        let rpg = find(&values, "role play");
-        assert_eq!(rpg.len(), 1);
-        assert_eq!((rpg[0].label.as_str(), rpg[0].count), ("Role-playing", 2));
-        assert!(find(&values, "puzzle").iter().all(|c| c.count == 1));
-        // Names that start with the text come before those that hold it.
-        let rpg_tags = find(&values, "rpg");
-        assert_eq!(rpg_tags[0].label, "RPG");
-        assert_eq!(rpg_tags[1].label, "Action-RPG");
-        // Removed popover sections (game modes, developers, publishers) stay out.
-        assert!(find(&values, "coop").is_empty());
-        assert!(find(&values, "valve").is_empty());
-        assert!(find(&values, "devolver").is_empty());
-        assert!(find(&values, "  ").is_empty());
-        assert!(find(&values, "zzz").is_empty());
-    }
-
-    #[test]
-    fn picking_a_value_ticks_it_as_its_section_does() {
-        let (lib, user) = sample();
-        let values = all(&lib, &user);
-        let mut filter = ViewFilter::default();
-        for c in find(&values, "rogue") {
-            assert!(!c.value.is_picked(&filter));
-            c.value.toggle(&mut filter);
-            assert!(c.value.is_picked(&filter));
-        }
-        assert_eq!(filter.tags.len(), 1);
-        let genre = find(&values, "role")[0].value.clone();
-        genre.toggle(&mut filter);
-        assert!(genre.is_picked(&filter));
-        genre.toggle(&mut filter);
-        assert!(filter.genres.is_empty());
-        let status = Value::Status(EffectiveStatus::NotPlayed);
-        status.toggle(&mut filter);
-        assert!(status.is_picked(&filter));
-        status.toggle(&mut filter);
-        assert!(filter.statuses.is_empty());
-        let sys = Value::System("snes".into());
-        sys.toggle(&mut filter);
-        assert!(sys.is_picked(&filter));
-        sys.toggle(&mut filter);
-        assert!(filter.systems.is_empty());
-    }
-
-    #[test]
-    fn values_are_worked_out_once_per_input() {
-        let (lib, user) = sample();
-        let user = Arc::new(user);
-        let mut cache = ValueCache::default();
-        let mut made = 0;
-        for _ in 0..3 {
-            cache.get(&lib, &user, "en".into(), || {
-                made += 1;
-                Vec::new()
-            });
-        }
-        cache.get(&lib, &user, "de".into(), || {
-            made += 1;
-            Vec::new()
-        });
-        assert_eq!(made, 2);
-    }
-
-    #[test]
-    fn panel_candidates_find_zero_count_statuses_static_filters_and_sort_group() {
-        crate::i18n::register();
-        let (lib, user) = sample();
-        let sys = |id: &str| id.to_uppercase();
-        let status = |s: EffectiveStatus| irori_ui::play_status::label(s).to_string();
-        let labels = Labels {
-            system: &sys,
-            status: &status,
-        };
-        let all = panel_candidates(&lib, &user, &labels, false, false, false);
-
-        // Even with 0 beaten games, searching "beaten" finds EffectiveStatus::Beaten.
-        let beaten = find_for_tab(&all, "beaten", false);
-        assert!(
-            beaten
-                .iter()
-                .any(|c| c.value == Value::Status(EffectiveStatus::Beaten)),
-            "expected Beaten status in {beaten:?}"
-        );
-
-        // Static filters (Install state, Platform, More filters) are searchable.
-        assert!(
-            find_for_tab(&all, "installed", false)
-                .iter()
-                .any(|c| c.value == Value::Install(InstallFilter::Installed))
-        );
-        assert!(
-            find_for_tab(&all, "windows", false)
-                .iter()
-                .any(|c| c.value == Value::Platform(InstallPlatform::Windows))
-        );
-
-        // Sort & Group options are searchable and ranked first on the Organize tab.
-        let org = find_for_tab(&all, "playtime", true);
-        assert!(
-            org.first().is_some_and(|c| c.value.section().is_organize()),
-            "expected Sort/Group match first on Organize tab: {org:?}"
-        );
-        assert!(
-            org.iter()
-                .any(|c| c.value == Value::Sort(LibrarySort::Playtime))
-        );
-        assert!(
-            org.iter()
-                .any(|c| c.value == Value::Group(Grouping::Playtime))
-        );
-
-        // Toggling Sort and Group updates ViewFilter cleanly.
-        let mut filter = ViewFilter::default();
-        Value::Sort(LibrarySort::Playtime).toggle(&mut filter);
-        assert_eq!(filter.sort, LibrarySort::Playtime);
-        Value::Group(Grouping::Store).toggle(&mut filter);
-        assert_eq!(filter.group, Grouping::Store);
-        Value::Group(Grouping::Store).toggle(&mut filter);
-        assert_eq!(filter.group, Grouping::None);
-    }
-}
+#[path = "value_search_tests.rs"]
+mod tests;

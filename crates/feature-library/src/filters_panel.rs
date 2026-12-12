@@ -25,6 +25,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{models, play_status};
 
 mod drilldown;
+mod drilldown_rows;
 mod quick_filters;
 mod widgets;
 use drilldown::{Facet, render_drilldown};
@@ -653,7 +654,7 @@ impl FiltersPanel {
                 theme.info,
             );
         }
-        if has_systems || !f.systems.is_empty() {
+        if has_systems || !f.systems.is_empty() || !f.exo_collections.is_empty() {
             push_facet(
                 "filter-facet-system",
                 Facet::System,

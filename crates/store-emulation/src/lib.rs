@@ -689,6 +689,7 @@ fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
         is_mac_native: native == InstallPlatform::Mac,
         platforms: vec![native],
         system: Some(e.system.clone()),
+        exo_collection: exo.map(|x| x.collection.id().to_string()),
         tags: e.tags.clone(),
         ..Default::default()
     }

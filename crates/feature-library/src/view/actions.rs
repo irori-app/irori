@@ -557,6 +557,11 @@ impl LibraryView {
 
     /// Escape in the search field clears it; a second Escape collapses and leaves it.
     pub(super) fn escape_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_help_open {
+            self.search_help_open = false;
+            cx.notify();
+            return;
+        }
         if self.search.read(cx).value().is_empty() {
             self.search_open = false;
             self.grid_focus.focus(window, cx);
