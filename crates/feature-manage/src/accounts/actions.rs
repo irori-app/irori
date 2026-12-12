@@ -63,6 +63,7 @@ impl AccountsView {
         };
         #[cfg(not(target_os = "linux"))]
         let xbox_live_changed = false;
+        super::detail::aurelia_session::sync_session_from_store(&self.aurelia_ops, cx);
         if cards != self.cards || online != self.online || xbox_live_changed {
             self.cards = cards;
             self.online = online;

@@ -44,6 +44,10 @@ pub(crate) fn notify_error(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let title = title.into();
+    if irori_ui::aurelia_auth_problem::resolve_with_title(title.clone(), error, window, cx) {
+        return;
+    }
     Toast::error(format!("{error:#}"))
         .title(title)
         .push(window, cx);

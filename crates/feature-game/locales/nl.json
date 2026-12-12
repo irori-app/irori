@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Verwijderen",
   "game.romm.remove_failed": "Kan {title} niet verwijderen",
   "game.uninstall.romm_safe_title": "Alleen de lokale ROM-kopie wordt verwijderd",
-  "game.uninstall.romm_safe_body": "Verwijderen wist alleen de gedownloade ROM-kopie op deze computer. De ROM blijft op je RomM-server staan zodat je die later opnieuw kunt installeren."
+  "game.uninstall.romm_safe_body": "Verwijderen wist alleen de gedownloade ROM-kopie op deze computer. De ROM blijft op je RomM-server staan zodat je die later opnieuw kunt installeren.",
+  "game.aurelia.login_button": "Aanmelden bij Aurelia"
 }

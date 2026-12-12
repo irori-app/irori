@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Ta bort",
   "game.romm.remove_failed": "Det gick inte att ta bort {title}",
   "game.uninstall.romm_safe_title": "Endast den lokala ROM-kopian tas bort",
-  "game.uninstall.romm_safe_body": "Avinstallation tar bara bort den nedladdade ROM-kopian på den här datorn. ROM-filen finns kvar på din RomM-server så att du kan installera om den senare."
+  "game.uninstall.romm_safe_body": "Avinstallation tar bara bort den nedladdade ROM-kopian på den här datorn. ROM-filen finns kvar på din RomM-server så att du kan installera om den senare.",
+  "game.aurelia.login_button": "Logga in på Aurelia"
 }

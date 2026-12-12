@@ -8,9 +8,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions};
-use irori_core::{AppSettings, Paths, host};
+use irori_core::{AppSettings, AureliaAuthRequired, Paths, host};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -19,6 +19,7 @@ use crate::provider::ModSort;
 const QUERY_TIMEOUT: Duration = Duration::from_secs(45);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const CAPTURE_LIMIT_BYTES: usize = 4 * 1024 * 1024;
+const AUTH_REQUIRED_EXIT_CODE: i32 = 77;
 
 /// A located `aurelia` binary for Workshop commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,7 +174,7 @@ fn sort_arg(sort: ModSort) -> &'static str {
     }
 }
 
-fn extract_error(stdout: &str, stderr: &str, code: Option<i32>) -> String {
+fn extract_error(stdout: &str, stderr: &str, code: Option<i32>) -> anyhow::Error {
     for stream in [stderr, stdout] {
         for line in stream.lines().rev() {
             let trimmed = line.trim();
@@ -184,16 +185,30 @@ fn extract_error(stdout: &str, stderr: &str, code: Option<i32>) -> String {
                     .or_else(|| v.get("message"))
                     .and_then(Value::as_str)
             {
-                return format!("Aurelia: {msg}");
+                let error_type = v.get("type").and_then(Value::as_str);
+                let hint = v.get("hint").and_then(Value::as_str).map(str::to_string);
+                if error_type == Some("auth_required") || code == Some(AUTH_REQUIRED_EXIT_CODE) {
+                    return AureliaAuthRequired::new(format!("Aurelia: {msg}"), hint).into();
+                }
+                return anyhow!("Aurelia: {msg}");
             }
         }
+    }
+    if code == Some(AUTH_REQUIRED_EXIT_CODE) {
+        let plain = stderr.trim();
+        let msg = if plain.is_empty() {
+            "Aurelia: not logged in".to_string()
+        } else {
+            format!("Aurelia: {plain}")
+        };
+        return AureliaAuthRequired::new(msg, Some("run `aurelia login`".into())).into();
     }
     let code_label = code.map_or_else(|| "signal".to_string(), |c| c.to_string());
     let plain = stderr.trim();
     if !plain.is_empty() {
-        return format!("Aurelia failed (exit {code_label}): {plain}");
+        return anyhow!("Aurelia failed (exit {code_label}): {plain}");
     }
-    format!("Aurelia exited with status {code_label}")
+    anyhow!("Aurelia exited with status {code_label}")
 }
 
 async fn run_json<T: serde::de::DeserializeOwned>(
@@ -221,7 +236,7 @@ async fn run_json<T: serde::de::DeserializeOwned>(
         bail!("Workshop operation cancelled");
     }
     if output.code != Some(0) {
-        bail!(extract_error(&output.stdout, &output.stderr, output.code));
+        return Err(extract_error(&output.stdout, &output.stderr, output.code));
     }
     irori_core::json_store::from_str(output.stdout.trim())
         .with_context(|| format!("Couldn't parse Aurelia JSON output for {what}"))
@@ -395,5 +410,27 @@ esac
         let settings = AppSettings::default();
         assert!(!settings.steam_use_aurelia);
         assert!(locate_aurelia(&settings).await.is_none());
+    }
+
+    #[test]
+    fn extract_error_preserves_auth_required_type_and_exit_77() {
+        let err = extract_error(
+            r#"{"error":"not logged in","type":"auth_required","hint":"run `aurelia login`"}"#,
+            "",
+            Some(77),
+        );
+        let auth = AureliaAuthRequired::of(&err).expect("expected AureliaAuthRequired");
+        assert_eq!(auth.message, "Aurelia: not logged in");
+        assert_eq!(auth.hint.as_deref(), Some("run `aurelia login`"));
+
+        let err_code_only = extract_error("", "not logged in", Some(77));
+        assert!(AureliaAuthRequired::of(&err_code_only).is_some());
+
+        let err_other = extract_error(
+            r#"{"error":"network timeout","type":"timeout"}"#,
+            "",
+            Some(82),
+        );
+        assert!(AureliaAuthRequired::of(&err_other).is_none());
     }
 }

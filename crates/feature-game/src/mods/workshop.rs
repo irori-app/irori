@@ -14,8 +14,8 @@ use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Window, div, px, rems,
 };
-use irori_core::GameId;
 use irori_core::util::format_bytes;
+use irori_core::{AureliaAuthRequired, GameId};
 use irori_services::StoreModSort;
 use irori_services::workshop::{WorkshopCard, WorkshopPage};
 use irori_ui::backend;
@@ -65,7 +65,10 @@ enum LoadState {
     Idle,
     Loading,
     Ready(WorkshopPage),
-    Failed(SharedString),
+    Failed {
+        message: SharedString,
+        auth_required: bool,
+    },
 }
 
 pub(super) struct WorkshopPanel {
@@ -141,7 +144,10 @@ impl WorkshopPanel {
             let _ = this.update(cx, |this, cx| {
                 this.state = match res {
                     Ok(page) => LoadState::Ready(page),
-                    Err(e) => LoadState::Failed(format!("{e:#}").into()),
+                    Err(e) => LoadState::Failed {
+                        auth_required: AureliaAuthRequired::of(&e).is_some(),
+                        message: format!("{e:#}").into(),
+                    },
                 };
                 cx.notify();
             });
@@ -406,16 +412,37 @@ impl Render for WorkshopPanel {
                 .text_color(muted)
                 .child(t("game.mods.workshop.loading"))
                 .into_any_element(),
-            LoadState::Failed(err) => v_flex()
+            LoadState::Failed {
+                message: err,
+                auth_required,
+            } => v_flex()
                 .gap_2()
                 .child(Alert::error("game-workshop-error", err.clone()))
                 .child(
-                    Button::new("game-workshop-retry")
-                        .small()
-                        .outline()
-                        .rounded(px(999.))
-                        .label(t("game.common.retry"))
-                        .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .when(*auth_required, |row| {
+                            row.child(
+                                Button::new("game-workshop-aurelia-login")
+                                    .small()
+                                    .primary()
+                                    .rounded(px(999.))
+                                    .icon(IconName::LogIn)
+                                    .label(t("game.aurelia.login_button"))
+                                    .on_click(|_, w, cx| {
+                                        irori_ui::hooks::open_aurelia_login(w, cx);
+                                    }),
+                            )
+                        })
+                        .child(
+                            Button::new("game-workshop-retry")
+                                .small()
+                                .outline()
+                                .rounded(px(999.))
+                                .label(t("game.common.retry"))
+                                .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
+                        ),
                 )
                 .into_any_element(),
             LoadState::Ready(page) if page.items.is_empty() => div()

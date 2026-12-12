@@ -56,6 +56,9 @@ pub(crate) fn notify_error(
     if irori_ui::steam_switch_problem::resolve_with_title(title.clone(), error, window, cx) {
         return;
     }
+    if irori_ui::aurelia_auth_problem::resolve_with_title(title.clone(), error, window, cx) {
+        return;
+    }
     window.push_notification(
         Toast::error(format!("{error:#}")).title(title).build(cx),
         cx,

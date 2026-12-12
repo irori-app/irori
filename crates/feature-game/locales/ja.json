@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "削除",
   "game.romm.remove_failed": "{title} を削除できませんでした",
   "game.uninstall.romm_safe_title": "ローカルの ROM コピーのみ削除されます",
-  "game.uninstall.romm_safe_body": "アンインストールしても、このコンピューターにダウンロードされた ROM コピーのみが削除されます。ROM は RomM サーバーに残るため、後で再インストールできます。"
+  "game.uninstall.romm_safe_body": "アンインストールしても、このコンピューターにダウンロードされた ROM コピーのみが削除されます。ROM は RomM サーバーに残るため、後で再インストールできます。",
+  "game.aurelia.login_button": "Aurelia にログイン"
 }

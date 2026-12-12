@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Убрать",
   "game.romm.remove_failed": "Не удалось убрать {title}",
   "game.uninstall.romm_safe_title": "Удаляется только локальная копия ROM",
-  "game.uninstall.romm_safe_body": "Удаление стирает только загруженную копию ROM на этом компьютере. ROM остаётся на вашем сервере RomM, и вы сможете установить его снова позже."
+  "game.uninstall.romm_safe_body": "Удаление стирает только загруженную копию ROM на этом компьютере. ROM остаётся на вашем сервере RomM, и вы сможете установить его снова позже.",
+  "game.aurelia.login_button": "Войти в Aurelia"
 }

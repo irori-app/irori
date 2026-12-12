@@ -55,6 +55,7 @@ mod tests;
 #[cfg(target_os = "linux")]
 mod xbox_rows;
 
+pub use detail::aurelia_login::open_aurelia_login_dialog;
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
     AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card, classify_romm,

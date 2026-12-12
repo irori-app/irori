@@ -4,20 +4,22 @@ use std::sync::{Arc, Mutex};
 use irori_core::install::{InstallRequest, RemoveArgs, SaveConflict, SyncDirection, UpdateRequest};
 use irori_core::process::CancellationToken;
 use irori_core::{
-    AppSettings, EventBus, GameSettings, InstallInfoQuery, InstallPlatform, LaunchRequest,
-    OpContext, Outcome, Store as _,
+    AppSettings, AureliaAuthRequired, EventBus, GameSettings, InstallInfoQuery, InstallPlatform,
+    LaunchRequest, OpContext, Outcome, Store as _,
 };
 use irori_depot::test_server::{Resp, TestServer};
 use irori_extras::anticheat::AntiCheatDb;
 use irori_steam_api::Endpoints;
 use tempfile::TempDir;
 
-use super::client::AureliaClient;
+use super::client::{AureliaClient, AureliaQrEvent};
 use super::download::{
     AureliaSource, InstallTarget, LocatedAurelia, asset_name, install_from_api, locate_from,
     parse_sha256sums,
 };
-use super::ops::{AureliaLaunchGuard, VacFallbackReason, evaluate_launch_safety};
+use super::ops::{
+    AureliaLaunchGuard, AureliaSessionState, VacFallbackReason, evaluate_launch_safety,
+};
 use crate::SteamStore;
 
 /// Write a cross-platform mock `aurelia` executable script into `dir` that
@@ -34,6 +36,23 @@ if [ "$1" = "--json" ]; then shift; fi
 case "$1" in
   capabilities)
     printf '{{"version":"0.5.0","schema":1,"features":["result.schema"],"events":["progress","result"]}}\n'
+    ;;
+  login)
+    if [ "$2" = "--health" ]; then
+      printf '{{"logged_in":true,"account":"chell","steam_id":76561198000000001,"web_token":false,"daemon":false}}\n'
+    elif [ "$2" = "--qr" ]; then
+      printf '{{"event":"qr_challenge","url":"https://s.team/q/1/1111"}}\n' >&2
+      printf '{{"event":"qr_challenge","url":"https://s.team/q/1/2222"}}\n' >&2
+      printf '{{"event":"qr_scanned"}}\n' >&2
+      printf '{{"logged_in":true,"account":"chell"}}\n'
+      printf '{{"event":"result","schema":1,"ok":true,"type":"approved","account":"chell","steam_id":76561198000000001}}\n'
+    else
+      printf '{{"error":"unknown login flag"}}\n' >&2
+      exit 1
+    fi
+    ;;
+  logout)
+    printf '{{"logged_out":true,"token":"revoked"}}\n'
     ;;
   list)
     printf '[{{"app_id":620,"name":"Portal 2","is_installed":true,"install_path":"/games/Portal 2","update_available":true,"active_branch":"public","is_owned":true}}]\n'
@@ -121,6 +140,8 @@ esac
             log_line.as_str(),
             r#"if "%~1"=="--json" shift"#,
             r#"if "%~1"=="capabilities" goto :capabilities"#,
+            r#"if "%~1"=="login" goto :login"#,
+            r#"if "%~1"=="logout" goto :logout"#,
             r#"if "%~1"=="list" goto :list"#,
             r#"if "%~1"=="info" goto :info"#,
             r#"if "%~1"=="install" goto :install"#,
@@ -133,6 +154,13 @@ esac
             "exit /b 1",
             ":capabilities",
             r#"echo {"version":"0.5.0","schema":1,"features":["result.schema"],"events":["progress","result"]}"#,
+            "exit /b 0",
+            ":login",
+            r#"if "%~2"=="--health" (echo {"logged_in":true,"account":"chell","steam_id":76561198000000001,"web_token":false,"daemon":false} & exit /b 0)"#,
+            r#"if "%~2"=="--qr" (1>&2 echo {"event":"qr_challenge","url":"https://s.team/q/1/1111"} & 1>&2 echo {"event":"qr_challenge","url":"https://s.team/q/1/2222"} & 1>&2 echo {"event":"qr_scanned"} & echo {"logged_in":true,"account":"chell"} & echo {"event":"result","schema":1,"ok":true,"type":"approved","account":"chell","steam_id":76561198000000001} & exit /b 0)"#,
+            "exit /b 1",
+            ":logout",
+            r#"echo {"logged_out":true,"token":"revoked"}"#,
             "exit /b 0",
             ":list",
             r#"echo [{"app_id":620,"name":"Portal 2","is_installed":true,"install_path":"C:/Games/Portal 2","update_available":true,"active_branch":"public","is_owned":true}]"#,
@@ -342,9 +370,15 @@ async fn refresh_aurelia_binary_finds_path_and_custom_while_disabled() {
     assert!(!store.manages_installs());
     assert!(!store.supports_cloud_saves());
 
-    // Opting in immediately uses the cached `PATH` binary.
+    // Opting in immediately uses the cached `PATH` binary, while `manages_installs`
+    // stays gated until Aurelia reports an authenticated Steam session.
     settings_state.write().steam_use_aurelia = true;
     assert!(store.aurelia_enabled_and_available());
+    assert!(!store.manages_installs());
+    store.set_aurelia_session(AureliaSessionState::LoggedIn {
+        account: Some("chell".into()),
+        steam_id: None,
+    });
     assert!(store.manages_installs());
     settings_state.write().steam_use_aurelia = false;
 
@@ -749,12 +783,24 @@ async fn steam_store_ops_and_automatic_vac_fallback_end_to_end() {
     settings_state.write().steam_use_aurelia = true;
     assert!(!store.manages_installs());
 
-    // Attach mock Aurelia binary -> manages_installs & cloud saves flip true
+    // Attach mock Aurelia binary -> without a verified session, manages_installs stays false
     store.set_located_aurelia(Some(LocatedAurelia {
         path: mock_bin.clone(),
         source: AureliaSource::Custom,
         on_host: false,
     }));
+    assert!(!store.manages_installs());
+    assert!(!store.supports_cloud_saves());
+
+    // After `login --health` reports logged_in=true, manages_installs & cloud saves flip true
+    let session = store.refresh_aurelia_session().await;
+    assert_eq!(
+        session,
+        AureliaSessionState::LoggedIn {
+            account: Some("chell".into()),
+            steam_id: Some(76561198000000001),
+        }
+    );
     assert!(store.manages_installs());
     assert!(store.supports_cloud_saves());
 
@@ -845,4 +891,129 @@ async fn steam_store_ops_and_automatic_vac_fallback_end_to_end() {
         plan_ac.watch.is_some(),
         "Anti-cheat fallback must hand over to official Steam"
     );
+}
+
+#[tokio::test]
+async fn aurelia_login_health_qr_logout_and_auth_required_classification() {
+    let dir = TempDir::new().unwrap();
+    let log_file = dir.path().join("mock-auth.log");
+    let mock_bin = write_mock_aurelia(dir.path(), &log_file);
+    let client = AureliaClient::from_path(mock_bin);
+
+    let health = client.login_health().await.unwrap();
+    assert!(health.logged_in);
+    assert_eq!(health.account.as_deref(), Some("chell"));
+    assert_eq!(health.steam_id, Some(76561198000000001));
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let ev_sink = events.clone();
+    let qr_res = client
+        .login_qr(
+            move |e| ev_sink.lock().unwrap().push(e),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(qr_res.account.as_deref(), Some("chell"));
+    assert_eq!(qr_res.steam_id, Some(76561198000000001));
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec![
+            AureliaQrEvent::Challenge("https://s.team/q/1/1111".into()),
+            AureliaQrEvent::Challenge("https://s.team/q/1/2222".into()),
+            AureliaQrEvent::Scanned,
+        ]
+    );
+
+    client.logout().await.unwrap();
+}
+
+#[tokio::test]
+async fn aurelia_auth_required_exit_77_marks_store_logged_out() {
+    let dir = TempDir::new().unwrap();
+    #[cfg(unix)]
+    let mock = {
+        use std::os::unix::fs::PermissionsExt as _;
+        let p = dir.path().join("aurelia-unauth");
+        std::fs::write(
+            &p,
+            r#"#!/bin/sh
+if [ "$1" = "--json" ]; then shift; fi
+if [ "$1" = "login" ] && [ "$2" = "--health" ]; then
+  printf '{"logged_in":false,"account":null,"steam_id":null,"web_token":false,"daemon":false}\n'
+  exit 0
+fi
+printf '{"error":"not logged in — run `aurelia login` first","type":"auth_required","hint":"run `aurelia login`"}\n'
+exit 77
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
+    #[cfg(windows)]
+    let mock = {
+        let p = dir.path().join("aurelia-unauth.cmd");
+        let lines = [
+            "@echo off",
+            r#"if "%~1"=="--json" shift"#,
+            r#"if "%~1"=="login" if "%~2"=="--health" (echo {"logged_in":false,"account":null,"steam_id":null,"web_token":false,"daemon":false} & exit /b 0)"#,
+            r#"echo {"error":"not logged in","type":"auth_required","hint":"run `aurelia login`"}"#,
+            "exit /b 77",
+        ];
+        let mut script = lines.join("\r\n");
+        script.push_str("\r\n");
+        std::fs::write(&p, script).unwrap();
+        p
+    };
+
+    let steam_dir = dir.path().join("steam");
+    std::fs::create_dir_all(steam_dir.join("steamapps")).unwrap();
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings {
+        steam_use_aurelia: true,
+        ..AppSettings::default()
+    }));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        steam_dir,
+        &dir.path().join("data"),
+        Endpoints {
+            api: "http://127.0.0.1:9".into(),
+            store: "http://127.0.0.1:9".into(),
+            login: "http://127.0.0.1:9".into(),
+            assets: "http://127.0.0.1:9".into(),
+        },
+    );
+    store.set_located_aurelia(Some(LocatedAurelia {
+        path: mock,
+        source: AureliaSource::Custom,
+        on_host: false,
+    }));
+
+    // Health check reports logged_in=false -> LoggedOut and manages_installs=false
+    assert_eq!(
+        store.refresh_aurelia_session().await,
+        AureliaSessionState::LoggedOut
+    );
+    assert!(!store.manages_installs());
+    assert!(!store.supports_cloud_saves());
+
+    // Simulate a previously valid session that expired on Steam's side
+    store.set_aurelia_session(AureliaSessionState::LoggedIn {
+        account: Some("chell".into()),
+        steam_id: Some(76561198000000001),
+    });
+    assert!(store.manages_installs());
+
+    let err = store.updatable_games().await.unwrap_err();
+    let auth = AureliaAuthRequired::of(&err).expect("expected typed AureliaAuthRequired");
+    assert!(auth.message.contains("not logged in"));
+    assert_eq!(auth.hint.as_deref(), Some("run `aurelia login`"));
+
+    // Store must immediately invalidate its cached session
+    assert_eq!(store.aurelia_session(), AureliaSessionState::LoggedOut);
+    assert!(!store.manages_installs());
+    assert!(!store.supports_cloud_saves());
 }

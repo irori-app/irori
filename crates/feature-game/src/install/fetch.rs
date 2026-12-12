@@ -127,8 +127,12 @@ impl InstallSheet {
         cx: &mut Context<Self>,
     ) {
         let info = match result {
-            Ok(info) => info,
+            Ok(info) => {
+                self.info_auth_required = false;
+                info
+            }
             Err(e) => {
+                self.info_auth_required = irori_core::AureliaAuthRequired::of(&e).is_some();
                 self.info = Load::Failed(format!("{e:#}").into());
                 cx.notify();
                 return;

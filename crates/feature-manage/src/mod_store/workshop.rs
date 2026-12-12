@@ -15,8 +15,8 @@ use gpui_kit::{
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Subscription, UniformListScrollHandle, Window, div, rems, uniform_list,
 };
-use irori_core::GameId;
 use irori_core::util::format_bytes;
+use irori_core::{AureliaAuthRequired, GameId};
 use irori_services::workshop::{WorkshopCard, WorkshopPage};
 use irori_services::{StoreModSort, format_compact_count};
 use irori_ui::components::art_img;
@@ -45,7 +45,10 @@ enum WorkshopLoad {
     Idle,
     Loading,
     Ready(WorkshopPage),
-    Failed(SharedString),
+    Failed {
+        message: SharedString,
+        auth_required: bool,
+    },
 }
 
 pub(super) struct WorkshopTab {
@@ -183,8 +186,16 @@ impl WorkshopTab {
                         }
                     }
                     Err(e) => {
+                        let auth_required = AureliaAuthRequired::of(&e).is_some();
+                        if auth_required && let Some(store) = crate::steam_library::steam_store(cx)
+                        {
+                            store.mark_aurelia_logged_out();
+                        }
                         if !append {
-                            this.state = WorkshopLoad::Failed(format!("{e:#}").into());
+                            this.state = WorkshopLoad::Failed {
+                                message: format!("{e:#}").into(),
+                                auth_required,
+                            };
                         }
                     }
                 }
@@ -530,7 +541,11 @@ impl Render for WorkshopTab {
                 .text_color(muted)
                 .child(t("manage.mod_store.workshop.loading"))
                 .into_any_element(),
-            WorkshopLoad::Failed(err) => {
+            WorkshopLoad::Failed {
+                message: err,
+                auth_required,
+            } => {
+                let auth_required = *auth_required;
                 let retry = Button::new("workshop-retry")
                     .small()
                     .outline()
@@ -539,12 +554,40 @@ impl Render for WorkshopTab {
                     .label(t("manage.mod_store.workshop.retry"))
                     .on_click(cx.listener(|this, _, w, cx| this.load("*", false, w, cx)))
                     .into_any_element();
+                let actions: AnyElement = if auth_required {
+                    h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Button::new("workshop-aurelia-login")
+                                .small()
+                                .primary()
+                                .rounded_full()
+                                .icon(IconName::LogIn)
+                                .label(t("manage.steam.aurelia.login_button"))
+                                .on_click(|_, w, cx| {
+                                    crate::open_aurelia_login_dialog(w, cx);
+                                }),
+                        )
+                        .child(retry)
+                        .into_any_element()
+                } else {
+                    retry
+                };
                 ui::status_banner(
                     "workshop-error",
-                    IconName::CircleX,
-                    theme.danger,
+                    if auth_required {
+                        IconName::TriangleAlert
+                    } else {
+                        IconName::CircleX
+                    },
+                    if auth_required {
+                        theme.warning
+                    } else {
+                        theme.danger
+                    },
                     err.clone(),
-                    Some(retry),
+                    Some(actions),
                     cx,
                 )
             }

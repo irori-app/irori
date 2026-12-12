@@ -187,6 +187,8 @@ pub struct SteamStore {
     opener: client::Opener,
     /// Cached located optional Aurelia executable (updated off UI thread).
     aurelia_binary: RwLock<Option<aurelia::LocatedAurelia>>,
+    /// Cached authentication status of the optional Aurelia CLI session.
+    aurelia_session: RwLock<aurelia::AureliaSessionState>,
 }
 
 impl SteamStore {
@@ -274,6 +276,7 @@ impl SteamStore {
             client_reading: tokio::sync::Mutex::new(()),
             opener,
             aurelia_binary: RwLock::new(None),
+            aurelia_session: RwLock::new(aurelia::AureliaSessionState::Unknown),
         })
     }
 
@@ -1022,18 +1025,23 @@ impl Store for SteamStore {
     }
 
     fn manages_installs(&self) -> bool {
-        self.aurelia_enabled_and_available()
+        self.aurelia_ready()
     }
 
     fn supports_cloud_saves(&self) -> bool {
-        self.aurelia_enabled_and_available()
+        self.aurelia_ready()
     }
 
     /// Reads Steam's files and every saved Steam account (no network).
     async fn init(&self) -> Result<()> {
         *self.runtime.lock() = tokio::runtime::Handle::try_current().ok();
-        if (self.settings)().steam_use_aurelia {
-            let _ = self.refresh_aurelia_binary().await;
+        if (self.settings)().steam_use_aurelia
+            && self.refresh_aurelia_binary().await.is_some()
+            && let Some(weak) = self.me.upgrade()
+        {
+            irori_core::task::spawn(async move {
+                let _ = weak.refresh_aurelia_session().await;
+            });
         }
         let files = self.files.clone();
         let dir = self.steam_dir();

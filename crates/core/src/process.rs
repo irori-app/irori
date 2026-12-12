@@ -560,6 +560,13 @@ pub struct RunOptions {
     pub log_file: Option<PathBuf>,
     /// Bytes written to stdin, then closed.
     pub stdin: Option<Vec<u8>>,
+    /// Keep a piped stdin open until the process exits or is cancelled.
+    /// Needed for drivers like `aurelia --json login --qr` that treat EOF on
+    /// stdin as driver disconnect.
+    pub keep_stdin_open: bool,
+    /// Optional bytes written to the open stdin pipe when cancelled (before
+    /// closing stdin and falling back to process termination).
+    pub cancel_stdin_line: Option<Vec<u8>>,
     /// Max bytes retained per stream in [`ExecResult`] (tail kept). Default 256 KiB.
     pub capture_limit: Option<usize>,
 }
@@ -582,6 +589,17 @@ impl RunOptions {
 
     pub fn stdin(mut self, data: impl Into<Vec<u8>>) -> Self {
         self.stdin = Some(data.into());
+        self
+    }
+
+    pub fn keep_stdin_open(mut self) -> Self {
+        self.keep_stdin_open = true;
+        self
+    }
+
+    pub fn cancel_stdin_line(mut self, data: impl Into<Vec<u8>>) -> Self {
+        self.keep_stdin_open = true;
+        self.cancel_stdin_line = Some(data.into());
         self
     }
 }

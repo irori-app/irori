@@ -25,33 +25,35 @@ impl SteamStore {
         cursor: &str,
     ) -> Result<AureliaWorkshopBrowsePage> {
         let client = self.require_aurelia_for_workshop()?;
-        client
-            .workshop_browse(app_id, search, sort, count, cursor)
-            .await
+        self.inspect_aurelia_result(
+            client
+                .workshop_browse(app_id, search, sort, count, cursor)
+                .await,
+        )
     }
 
     /// Fetch detailed metadata for one or more Workshop item IDs.
     pub async fn workshop_info(&self, ids: &[u64]) -> Result<Vec<AureliaWorkshopItem>> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_info(ids).await
+        self.inspect_aurelia_result(client.workshop_info(ids).await)
     }
 
     /// List subscribed Workshop items for a game.
     pub async fn workshop_list(&self, app_id: u32) -> Result<Vec<AureliaWorkshopItem>> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_list(app_id).await
+        self.inspect_aurelia_result(client.workshop_list(app_id).await)
     }
 
     /// Download and install Workshop items.
     pub async fn workshop_install(&self, ids: &[u64], ctx: &OpContext) -> Result<()> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_install(ids, ctx).await
+        self.inspect_aurelia_result(client.workshop_install(ids, ctx).await)
     }
 
     /// Remove installed Workshop items.
     pub async fn workshop_uninstall(&self, ids: &[u64]) -> Result<Vec<u64>> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_uninstall(ids).await
+        self.inspect_aurelia_result(client.workshop_uninstall(ids).await)
     }
 
     /// Subscribe (and optionally download) Workshop items.
@@ -62,18 +64,18 @@ impl SteamStore {
         ctx: &OpContext,
     ) -> Result<Vec<u64>> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_subscribe(ids, install, ctx).await
+        self.inspect_aurelia_result(client.workshop_subscribe(ids, install, ctx).await)
     }
 
     /// Unsubscribe from Workshop items.
     pub async fn workshop_unsubscribe(&self, ids: &[u64]) -> Result<Vec<u64>> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_unsubscribe(ids).await
+        self.inspect_aurelia_result(client.workshop_unsubscribe(ids).await)
     }
 
     /// Check installed vs subscribed Workshop status for a game.
     pub async fn workshop_status(&self, app_id: u32) -> Result<Vec<AureliaWorkshopStatusItem>> {
         let client = self.require_aurelia_for_workshop()?;
-        client.workshop_status(app_id).await
+        self.inspect_aurelia_result(client.workshop_status(app_id).await)
     }
 }

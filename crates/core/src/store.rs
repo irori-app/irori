@@ -47,6 +47,31 @@ impl SessionExpired {
     }
 }
 
+/// Aurelia rejected an operation because it has no valid Steam session
+/// (`"type": "auth_required"` or exit code 77). Separate from
+/// [`SessionExpired`] so Irori's own Steam Web/API account state stays
+/// independent from Aurelia's CLI session.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct AureliaAuthRequired {
+    pub message: String,
+    pub hint: Option<String>,
+}
+
+impl AureliaAuthRequired {
+    pub fn new(message: impl Into<String>, hint: Option<String>) -> Self {
+        Self {
+            message: message.into(),
+            hint,
+        }
+    }
+
+    /// The Aurelia auth error behind `error`, if that is what it is.
+    pub fn of(error: &anyhow::Error) -> Option<&AureliaAuthRequired> {
+        error.downcast_ref()
+    }
+}
+
 /// Microsoft wants the user to approve a sign-in on a page of its own before
 /// it hands out the account's tokens. [`Store::login`] returns it (anywhere in
 /// an `anyhow` chain) for [`LoginFlow::MicrosoftAccount`]: the login dialog

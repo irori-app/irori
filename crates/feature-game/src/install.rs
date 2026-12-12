@@ -75,6 +75,7 @@ pub struct InstallSheet {
     /// Configured library folders plus extra mounted drives detected in background.
     install_targets: Vec<InstallTarget>,
     info: Load<InstallInfo>,
+    info_auth_required: bool,
     info_rev: u64,
     dlc_sizes: HashMap<String, InstallSize>,
     selected_dlcs: BTreeSet<String>,
@@ -466,6 +467,7 @@ impl InstallSheet {
             path,
             install_targets,
             info: Load::Loading,
+            info_auth_required: false,
             info_rev: 0,
             dlc_sizes: HashMap::new(),
             selected_dlcs: BTreeSet::new(),

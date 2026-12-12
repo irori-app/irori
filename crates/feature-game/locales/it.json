@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Rimuovi",
   "game.romm.remove_failed": "Impossibile rimuovere {title}",
   "game.uninstall.romm_safe_title": "Viene eliminata solo la copia locale della ROM",
-  "game.uninstall.romm_safe_body": "La disinstallazione elimina solo la copia della ROM scaricata su questo computer. La ROM rimane sul server RomM per poterla reinstallare in seguito."
+  "game.uninstall.romm_safe_body": "La disinstallazione elimina solo la copia della ROM scaricata su questo computer. La ROM rimane sul server RomM per poterla reinstallare in seguito.",
+  "game.aurelia.login_button": "Accedi ad Aurelia"
 }

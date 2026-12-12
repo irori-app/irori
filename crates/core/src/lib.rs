@@ -75,8 +75,9 @@ pub use runner::{GameId, InstallPlatform, Runner};
 pub use settings::*;
 pub use status::{GameStatus, StatusKind};
 pub use store::{
-    AchievementSignal, ClientAction, DynStore, InstallInfoQuery, LoginApproval, LoginFlow,
-    MAIN_ACCOUNT, OpContext, SessionExpired, SettingsFn, Store, StoreAccount,
+    AchievementSignal, AureliaAuthRequired, ClientAction, DynStore, InstallInfoQuery,
+    LoginApproval, LoginFlow, MAIN_ACCOUNT, OpContext, SessionExpired, SettingsFn, Store,
+    StoreAccount,
 };
 pub use user_actions::UserAction;
 
