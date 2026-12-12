@@ -127,7 +127,7 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
     );
     let cmd = comp.command.as_deref().expect("command");
     assert!(cmd.contains("gamescope"), "{cmd}");
-    assert!(cmd.contains("-r 171"), "{cmd}");
+    assert!(!cmd.contains("-r 171"), "{cmd}");
     assert!(cmd.contains("--mangoapp"), "{cmd}");
     assert!(cmd.contains("-- gamemoderun %command%"), "{cmd}");
     assert!(cmd.contains("MANGOHUD_CONFIGFILE="), "{cmd}");
@@ -139,7 +139,30 @@ fn gamescope_with_mangohud_uses_mangoapp_and_suppresses_wayland() {
     assert!(comp.features.contains(&SteamLaunchFeature::FpsCap(171)));
     assert!(comp.features.contains(&SteamLaunchFeature::GameMode));
     let sidecar = comp.mangohud_sidecar.expect("mangohud sidecar");
-    assert_eq!(sidecar.profile.fps_limit, None);
+    assert_eq!(sidecar.profile.fps_limit, Some(171));
+
+    // Explicitly selecting Gamescope routes `-r 171` to gamescope and clears MangoHud's cap.
+    let mut gs_game = game;
+    gs_game.fps_limiter = FpsLimiter::Gamescope;
+    let gs_comp = compose_steam_launch_for_settings_with_extras(
+        &app,
+        &gs_game,
+        &scope,
+        HudBackend::MangoHud,
+        true,
+        None,
+        &extras,
+    );
+    let gs_cmd = gs_comp.command.as_deref().expect("command");
+    assert!(gs_cmd.contains("-r 171"), "{gs_cmd}");
+    assert_eq!(
+        gs_comp
+            .mangohud_sidecar
+            .expect("mangohud sidecar")
+            .profile
+            .fps_limit,
+        None
+    );
 }
 
 #[test]
