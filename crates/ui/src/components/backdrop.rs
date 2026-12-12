@@ -175,8 +175,12 @@ pub fn library_backdrop_url(prefs: &UiPrefs, game: Option<&GameInfo>, cx: &App) 
 }
 
 /// The library's [`ArtBackdrop`] of `url`, at the strength and dim in `prefs`.
+/// Uses panel-backed legibility weight so bright game art stays visible on dark
+/// themes while callers pair it with [`BackdropInk::of_panel_backed`] for
+/// legible secondary text.
 pub fn library_backdrop(prefs: &UiPrefs, url: Option<String>) -> ArtBackdrop {
     ArtBackdrop::new(url)
+        .panel_backed()
         .strength(prefs.library_background_strength.min(100) as f32 / 100.)
         .dim(prefs.library_background_dim.min(100) as f32 / 100.)
 }

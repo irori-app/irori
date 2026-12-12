@@ -98,7 +98,7 @@ fn metrics_fill_the_row() {
 }
 
 #[test]
-fn whole_covers_keep_their_shape_and_tall_boxes_share_a_height() {
+fn whole_covers_keep_their_shape_without_shrinking_neighbors() {
     let close = |a: (f32, f32), b: (f32, f32)| {
         assert!(
             (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4,
@@ -109,10 +109,11 @@ fn whole_covers_keep_their_shape_and_tall_boxes_share_a_height() {
     let sizes = whole_sizes(&[Some(1.5), None], 10.0);
     close(sizes[0], (10.0, 15.0));
     close(sizes[1], (10.0, 15.0));
-    // A DVD box (1.4) and a 2:3 one stand at the DVD's height.
-    let sizes = whole_sizes(&[Some(1.5), Some(1.4)], 10.0);
-    close(sizes[0], (14.0 / 1.5, 14.0));
+    // A shorter box (1.4 or 1.25) keeps full column width without shrinking a 2:3 neighbor.
+    let sizes = whole_sizes(&[Some(1.5), Some(1.4), Some(1.25)], 10.0);
+    close(sizes[0], (10.0, 15.0));
     close(sizes[1], (10.0, 14.0));
+    close(sizes[2], (10.0, 12.5));
     // Square and wide art keep their own height, full width.
     let sizes = whole_sizes(&[Some(1.0), Some(0.5), Some(1.4)], 10.0);
     close(sizes[0], (10.0, 10.0));
@@ -235,25 +236,27 @@ fn narrow_lists_drop_columns_in_order() {
         score: true,
     };
     assert_eq!(cols(96.0, all), [true; 8]);
+    // All 7 data columns + actions fit at 1080p (even at 1.25x scale and Large rows).
+    assert_eq!(list_columns_for(78.0, all, ListRowSize::Large), [true; 8]);
     // Drops size, then compat, then score, then store, then playtime, then last played.
     assert_eq!(
-        cols(75.0, all),
+        cols(70.0, all),
         [true, false, true, true, true, true, true, true]
     );
     assert_eq!(
-        cols(66.0, all),
+        cols(62.0, all),
         [true, false, true, true, true, false, true, true]
     );
     assert_eq!(
-        cols(60.0, all),
+        cols(56.0, all),
         [true, false, true, true, true, false, false, true]
     );
     assert_eq!(
-        cols(52.0, all),
+        cols(49.0, all),
         [false, false, true, true, true, false, false, true]
     );
     assert_eq!(
-        cols(50.0, all),
+        cols(42.0, all),
         [false, false, false, true, true, false, false, true]
     );
     assert_eq!(
@@ -321,6 +324,13 @@ fn list_row_size_scales_row_height_and_thumbnail() {
             );
         }
     }
+    // Focus 3-line list rows keep a floor tall enough for Compact density and still
+    // scale smoothly from Compact to Comfortable to Spacious.
+    let focus_compact = focus_list_row_rem(Density::Compact);
+    let focus_comfy = focus_list_row_rem(Density::Comfortable);
+    let focus_spacious = focus_list_row_rem(Density::Spacious);
+    assert!(focus_compact >= 4.35);
+    assert!(focus_compact < focus_comfy && focus_comfy < focus_spacious);
 }
 
 #[test]

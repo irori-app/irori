@@ -39,7 +39,7 @@ pub(super) fn build_focus_layout_controls(
             [
                 Segment::new(
                     "look-focus-sidebar-covers",
-                    t("library.toolbar.grid"),
+                    t("library.look.focus_sidebar_covers"),
                     is_covers,
                     move |cx| {
                         covers_view
@@ -60,7 +60,7 @@ pub(super) fn build_focus_layout_controls(
                 ),
                 Segment::new(
                     "look-focus-sidebar-list",
-                    t("library.toolbar.list"),
+                    t("library.look.focus_sidebar_rows"),
                     is_list,
                     move |cx| {
                         list_view
@@ -129,24 +129,38 @@ pub(super) fn build_focus_layout_controls(
                 .gap_1()
                 .child(control_label(t("library.look.focus_columns"), cx))
                 .child(segmented_bar(
-                    [
-                        (
-                            0u32,
-                            "look-focus-cols-auto",
-                            t("library.look.focus_columns_auto"),
-                        ),
-                        (1, "look-focus-cols-1", SharedString::from("1")),
-                        (2, "look-focus-cols-2", SharedString::from("2")),
-                        (3, "look-focus-cols-3", SharedString::from("3")),
-                    ]
-                    .into_iter()
-                    .map(|(value, id, label)| {
-                        let view = view.clone();
-                        Segment::new(id, label, focus_columns == value, move |cx| {
-                            view.update(cx, |this, cx| this.set_focus_columns(value as usize, cx))
+                    {
+                        let max_cols = tab_state.focus_max_columns.clamp(1, 3) as u32;
+                        let effective_cols = if focus_columns == 0 {
+                            0
+                        } else {
+                            focus_columns.min(max_cols)
+                        };
+                        [
+                            (
+                                0u32,
+                                "look-focus-cols-auto",
+                                t("library.look.focus_columns_auto"),
+                            ),
+                            (1, "look-focus-cols-1", SharedString::from("1")),
+                            (2, "look-focus-cols-2", SharedString::from("2")),
+                            (3, "look-focus-cols-3", SharedString::from("3")),
+                        ]
+                        .into_iter()
+                        .map(move |(value, id, label)| {
+                            let view = view.clone();
+                            let disabled = value > max_cols;
+                            let selected = !disabled && effective_cols == value;
+                            Segment::new(id, label, selected, move |cx| {
+                                view.update(cx, |this, cx| {
+                                    this.set_focus_columns(value as usize, cx)
+                                })
                                 .ok();
+                            })
+                            .disabled(disabled)
+                            .tooltip(disabled.then(|| t("library.look.focus_columns_disabled_tip")))
                         })
-                    }),
+                    },
                     cx,
                 ))
                 .into_any_element(),

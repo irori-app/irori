@@ -397,6 +397,15 @@ impl LibraryView {
         let drawer = div()
             .id("library-drawer")
             .track_focus(&self.nav_focus.side_panel)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape"
+                    && !e.keystroke.modifiers.modified()
+                    && this.close_drawer(cx)
+                {
+                    this.grid_focus.focus(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .relative()
             .flex_shrink_0()
             .h_full()

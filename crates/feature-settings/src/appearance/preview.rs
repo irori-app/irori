@@ -80,7 +80,7 @@ impl Render for AppearancePreview {
             .filter(|g| g.is_installed)
             .count();
         let url = library_backdrop_url(&prefs, games.first().map(|g| g.as_ref()), cx);
-        let ink = BackdropInk::of(url.as_deref(), cx);
+        let ink = BackdropInk::of_panel_backed(url.as_deref(), cx);
         let theme = cx.theme();
         let (border, radius_lg, ring, primary, secondary, muted_fg) = (
             theme.border,

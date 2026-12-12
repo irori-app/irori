@@ -37,10 +37,15 @@ impl ScoreProvider {
     }
 
     /// Score for `game` under this provider. Specific providers never fall
-    /// back to `GameInfo::rating` or other providers.
+    /// back to `GameInfo::rating` or other providers; [`ScoreProvider::Default`]
+    /// ("Any") falls back to known provider scores when `rating` is absent.
     pub fn score_of(self, game: &GameInfo) -> Option<u8> {
         match self {
-            ScoreProvider::Default => game.rating,
+            ScoreProvider::Default => game
+                .rating
+                .or(game.scores.metacritic)
+                .or(game.scores.opencritic)
+                .or(game.scores.igdb),
             ScoreProvider::Metacritic => game.scores.metacritic,
             ScoreProvider::OpenCritic => game.scores.opencritic,
             ScoreProvider::Igdb => game.scores.igdb,
@@ -146,12 +151,18 @@ impl LibrarySnapshot {
             .or(game.release_date.as_deref())
     }
 
-    /// Aggregated review score (0-100) for `game`, including enriched facts.
+    /// Aggregated review score (0-100) for `game`, including enriched facts
+    /// and falling back to any cached provider score when no aggregated rating
+    /// is recorded.
     pub fn rating(&self, game: &GameInfo) -> Option<u8> {
-        self.enrichment
-            .get(&game.id())
+        let overlay = self.enrichment.get(&game.id());
+        let scores = overlay.and_then(|e| e.scores).unwrap_or(game.scores);
+        overlay
             .and_then(|e| e.rating)
             .or(game.rating)
+            .or(scores.metacritic)
+            .or(scores.opencritic)
+            .or(scores.igdb)
     }
 
     /// Provider-specific critic review scores for `game`, including enriched facts.
@@ -202,5 +213,63 @@ impl LibrarySnapshot {
     /// Look up `id` and materialize its enrichment overlay on demand.
     pub fn enriched(&self, id: &GameId) -> Option<Arc<GameInfo>> {
         self.get(id).map(|g| self.materialize(g))
+    }
+}
+
+/// Share review ratings and provider scores across grouped copies so a primary
+/// entry (e.g. Steam) inherits scores learned on another store copy (e.g. Epic
+/// GamesDB or GOG).
+pub(super) fn share_grouped_copy_scores(
+    grouped: &crate::copies::Grouped,
+    enrichment: &mut std::collections::HashMap<GameId, GameEnrichment>,
+) {
+    if grouped.groups.is_empty() {
+        return;
+    }
+    let by_id: std::collections::HashMap<GameId, &Arc<GameInfo>> = grouped
+        .entries
+        .iter()
+        .chain(&grouped.others)
+        .map(|g| (g.id(), g))
+        .collect();
+    for copies in &grouped.groups {
+        let Some(primary_id) = copies.first() else {
+            continue;
+        };
+        let Some(primary_game) = by_id.get(primary_id) else {
+            continue;
+        };
+        let mut rating = enrichment
+            .get(primary_id)
+            .and_then(|e| e.rating)
+            .or(primary_game.rating);
+        let mut scores = enrichment
+            .get(primary_id)
+            .and_then(|e| e.scores)
+            .unwrap_or(primary_game.scores);
+        let orig_rating = rating;
+        let orig_scores = scores;
+        for other_id in copies.iter().skip(1) {
+            let Some(other_game) = by_id.get(other_id) else {
+                continue;
+            };
+            let other_overlay = enrichment.get(other_id);
+            if rating.is_none() {
+                rating = other_overlay.and_then(|e| e.rating).or(other_game.rating);
+            }
+            let other_scores = other_overlay
+                .and_then(|e| e.scores)
+                .unwrap_or(other_game.scores);
+            scores.fill_missing(other_scores);
+        }
+        if rating != orig_rating || scores != orig_scores {
+            let entry = enrichment.entry(primary_id.clone()).or_default();
+            if rating != orig_rating {
+                entry.rating = rating;
+            }
+            if scores != orig_scores {
+                entry.scores = Some(scores);
+            }
+        }
     }
 }

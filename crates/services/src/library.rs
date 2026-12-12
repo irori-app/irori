@@ -695,6 +695,7 @@ impl Backend {
             &store_priority,
             &enrichment,
         );
+        enrichment::share_grouped_copy_scores(&grouped, &mut enrichment);
         // Edits of a favourite, status or rating reach every copy.
         self.userdata.set_copy_groups(&grouped.groups);
         irori_core::util::sort_by(&mut grouped.entries, |a, b| {
@@ -728,12 +729,18 @@ impl Backend {
         if let Some(list) = online_refresh_games {
             let b = self.clone();
             self.spawn(async move {
-                let facts = b.facts.refresh(&list).await;
                 let apps: Vec<u32> = list
                     .iter()
                     .filter_map(|g| b.steam_links.linked(g).app_id())
                     .collect();
-                let tags = b.steam_tags.refresh(&apps, tag_language).await;
+                let (facts, tags) = tokio::join!(
+                    b.facts.refresh_with(
+                        &list,
+                        |g| b.steam_links.linked(g).app_id(),
+                        || b.rebuild_library(),
+                    ),
+                    b.steam_tags.refresh(&apps, tag_language),
+                );
                 if facts || tags {
                     b.rebuild_library();
                 }

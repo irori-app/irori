@@ -1,8 +1,7 @@
-//! Release dates and review scores from GOG's GamesDB for Epic games, whose
-//! store data has neither. GamesDB knows Epic games by their app name (GOG
-//! Galaxy uses it for its Epic integration) and answers without an account.
-//! GOG games already carry both from the store. Answers, including "GamesDB
-//! does not know this game", are kept for a month.
+//! Release dates and review scores from GOG's GamesDB for Epic, Steam, and
+//! Steam-linked games whose store library payload lacks them. GamesDB answers
+//! without an account, prioritizes installed games, persists in batches, and
+//! keeps answers (including "GamesDB does not know this game") for a month.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,6 +20,9 @@ use serde_json::Value;
 const FRESH_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// GamesDB requests in flight at once.
 const CONCURRENCY: usize = 4;
+/// Flush newly learned GamesDB facts to disk and rebuild the library after
+/// every N answers so large Steam libraries show scores incrementally.
+const BATCH_SIZE: usize = 20;
 
 /// What GamesDB says about one game.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,11 +47,20 @@ fn file() -> PathBuf {
         .join("gamesdb-facts.json")
 }
 
-/// GamesDB's platform name for a store whose games need facts.
-fn platform(runner: Runner) -> Option<&'static str> {
-    match runner {
-        Runner::Legendary => Some("epic"),
-        _ => None,
+/// GamesDB's platform and external ID for a game that lacks release date or score.
+fn lookup_target(game: &GameInfo, steam_app: Option<u32>) -> Option<(&'static str, String)> {
+    if game.release_date.is_some() && game.rating.is_some() {
+        return None;
+    }
+    match game.runner() {
+        Runner::Legendary => Some(("epic", game.app_name.clone())),
+        Runner::Steam => game
+            .app_name
+            .parse::<u32>()
+            .ok()
+            .map(|app| ("steam", app.to_string())),
+        Runner::Emulation => None,
+        _ => steam_app.map(|app| ("steam", app.to_string())),
     }
 }
 
@@ -118,47 +129,78 @@ impl FactsService {
         }
     }
 
-    /// Games of a covered store with no answer, or only an old one.
-    fn missing(&self, games: &[Arc<GameInfo>]) -> Vec<(String, String, String)> {
+    /// Games of a covered store with no answer, or only an old one, with
+    /// installed games prioritized first.
+    fn missing(
+        &self,
+        games: &[Arc<GameInfo>],
+        steam_app: &impl Fn(&GameInfo) -> Option<u32>,
+    ) -> Vec<(String, String, String)> {
         let known = self.known.read();
         let now = util::unix_now();
-        games
+        let mut items: Vec<(bool, String, String, String)> = games
             .iter()
             .filter_map(|g| {
-                let platform = platform(g.runner())?;
+                let (platform, external_id) = lookup_target(g, steam_app(g))?;
                 let key = g.id().key();
                 let stale = known
                     .get(&key)
                     .is_none_or(|f| now.saturating_sub(f.fetched) >= FRESH_FOR.as_secs());
-                stale.then(|| (key, platform.to_string(), g.app_name.clone()))
+                stale.then(|| (!g.is_installed, key, platform.to_string(), external_id))
             })
+            .collect();
+        items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        items
+            .into_iter()
+            .map(|(_, key, platform, id)| (key, platform, id))
             .collect()
     }
 
-    /// Ask GamesDB about the games it has no fresh answer for. Returns
-    /// whether anything was learned (the library should be rebuilt). Only one
-    /// round runs at a time; a second call while one runs does nothing.
-    pub async fn refresh(&self, games: &[Arc<GameInfo>]) -> bool {
-        let missing = self.missing(games);
+    fn persist_batch(&self, batch: Vec<(String, Facts)>) -> bool {
+        if batch.is_empty() {
+            return false;
+        }
+        let snapshot = {
+            let mut known = self.known.write();
+            known.extend(batch);
+            known.clone()
+        };
+        if let Err(e) = json_store::write(&file(), &snapshot) {
+            tracing::warn!("saving GamesDB facts: {e:#}");
+        }
+        true
+    }
+
+    /// Ask GamesDB about the games it has no fresh answer for (also resolving
+    /// Steam-linked games via `steam_app`), invoking `on_batch` after each
+    /// incremental disk flush. Only one round runs at a time; a second call
+    /// while one runs does nothing.
+    pub async fn refresh_with(
+        &self,
+        games: &[Arc<GameInfo>],
+        steam_app: impl Fn(&GameInfo) -> Option<u32>,
+        on_batch: impl Fn(),
+    ) -> bool {
+        let missing = self.missing(games, &steam_app);
         if missing.is_empty() || self.busy.swap(true, Ordering::AcqRel) {
             return false;
         }
-        let answers: Vec<(String, Facts)> = futures::stream::iter(missing)
+        let mut stream = futures::stream::iter(missing)
             .map(|(key, platform, app)| answer(key, platform, app))
-            .buffer_unordered(CONCURRENCY)
-            .filter_map(futures::future::ready)
-            .collect()
-            .await;
-        let learned = !answers.is_empty();
-        if learned {
-            let snapshot = {
-                let mut known = self.known.write();
-                known.extend(answers);
-                known.clone()
-            };
-            if let Err(e) = json_store::write(&file(), &snapshot) {
-                tracing::warn!("saving GamesDB facts: {e:#}");
+            .buffer_unordered(CONCURRENCY);
+        let mut pending = Vec::with_capacity(BATCH_SIZE);
+        let mut learned = false;
+        while let Some(item) = stream.next().await {
+            if let Some(entry) = item {
+                pending.push(entry);
+                if pending.len() >= BATCH_SIZE && self.persist_batch(std::mem::take(&mut pending)) {
+                    learned = true;
+                    on_batch();
+                }
             }
+        }
+        if self.persist_batch(pending) {
+            learned = true;
         }
         self.busy.store(false, Ordering::Release);
         learned
@@ -251,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn completes_only_missing_fields_and_only_epic_needs_facts() {
+    fn completes_only_missing_fields_for_epic_steam_and_linked_games() {
         let facts = FactsService {
             known: RwLock::new(HashMap::new()),
             busy: AtomicBool::new(false),
@@ -261,22 +303,63 @@ mod tests {
             app_name: "Fowl".into(),
             ..Default::default()
         };
+        let mut steam = GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "730".into(),
+            ..Default::default()
+        };
+        steam.is_installed = true;
         let gog = GameInfo {
             runner: Some(Runner::Gog),
             app_name: "1".into(),
+            release_date: Some("2020-01-01".into()),
+            rating: Some(85),
             ..Default::default()
         };
-        let games = [Arc::new(epic.clone()), Arc::new(gog)];
-        assert_eq!(facts.missing(&games).len(), 1);
-        facts.known.write().insert(
-            "legendary:Fowl".into(),
-            Facts {
-                release_date: Some("2020-01-01".into()),
-                rating: Some(80),
-                fetched: util::unix_now(),
-            },
+        let sideload = GameInfo {
+            runner: Some(Runner::Sideload),
+            app_name: "diablo".into(),
+            ..Default::default()
+        };
+        let games = [
+            Arc::new(epic.clone()),
+            Arc::new(steam.clone()),
+            Arc::new(gog),
+            Arc::new(sideload),
+        ];
+        let missing = facts.missing(&games, &|g| {
+            (g.runner() == Runner::Sideload).then_some(2344520)
+        });
+        assert_eq!(missing.len(), 3);
+        // Installed Steam game is prioritized ahead of uninstalled Epic/Sideload games.
+        assert_eq!(
+            missing[0],
+            ("steam:730".into(), "steam".into(), "730".into())
         );
-        assert!(facts.missing(&games).is_empty());
+        assert!(missing.contains(&("legendary:Fowl".into(), "epic".into(), "Fowl".into())));
+        assert!(missing.contains(&("sideload:diablo".into(), "steam".into(), "2344520".into())));
+
+        let now = util::unix_now();
+        {
+            let mut known = facts.known.write();
+            for key in ["legendary:Fowl", "steam:730", "sideload:diablo"] {
+                known.insert(
+                    key.into(),
+                    Facts {
+                        release_date: Some("2020-01-01".into()),
+                        rating: Some(80),
+                        fetched: now,
+                    },
+                );
+            }
+        }
+        assert!(
+            facts
+                .missing(&games, &|g| {
+                    (g.runner() == Runner::Sideload).then_some(2344520)
+                })
+                .is_empty()
+        );
         let mut g = GameInfo {
             release_date: Some("2019-05-05".into()),
             ..epic

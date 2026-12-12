@@ -198,10 +198,9 @@ pub enum Click {
 
 /// What a click with `count` presses does in `layout`. Shift and Ctrl (Cmd
 /// on macOS) pick games as before, and so does any click in selection mode.
-/// The list opens the page; the grid and Focus select on the first click
-/// and open the page on the second.
+/// Every view selects on the first click and opens the game page on the second.
 pub fn click(
-    layout: LibraryLayout,
+    _layout: LibraryLayout,
     count: usize,
     shift: bool,
     secondary: bool,
@@ -211,7 +210,7 @@ pub fn click(
         Click::Extend
     } else if secondary || picking {
         Click::Pick
-    } else if layout == LibraryLayout::List || count >= 2 {
+    } else if count >= 2 {
         Click::Open
     } else {
         Click::Select
@@ -363,15 +362,11 @@ mod tests {
     }
 
     #[test]
-    fn clicks_select_in_the_grid_and_focus_and_open_in_the_list() {
-        use LibraryLayout::*;
-        assert_eq!(click(Grid, 1, false, false, false), Click::Select);
-        assert_eq!(click(Grid, 2, false, false, false), Click::Open);
-        assert_eq!(click(Focus, 1, false, false, false), Click::Select);
-        assert_eq!(click(Focus, 2, false, false, false), Click::Open);
-        assert_eq!(click(List, 1, false, false, false), Click::Open);
-        // Picking for bulk actions wins in every view.
+    fn clicks_select_on_single_and_open_on_double_in_every_layout() {
         for layout in LAYOUTS {
+            assert_eq!(click(layout, 1, false, false, false), Click::Select);
+            assert_eq!(click(layout, 2, false, false, false), Click::Open);
+            // Picking for bulk actions wins in every view.
             assert_eq!(click(layout, 1, true, false, false), Click::Extend);
             assert_eq!(click(layout, 1, false, true, false), Click::Pick);
             assert_eq!(click(layout, 2, false, false, true), Click::Pick);

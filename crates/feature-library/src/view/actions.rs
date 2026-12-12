@@ -641,6 +641,7 @@ impl LibraryView {
         if !self.save_active_tab_prefs(|p| p.layout = Some(layout), cx) {
             persist_ui(cx, move |ui| ui.library_layout = layout);
         }
+        self.on_score_sort_changed(cx);
         self.scroll_to_focused();
         cx.notify();
     }

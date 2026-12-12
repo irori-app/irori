@@ -211,7 +211,7 @@ impl LibraryView {
     fn render_list_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let fg = theme.foreground;
-        let muted = theme.muted_foreground;
+        let muted = self.frame.muted_ink.unwrap_or(theme.muted_foreground);
         let active_fg = super::look::active_accent(cx);
         let border = irori_ui::surface::hairline_color(cx);
         let shown = self.frame.list_columns;
@@ -388,7 +388,8 @@ impl LibraryView {
         };
         let selecting = self.selection.is_active();
         let picked = self.selection.contains(&id);
-        let keyboard = self.focused.as_ref() == Some(&id)
+        let selected = self.focused.as_ref() == Some(&id);
+        let keyboard = selected
             && self.grid_focus.contains_focused(window, cx)
             && !self
                 .nav_focus
@@ -400,14 +401,15 @@ impl LibraryView {
         let theme = cx.theme();
         let mono = theme.mono_font_family.clone();
         let (muted, hover_bg, active_bg, ring) = (
-            theme.muted_foreground,
+            self.frame.muted_ink.unwrap_or(theme.muted_foreground),
             irori_ui::surface::hover_wash(cx),
             theme.list_active,
             theme.ring,
         );
-        let (dot_ok, dot_warn, dot_idle) = (
+        let (dot_ok, dot_warn, dot_bad, dot_idle) = (
             theme.success,
             theme.warning,
+            theme.danger,
             theme.muted_foreground.opacity(0.4),
         );
         let now = crate::format::now();
@@ -554,7 +556,7 @@ impl LibraryView {
                     .rounded(rems(0.6))
                     .relative()
                     .hover(move |s| s.bg(hover_bg))
-                    .when(keyboard, |el| {
+                    .when(selected, |el| {
                         el.bg(active_bg).child(
                             div()
                                 .absolute()
@@ -667,13 +669,43 @@ impl LibraryView {
                         )
                     })
                     .when(shown[grid::COL_SCORE], |el| {
-                        el.child(cell(
-                            grid::LIST_COLUMNS[grid::COL_SCORE],
-                            true,
-                            true,
-                            crate::format::format_score_in(&snapshot, &game, score_provider)
-                                .unwrap_or_else(dash),
-                        ))
+                        let score_val = score_provider.score_in(&snapshot, &game);
+                        let score_text =
+                            crate::format::format_score_in(&snapshot, &game, score_provider);
+                        let score_cell: AnyElement = match (score_val, score_text) {
+                            (Some(val), Some(label)) => {
+                                let col = if val >= 75 {
+                                    dot_ok
+                                } else if val >= 50 {
+                                    dot_warn
+                                } else {
+                                    dot_bad
+                                };
+                                h_flex()
+                                    .w(rems(grid::LIST_COLUMNS[grid::COL_SCORE]))
+                                    .flex_shrink_0()
+                                    .justify_end()
+                                    .child(
+                                        div()
+                                            .px_1p5()
+                                            .py_0p5()
+                                            .rounded_md()
+                                            .bg(col.opacity(0.14))
+                                            .border_1()
+                                            .border_color(col.opacity(0.36))
+                                            .text_xs()
+                                            .font_semibold()
+                                            .font_family(mono.clone())
+                                            .text_color(col)
+                                            .truncate()
+                                            .child(label),
+                                    )
+                                    .into_any_element()
+                            }
+                            _ => cell(grid::LIST_COLUMNS[grid::COL_SCORE], true, true, dash())
+                                .into_any_element(),
+                        };
+                        el.child(score_cell)
                     })
                     .child(
                         h_flex()

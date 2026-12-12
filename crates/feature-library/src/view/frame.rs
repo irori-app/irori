@@ -97,6 +97,8 @@ pub(super) struct Frame {
     pub(super) toolbar_in_list: bool,
     /// Cached counts for the preset tabs and narrowing saved views.
     pub(super) chip_counts: crate::chips::ChipCountMap,
+    /// Lifted secondary text colour when a Grid/List game-art backdrop is shown.
+    pub(super) muted_ink: Option<gpui_kit::Hsla>,
 }
 
 impl Default for Frame {
@@ -120,6 +122,7 @@ impl Default for Frame {
             key: None,
             toolbar_in_list: false,
             chip_counts: Default::default(),
+            muted_ink: None,
         }
     }
 }
@@ -313,6 +316,7 @@ impl LibraryView {
             },
             top_card_h: (top_card_height_rem * 16.0).round() as u32,
         };
+        let had_frame = self.frame.key.is_some();
         if self.frame.key.as_ref() != Some(&key) {
             let mut items = Vec::new();
             if top.is_some() {
@@ -369,6 +373,7 @@ impl LibraryView {
         if !Arc::ptr_eq(&self.frame.games, &games) {
             self.selection.keep_shown(&games);
         }
+        let prev_toolbar_in_list = self.frame.toolbar_in_list;
         self.frame.games = games;
         self.frame.groups = groups;
         self.frame.top = top;
@@ -376,6 +381,12 @@ impl LibraryView {
         self.frame.top_card_height_rem = top_card_height_rem;
         self.frame.installed_count = installed_count;
         self.frame.toolbar_in_list = toolbar_in_list;
+        if had_frame && toolbar_in_list != prev_toolbar_in_list && self.look_open {
+            // The View trigger moves between the top header and the in-list toolbar
+            // when a top section appears or disappears; close the popover cleanly
+            // instead of teleporting it out from under the cursor.
+            self.look_open = false;
+        }
         if !toolbar_in_list {
             self.toolbar.sticky_actions = false;
         }
@@ -389,6 +400,12 @@ impl LibraryView {
             filter.category_heading(&user).into()
         } else if filter.favourites_only {
             t("library.heading.favourites")
+        } else if filter.install == crate::filter::InstallFilter::Installed {
+            t("library.chips.installed")
+        } else if filter.store == StoreFilter::Store(Runner::Emulation) {
+            t("library.chips.emulated")
+        } else if self.active_tab == Some(crate::views::TabKey::RecentlyAdded) {
+            t("library.views.builtin.recently_added")
         } else {
             t("library.heading.all")
         };
@@ -580,6 +597,59 @@ impl LibraryView {
 
     pub(super) fn game(&self, id: &GameId, cx: &App) -> Option<Arc<GameInfo>> {
         models(cx).library.read(cx).snapshot.get(id).cloned()
+    }
+
+    /// Background URL behind Grid/List covers: focused game, else last played,
+    /// else first shown, or the user's chosen picture.
+    pub(super) fn backdrop_url(&self, cx: &App) -> Option<String> {
+        let prefs = &self.ui_prefs;
+        let game = match prefs.library_background {
+            irori_core::settings::LibraryBackground::None => return None,
+            irori_core::settings::LibraryBackground::GameArt => {
+                let b = backend(cx);
+                self.focused
+                    .as_ref()
+                    .and_then(|id| b.game(id))
+                    .or_else(|| b.recent_games(false).into_iter().next())
+                    .or_else(|| self.frame.games.first().cloned())
+            }
+            irori_core::settings::LibraryBackground::Picture => None,
+        };
+        irori_ui::components::library_backdrop_url(prefs, game.as_deref(), cx)
+    }
+
+    /// Focus mode backdrop following `library_background`, strength, and dim.
+    pub(super) fn render_focus_backdrop(
+        &self,
+        cx: &App,
+    ) -> Option<irori_ui::components::ArtBackdrop> {
+        if self.layout != LibraryLayout::Focus
+            || irori_ui::theme::reduce_transparency(cx)
+            || self.ui_prefs.library_background_strength == 0
+        {
+            return None;
+        }
+        let art = match self.ui_prefs.library_background {
+            irori_core::settings::LibraryBackground::None => return None,
+            irori_core::settings::LibraryBackground::GameArt => {
+                let id = self.panels.shown_game().or(self.focused.as_ref())?;
+                self.game(id, cx)?.backdrop_art().map(str::to_owned)?
+            }
+            irori_core::settings::LibraryBackground::Picture => {
+                let picture = self.ui_prefs.library_background_picture.trim();
+                if picture.is_empty() {
+                    return None;
+                }
+                format!("file://{picture}")
+            }
+        };
+        Some(
+            irori_ui::components::ArtBackdrop::new(Some(art))
+                .panel_backed()
+                .strength(self.ui_prefs.library_background_strength.min(100) as f32 / 100.)
+                .dim(self.ui_prefs.library_background_dim.min(100) as f32 / 100.)
+                .image_cache(&self.images),
+        )
     }
 }
 

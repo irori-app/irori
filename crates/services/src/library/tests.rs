@@ -683,16 +683,96 @@ fn enrichment_predicates_and_cow_rebuild_preserve_unchanged_arcs() {
     assert_eq!(got_ruled.genres, vec!["Roguelike"]);
 }
 
+struct MultiStore(Runner, Vec<Arc<GameInfo>>);
+
+#[irori_core::async_trait]
+impl irori_core::Store for MultiStore {
+    fn runner(&self) -> Runner {
+        self.0
+    }
+    async fn init(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn user(&self) -> Option<irori_core::UserInfo> {
+        Some(irori_core::UserInfo::default())
+    }
+    fn login_flow(&self) -> irori_core::LoginFlow {
+        irori_core::LoginFlow::None
+    }
+    async fn login(&self, _: &str) -> anyhow::Result<irori_core::UserInfo> {
+        anyhow::bail!("not supported")
+    }
+    async fn logout(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    async fn refresh(&self, _: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn games(&self) -> Vec<Arc<GameInfo>> {
+        self.1.clone()
+    }
+    fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
+        self.1.iter().find(|g| g.app_name == app).cloned()
+    }
+    async fn extra_info(&self, _: &str) -> anyhow::Result<irori_core::ExtraInfo> {
+        Ok(irori_core::ExtraInfo::default())
+    }
+    async fn install_info(
+        &self,
+        _: &str,
+        _: InstallPlatform,
+        _: &irori_core::InstallInfoQuery,
+    ) -> anyhow::Result<irori_core::InstallInfo> {
+        anyhow::bail!("not supported")
+    }
+    async fn updatable_games(&self) -> anyhow::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+    async fn install(
+        &self,
+        _: &str,
+        _: &irori_core::InstallRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("not supported")
+    }
+    async fn update(
+        &self,
+        _: &str,
+        _: &irori_core::UpdateRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("not supported")
+    }
+    async fn repair(
+        &self,
+        _: &str,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::Outcome> {
+        anyhow::bail!("not supported")
+    }
+    async fn uninstall(&self, _: &str, _: irori_core::RemoveArgs) -> anyhow::Result<()> {
+        anyhow::bail!("not supported")
+    }
+    async fn import(&self, _: &str, _: &std::path::Path, _: InstallPlatform) -> anyhow::Result<()> {
+        anyhow::bail!("not supported")
+    }
+    async fn set_install_path(&self, _: &str, _: &std::path::Path) -> anyhow::Result<()> {
+        anyhow::bail!("not supported")
+    }
+    async fn launch(
+        &self,
+        _: &str,
+        _: &irori_core::LaunchRequest,
+        _: irori_core::OpContext,
+    ) -> anyhow::Result<irori_core::LaunchPlan> {
+        anyhow::bail!("not supported")
+    }
+}
+
 #[test]
 fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
-    use std::path::Path;
-
-    use anyhow::{Result, bail};
-    use irori_core::{
-        AgeRating, ControllerSupport, ExtraInfo, GameMode, InstallInfo, InstallInfoQuery,
-        InstallRequest, LaunchPlan, LaunchRequest, LoginFlow, OpContext, Outcome, RatingSystem,
-        RemoveArgs, ReviewScores, Store, UpdateRequest, UserInfo, async_trait,
-    };
+    use irori_core::{AgeRating, ControllerSupport, GameMode, RatingSystem, ReviewScores};
 
     crate::tests::isolate_paths();
 
@@ -725,73 +805,6 @@ fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
         }
         .finalize(),
     );
-
-    struct MultiStore(Runner, Vec<Arc<GameInfo>>);
-    #[async_trait]
-    impl Store for MultiStore {
-        fn runner(&self) -> Runner {
-            self.0
-        }
-        async fn init(&self) -> Result<()> {
-            Ok(())
-        }
-        fn user(&self) -> Option<UserInfo> {
-            Some(UserInfo::default())
-        }
-        fn login_flow(&self) -> LoginFlow {
-            LoginFlow::None
-        }
-        async fn login(&self, _: &str) -> Result<UserInfo> {
-            bail!("not supported")
-        }
-        async fn logout(&self) -> Result<()> {
-            Ok(())
-        }
-        async fn refresh(&self, _: bool) -> Result<()> {
-            Ok(())
-        }
-        fn games(&self) -> Vec<Arc<GameInfo>> {
-            self.1.clone()
-        }
-        fn game(&self, app: &str) -> Option<Arc<GameInfo>> {
-            self.1.iter().find(|g| g.app_name == app).cloned()
-        }
-        async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
-            Ok(ExtraInfo::default())
-        }
-        async fn install_info(
-            &self,
-            _: &str,
-            _: InstallPlatform,
-            _: &InstallInfoQuery,
-        ) -> Result<InstallInfo> {
-            bail!("not supported")
-        }
-        async fn updatable_games(&self) -> Result<Vec<String>> {
-            Ok(Vec::new())
-        }
-        async fn install(&self, _: &str, _: &InstallRequest, _: OpContext) -> Result<Outcome> {
-            bail!("not supported")
-        }
-        async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
-            bail!("not supported")
-        }
-        async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
-            bail!("not supported")
-        }
-        async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
-            bail!("not supported")
-        }
-        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
-            bail!("not supported")
-        }
-        async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
-            bail!("not supported")
-        }
-        async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
-            bail!("not supported")
-        }
-    }
 
     let steam_games = vec![Arc::clone(&steam_a), Arc::clone(&steam_b)];
     let epic_games = vec![Arc::clone(&epic)];
@@ -939,4 +952,86 @@ fn rebuild_library_keeps_store_arc_shared_under_enrichment_and_interns_tags() {
     assert_eq!(page_game.game_modes, vec![GameMode::Single, GameMode::Coop]);
     assert_eq!(page_game.controller_support, Some(ControllerSupport::Full));
     assert_eq!(page_game.age_ratings.len(), 1);
+}
+
+#[test]
+fn default_rating_falls_back_to_provider_scores_and_grouped_copies() {
+    use irori_core::ReviewScores;
+    crate::tests::isolate_paths();
+
+    let steam_copy = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "999001".into(),
+            title: "Shared Action Game".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let epic_copy = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Legendary),
+            app_name: "epic-shared".into(),
+            title: "Shared Action Game".into(),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let oc_only = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Steam),
+            app_name: "999002".into(),
+            title: "OpenCritic Only".into(),
+            scores: ReviewScores {
+                opencritic: Some(86),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+        .finalize(),
+    );
+
+    let backend = crate::Backend::start_for_tests({
+        let steam_copy = Arc::clone(&steam_copy);
+        let epic_copy = Arc::clone(&epic_copy);
+        let oc_only = Arc::clone(&oc_only);
+        move |_, _| {
+            vec![
+                Arc::new(MultiStore(
+                    Runner::Steam,
+                    vec![Arc::clone(&steam_copy), Arc::clone(&oc_only)],
+                )),
+                Arc::new(MultiStore(Runner::Legendary, vec![Arc::clone(&epic_copy)])),
+            ]
+        }
+    })
+    .unwrap();
+    backend.settings.update_app(|s| s.ui.group_copies = true);
+    backend
+        .facts
+        .seed("legendary:epic-shared", Some("2023-04-21"), Some(78));
+    backend.rebuild_library();
+
+    let lib = backend.library();
+    let grouped = lib
+        .games
+        .iter()
+        .find(|g| g.title == "Shared Action Game")
+        .expect("grouped entry");
+    assert_eq!(lib.copies_of(&grouped.id()).len(), 2);
+    assert_eq!(
+        lib.rating(grouped),
+        Some(78),
+        "primary copy should inherit rating from secondary copy"
+    );
+
+    let oc_game = lib.get(&oc_only.id()).expect("oc game");
+    assert_eq!(
+        lib.rating(oc_game),
+        Some(86),
+        "default rating should fall back to cached provider scores"
+    );
+    assert_eq!(ScoreProvider::Default.score_in(&lib, oc_game), Some(86));
+    assert_eq!(ScoreProvider::OpenCritic.score_in(&lib, oc_game), Some(86));
+    assert_eq!(ScoreProvider::Metacritic.score_in(&lib, oc_game), None);
 }

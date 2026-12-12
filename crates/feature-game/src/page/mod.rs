@@ -1030,13 +1030,22 @@ impl Render for GamePage {
                 .children(backdrop)
                 .child(self.render_drawer(&game, window, cx));
         }
-        // The full page can use a screenshot; the library draws Focus mode's
-        // backdrop from `backdrop_art` itself.
+        // The full page can use a screenshot; Focus follows `library_background`.
         let art = match self.panel {
-            None => screenshots::backdrop_art(&game, self.screenshots_slice()),
-            Some(_) => game.backdrop_art(),
-        }
-        .map(str::to_owned);
+            None => screenshots::backdrop_art(&game, self.screenshots_slice()).map(str::to_owned),
+            Some(GamePanel::Focus) => {
+                use irori_core::settings::LibraryBackground as Bg;
+                let ui = &models(cx).settings.read(cx).app.ui;
+                match (ui.library_background_strength > 0, ui.library_background) {
+                    (true, Bg::GameArt) => game.backdrop_art().map(str::to_owned),
+                    (true, Bg::Picture) => Some(ui.library_background_picture.trim())
+                        .filter(|p| !p.is_empty())
+                        .map(|p| format!("file://{p}")),
+                    _ => None,
+                }
+            }
+            Some(_) => game.backdrop_art().map(str::to_owned),
+        };
         let reduce_t = irori_ui::theme::reduce_transparency(cx);
         self.ink =
             BackdropInk::of_panel_backed((!reduce_t).then_some(art.as_deref()).flatten(), cx);

@@ -196,7 +196,7 @@ impl Backend {
         provider: ScoreProvider,
         game: Arc<GameInfo>,
     ) -> ReviewScores {
-        if self.working_offline() || provider == ScoreProvider::Default {
+        if self.working_offline() {
             return ReviewScores::default();
         }
         let steam_lang =
@@ -209,14 +209,30 @@ impl Backend {
             return scores;
         }
 
+        let steam_app = if game.runner() == Runner::Steam {
+            game.app_name.parse::<u32>().ok()
+        } else {
+            self.steam_link(&game).app_id()
+        };
+
         match provider {
-            ScoreProvider::Default => {}
+            ScoreProvider::Default => {
+                if let Some(app) = steam_app
+                    && let Ok(Some(mc)) = self.steam_metacritic(app).await
+                {
+                    scores.metacritic = ReviewScores::normalize(mc);
+                }
+                if scores.is_empty() && game.runner() != Runner::Emulation {
+                    scores.update_from(fetch_pcgamingwiki_scores(&game).await);
+                }
+                if scores.is_empty()
+                    && let Ok(Some(record)) = self.igdb_game(&game).await
+                    && let Some(rating) = record.critic_rating.and_then(ReviewScores::normalize)
+                {
+                    scores.igdb = Some(rating);
+                }
+            }
             ScoreProvider::Metacritic => {
-                let steam_app = if game.runner() == Runner::Steam {
-                    game.app_name.parse::<u32>().ok()
-                } else {
-                    self.steam_link(&game).app_id()
-                };
                 if let Some(app) = steam_app {
                     match self.steam_metacritic(app).await {
                         Ok(Some(mc)) => {
@@ -303,7 +319,7 @@ impl Backend {
         Fut: Future<Output = ReviewScores>,
     {
         let mut report = ScoreFetchReport::default();
-        if provider == ScoreProvider::Default || games.is_empty() {
+        if games.is_empty() {
             return report;
         }
         if self.working_offline() {

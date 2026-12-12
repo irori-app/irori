@@ -10,12 +10,12 @@ use gpui_kit::{
 };
 use irori_core::LibraryTopSection;
 use irori_core::settings::{
-    CoverCaption, CoverCorners, CoverFit, CoverHover, CoverShape, Density, LibraryLayout,
-    ListRowSize, UiPrefs,
+    CoverCaption, CoverCorners, CoverHover, CoverShape, Density, LibraryLayout, ListRowSize,
+    UiPrefs,
 };
 use irori_ui::i18n::t;
 
-use super::card_preview::{density_glyph, fit_glyph, live_cover_preview, row_size_glyph};
+use super::card_preview::{density_glyph, live_cover_preview, row_size_glyph};
 use super::previews::{caption_glyph, corners_glyph, hover_glyph, shape_glyph, visual_tile};
 use super::{
     Segment, TabLookState, control_label, persist_top_section, segmented_bar, semantic_icon_color,
@@ -333,31 +333,47 @@ fn on_covers_pills(ui: &UiPrefs, include_grid_only: bool, cx: &App) -> AnyElemen
             cx,
         ));
     }
-    if ui.show_store_badges {
-        pills.push(semantic_toggle_pill(
-            "look-badges-always",
-            None,
-            theme.info,
-            t("library.look.badges_always_short"),
-            ui.store_badges_always,
-            |cx| persist_ui(cx, |u| u.store_badges_always = !u.store_badges_always),
-            cx,
-        ));
-        pills.push(semantic_toggle_pill(
-            "look-badges-one-store",
-            None,
-            theme.info,
-            t("library.look.badges_one_store_short"),
-            ui.store_badges_one_store,
-            |cx| persist_ui(cx, |u| u.store_badges_one_store = !u.store_badges_one_store),
-            cx,
-        ));
-    }
-    h_flex()
+    let store_visibility = ui.show_store_badges.then(|| {
+        let on_hover = !ui.store_badges_always;
+        let always = ui.store_badges_always;
+        v_flex()
+            .w_full()
+            .gap_1()
+            .pt_1()
+            .child(control_label(t("library.look.store_badge_visibility"), cx))
+            .child(segmented_bar(
+                [
+                    Segment::new(
+                        "look-badges-hover",
+                        t("library.look.badges_hover_short"),
+                        on_hover,
+                        |cx| {
+                            persist_ui(cx, |u| {
+                                u.store_badges_always = false;
+                                u.store_badges_one_store = false;
+                            })
+                        },
+                    ),
+                    Segment::new(
+                        "look-badges-always",
+                        t("library.look.badges_always_short"),
+                        always,
+                        |cx| {
+                            persist_ui(cx, |u| {
+                                u.store_badges_always = true;
+                                u.store_badges_one_store = true;
+                            })
+                        },
+                    ),
+                ],
+                cx,
+            ))
+    });
+    v_flex()
         .w_full()
-        .flex_wrap()
         .gap_1p5()
-        .children(pills)
+        .child(h_flex().w_full().flex_wrap().gap_1p5().children(pills))
+        .children(store_visibility)
         .into_any_element()
 }
 
@@ -379,7 +395,9 @@ pub(super) fn build_layout_tab(
     let border = irori_ui::surface::hairline_color(cx);
     match layout {
         LibraryLayout::Grid => {
-            let px_readout = format!("{} px", (tab_state.tile_rem * rem_px).round() as u32);
+            let effective_tile_rem =
+                tab_state.tile_rem * ui.density.cover_scale() * tab_state.cover_shape.width_scale();
+            let px_readout = format!("{} px", (effective_tile_rem * rem_px).round() as u32);
             vec![
                 surface_card(
                     [
@@ -698,29 +716,6 @@ pub(super) fn build_cards_tab(
                 )
                 .into_any_element(),
         );
-        if tab_state.cover_shape == CoverShape::Portrait {
-            style_card.push(
-                v_flex()
-                    .gap_1()
-                    .child(control_label(t("library.look.fit"), cx))
-                    .child(segmented_bar(
-                        [
-                            (CoverFit::Crop, "look-fit-crop", "library.look.fit_crop"),
-                            (CoverFit::Whole, "look-fit-whole", "library.look.fit_whole"),
-                        ]
-                        .into_iter()
-                        .map(|(value, id, key)| {
-                            let selected = ui.cover_fit == value;
-                            Segment::new(id, t(key), selected, move |cx| {
-                                persist_ui(cx, move |u| u.cover_fit = value);
-                            })
-                            .with_leading(fit_glyph(value, selected, cx))
-                        }),
-                        cx,
-                    ))
-                    .into_any_element(),
-            );
-        }
     }
     let corners_and_hover = h_flex()
         .w_full()

@@ -151,6 +151,7 @@ fn layout_strip(
                 .when_some(tab_hint, |el, text| {
                     el.child(
                         div()
+                            .id("look-tab-hint")
                             .px_2()
                             .py_0p5()
                             .rounded_full()
@@ -160,6 +161,12 @@ fn layout_strip(
                             .text_xs()
                             .font_medium()
                             .text_color(active_fg)
+                            .tooltip(|window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(t(
+                                    "library.look.per_tab_tooltip",
+                                ))
+                                .build(window, cx)
+                            })
                             .child(text),
                     )
                 }),
@@ -276,6 +283,7 @@ pub(super) struct TabLookState {
     pub(super) list_row_size: ListRowSize,
     pub(super) focus_cover_size: FocusCoverSize,
     pub(super) focus_sidebar_mode: FocusSidebarMode,
+    pub(super) focus_max_columns: usize,
     pub(super) tile_rem: f32,
     pub(super) per_tab: bool,
 }
@@ -283,6 +291,7 @@ pub(super) struct TabLookState {
 /// Reset visual display preferences to defaults.
 fn reset_display_defaults(cx: &App) {
     let defaults = UiPrefs::default();
+    persist_top_section(cx, LibraryTopSection::default());
     persist_ui(cx, move |u| {
         u.library_layout = defaults.library_layout;
         u.tile_size = defaults.tile_size;
@@ -402,15 +411,26 @@ impl LibraryView {
                 let app = models(cx).settings.read(cx).app.clone();
                 let ui = &app.ui;
                 let top_section = app.library_top_section;
+                let rem = window.rem_size();
+                let rem_px = f32::from(rem);
                 let tab_state = view
                     .upgrade()
                     .map(|v| {
                         let lib = v.read(cx);
+                        let body_rem = if lib.viewport.width > gpui_kit::px(0.) {
+                            f32::from(lib.viewport.width) / rem_px
+                        } else {
+                            f32::from(irori_ui::style::visible_size(window).width) / rem_px
+                        };
+                        let focus_tile = crate::layouts::focus_tile_rem(lib.focus_cover_size);
+                        let focus_max_columns =
+                            crate::layouts::focus_columns_at(body_rem, focus_tile, lib.density);
                         TabLookState {
                             cover_shape: lib.cover_shape,
                             list_row_size: lib.list_row_size,
                             focus_cover_size: lib.focus_cover_size,
                             focus_sidebar_mode: lib.focus_sidebar_mode,
+                            focus_max_columns,
                             tile_rem: lib.tile_rem,
                             per_tab: lib.active_tab.is_some(),
                         }
@@ -420,6 +440,7 @@ impl LibraryView {
                         list_row_size: ui.library_list_row_size,
                         focus_cover_size: ui.library_focus_cover_size,
                         focus_sidebar_mode: ui.library_focus_sidebar_mode,
+                        focus_max_columns: 3,
                         tile_rem: ui.tile_size,
                         per_tab: false,
                     });
@@ -429,9 +450,11 @@ impl LibraryView {
                 } else {
                     active_tab
                 };
-                let tab_hint = tab_state.per_tab.then(|| t("library.look.per_tab_hint"));
+                let tab_has_per_tab_controls = effective_tab == LookTab::Layout
+                    || (effective_tab == LookTab::Cards && layout == LibraryLayout::Grid);
+                let tab_hint = (tab_state.per_tab && tab_has_per_tab_controls)
+                    .then(|| t("library.look.per_tab_hint"));
                 let visible = irori_ui::style::visible_bounds(window);
-                let rem = window.rem_size();
                 let max_h = (visible.size.height - rem * 15.).max(rem * 10.);
                 let select_view = view.clone();
                 let reset_view = view.clone();
