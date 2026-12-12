@@ -150,7 +150,7 @@ export const ROWS: Row[] = [
     feature: 'Emulators',
     home: true,
     cells: {
-      irori: { v: 'yes', note: '52 platforms (Switch 2, Saturn, 3DO, CD-i, Atari, eXo), CHD v5/RVZ scanning and BIOS folders' },
+      irori: { v: 'yes', note: '67 platforms (Xbox 360, Switch 2, Saturn, Amiga, C64, eXo), 34 emulators, RomM, CHD v5/RVZ and BIOS folders' },
       heroic: { v: 'no' },
       playnite: { v: 'yes' },
       lutris: { v: 'yes', note: 'As runners' },
@@ -233,7 +233,7 @@ export const ROWS: Row[] = [
   {
     feature: 'Controller interface',
     cells: {
-      irori: { v: 'yes', note: 'Big Picture, unified Controller Hub and 60 Hz hardware tester' },
+      irori: { v: 'yes', note: 'Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester' },
       heroic: { v: 'partial', note: 'Controller navigation' },
       playnite: { v: 'yes', note: 'Fullscreen mode' },
       lutris: { v: 'no' },

@@ -4,7 +4,7 @@ seoTitle: 'Getting started with Irori'
 description: 'Your first ten minutes with Irori: install it, bring over Heroic or Lutris, sign in to your stores, set up Wine or Proton and play your first game.'
 summary: Install, import, sign in and play your first game.
 order: 1
-updated: 2026-12-08
+updated: 2026-12-12
 related: [installation, shortcuts, troubleshooting]
 ---
 
@@ -28,7 +28,7 @@ No existing launcher is modified. The same imports run from a terminal with `iro
 ## 3. Sign in to your stores
 
 Open **Stores**. Sign in to Epic Games, GOG, Amazon Games and itch.io (enabled by default); turn
-on opt-in sources such as ZOOM Platform, PlayStation Network (read-only) or Linux Xbox/Game Pass
+on opt-in sources such as ZOOM Platform, PlayStation Network (read-only), self-hosted RomM or Linux Xbox/Game Pass
 when you use them. Each store can take several accounts, and you can drag stores into your
 preferred global priority order for grouped copies. Your installed Steam games appear without a
 sign-in; sign in to Steam to add the rest of your Steam library.

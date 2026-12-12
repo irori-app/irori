@@ -7,7 +7,7 @@ summary: Responsive Wine manager with Linux Proton families, macOS Sikarugir & D
 icon: wine
 screen: wine
 order: 5
-updated: 2026-12-08
+updated: 2026-12-12
 related: [playing, tools, downloads]
 highlights:
   - title: Nine Linux runtime families
@@ -38,11 +38,11 @@ Irori separates the OS running the launcher from each game’s target platform. 
 
 ## Linux Wine Manager
 
-The **Wine manager** splits cleanly into **Builds** and **Prefixes**, topped with a quick-controls strip for your default runner, Steam Proton sharing, `-latest` auto-updates and **Folders & options** (scrolling smoothly in compact and non-maximized windows). On standard and ultrawide monitors (`16:9`, `21:9` and `32:9`), installed builds sit beside a responsive downloadable catalog with a pinned rolling `-latest` channel card.
+The revamped **Wine & Proton** manager under Settings splits cleanly into **Builds**, **Prefixes** and **Options** tabs, topped with a wider default build selector with short origin labels and a scrollable **More** sources popover. On standard and ultrawide monitors (`16:9`, `21:9` and `32:9`), installed builds sit beside a responsive downloadable catalog with a pinned rolling `-latest` channel card.
 
 Irori downloads **GE-Proton** (including RTSP builds), **Proton-CachyOS**, **Proton-Wineland**, **UMU-Proton**, **DW-Proton**, **Proton-EM**, **Proton-Sarek**, **Wine-GE** and **Kron4ek**, while also discovering system, Steam, Lutris and Bottles runtimes through origin filters and watched folder chips.
 
-**Winetricks prefix profiles and presets** let new Wine and Proton prefixes automatically install common Windows gaming dependencies (DirectX extras, Visual C++ runtimes, XAudio libraries and Core Fonts) on first initialization while keeping clean prefixes as the default. You can also create and initialize a Wine prefix right inside **+ Add game** for portable Windows games, or pick a custom prefix path before setting up Battle.net, the EA app, Ubisoft Connect or Rockstar Games Launcher.
+**Winetricks prefix profiles and presets** let new Wine and Proton prefixes automatically install common Windows gaming dependencies (DirectX extras, Visual C++ runtimes, XAudio libraries and Core Fonts) on first initialization while keeping clean prefixes as the default. Proton prefixes created before or during store installs automatically pass the game’s `umu` `GAMEID` and `STORE` so protonfixes run immediately, and **Game Settings › Tools › Create prefix** lets you initialize a prefix ahead of installation whenever you want manual tweaks first. You can also create and initialize a Wine prefix right inside **+ Add game** for portable Windows games, or pick a custom prefix path before setting up Battle.net, the EA app, Ubisoft Connect or Rockstar Games Launcher.
 
 Turn on **Share Proton with Steam** to register Irori-managed Proton builds inside `compatibilitytools.d` with stable names for `-latest` builds so Steam games keep working after updates. DXVK, VKD3D-Proton, DXVK-NVAPI, umu, NTSync, 10 GB shader cache sizing, gamescope, MangoHud and GameMode are wired in for you.
 

@@ -1,24 +1,24 @@
 ---
-title: Thirteen stores, deals, news, mods and Recomp in one hub
-seoTitle: 'Epic Games, GOG, Amazon, Steam, PSN, itch.io and Deals in one launcher'
-description: 'Manage 13 stores including Epic, GOG, Amazon, Steam, PlayStation Network and Game Pass in a Stores Hub with global priority, Workshop, Deals, News and Mods.'
+title: Fourteen stores and sources, deals, news, mods and Recomp in one hub
+seoTitle: 'Epic Games, GOG, Amazon, Steam, PSN, RomM, itch.io and Deals in one launcher'
+description: 'Manage 14 stores and sources including Epic, GOG, Amazon, Steam, PSN, RomM and Game Pass in a Stores Hub with global priority, Workshop, Deals and Mods.'
 tag: Stores
-summary: Native Rust store protocols in a Stores Hub with global store priority, PSN, optional Steam Workshop, Deals, News and Mods.
+summary: Native Rust store protocols in a Stores Hub with global store priority, PSN, RomM, Steam Aurelia QR login and Workshop, Deals, News and Mods.
 icon: store
 screen: accounts
 flow: stores
 order: 2
-updated: 2026-12-08
+updated: 2026-12-12
 related: [library, mods, deals]
 highlights:
   - title: Built-in Rust protocols
     body: Epic Games, GOG and Amazon Games run natively inside Irori with no legendary, gogdl or nile to install or break.
   - title: Global store priority
     body: Drag connected stores into priority order so uninstalled grouped copies open your preferred storefront first.
-  - title: PlayStation Network (read-only)
-    body: Opt in with an NPSSO cookie to import your played PS4 and PS5 games, playtime, last-played dates and trophies.
-  - title: Steam Workshop and macOS bottles
-    body: Auto-detect new Steam installs, browse and subscribe to Workshop via optional Aurelia, and run Windows Steam bottles on macOS.
+  - title: PlayStation Network and RomM
+    body: Opt in to read-only PlayStation Network (PS4/PS5 trophies) or a self-hosted RomM server with zero startup network requests.
+  - title: Steam Aurelia QR login and Workshop
+    body: Auto-detect Steam installs, browse Workshop and pass wrappers via optional Aurelia with in-app QR login, plus macOS Windows bottles.
   - title: Multi-account switching
     body: Star default accounts, filter the library by account and auto-switch Steam via registry.vdf and AutoLogin keys.
   - title: Third-party launchers and Game Pass
@@ -40,6 +40,7 @@ Most launchers for Epic Games, GOG and Amazon Games drive separate command-line 
 | Battle.net, EA app, Ubisoft Connect, Rockstar | Set up once in a default or custom Wine prefix (or natively on Windows) with event-driven detection; Ubisoft also lists owned uninstalled games with Install and Uninstall |
 | Microsoft Store and PC Game Pass | On Linux, native library, installs, updates, user store ID keys and Nexus Runtime play; on Windows, Xbox app detection and one-click launch |
 | PlayStation Network | Opt-in read-only source via NPSSO cookie importing played PS4 and PS5 games, playtime, last-played dates and trophies |
+| RomM | Opt-in self-hosted ROM server via Client API Token with manual platform sync, queued downloads into ROM folders and zero startup network requests |
 
 ## Master-detail Stores Hub
 
@@ -65,7 +66,11 @@ Installed Steam games load from Steam’s local manifests and artwork with zero 
 
 Play hands off to Steam with your launch options and tracks the running game process until it exits. On Linux, per-game settings pick which Proton build Steam uses (reporting Proton builds accurately as Windows titles) and share GE-Proton builds from Irori’s Wine Manager. On macOS, you can also scan, install and launch Windows-only Steam games through Windows Steam bottles in CrossOver, Whisky, an Irori Wine prefix or a custom prefix.
 
-For Steam Workshop items, an opt-in **Aurelia** external Steam helper integration (turned off by default and never bundled) unlocks in-app Steam Workshop browsing and one-click subscribe/install for Workshop-enabled titles.
+For Steam Workshop items and optional Aurelia launches, an opt-in **Aurelia** external Steam helper integration (turned off by default and never bundled, auto-discovered on `PATH`) verifies its session health, provides an in-app **QR code sign-in** flow so Steam passwords never enter Irori, unlocks Workshop browsing and one-click subscribe/install, and supports per-game Aurelia Steam modes (**Automatic**, **Run with host Steam**, **Standalone**, **Steam in Wine**) with full wrapper, environment variable, GameMode and argument passthrough.
+
+## RomM (self-hosted)
+
+Connect a self-hosted **RomM** server as an opt-in library source from **Stores Hub** using your server URL and Client API Token (HTTPS anywhere, plain HTTP restricted to loopback/LAN unless opted in, with OS trust store TLS and optional TOFU SHA-256 certificate pinning). Pick which platforms to import, map them to Irori’s 67 systems and click **Sync** whenever you want to refresh. Synced titles appear as uninstalled emulated games with their covers and descriptions, install through Irori’s download queue straight into your ROM folder, and launch with your chosen emulator, BIOS checks and RetroAchievements. RomM never makes background or startup network requests.
 
 ## PlayStation Network
 

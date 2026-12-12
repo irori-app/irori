@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#irori-160-current"><b>1.6.0 Numbers</b></a> ·
+  <a href="#irori-165-current"><b>1.6.5 Numbers</b></a> ·
   <a href="#vram-and-runtime-states"><b>VRAM & Tray</b></a> ·
   <a href="#empty-profile-comparison"><b>Comparison</b></a> ·
   <a href="#historical-baselines"><b>History</b></a> ·
@@ -23,23 +23,26 @@
 
 How the performance numbers in [README.md](../README.md) and [irori.app](https://irori.app) were measured, so anyone can verify them.
 
-## Irori 1.6.0 (Current)
+## Irori 1.6.5 (Current)
 
-Measured on Linux (CachyOS, KDE Plasma Wayland, AMD Radeon RX 9070 XT `radv`) using the stripped `81.12 MiB` release binary (`77.77 MiB` on Flatpak and Nix) and [`docs/benchmarks/compare.py`](benchmarks/compare.py) (3 rounds, `--settle 45 --idle 30`, host overlays stripped):
+Measured on Linux (CachyOS, KDE Plasma Wayland `kwin_wayland --virtual 1920x1080`, AMD Radeon RX 9070 XT `radv`) using the stripped `86.71 MiB` (`90.92 MB`) release binary and [`docs/benchmarks/compare.py`](benchmarks/compare.py) (3 rounds, `--settle 45 --idle 30`, host overlays stripped):
 
 | Scenario | Memory PSS (median) | Processes | Idle CPU (median) | Binary size |
 | --- | --- | --- | --- | --- |
-| 0 games (synthetic empty) | `116.5 MiB` | `1` | `0.00 %` | `81.1 MiB` |
-| 300 games (rich synthetic + art) | `132.4 MiB` | `1` | `0.00 %` | `81.1 MiB` |
-| 1,000 games (rich synthetic + art) | `136.6 MiB` | `1` | `0.00 %` | `81.1 MiB` |
-| 1,416 games (real multi-store library) | `168.3 MiB` (`148.9 MiB` at `1280x800`) | `1` | `0.00 %` | `81.1 MiB` |
+| 0 games (synthetic empty) | `112.4 MiB` | `1` | `0.00 %` | `86.7 MiB` |
+| 300 games (rich synthetic + art) | `127.6 MiB` | `1` | `0.03 %` | `86.7 MiB` |
+| 1,000 games (rich synthetic + art) | `130.9 MiB` | `1` | `0.07 %` | `86.7 MiB` |
+| 1,431 games (real multi-store library) | `145.5 MiB` | `1` | `0.23 %` (`0.00 %` settled) | `86.7 MiB` |
+
+> [!NOTE]
+> The stripped binary increased from `81.1 MiB` in 1.6.0 to `86.7 MiB` in 1.6.5 because Big Picture bundles zstd-compressed startup splash frames and a 12-cue tactile soundscape. Open-window PSS dropped `-4.1 MiB` empty (`116.5` to `112.4 MiB`) and `-22.8 MiB` on the real multi-store library (`168.3` to `145.5 MiB`).
 
 > [!TIP]
-> Linux release builds also apply 3-stage offline temporal LLVM PGO with `rust-lld` startup sorting (`--bp-startup-sort=function`, `--call-graph-profile-sort=cdsort`). In cold-cache Wayland launches (`POSIX_FADV_DONTNEED`, 10s settle + 15s idle), PSS drops further to `95.57 MiB` (empty), `108.24 MiB` (300 games), and `110.67 MiB` (1,000 games), with resident `.text` at `50.0%`.
+> Shipped Linux release builds also apply 3-stage offline temporal LLVM PGO with `rust-lld` startup sorting (`--bp-startup-sort=function`, `--call-graph-profile-sort=cdsort`). In 1.6.0 cold-cache Wayland launches (`POSIX_FADV_DONTNEED`, 10s settle + 15s idle), PGO trimmed PSS further to `95.57 MiB` (empty), `108.24 MiB` (300 games), and `110.67 MiB` (1,000 games), with resident `.text` at `50.0%`.
 
 ## VRAM and Runtime States
 
-Five-state runtime measurements on the same real `1,416`-game library (XWayland `radv`, `SwapPss = 0.00 MiB`):
+Five-state runtime measurements from the `1.6.0` reference run on the real `1,416`-game library (XWayland `radv`, `SwapPss = 0.00 MiB`):
 
 | State | Memory / VRAM | Notes |
 | --- | --- | --- |
@@ -52,16 +55,30 @@ Five-state runtime measurements on the same real `1,416`-game library (XWayland 
 
 ## Empty-Profile Comparison
 
-Empty profile (`--settle 45 --idle 30`). Irori 1.6.0 measured on CachyOS Wayland (RX 9070 XT); Heroic 2.22.4 reference from the Nobara Linux (RX 7900 XTX) run below:
+Empty profile (`--settle 45 --idle 30`). Irori 1.6.5 measured on CachyOS Wayland (RX 9070 XT); Heroic 2.22.4 reference from the Nobara Linux (RX 7900 XTX) run below:
 
-| Metric | Irori 1.6.0 | Heroic 2.22.4 |
+| Metric | Irori 1.6.5 | Heroic 2.22.4 |
 | --- | --- | --- |
-| Memory PSS (empty profile) | `116.5 MiB` (`95.6 MiB` cold-cache PGO) | `478.2 MiB` |
+| Memory PSS (empty profile) | `112.4 MiB` | `478.2 MiB` |
 | Processes | `1` | `7` |
 | Idle CPU (% of one core) | `0.00 %` | `6.6 %` (median) |
-| Program size | `81.1 MiB` (`77.8 MiB` Flatpak/Nix) | `368 MB` |
+| Program size | `86.7 MiB` (`90.9 MB`) | `368 MB` |
 
 ## Historical Baselines
+
+<details>
+<summary><b>Irori 1.6.0 (9 December 2026, CachyOS KDE Wayland, RX 9070 XT)</b></summary>
+
+Measured with stripped `81.12 MiB` release binary (`77.77 MiB` on Flatpak and Nix), 3 rounds, `--settle 45 --idle 30`:
+
+| Scenario | Memory PSS (median) | Processes | Idle CPU (median) | Binary size |
+| --- | --- | --- | --- | --- |
+| 0 games (synthetic empty) | `116.5 MiB` | `1` | `0.00 %` | `81.1 MiB` |
+| 300 games (rich synthetic + art) | `132.4 MiB` | `1` | `0.00 %` | `81.1 MiB` |
+| 1,000 games (rich synthetic + art) | `136.6 MiB` | `1` | `0.00 %` | `81.1 MiB` |
+| 1,416 games (real multi-store library) | `168.3 MiB` (`148.9 MiB` at `1280x800`) | `1` | `0.00 %` | `81.1 MiB` |
+
+</details>
 
 <details>
 <summary><b>Irori 1.1.0 (25 November 2026, CachyOS KDE Wayland, RX 9070 XT)</b></summary>

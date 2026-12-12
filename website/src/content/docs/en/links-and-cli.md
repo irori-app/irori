@@ -4,7 +4,7 @@ seoTitle: 'Irori command line and irori:// links'
 description: 'Start games and open pages with irori:// links, and use Irori from a terminal: list, install, uninstall, refresh, import from Heroic or Lutris, and launch options.'
 summary: Links that open pages and games, and commands that work without a window.
 order: 4
-updated: 2026-12-08
+updated: 2026-12-12
 related: [shortcuts, environment-variables, files-and-folders]
 ---
 
@@ -30,6 +30,7 @@ irori import-playnite                            import Playnite's games, art an
 irori refresh                                    refresh every library
 irori list [--installed]
 irori list --json [--include-clients]            installed games as JSON, for other tools
+irori displays [--json]                          list connected monitors
 irori info <runner>/<app> [--platform P]
 irori playtime <runner>/<app>
 irori install <runner>/<app> [--path DIR] [--platform windows|linux]
@@ -40,7 +41,10 @@ irori steam-shortcuts [--remove] [<runner>/<app>...]   bring Irori's Steam short
 
 `irori install` shows its progress in the terminal. <kbd>Ctrl</kbd> <kbd>C</kbd> stops it; run
 the same command again to resume. `irori steam-shortcuts` needs Steam closed, touches only the
-shortcuts Irori made and backs Steam's file up first.
+shortcuts Irori made and backs Steam's file up first. Read-only headless commands (`irori list`,
+`irori list --installed`, `irori list --json`, `irori displays`, and `irori playtime` for non-GOG
+runners) skip the OS keyring so they never trigger a desktop unlock prompt in scripts or locked
+sessions, while keeping PIN-protected hidden games sealed fail-closed.
 
 ## Installed games as JSON
 

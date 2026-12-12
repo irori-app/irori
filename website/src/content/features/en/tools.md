@@ -8,11 +8,11 @@ icon: sliders
 screen: mangohud
 flow: game-settings
 order: 6
-updated: 2026-12-08
+updated: 2026-12-12
 related: [playing, mods, wine]
 highlights:
-  - title: Split Studio MangoHud
-    body: Pinned live preview beside Metrics, Layout & shortcuts and Colors & hardware, staying expanded under per-game Inherit global.
+  - title: FPS overlay and MangoHud config mode
+    body: Live-preview MangoHud studio across Metrics, Layout and Appearance, plus a MangoHud config global mode that respects your own MangoHud.conf.
   - title: Unified Frame Generation
     body: Pick LSFG-VK, MAKO Renderer, AFMF (afmf-linux on AMD) or Smooth Motion (NVIDIA) with project logos and 1-click Linux install.
   - title: Bento OptiScaler UI
@@ -25,13 +25,19 @@ highlights:
     body: Install Ludusavi for prefix save backups and install gpu-screen-recorder Flatpak in one click for Linux replay clips.
 ---
 
-## Split Studio MangoHud editor
+## Revamped Global Settings and Highlight changed mode
 
-Under **Settings › In-game stats** (and per game as **Inherit global**, **Custom** or **Disabled**), Irori gives Linux players a Split Studio MangoHud editor (plus Metal HUD configuration on macOS). A live HUD preview stays pinned beside three capsule sub-tabs (**Metrics**, **Layout & shortcuts** and **Colors & hardware**) with Dark, Scene and Bright backdrops and a preset cycle stepper. Inside per-game settings, the studio stays expanded even under **Inherit global** so you can read live defaults and automatically promote to **Custom** on your first intentional edit.
+Every Global Settings screen shares a consistent single-line header, grouped capsule tabs and 3-tier responsive widths across 12 focused sections (**Wine & Proton**, **Emulators**, **General**, **Controller**, **Game defaults**, **FPS overlay**, **Appearance**, **Storage**, **Saves & backup**, **Advanced**, **Logs** and **About**), with Command Palette (`Ctrl K`) indexing straight into subtabs.
+
+Turn on **Highlight changed** in the Settings sidebar footer to mark any section, subtab or row that differs from Irori defaults in amber with a 1-click reset button, while automatically ignoring machine paths and runtime picks.
+
+## FPS overlay and MangoHud config mode
+
+Under **Settings › FPS overlay** (and per game as **Inherit global**, **Custom** or **Disabled**), Linux players get a live-preview MangoHud editor across **Metrics**, **Layout** and **Appearance** (plus Metal HUD on macOS). Choose between **Off**, **Irori profile** or **MangoHud config** (which enables MangoHud for normal launches, gamescope sessions, Flatpak emulators and Steam launch options while leaving your own `MangoHud.conf` and `presets.conf` untouched).
 
 Pick from six quick presets (**Minimal (FPS)**, **Horizontal**, **Balanced**, **Full**, **Custom** and **Custom Horizontal**), cap frame rates with **Late** or **Early** frame pacing, override Vulkan or OpenGL VSync, set low and high FPS color thresholds on a live hex color wheel with WCAG contrast warnings, position the HUD on a visual monitor grid and cycle presets in game with a shortcut.
 
-If MangoHud is not installed yet on Linux, click the one-click install button right inside the studio: Irori installs the Freedesktop Flatpak Vulkan layer inside Flatpak, or opens your distro’s package manager in a terminal with **Check again** on mutable desktops. For Steam games, a unified Steam launch options composer combines MangoHud, Frame Generation, vkBasalt and gamescope flags into ready-to-paste lines.
+If MangoHud is not installed yet on Linux, click the one-click install button right inside the studio: Irori installs the Freedesktop Flatpak Vulkan layer inside Flatpak, or opens your distro’s package manager in a terminal with **Check again** on mutable desktops. For Steam games, the unified Steam launch options composer combines MangoHud, Frame Generation, vkBasalt, GameMode and gamescope flags into one place (with 1-click sync available inside Big Picture’s Performance Studio).
 
 ## Unified Frame Generation, vkBasalt and Gamescope HDR
 
@@ -41,7 +47,7 @@ Inside **Game Settings › Graphics & overlay**, pick your Linux frame interpola
 - **MAKO Renderer** (`lsfg-vk` successor) with Fixed multiplier and adaptive Target FPS modes, GPU headroom reserve, Ultra performance optical flow, FP16, live in-game toggle and spatial scaling (`NIS`, `FSR`, `SGSM`).
 - **AFMF (`afmf-linux`)** shown automatically on AMD GPUs with 1-click install.
 - **NVIDIA Smooth Motion** shown automatically on NVIDIA GPUs.
-- **vkBasalt** post-processing and **Gamescope HDR** controls alongside proxy DLL management.
+- **vkBasalt** post-processing (including `XDG_DATA_DIRS` implicit Vulkan layer detection for NixOS and custom installs), **Gamescope HDR**, **Mesa AMD Anti-Lag**, per-game **Threaded OpenGL** and **Newest XeSS** alongside proxy DLL management.
 
 ## Bento OptiScaler per-game setup
 

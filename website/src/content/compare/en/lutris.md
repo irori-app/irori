@@ -5,7 +5,7 @@ description: 'Irori and Lutris compared: both run Wine games, emulators and lutr
 rival: Lutris
 summary: Both run Wine games, emulators and lutris.net scripts; Irori adds macOS, Windows, PC Mod Store and cloud saves.
 order: 3
-updated: 2026-12-08
+updated: 2026-12-12
 related: [heroic, openboxgl, launchbox]
 rows:
   - feature: Systems
@@ -36,7 +36,7 @@ rows:
     irori: Yes, with every step shown and approved first
     rival: Yes
   - feature: Emulators
-    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
+    irori: 67 platforms (including Xbox 360, Switch 2, Amiga, C64 and full eXo suite), 34 emulators, RomM, CHD v5/RVZ and BIOS folders
     rival: Yes, as runners
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
@@ -54,7 +54,7 @@ rows:
     irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture, unified Controller Hub and live 60 Hz hardware tester
+    irori: Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
     rival: No
   - feature: Licence
     irori: GPL-3.0
@@ -74,7 +74,7 @@ Both run Windows games through Wine and Proton on Linux, launch emulated console
 - Before executing a `lutris.net` script, Irori previews every download, every write outside the game folder, every binary and every shell command verbatim for your approval, and refuses scripts containing commands it cannot inspect.
 - Irori includes a built-in PC Mod Store (**Stores › Mods**) covering Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD installers and visual config editing, while Lutris relies on running external Windows mod managers inside Wine prefixes.
 - **Prepare for first launch** prefetches runtimes and detects bundled Windows redistributables via PE imports, and standalone `.exe`/`.msi` setup runs automatically identify the newly installed game executable afterward instead of requiring you to switch the executable path manually in game options.
-- Irori adds Obsidian glass Big Picture mode, a unified Controller Hub with live 60 Hz hardware diagnostics, Split Studio MangoHud and Bento OptiScaler in the same window.
+- Irori adds a Big Picture console shell (with Performance Studio, Mod Hub and optional standalone Linux Wayland session), a Controller Hub with live 60 Hz hardware diagnostics, MangoHud Studio (including MangoHud config mode) and Bento OptiScaler in the same window.
 
 ## Where Lutris is ahead
 

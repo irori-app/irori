@@ -4,7 +4,7 @@ seoTitle: 'Install Irori on Linux, macOS and Windows'
 description: 'Every way to install Irori: apt, dnf and pacman, Flatpak, AppImage, Homebrew, the disk image, the Windows installer, portable zip and Scoop, or from source.'
 summary: Packages for every system, how they update, and building from source.
 order: 2
-updated: 2026-12-08
+updated: 2026-12-12
 related: [getting-started, files-and-folders, troubleshooting]
 ---
 
@@ -86,6 +86,14 @@ sign-in window; without WebKitGTK, Irori signs in through your browser. AppImage
 Gear Lever and AppImageLauncher update it in place, downloading only what changed. A
 tarball is on the releases page too.
 
+### Standalone Wayland gaming session (`irori-session`)
+
+Linux users who want a console-style login entry can install the optional `irori-session` package
+alongside `irori` to boot straight into Irori Big Picture from their display manager without
+loading GNOME, KDE Plasma or Xfce first. The session picks KWin Wayland (without `plasmashell`),
+Sway or standalone Gamescope automatically, preserves portals, MangoHud and controller support,
+and returns cleanly to the login screen on logout.
+
 ## macOS
 
 macOS 12 or later, on Apple silicon and Intel.
@@ -137,8 +145,8 @@ Update delivery matches how Irori was installed:
 | winget | Checks, and offers `winget upgrade Irori.Irori` |
 | Linux AppImage, `--user` tarball, macOS `.app`, Windows setup/zip/portable | Checks, verifies `SHA256SUMS` and applies staged in-app updates with rollback |
 
-The check asks GitHub at most once a day, only while online, and can be turned off in
-**Settings › General › Updates**. Flathub, winget, Fedora COPR and the AUR are planned: releases
+The check asks GitHub automatically while online and can be turned off in
+**Settings › General › App**. Flathub, winget, Fedora COPR and the AUR are planned: releases
 are ready to publish to each once its account is set up.
 
 ## Building from source

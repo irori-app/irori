@@ -79,11 +79,11 @@ export const en = {
   screens: {
     library: {
       title: 'Library',
-      caption: 'Steam, Epic Games, GOG, PlayStation Network and added games in one virtualized grid, with playtime on cards, review score and recent activity sorting, Focus mode and grouped copies.',
+      caption: 'Steam, Epic Games, GOG, PlayStation Network, RomM and added games in one virtualized grid, with playtime on cards, critic score badges, smart rules, search exclusions, Focus mode and grouped copies.',
     },
     game: {
       title: 'Game page',
-      caption: 'Hero art, compatibility badges, segmented HowLongToBeat bar, trailers, Prepare for first launch, Related games and revamped Bento game settings.',
+      caption: 'Hero art, compatibility badges, unified Play split menu, segmented HowLongToBeat bar, trailers, Prepare for first launch, Related games and revamped Game Settings.',
     },
     'game-kiln': {
       title: 'Play history',
@@ -106,8 +106,8 @@ export const en = {
       caption: 'Single-row Free to claim shelf, top five store capsule tabs, nine partner stores, historical lows, hide-owned filter and ProtonDB badges.',
     },
     mangohud: {
-      title: 'In-game stats',
-      caption: 'Split Studio MangoHud editor with pinned live preview, six presets, frame pacing, one-click Linux install and Steam launch options.',
+      title: 'FPS overlay',
+      caption: 'Live-preview MangoHud studio with six presets, MangoHud config global mode, frame pacing, one-click Linux install and unified Steam launch options.',
     },
     optiscaler: {
       title: 'OptiScaler',
@@ -115,31 +115,31 @@ export const en = {
     },
     emulators: {
       title: 'Emulators',
-      caption: 'Visual 52-console grid with vector platform logos, Lichii Switch 1 & 2, pure-Rust CHD v5/RVZ scanning, per-folder overrides, BIOS folders and full eXo packs.',
+      caption: 'Visual 67-console grid with 34 emulators, Xenia Xbox 360, Lichii Switch 1 & 2, Ymir Saturn, pure-Rust CHD v5/RVZ scanning, ES-DE folders, RomM sync, BIOS folders and full eXo packs.',
     },
     stats: {
-      title: 'Stats',
-      caption: 'All-time playtime, streaks, achievements, screenshot albums, play journals and Year in review stories kept locally.',
+      title: 'Activity',
+      caption: 'Responsive playtime heatmap with drill-down, streaks, achievements, screenshot albums, play journals and Year in review stories kept locally.',
     },
     'library-list': {
       title: 'List view',
       caption: 'Store, playtime, last played, compatibility badges and install status in a sortable table.',
     },
     wine: {
-      title: 'Wine manager',
-      caption: 'Responsive Wine and Proton manager with pinned -latest channels, Steam linking, prefixes and one-click rollback.',
+      title: 'Wine & Proton',
+      caption: 'Revamped Builds, Prefixes and Options manager with pinned -latest channels, umu prefix setup, Steam linking and one-click rollback.',
     },
     bigpicture: {
       title: 'Big Picture',
-      caption: 'Obsidian glass controller interface with tabular clock, horizontal collection rail, inline Mods and eight themes.',
+      caption: 'Controller-first console shell with bonfire startup splash, 12-cue soundscape, Cinema layout, 4-tab Quick Access, Performance Studio and Media & Activity.',
     },
     'bigpicture-osk': {
       title: 'Controller keyboard',
-      caption: 'Docked virtual keyboard (OSK) filtering your active collection or full library live with a gamepad.',
+      caption: 'Redesigned floating virtual keyboard (OSK) filtering your active collection or full library live with a gamepad.',
     },
     accounts: {
       title: 'Stores Hub',
-      caption: 'Master-detail Stores Hub with global store priority, multi-account switching, PlayStation Network, optional Steam Aurelia and Workshop, and launcher importers.',
+      caption: 'Master-detail Stores Hub with global store priority, multi-account switching, PlayStation Network, RomM, Steam Aurelia QR login and Workshop, and launcher importers.',
     },
     'settings-appearance': {
       title: 'Appearance',
@@ -151,7 +151,7 @@ export const en = {
     },
     controller: {
       title: 'Controller Hub',
-      caption: 'Interactive 4-context controller diagram, Guide chords, in-game remaps and live 60 Hz stick, trigger and vibration diagnostics.',
+      caption: 'Streamlined Overview, Remaps, Test and Shortcuts tabs with interactive diagram, Select + Start game switching and live 60 Hz hardware diagnostics.',
     },
   },
   home: {
@@ -164,7 +164,7 @@ export const en = {
       word: 'noun.',
       meaning: 'The sunken hearth of a Japanese house; the place everyone gathers.',
       title: 'Every game you own, around one fire.',
-      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with thirteen stores, a built-in PC Mod Store, 52 emulated platforms, recompilations, deals, news and tuning tools in one fast window.',
+      lede: 'Stop juggling six launchers to find what you already own. Irori is a native Rust launcher rendered on your GPU for Linux, macOS and Windows, with fourteen stores and sources, a built-in PC Mod Store, 67 emulated platforms, recompilations, deals, news, tuning tools and a console-grade Big Picture shell in one fast window.',
       explore: 'Explore features',
       ticks: ['Built with Rust', 'Free and open source, GPL-3.0', 'No account needed', 'No ads, no telemetry'],
       pause: 'Pause motion',
@@ -172,7 +172,7 @@ export const en = {
     },
     stores: {
       tag: 'Gathers',
-      title: 'Thirteen stores and sources, built in',
+      title: 'Fourteen stores and sources, built in',
       body: 'Irori speaks the Epic Games, GOG and Amazon Games protocols itself, in Rust. There is no legendary, gogdl or nile to download, update or break.',
       more: 'How each store works',
       notes: {
@@ -188,6 +188,7 @@ export const en = {
         rockstar: 'Own Wine prefix',
         xbox: 'Game Pass on Linux',
         psn: 'Read-only, PS4 & PS5',
+        romm: 'Self-hosted ROMs, opt-in',
         recomp: '1,700+ native ports',
       },
     },
@@ -200,7 +201,7 @@ export const en = {
     flows: {
       tag: 'In motion',
       title: 'See real workflows end to end',
-      body: 'Looping captures from Irori 1.6.0 on Linux. Start with the quick tour or switch tabs to watch Focus mode, Bento Game Settings, Stores Hub, Viewer mode, PC modding, live magnet downloads and controller tuning.',
+      body: 'Looping 16:9 captures from Irori 1.6.5 on Linux. Watch the Big Picture console shell, 10-foot Performance Studio (MangoHud, MAKO, OptiScaler), Big Picture Mod Hub, revamped Settings, Library and Activity, Stores Hub and direct downloads.',
       pause: 'Pause video',
       play: 'Play video',
       items: [
@@ -208,43 +209,50 @@ export const en = {
           id: 'hero-overview' as const,
           tab: 'Quick tour',
           title: 'Multi-store library, collections, Focus mode, Mods, News, Deals and Stores',
-          caption: 'A fast ultrawide tour of Irori 1.6.0 across a real 1,400+ game library: custom smart collections, Display sizing, Focus mode, built-in PC Mod Store, News and Releases calendar, Deals and Stores Hub.',
+          caption: 'A fast ultrawide tour of Irori across a real 1,400+ game library: custom smart collections, Display sizing, Focus mode, built-in PC Mod Store, News and Releases calendar, Deals and Stores Hub.',
           href: '/features/',
         },
         {
-          id: 'library-focus' as const,
-          tab: 'Focus & Library',
-          title: 'Revamped Focus mode, playtime cards and review sorting',
-          caption: 'See per-game playtime right on grid cards, sort by Metacritic, OpenCritic, IGDB or Recent activity, and switch to Focus mode with a 2- or 3-line list sidebar, Capsule Bento details and Related games.',
-          href: '/features/library/',
+          id: 'big-picture' as const,
+          tab: 'Big Picture',
+          title: 'Bonfire splash, Cinema Home, Achievements and 4-tab Quick Access',
+          caption: 'Launch Big Picture with its animated bonfire splash and 12-cue soundscape, browse Cinema Home, inspect Game Page Achievements and HLTB milestones, and switch tabs in the 4-tab Quick Access sidebar.',
+          href: '/features/bigpicture/',
+        },
+        {
+          id: 'big-picture-perf' as const,
+          tab: 'Perf Studio',
+          title: '10-foot MangoHud, MAKO Frame Gen, OptiScaler and Steam sync',
+          caption: 'Toggle live MangoHud presets, switch Frame Generation to LSFG-VK or MAKO, configure Gamescope and OptiScaler DX12 upscalers, and pick any Steam game from the cover Scope Picker for 1-click Steam Launch Options sync.',
+          href: '/features/bigpicture/',
+        },
+        {
+          id: 'big-picture-mods' as const,
+          tab: 'Big Picture Mods',
+          title: 'Browse and install PC mods straight from the couch',
+          caption: 'Open the controller-first Mod Hub from Quick Access to browse Thunderstore, GameBanana, Steam Workshop and Nexus Mods and install mods without leaving Big Picture.',
+          href: '/features/mods/',
         },
         {
           id: 'game-settings' as const,
-          tab: 'Game Settings',
-          title: 'MangoHud Studio, OptiScaler, Frame Gen, ReShade and Hex Editor',
-          caption: 'Tune games in a grouped full-width Bento layout with live-preview MangoHud Studio, OptiScaler, unified Frame Generation (LSFG-VK, MAKO, AFMF, Smooth Motion), surgical ReShade.ini, 1-click RenoDX HDR and a custom Hex Editor.',
+          tab: 'Settings',
+          title: 'Revamped Global Settings, Highlight changed, MangoHud and per-game tuning',
+          caption: 'Configure 12 unified Global Settings sections with Highlight changed indicators, Wine & Proton, Controller Hub, FPS overlay (Irori profile and MangoHud config mode) and unified Steam Launch Options.',
           href: '/features/playing/',
+        },
+        {
+          id: 'library-focus' as const,
+          tab: 'Library & Activity',
+          title: 'Polished Grid, List and Focus views, Game Page menu and Activity heatmap',
+          caption: 'Switch across Grid, List and Focus views, open the unified Play split menu on Game Pages, and explore the interactive 365-day Activity heatmap and Stats view.',
+          href: '/features/library/',
         },
         {
           id: 'stores' as const,
           tab: 'Stores Hub',
-          title: 'Thirteen stores, global priority and Steam Workshop',
-          caption: 'Drag stores into your preferred priority order for grouped copies, connect PlayStation Network read-only, opt in to Steam Aurelia and Workshop, and auto-sync Epic, GOG, Amazon and ZOOM installs from Heroic.',
+          title: 'Fourteen stores and sources, global priority, RomM and Steam Workshop',
+          caption: 'Drag stores into your preferred priority order for grouped copies, connect PlayStation Network or a self-hosted RomM server, sign in to Steam Aurelia via QR code for Workshop, and auto-sync Heroic installs.',
           href: '/features/stores/',
-        },
-        {
-          id: 'viewer-hidden' as const,
-          tab: 'Viewer & Hidden',
-          title: 'Clean catalog browsing and instant hidden toggle',
-          caption: 'Turn on Viewer mode to browse and curate your library without Play, Install or Uninstall actions, and press Ctrl+H or use the command palette to toggle hidden games.',
-          href: '/features/library/',
-        },
-        {
-          id: 'mods' as const,
-          tab: 'Mod Store',
-          title: 'Install PC mods without leaving the launcher',
-          caption: 'Filter by your installed games or collections across Thunderstore, GameBanana and Nexus Mods, switch profiles or Play Vanilla, and edit config files visually.',
-          href: '/features/mods/',
         },
         {
           id: 'downloads' as const,
@@ -252,13 +260,6 @@ export const en = {
           title: 'Paste a link, extract and play',
           caption: 'Click the idle Downloads pill to open Add download, paste an HTTP, HTTPS, magnet or .torrent link, auto-extract archives and add the game to your library.',
           href: '/features/downloads/',
-        },
-        {
-          id: 'controller' as const,
-          tab: 'Controller Hub',
-          title: 'Remap buttons and test hardware live',
-          caption: 'Switch the interactive diagram across In a game, Outside games, Overlay and Big Picture, export Steam remaps and check stick circularity at 60 Hz.',
-          href: '/features/controller/',
         },
       ],
     },
@@ -294,9 +295,9 @@ export const en = {
         languages: 'languages, switchable live',
       },
       versus: 'Memory with the window open',
-      irori: 'Irori 1.6.0, one process (116.5 MiB empty; 148.9 MiB on 1,416 real games at 1280x800)',
+      irori: 'Irori 1.6.5, one process (112.4 MiB empty; 145.5 MiB on 1,431 real games)',
       heroic: 'Heroic 2.22.4, seven processes (empty profile)',
-      note: 'Measured on Linux 1.6.0 (CachyOS, Wayland, RX 9070 XT radv, compare.py 3 rounds): 116.5 MiB empty, 132.4 MiB with 300 games, 136.6 MiB with 1,000 games, and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800 Steam Deck, 0.00% idle CPU across Wayland and X11/XWayland, 157.2 MiB and 0 MiB VRAM in tray, 81.1 MiB release binary / 77.8 MiB Flatpak & Nix), with Linux temporal LLVM PGO and vendored gpui-pre patches cutting another 10.0 to 14.3 MiB in cold-cache launches. Heroic 2.22.4 figure is from the empty-profile Linux benchmark in docs/BENCHMARKS.md.',
+      note: 'Measured on Linux 1.6.5 (CachyOS, KDE Wayland, RX 9070 XT radv, compare.py 3 rounds): 112.4 MiB empty (0.00% idle CPU), 127.6 MiB with 300 games, 130.9 MiB with 1,000 games, and 145.5 MiB on a real 1,431-game library (86.7 MiB stripped release binary, 0 MiB VRAM in tray). Shipped Linux release builds also apply temporal LLVM PGO with startup sorting. Heroic 2.22.4 figure is from the empty-profile Linux benchmark in docs/BENCHMARKS.md.',
       link: 'How Irori stays fast',
     },
     platforms: {
@@ -311,12 +312,12 @@ export const en = {
     bigpicture: {
       tag: 'Big Picture',
       title: 'The same library, in your hands',
-      body: 'Big Picture turns the whole launcher into an Obsidian glass controller interface for a TV across the room or a handheld in your lap. It opens automatically in Steam Deck Game Mode.',
+      body: 'Big Picture turns the whole launcher into a controller-first console shell for a TV, handheld or standalone Linux gaming session, opening with an animated bonfire splash and a 12-cue tactile soundscape.',
       points: [
-        'Eight themes and six layouts with Obsidian glass chrome, a tabular clock and a horizontal collection rail',
-        'Docked virtual keyboard (OSK) for live search, inline Mods toggle and contextual Prepare action on Game Details',
-        'Unified Controller Hub with interactive 4-context remapping, Guide chords and live 60 Hz hardware testing',
-        'Full 2D controller navigation on the desktop window too',
+        'Cinema default layout with larger covers, 4-tab Quick Access (Menu, Performance, Audio with MPRIS media controls, Controllers) and Select + Start in-game switching',
+        '10-foot Performance Studio with live MangoHud reload, Frame Gen, vkBasalt, Gamescope, OptiScaler, AMD Anti-Lag, Threaded OpenGL and 1-click Steam Launch Options sync',
+        'Controller-driven Media & Activity hub, Mod Hub with Nexus gamepad virtual pointer, upgraded Game Page with Achievements and HLTB milestones, and floating OSK',
+        'Optional standalone Linux Wayland gaming session (irori-session), automatic Steam Deck Game Mode launch and full 2D desktop controller navigation',
       ],
       link: 'About Big Picture',
       handheld: {
@@ -491,7 +492,7 @@ export const en = {
     description:
       'Irori’s features: unified library, native stores, PC Mod Store, Controller Hub, deals, news, recompilations, MangoHud, OptiScaler, Wine, emulators and Big Picture.',
     h1: 'Everything Irori does',
-    lede: 'A native Rust launcher that brings thirteen stores, a PC Mod Store, 52 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Frame Generation, Hex Patcher, Controller Hub and Big Picture into one fast window.',
+    lede: 'A native Rust launcher that brings fourteen stores and sources, a PC Mod Store, 67 emulated platforms, recompilations, deals, news, MangoHud, OptiScaler, Frame Generation, Hex Patcher, Controller Hub and Big Picture into one fast window.',
     read: 'Read more',
     gallery: {
       tag: 'Screenshots',
