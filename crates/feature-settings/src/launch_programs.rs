@@ -7,7 +7,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -20,11 +19,14 @@ use gpui_kit::{
 use irori_core::settings::GameSettingsOverrides;
 use irori_core::{HostPlatform, LaunchProgram, Runner};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{muted, panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, capsule_input_shell, label_with_tooltip, muted, neutral_pill_tag,
+};
 
 /// Settings key of the list.
 pub(crate) const KEY: &str = "iroriLaunchPrograms";
@@ -297,7 +299,8 @@ impl LaunchProgramsPanel {
 
     fn render_row(&self, ix: usize, program: &LaunchProgram, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let muted_fg = theme.muted_foreground;
+        let border = hairline_color(cx);
         let mono = theme.mono_font_family.clone();
         let label = program.label();
         let seconds = program.delay_seconds.to_string();
@@ -362,10 +365,7 @@ impl LaunchProgramsPanel {
                                     .when(!program.enabled || editing, |d| d.text_color(muted_fg))
                                     .child(label.clone()),
                             )
-                            .children(
-                                tags.into_iter()
-                                    .map(|tag| Tag::secondary().xsmall().outline().child(tag)),
-                            ),
+                            .children(tags.into_iter().map(|tag| neutral_pill_tag(tag, cx))),
                     )
                     .child(
                         div()
@@ -381,6 +381,7 @@ impl LaunchProgramsPanel {
                 Button::new(ElementId::Name(format!("program-edit-{ix}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Pencil)
                     .tooltip(t("settings.common.edit"))
                     .accessibility_label(t_args("settings.programs.edit", &[("name", &label)]))
@@ -392,6 +393,7 @@ impl LaunchProgramsPanel {
                 Button::new(ElementId::Name(format!("program-remove-{ix}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Trash)
                     .tooltip(t("settings.common.remove"))
                     .accessibility_label(t_args("settings.programs.remove", &[("name", &label)]))
@@ -410,6 +412,7 @@ impl LaunchProgramsPanel {
     fn render_editor(&self, editor: &Editor, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let danger = theme.danger;
+        let muted_fg = theme.muted_foreground;
         let field = |label: SharedString, control: AnyElement| {
             v_flex()
                 .gap_1()
@@ -417,23 +420,32 @@ impl LaunchProgramsPanel {
                 .child(div().text_xs().font_medium().child(label))
                 .child(control)
         };
+        let border = hairline_color(cx);
         v_flex()
             .id("program-editor")
             .w_full()
             .gap_3()
-            .p_3()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .px_4()
+            .py_3()
+            .bg(theme.muted.opacity(0.45))
+            .border_t_1()
+            .border_color(border)
             .child(field(
                 t("settings.programs.path"),
                 h_flex()
                     .gap_2()
-                    .child(div().flex_1().min_w_0().child(Input::new(&editor.path)))
+                    .items_center()
+                    .child(
+                        capsule_input_shell(cx)
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&editor.path).appearance(false)),
+                    )
                     .child(
                         Button::new("program-pick")
                             .outline()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::FolderOpen)
                             .label(t("settings.programs.choose"))
                             .on_click(
@@ -444,38 +456,64 @@ impl LaunchProgramsPanel {
             ))
             .child(field(
                 t("settings.programs.args"),
-                Input::new(&editor.args).into_any_element(),
+                capsule_input_shell(cx)
+                    .w_full()
+                    .child(Input::new(&editor.args).appearance(false))
+                    .into_any_element(),
             ))
             .child(
                 h_flex()
                     .gap_3()
                     .flex_wrap()
                     .items_start()
-                    .child(div().flex_1().min_w(rems(12.)).child(field(
-                        t("settings.programs.name"),
-                        Input::new(&editor.name).into_any_element(),
-                    )))
-                    .child(div().w_48().child(field(
-                        if editor.start_before_game {
-                            t("settings.programs.delay_before")
-                        } else {
-                            t("settings.programs.delay")
-                        },
-                        Input::new(&editor.delay).into_any_element(),
-                    ))),
+                    .child(
+                        div().flex_1().min_w(rems(12.)).child(field(
+                            t("settings.programs.name"),
+                            capsule_input_shell(cx)
+                                .w_full()
+                                .child(Input::new(&editor.name).appearance(false))
+                                .into_any_element(),
+                        )),
+                    )
+                    .child(
+                        div().w_48().child(field(
+                            if editor.start_before_game {
+                                t("settings.programs.delay_before")
+                            } else {
+                                t("settings.programs.delay")
+                            },
+                            capsule_input_shell(cx)
+                                .w_full()
+                                .child(Input::new(&editor.delay).appearance(false))
+                                .into_any_element(),
+                        )),
+                    ),
             )
             .child(
-                Switch::new("program-before")
-                    .checked(editor.start_before_game)
-                    .label(t("settings.programs.start_before"))
-                    .on_change(cx.listener(|this, on: &bool, _, cx| {
-                        if let Some(editor) = &mut this.editor {
-                            editor.start_before_game = *on;
-                            cx.notify();
-                        }
-                    })),
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(label_with_tooltip(
+                        t("settings.programs.start_before"),
+                        Some((
+                            "program-before-tip".into(),
+                            t("settings.programs.start_before_help"),
+                        )),
+                        muted_fg,
+                    ))
+                    .child(
+                        Switch::new("program-before")
+                            .checked(editor.start_before_game)
+                            .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                if let Some(editor) = &mut this.editor {
+                                    editor.start_before_game = *on;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
             )
-            .child(muted(t("settings.programs.start_before_help"), cx).text_xs())
             // umu runs only on Linux, and never for Steam's games.
             .when(
                 cfg!(target_os = "linux")
@@ -486,44 +524,59 @@ impl LaunchProgramsPanel {
                 |col| col.child(muted(t("settings.programs.start_before_umu_help"), cx).text_xs()),
             )
             .when(self.prefix_possible, |col| {
-                col.child(
-                    Switch::new("program-in-prefix")
-                        .checked(editor.in_prefix)
-                        .label(t("settings.programs.in_prefix"))
-                        .on_change(cx.listener(|this, on: &bool, _, cx| {
-                            if let Some(editor) = &mut this.editor {
-                                editor.in_prefix = *on;
-                                editor.prefix_chosen = true;
-                                cx.notify();
-                            }
-                        })),
-                )
-                .child(
-                    muted(
-                        if self.steam {
-                            t("settings.programs.in_prefix_steam_help")
-                        } else {
-                            t("settings.programs.in_prefix_help")
-                        },
-                        cx,
+                let in_prefix_tip: SharedString = if self.steam {
+                    t("settings.programs.in_prefix_steam_help")
+                } else if cfg!(target_os = "linux") {
+                    format!(
+                        "{} {}",
+                        t("settings.programs.in_prefix_help"),
+                        t("settings.programs.in_prefix_umu_help")
                     )
-                    .text_xs(),
+                    .into()
+                } else {
+                    t("settings.programs.in_prefix_help")
+                };
+                col.child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label_with_tooltip(
+                            t("settings.programs.in_prefix"),
+                            Some(("program-in-prefix-tip".into(), in_prefix_tip)),
+                            muted_fg,
+                        ))
+                        .child(
+                            Switch::new("program-in-prefix")
+                                .checked(editor.in_prefix)
+                                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                    if let Some(editor) = &mut this.editor {
+                                        editor.in_prefix = *on;
+                                        editor.prefix_chosen = true;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
                 )
-                // umu runs only on Linux, and never for Steam's games.
-                .when(cfg!(target_os = "linux") && !self.steam, |col| {
-                    col.child(muted(t("settings.programs.in_prefix_umu_help"), cx).text_xs())
-                })
             })
             .child(
-                Switch::new("program-stop")
-                    .checked(editor.stop_with_game)
-                    .label(t("settings.programs.stop_with_game"))
-                    .on_change(cx.listener(|this, on: &bool, _, cx| {
-                        if let Some(editor) = &mut this.editor {
-                            editor.stop_with_game = *on;
-                            cx.notify();
-                        }
-                    })),
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().text_sm().child(t("settings.programs.stop_with_game")))
+                    .child(
+                        Switch::new("program-stop")
+                            .checked(editor.stop_with_game)
+                            .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                if let Some(editor) = &mut this.editor {
+                                    editor.stop_with_game = *on;
+                                    cx.notify();
+                                }
+                            })),
+                    ),
             )
             .when_some(editor.error.clone(), |col, e| {
                 col.child(div().text_xs().text_color(danger).child(e))
@@ -534,6 +587,8 @@ impl LaunchProgramsPanel {
                     .child(
                         Button::new("program-save")
                             .primary()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Check)
                             .label(if editor.index.is_some() {
                                 t("settings.common.save")
@@ -545,6 +600,8 @@ impl LaunchProgramsPanel {
                     .child(
                         Button::new("program-cancel")
                             .ghost()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .label(t("settings.common.cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.editor = None;
@@ -567,55 +624,88 @@ impl Render for LaunchProgramsPanel {
         }
         let muted_fg = cx.theme().muted_foreground;
         let programs = self.programs.clone();
-        let list = panel(cx).when(programs.is_empty(), |p| {
-            p.child(
-                div()
-                    .p_3()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child(t("settings.programs.empty")),
-            )
-        });
-        let list = programs
-            .iter()
-            .enumerate()
-            .fold(list, |list, (ix, p)| list.child(self.render_row(ix, p, cx)));
-        let editor = self.editor.as_ref().map(|e| self.render_editor(e, cx));
         let overridden = matches!(self.target, FormTarget::Game(_)) && !self.inherited;
-        v_flex()
-            .id("launch-programs")
+        let count_pill =
+            (!programs.is_empty()).then(|| neutral_pill_tag(programs.len().to_string(), cx));
+        let header = h_flex()
             .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap_2()
-            .when(self.inherited && !programs.is_empty(), |col| {
-                col.child(muted(t("settings.programs.inherited"), cx).text_xs())
-            })
-            .child(list)
-            .children(editor)
-            .when(self.editor.is_none(), |col| {
-                col.child(
+            .px_4()
+            .py_3()
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(label_with_tooltip(
+                        t("settings.group.programs"),
+                        Some((
+                            "launch-programs-tip".into(),
+                            t("settings.field.panel_launch_programs.tip"),
+                        )),
+                        muted_fg,
+                    ))
+                    .children(count_pill),
+            )
+            .when(self.editor.is_none(), |row| {
+                row.child(
                     h_flex()
-                        .gap_2()
-                        .flex_wrap()
+                        .gap_1p5()
+                        .items_center()
+                        .flex_shrink_0()
+                        .when(overridden, |r| {
+                            r.child(
+                                Button::new("program-use-defaults")
+                                    .ghost()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::Undo2)
+                                    .tooltip(t("settings.programs.use_defaults"))
+                                    .accessibility_label(t("settings.programs.use_defaults"))
+                                    .on_click(cx.listener(|this, _, _, cx| this.use_defaults(cx))),
+                            )
+                        })
                         .child(
                             Button::new("program-add")
                                 .outline()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
                                 .icon(IconName::Plus)
-                                .label(t("settings.programs.add"))
+                                .label(t("settings.common.add"))
+                                .accessibility_label(t("settings.programs.add"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_editor(None, window, cx)
                                 })),
-                        )
-                        .when(overridden, |row| {
-                            row.child(
-                                Button::new("program-use-defaults")
-                                    .ghost()
-                                    .icon(IconName::Undo2)
-                                    .label(t("settings.programs.use_defaults"))
-                                    .on_click(cx.listener(|this, _, _, cx| this.use_defaults(cx))),
-                            )
-                        }),
+                        ),
+                )
+            });
+        let list = (!programs.is_empty()).then(|| {
+            programs
+                .iter()
+                .enumerate()
+                .fold(v_flex().w_full().px_1().pb_2(), |list, (ix, p)| {
+                    list.child(self.render_row(ix, p, cx))
+                })
+        });
+        let editor = self.editor.as_ref().map(|e| self.render_editor(e, cx));
+        v_flex()
+            .id("launch-programs")
+            .w_full()
+            .child(header)
+            .when(self.inherited && !programs.is_empty(), |col| {
+                col.child(
+                    div()
+                        .px_4()
+                        .pb_1()
+                        .child(muted(t("settings.programs.inherited"), cx).text_xs()),
                 )
             })
+            .children(list)
+            .children(editor)
     }
 }
 

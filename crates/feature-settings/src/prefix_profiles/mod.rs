@@ -2,35 +2,36 @@
 //! with progressive disclosure for grouped presets, individual verb picking,
 //! and saving/deleting custom profiles.
 
+mod editor;
+
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
+    App, AppContext as _, Context, ElementId, Entity, IntoElement, ParentElement as _, Render,
+    ScrollStrategy, SharedString, Styled as _, Subscription, UniformListScrollHandle, Window, div,
 };
 use irori_core::prefix_profiles::{
-    CustomPrefixProfile, PREFIX_VERB_GROUPS, PROFILE_GAMING_ID, PROFILE_NONE_ID,
-    VerbValidationError, make_custom_profile_id, resolve_profile, sanitize_verbs, validate_verb,
+    CustomPrefixProfile, PROFILE_GAMING_ID, PROFILE_NONE_ID, VerbValidationError,
+    make_custom_profile_id, resolve_profile, sanitize_verbs, validate_verb,
 };
 use irori_core::settings::GameSettingsOverrides;
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{backend, models};
+use irori_ui::{Route, backend, models, navigate};
 use serde_json::Value;
 
 use crate::form::FormTarget;
 use crate::i18n::LanguageStamp;
-use crate::widgets::{SegmentedOption, capsule_choice, muted};
+use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, muted};
+use crate::winetricks::{WinetricksVerb, cached_catalog, list_verbs};
 
 /// Returns the localized label for a curated verb group ID.
-fn group_label(id: &str) -> SharedString {
+pub(super) fn group_label(id: &str) -> SharedString {
     match id {
         "direct3d" => t("settings.prefix_profile.group.direct3d"),
         "vcrun" => t("settings.prefix_profile.group.vcrun"),
@@ -43,13 +44,17 @@ fn group_label(id: &str) -> SharedString {
 /// Interactive prefix profile selector rendered inside `Settings > Game defaults > Wine/Proton`
 /// and `Game Settings > Wine/Proton`.
 pub(crate) struct PrefixProfilePicker {
-    target: FormTarget,
-    custom_open: bool,
-    editing_id: Option<String>,
-    draft_verbs: Vec<String>,
-    name_input: Entity<InputState>,
-    verb_input: Entity<InputState>,
-    error: Option<SharedString>,
+    pub(super) target: FormTarget,
+    pub(super) custom_open: bool,
+    pub(super) browse_open: bool,
+    pub(super) editing_id: Option<String>,
+    pub(super) draft_verbs: Vec<String>,
+    pub(super) name_input: Entity<InputState>,
+    pub(super) verb_input: Entity<InputState>,
+    pub(super) catalog: Option<Arc<Vec<WinetricksVerb>>>,
+    pub(super) catalog_loading: bool,
+    pub(super) catalog_scroll: UniformListScrollHandle,
+    pub(super) error: Option<SharedString>,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -72,7 +77,18 @@ impl PrefixProfilePicker {
                 window,
                 |this, _, event: &InputEvent, window, cx| match event {
                     InputEvent::PressEnter { .. } => this.add_manual_verb(window, cx),
-                    InputEvent::Change if this.error.take().is_some() => cx.notify(),
+                    InputEvent::Focus => {
+                        this.browse_open = true;
+                        this.ensure_catalog_loaded(cx);
+                        cx.notify();
+                    }
+                    InputEvent::Change => {
+                        this.browse_open = true;
+                        this.ensure_catalog_loaded(cx);
+                        this.catalog_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        this.error = None;
+                        cx.notify();
+                    }
                     _ => {}
                 },
             ),
@@ -89,10 +105,14 @@ impl PrefixProfilePicker {
         Self {
             target,
             custom_open: false,
+            browse_open: false,
             editing_id: None,
             draft_verbs: Vec::new(),
             name_input,
             verb_input,
+            catalog: cached_catalog(),
+            catalog_loading: false,
+            catalog_scroll: UniformListScrollHandle::new(),
             error: None,
             language: LanguageStamp::new(),
             _subscriptions: subscriptions,
@@ -143,9 +163,11 @@ impl PrefixProfilePicker {
             return;
         }
         self.custom_open = true;
+        self.browse_open = false;
         self.editing_id = None;
         self.draft_verbs.clear();
         self.error = None;
+        self.ensure_catalog_loaded(cx);
         self.name_input
             .update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.verb_input
@@ -160,9 +182,11 @@ impl PrefixProfilePicker {
         cx: &mut Context<Self>,
     ) {
         self.custom_open = true;
+        self.browse_open = false;
         self.editing_id = Some(profile.id.clone());
         self.draft_verbs = sanitize_verbs(&profile.verbs);
         self.error = None;
+        self.ensure_catalog_loaded(cx);
         let name = profile.name.clone();
         self.name_input
             .update(cx, |s, cx| s.set_value(name, window, cx));
@@ -333,202 +357,35 @@ impl PrefixProfilePicker {
         });
     }
 
-    fn render_custom_editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (bg, border, muted_fg, danger) = (
-            theme.background,
-            theme.border,
-            theme.muted_foreground,
-            theme.danger,
-        );
-        let mono = theme.mono_font_family.clone();
-
-        // Preset group toggle chips
-        let group_chips = h_flex()
-            .gap_1p5()
-            .flex_wrap()
-            .children(PREFIX_VERB_GROUPS.iter().map(|group| {
-                let all_on = group.verbs.iter().all(|v| self.has_draft_verb(v));
-                let verbs = group.verbs;
-                Button::new(ElementId::Name(format!("prefix-group-{}", group.id).into()))
-                    .xsmall()
-                    .rounded_full()
-                    .when(all_on, |b| b.primary().icon(IconName::Check))
-                    .when(!all_on, |b| b.outline().icon(IconName::Plus))
-                    .label(group_label(group.id))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_draft_group(verbs, cx);
-                    }))
-            }));
-
-        // Curated individual verbs + any extra user-added verbs
-        let mut all_verbs: Vec<String> = PREFIX_VERB_GROUPS
-            .iter()
-            .flat_map(|g| g.verbs.iter().copied().map(str::to_string))
-            .collect();
-        for extra in &self.draft_verbs {
-            if !all_verbs.iter().any(|v| v.eq_ignore_ascii_case(extra)) {
-                all_verbs.push(extra.clone());
-            }
+    pub(super) fn ensure_catalog_loaded(&mut self, cx: &mut Context<Self>) {
+        if self.catalog.is_some() || self.catalog_loading {
+            return;
         }
-
-        let verb_chips = h_flex()
-            .gap_1p5()
-            .flex_wrap()
-            .children(all_verbs.into_iter().map(|verb| {
-                let selected = self.has_draft_verb(&verb);
-                let verb_for_click = verb.clone();
-                let verb_for_id = verb.clone();
-                Button::new(ElementId::Name(format!("prefix-verb-{verb_for_id}").into()))
-                    .xsmall()
-                    .when(selected, |b| b.primary())
-                    .when(!selected, |b| b.outline())
-                    .child(div().text_xs().font_family(mono.clone()).child(verb))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.toggle_draft_verb(&verb_for_click, cx);
-                    }))
-            }));
-
-        let save_label = if self.editing_id.is_some() {
-            t("settings.prefix_profile.update_profile")
-        } else {
-            t("settings.prefix_profile.save_profile")
-        };
-
-        let delete_btn = self.editing_id.as_ref().and_then(|edit_id| {
-            let app = backend(cx).settings.app();
-            app.prefix_profiles
-                .iter()
-                .find(|p| p.id == *edit_id)
-                .cloned()
-                .map(|profile| {
-                    Button::new("prefix-profile-delete-editing")
-                        .ghost()
-                        .small()
-                        .icon(IconName::Trash)
-                        .label(t("settings.prefix_profile.delete"))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.confirm_delete_custom(profile.clone(), window, cx);
-                        }))
-                })
-        });
-
-        v_flex()
-            .id("prefix-profile-custom-editor")
-            .debug_selector(|| "prefix-profile-custom-editor".into())
-            .w_full()
-            .gap_3()
-            .p_3()
-            .rounded(theme.radius)
-            .bg(bg)
-            .border_1()
-            .border_color(border)
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_medium()
-                            .text_color(muted_fg)
-                            .child(t("settings.prefix_profile.presets_heading")),
-                    )
-                    .child(group_chips),
-            )
-            .child(div().h_px().w_full().bg(border))
-            .child(
-                v_flex()
-                    .gap_1p5()
-                    .child(
-                        h_flex()
-                            .justify_between()
-                            .items_center()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(muted_fg)
-                                    .child(t("settings.prefix_profile.verbs_heading")),
-                            )
-                            .child(Tag::secondary().xsmall().outline().child(t_args(
-                                "settings.prefix_profile.selected_count",
-                                &[("count", &self.draft_verbs.len().to_string())],
-                            ))),
-                    )
-                    .child(verb_chips)
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .flex_wrap()
-                            .items_center()
-                            .child(
-                                Input::new(&self.verb_input)
-                                    .id("prefix-profile-verb-input")
-                                    .aria_label(t("settings.prefix_profile.custom_verb_label"))
-                                    .flex_1()
-                                    .min_w_40(),
-                            )
-                            .child(
-                                Button::new("prefix-profile-add-verb")
-                                    .outline()
-                                    .small()
-                                    .icon(IconName::Plus)
-                                    .label(t("settings.prefix_profile.add_verb"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.add_manual_verb(window, cx);
-                                    })),
-                            ),
-                    ),
-            )
-            .child(div().h_px().w_full().bg(border))
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .flex_wrap()
-                    .items_center()
-                    .child(
-                        Input::new(&self.name_input)
-                            .id("prefix-profile-name-input")
-                            .aria_label(t("settings.prefix_profile.custom_name_label"))
-                            .flex_1()
-                            .min_w_40(),
-                    )
-                    .child(
-                        Button::new("prefix-profile-save")
-                            .primary()
-                            .small()
-                            .label(save_label)
-                            .disabled(self.draft_verbs.is_empty())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.save_custom_profile(window, cx);
-                            })),
-                    )
-                    .children(delete_btn)
-                    .child(
-                        Button::new("prefix-profile-cancel")
-                            .ghost()
-                            .small()
-                            .label(t("settings.common.cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.custom_open = false;
-                                this.editing_id = None;
-                                this.error = None;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .when_some(self.error.clone(), |col, err| {
-                col.child(
-                    h_flex()
-                        .gap_1()
-                        .text_xs()
-                        .text_color(danger)
-                        .child(Icon::new(IconName::CircleAlert).xsmall())
-                        .child(err),
-                )
-            })
+        if let Some(cached) = cached_catalog() {
+            self.catalog = Some(cached);
+            cx.notify();
+            return;
+        }
+        self.catalog_loading = true;
+        cx.notify();
+        let messages = [
+            t("settings.winetricks.error.unavailable"),
+            t("settings.winetricks.error.timeout"),
+            t("settings.winetricks.error.failed"),
+            t("settings.winetricks.error.empty"),
+        ];
+        let task = irori_ui::run(cx, list_verbs(messages));
+        cx.spawn(async move |this, cx| {
+            let loaded = task.await.ok();
+            let _ = this.update(cx, |this, cx| {
+                this.catalog_loading = false;
+                if let Some(verbs) = loaded {
+                    this.catalog = Some(verbs);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
@@ -605,9 +462,7 @@ impl Render for PrefixProfilePicker {
             })),
         });
 
-        let summary_text = if resolved.verbs.is_empty() {
-            t("settings.prefix_profile.summary_none")
-        } else {
+        let summary_text = (!self.custom_open && !resolved.verbs.is_empty()).then(|| {
             t_args(
                 "settings.prefix_profile.summary_verbs",
                 &[
@@ -615,7 +470,7 @@ impl Render for PrefixProfilePicker {
                     ("verbs", &resolved.verbs.join(", ")),
                 ],
             )
-        };
+        });
 
         let custom_actions =
             (!self.custom_open)
@@ -631,6 +486,7 @@ impl Render for PrefixProfilePicker {
                             Button::new("prefix-profile-edit-active")
                                 .ghost()
                                 .xsmall()
+                                .rounded(CAPSULE_RADIUS)
                                 .icon(IconName::Pencil)
                                 .label(t("settings.common.edit"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -641,6 +497,7 @@ impl Render for PrefixProfilePicker {
                             Button::new("prefix-profile-delete-active")
                                 .ghost()
                                 .xsmall()
+                                .rounded(CAPSULE_RADIUS)
                                 .icon(IconName::Trash)
                                 .label(t("settings.prefix_profile.delete"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -649,25 +506,53 @@ impl Render for PrefixProfilePicker {
                         )
                 });
 
+        let tools_link = (!self.custom_open && !resolved.verbs.is_empty())
+            .then(|| match &self.target {
+                FormTarget::Game(id) => {
+                    let game_id = id.clone();
+                    Some(
+                        Button::new("prefix-profile-open-tools")
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Hammer)
+                            .label(t("settings.prefix_profile.apply_in_tools"))
+                            .on_click(move |_, _, cx| {
+                                navigate(Route::GameSettings(game_id.clone(), "tools".into()), cx);
+                            }),
+                    )
+                }
+                _ => None,
+            })
+            .flatten();
+
+        let show_meta_row =
+            summary_text.is_some() || custom_actions.is_some() || tools_link.is_some();
         v_flex()
             .w_full()
             .gap_2()
             .child(h_flex().w_full().child(capsule_choice(options, false, cx)))
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(muted(summary_text, cx).text_xs()),
-                    )
-                    .children(custom_actions),
-            )
+            .when(show_meta_row, |col| {
+                col.child(
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_center()
+                        .justify_between()
+                        .flex_wrap()
+                        .when_some(summary_text, |row, text| {
+                            row.child(div().flex_1().min_w_0().child(muted(text, cx).text_xs()))
+                        })
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .flex_shrink_0()
+                                .children(tools_link)
+                                .children(custom_actions),
+                        ),
+                )
+            })
             .when(self.custom_open, |col| {
                 col.child(self.render_custom_editor(cx))
             })

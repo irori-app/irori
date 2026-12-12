@@ -39,7 +39,19 @@ pub fn detect_vkbasalt() -> VkBasaltAvailability {
     if !cfg!(target_os = "linux") {
         return VkBasaltAvailability::default();
     }
-    detect_vkbasalt_in(&HostEnv::current(), &irori_runtime::locations::home())
+    let result = detect_vkbasalt_in(&HostEnv::current(), &irori_runtime::locations::home());
+    let extra = result
+        .via_mako
+        .then(|| {
+            result
+                .manifest
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf)
+        })
+        .flatten();
+    irori_runtime::mako_env::set_cached_vkbasalt_extra_implicit_layer_dir(extra);
+    result
 }
 
 fn detect_vkbasalt_in(host: &HostEnv, home: &Path) -> VkBasaltAvailability {
@@ -98,7 +110,7 @@ pub fn render_vkbasalt_conf(settings: &VkBasaltSettings, shaders_root: &Path) ->
     for name in &settings.effects {
         let trimmed = name.trim();
         if let Some(path) = available_fx.get(trimmed)
-            && !active_chain.iter().any(|e| e == trimmed)
+            && !active_chain.iter().any(|e| e.eq_ignore_ascii_case(trimmed))
         {
             active_chain.push(trimmed.to_string());
             fx_bindings.push((trimmed.to_string(), path.clone()));
@@ -167,10 +179,7 @@ pub fn write_vkbasalt_conf_for_paths(
 
 /// Canonical vkBasalt config scope name for a game (`<runner>_<app>`) or global.
 pub fn vkbasalt_scope_name(id: Option<&GameId>) -> String {
-    match id {
-        Some(id) => format!("{}_{}", id.runner.id(), id.app_name),
-        None => "global".to_string(),
-    }
+    irori_core::vkbasalt_scope_name(id)
 }
 
 impl Backend {
@@ -288,6 +297,8 @@ mod tests {
         fs::create_dir_all(shaders.join("Textures")).unwrap();
         let vib = shaders.join("Shaders").join("Vibrance.fx");
         fs::write(&vib, b"technique Vibrance {}").unwrap();
+        let cas_fx = shaders.join("Shaders").join("CAS.fx");
+        fs::write(&cas_fx, b"technique CAS {}").unwrap();
 
         let settings = VkBasaltSettings {
             enabled: true,
@@ -296,7 +307,7 @@ mod tests {
             smaa: 50,
             dls: 30,
             toggle_key: "End".into(),
-            effects: vec!["Vibrance".into(), "MissingShader".into()],
+            effects: vec!["CAS".into(), "Vibrance".into(), "MissingShader".into()],
         };
         let conf = render_vkbasalt_conf(&settings, &shaders);
         assert!(conf.contains("toggleKey = End"));
@@ -305,6 +316,7 @@ mod tests {
         assert!(conf.contains("smaaEdgeDetection = luma"));
         assert!(conf.contains(&format!("Vibrance = \"{}\"", vib.to_string_lossy())));
         assert!(conf.contains("effects = smaa:cas:dls:Vibrance"));
+        assert!(!conf.contains("CAS ="));
         assert!(!conf.contains("MissingShader"));
     }
 

@@ -230,9 +230,9 @@ impl ChangedSettingsIndex {
             if !is_field_changed(spec, app, snapshot) {
                 continue;
             }
-            let section = SettingsSection::from_field_section(spec.section);
+            let (section, tab) = SettingsSection::home_for_spec(spec);
             index.sections.insert(section);
-            if let Some(tab) = crate::layout::subtab_of(spec) {
+            if let Some(tab) = tab {
                 index.subtabs.insert((section, tab));
             }
             index.total_count += 1;
@@ -258,6 +258,12 @@ impl ChangedSettingsIndex {
 
         if app.check_for_app_updates != default_app().check_for_app_updates {
             index.sections.insert(SettingsSection::About);
+            index.total_count += 1;
+        }
+        if cfg!(target_os = "linux")
+            && app.download_proton_to_steam != default_app().download_proton_to_steam
+        {
+            index.sections.insert(SettingsSection::WineManager);
             index.total_count += 1;
         }
 
@@ -397,7 +403,7 @@ mod tests {
 
         let idx = ChangedSettingsIndex::compute_with_snapshot(&app, &snap);
         assert!(idx.has_section(SettingsSection::General));
-        assert!(idx.has_subtab(SettingsSection::General, "window"));
+        assert!(idx.has_subtab(SettingsSection::General, "app"));
         assert!(idx.has_section(SettingsSection::Appearance));
 
         assert!(reset_app_field(&mut app, "noTrayIcon"));

@@ -78,6 +78,16 @@ pub struct GamescopeSettings {
     pub enable_limiter: bool,
     pub enable_force_grab_cursor: bool,
     pub enable_hdr: bool,
+    #[serde(default)]
+    pub enable_adaptive_sync: bool,
+    #[serde(default)]
+    pub sharpness: String,
+    #[serde(default)]
+    pub prefer_output: String,
+    #[serde(default)]
+    pub expose_wayland: bool,
+    #[serde(default)]
+    pub steam_integration: bool,
     /// "fullscreen" | "borderless" | "windowed"
     pub window_type: String,
     pub game_width: String,
@@ -99,6 +109,11 @@ impl Default for GamescopeSettings {
             enable_limiter: false,
             enable_force_grab_cursor: false,
             enable_hdr: false,
+            enable_adaptive_sync: false,
+            sharpness: String::new(),
+            prefer_output: String::new(),
+            expose_wayland: false,
+            steam_integration: false,
             window_type: "fullscreen".into(),
             game_width: String::new(),
             game_height: String::new(),
@@ -120,6 +135,10 @@ impl GamescopeSettings {
                 || self.enable_upscaling
                 || self.enable_force_grab_cursor
                 || self.enable_hdr
+                || self.enable_adaptive_sync
+                || self.expose_wayland
+                || self.steam_integration
+                || !self.prefer_output.trim().is_empty()
                 || !self.additional_options.trim().is_empty(),
         )
     }
@@ -372,6 +391,11 @@ pub struct GameSettings {
     /// (`NVPRESENT_ENABLE_SMOOTH_MOTION`). Linux only; Irori-only.
     #[serde(rename = "iroriSmoothMotion")]
     pub smooth_motion: bool,
+    /// Force NVIDIA Smooth Motion presentation onto the graphics queue
+    /// (`NVPRESENT_QUEUE_FAMILY=1`) to resolve overlay conflicts. Linux only;
+    /// Irori-only.
+    #[serde(rename = "iroriSmoothMotionGraphicsQueue", default)]
+    pub smooth_motion_graphics_queue: bool,
     /// NVIDIA Reflex in Vulkan games run through Wine or Proton, through
     /// DXVK-NVAPI's Reflex layer (`DXVK_NVAPI_VKREFLEX`). Linux only;
     /// Irori-only.
@@ -380,7 +404,7 @@ pub struct GameSettings {
     /// Lossless Scaling frame generation through the lsfg-vk Vulkan layer.
     /// Linux only; Irori-only.
     #[serde(rename = "iroriLsfg")]
-    pub lsfg: LsfgSettings,
+    pub lsfg: super::LsfgSettings,
     /// AMD Fluid Motion Frames via the `afmf-linux` (`VK_LAYER_AFMF`) Vulkan
     /// implicit layer. Linux only; Irori-only.
     #[serde(rename = "iroriAfmf", default)]
@@ -519,105 +543,6 @@ pub enum FirewallMode {
     Temporary,
 }
 
-/// Lossless Scaling frame generation of one game (`iroriLsfg`), handed to
-/// lsfg-vk through its environment variables so its own configuration file
-/// stays the user's.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct LsfgSettings {
-    pub enabled: bool,
-    /// Frames shown per rendered frame (2 doubles the frame rate).
-    pub multiplier: u8,
-    /// Resolution the motion is estimated at, in percent (25 to 100); lower
-    /// is faster and less accurate.
-    pub flow_scale: u8,
-    /// Lighter frame-generation model.
-    pub performance_mode: bool,
-    /// The Vulkan layer that generates the frames: [`LAYER_LSFG_VK`] or
-    /// [`LAYER_MAKO`] (MAKO Renderer, lsfg-vk's descendant). Settings
-    /// written before the choice existed lack the key and keep lsfg-vk.
-    pub layer: String,
-    /// MAKO adaptive frame-generation mode (`MAKO_ADAPTIVE=1`).
-    pub adaptive_mode: bool,
-    /// Target FPS when MAKO adaptive mode is enabled (`MAKO_TARGET_FPS`).
-    pub target_fps: u16,
-    /// GPU headroom reserve percentage for MAKO (`0` = off, `5..=30`).
-    pub gpu_headroom_percent: u8,
-    /// Target GPU device identifier for MAKO (`""` = Auto primary display GPU).
-    pub target_gpu: String,
-    /// Optional base FPS cap (`0` = disabled -> `MAKO_BASE_FPS_CAP`).
-    pub base_fps_cap: u16,
-    /// Refresh-rate threshold in Hz (`0` = disabled -> `MAKO_FRAME_GENERATION_REFRESH_THRESHOLD`).
-    pub refresh_threshold: u16,
-    /// MAKO ultra-performance optical flow model (`MAKO_ULTRA_PERFORMANCE=1`).
-    pub ultra_performance: bool,
-    /// FP16 shader acceleration (`false` emits `MAKO_NO_FP16=1`).
-    pub fp16_acceleration: bool,
-    /// Provision live in-game FG toggle (`MAKO_FRAME_GENERATION_PROVISIONED=1`).
-    pub live_fg_switch: bool,
-    /// MAKO spatial scaling method (`""` = disabled, `"nis"`, `"fsr"`, `"sgsm"`,
-    /// `"bicubic"`, `"catmull_rom"`, `"bilinear"`).
-    pub scaling_method: String,
-    /// Spatial scaling factor in hundredths (`100..=400`, e.g. `150` = `1.50x`).
-    pub scaling_factor: u16,
-    /// Spatial scaling sharpness in percent (`0..=100`, e.g. `80` = `0.80`).
-    pub scaling_sharpness: u8,
-}
-
-/// [`LsfgSettings::layer`] for lsfg-vk.
-pub const LAYER_LSFG_VK: &str = "lsfg-vk";
-/// [`LsfgSettings::layer`] for MAKO Renderer.
-pub const LAYER_MAKO: &str = "mako";
-
-/// The frame generation layer [`LsfgSettings::layer`] names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameGenLayer {
-    LsfgVk,
-    Mako,
-}
-
-impl LsfgSettings {
-    /// The chosen layer. A value this Irori doesn't know (a newer one's)
-    /// is no layer at all, so the game starts without frame generation
-    /// rather than with a layer the user didn't pick.
-    pub fn chosen_layer(&self) -> Option<FrameGenLayer> {
-        match self.layer.trim() {
-            "" | LAYER_LSFG_VK => Some(FrameGenLayer::LsfgVk),
-            LAYER_MAKO => Some(FrameGenLayer::Mako),
-            _ => None,
-        }
-    }
-
-    /// The layer that runs for this game, when frame generation is on.
-    pub fn active_layer(&self) -> Option<FrameGenLayer> {
-        self.enabled.then(|| self.chosen_layer()).flatten()
-    }
-}
-
-impl Default for LsfgSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            multiplier: 2,
-            flow_scale: 100,
-            performance_mode: false,
-            layer: LAYER_LSFG_VK.into(),
-            adaptive_mode: false,
-            target_fps: 120,
-            gpu_headroom_percent: 0,
-            target_gpu: String::new(),
-            base_fps_cap: 0,
-            refresh_threshold: 0,
-            ultra_performance: false,
-            fp16_acceleration: true,
-            live_fg_switch: true,
-            scaling_method: String::new(),
-            scaling_factor: 150,
-            scaling_sharpness: 80,
-        }
-    }
-}
-
 /// The replay buffer (`iroriReplay`): gpu-screen-recorder keeps the last
 /// `seconds` of a game Irori started, and a clip is saved on request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -648,6 +573,13 @@ pub struct ReplaySettings {
     /// The monitor recorded with `screen` capture, by connector name
     /// (`DP-1`); empty for the first one.
     pub monitor: String,
+    /// Where the rolling replay buffer lives: `ram` (default, zero disk wear)
+    /// or `disk` (saves RAM on long, high-bitrate clips).
+    pub storage: String,
+    /// Include the mouse cursor in saved clips (`-cursor yes|no`).
+    pub cursor: bool,
+    /// Encode 10-bit HDR clips (`hevc_hdr` / `av1_hdr`) when not using H.264.
+    pub hdr: bool,
     /// Start the recorder again when it stops by itself during the session.
     pub restart: bool,
     /// Link each saved clip in that day's journal note of the game.
@@ -667,6 +599,9 @@ impl Default for ReplaySettings {
             codec: "auto".into(),
             resolution: "native".into(),
             monitor: String::new(),
+            storage: "ram".into(),
+            cursor: true,
+            hdr: false,
             restart: true,
             journal: true,
         }
@@ -761,8 +696,9 @@ impl Default for GameSettings {
             windows_gpu: String::new(),
             hide_gpu: String::new(),
             smooth_motion: false,
+            smooth_motion_graphics_queue: false,
             nvidia_reflex: false,
-            lsfg: LsfgSettings::default(),
+            lsfg: super::LsfgSettings::default(),
             afmf: super::AfmfSettings::default(),
             enable_quick_saves_menu: false,
             retina_mode: false,

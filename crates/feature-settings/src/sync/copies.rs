@@ -2,14 +2,14 @@
 //! and screenshots, with storage breakdown bar and per-kind mode controls.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, IntoElement, ParentElement as _, SharedString, Styled as _, div, px, relative,
+    Context, ElementId, IntoElement, ParentElement as _, SharedString, Styled as _, div, relative,
+    rems,
 };
 use irori_core::CopyMode;
 use irori_core::util::format_bytes;
@@ -17,30 +17,30 @@ use irori_services::backup_schedule::local_time;
 use irori_services::sync::copies::{CopyKind, CopySize, CopyStatus};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 
-use crate::widgets::group_panel;
+use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, group_panel, info_tip_icon};
 
 use super::{SyncPanel, SyncPanelEvent, kind_label};
 
 const COPY_MODES: [CopyMode; 3] = [CopyMode::Off, CopyMode::Manual, CopyMode::Automatic];
 
-/// "1.2 GB in 40 files · 300 MB to send" for one kind, or what it says when
-/// it holds nothing or everything is sent.
+/// "40 files · 300 MB to send" for one kind (byte totals live in the storage
+/// bar legend above so sizes aren't repeated), or what it says when empty or
+/// everything is sent.
 fn size_text(size: &CopySize) -> SharedString {
     if size.files == 0 {
         return t("settings.sync.copies.size_empty");
     }
-    let held = t_args(
-        if size.files == 1 {
-            "settings.sync.copies.size_one"
-        } else {
-            "settings.sync.copies.size_other"
-        },
-        &[
-            ("size", &format_bytes(size.bytes)),
-            ("count", &size.files.to_string()),
-        ],
-    );
+    let held = if size.files == 1 {
+        t("settings.sync.copies.size_one")
+    } else {
+        t_args(
+            "settings.sync.copies.size_other",
+            &[("count", &size.files.to_string())],
+        )
+    };
     let waiting = if size.waiting_files == 0 {
         t("settings.sync.copies.all_sent")
     } else {
@@ -57,8 +57,7 @@ fn size_text(size: &CopySize) -> SharedString {
 
 impl SyncPanel {
     pub(super) fn render_copies_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let border = hairline_color(cx);
         let statuses = backend(cx).cloud_copies_status();
         let any_on = statuses.iter().any(|s| s.mode != CopyMode::Off);
         let ludusavi_missing = matches!(self.ludusavi.read(cx).info(), Some(None));
@@ -71,14 +70,25 @@ impl SyncPanel {
             .flex_wrap()
             .items_center()
             .justify_between()
-            .child(irori_ui::style::caption(
-                t("settings.sync.copies.title"),
-                cx,
-            ))
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(irori_ui::style::caption(
+                        t("settings.sync.copies.title"),
+                        cx,
+                    ))
+                    .child(info_tip_icon(
+                        "sync-copies-desc",
+                        t("settings.sync.copies.description"),
+                        cx,
+                    )),
+            )
             .child(
                 Button::new("copies-send")
                     .outline()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::CloudUpload)
                     .label(if self.sending {
                         t("settings.sync.copies.sending")
@@ -90,22 +100,16 @@ impl SyncPanel {
                     .on_click(cx.listener(|this, _, window, cx| this.send_copies(window, cx))),
             );
 
-        let mut summary = v_flex().w_full().px_4().py_3().gap_2p5().child(
-            div()
-                .text_xs()
-                .text_color(muted_fg)
-                .child(t("settings.sync.copies.description")),
-        );
-        if let Some(bar) = self.render_copies_bar(cx) {
-            summary = summary.child(bar);
+        let bar = self.render_copies_bar(cx);
+        let has_bar = bar.is_some();
+        let mut card = group_panel(cx);
+        if let Some(bar) = bar {
+            card = card.child(v_flex().w_full().px_4().py_3().child(bar));
         }
-
-        let mut card = group_panel(cx).child(summary);
         for (row, status) in statuses.iter().enumerate() {
             card = card.child(
                 div()
-                    .border_t_1()
-                    .border_color(border)
+                    .when(has_bar || row > 0, |d| d.border_t_1().border_color(border))
                     .child(self.render_copy_row(row, status, ludusavi_missing, cx)),
             );
         }
@@ -126,8 +130,8 @@ impl SyncPanel {
         let (track, muted_fg) = (theme.muted, theme.muted_foreground);
         let bar = h_flex()
             .w_full()
-            .h(px(8.))
-            .rounded(px(4.))
+            .h(rems(0.45))
+            .rounded_full()
             .overflow_hidden()
             .bg(track)
             .children(sizes.iter().zip(colors).map(|(size, color)| {
@@ -165,31 +169,41 @@ impl SyncPanel {
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let muted_fg = cx.theme().muted_foreground;
-        let warning = cx.theme().warning;
+        let warning = legible(
+            cx.theme().warning,
+            &[cx.theme().secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
         let kind = status.kind;
         let size = self
             .sizes
             .as_ref()
             .and_then(|s| s.iter().find(|s| s.kind == kind))
             .map(size_text);
-        let modes = ButtonGroup::new(SharedString::from(format!("copies-mode-{row}")))
-            .outline()
-            .xsmall()
-            .children(COPY_MODES.iter().enumerate().map(|(ix, m)| {
+        let mode_items: Vec<SegmentedOption> = COPY_MODES
+            .iter()
+            .enumerate()
+            .map(|(ix, m)| {
                 let label = match m {
                     CopyMode::Off => t("settings.sync.copies.off"),
                     CopyMode::Manual => t("settings.sync.copies.manual"),
                     CopyMode::Automatic => t("settings.sync.copies.automatic"),
                 };
-                Button::new(SharedString::from(format!("copies-mode-{row}-{ix}")))
-                    .label(label)
-                    .selected(status.mode == *m)
-            }))
-            .on_click(cx.listener(move |this, clicked: &Vec<usize>, _, cx| {
-                if let Some(&ix) = clicked.first() {
-                    this.set_copy_mode(kind, COPY_MODES[ix], cx);
+                let target = *m;
+                SegmentedOption {
+                    id: ElementId::Name(format!("copies-mode-{row}-{ix}").into()),
+                    debug_id: format!("copies-mode-{row}-{ix}"),
+                    label,
+                    tooltip: None,
+                    selected: status.mode == target,
+                    on_click: Box::new(cx.listener(move |this, _, _, cx| {
+                        this.set_copy_mode(kind, target, cx);
+                    })),
                 }
-            }));
+            })
+            .collect();
+        let modes = capsule_choice(mode_items, false, cx);
         let last = status.last.as_ref().map(|last| match &last.error {
             Some(e) => SharedString::from(e.clone()),
             None => t_args(
@@ -233,6 +247,7 @@ impl SyncPanel {
                                     Button::new("copies-setup-ludusavi")
                                         .ghost()
                                         .xsmall()
+                                        .rounded(CAPSULE_RADIUS)
                                         .text_color(warning)
                                         .label(t("settings.sync.copies.setup_ludusavi"))
                                         .on_click(cx.listener(|_, _, _, cx| {
@@ -249,5 +264,52 @@ impl SyncPanel {
                     }),
             )
             .child(modes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use irori_services::sync::copies::{CopyKind, CopySize};
+
+    use super::size_text;
+
+    #[test]
+    fn size_text_omits_duplicate_held_bytes_and_handles_empty_and_pending() {
+        crate::i18n::register();
+        let empty = CopySize {
+            kind: CopyKind::Backups,
+            files: 0,
+            bytes: 0,
+            waiting_files: 0,
+            waiting_bytes: 0,
+        };
+        assert!(!size_text(&empty).contains("0 B"));
+
+        let all_sent = CopySize {
+            kind: CopyKind::Saves,
+            files: 1,
+            bytes: 42 * 1024 * 1024,
+            waiting_files: 0,
+            waiting_bytes: 0,
+        };
+        let s = size_text(&all_sent);
+        assert!(
+            !s.contains("42"),
+            "held bytes should live in legend only: {s}"
+        );
+
+        let pending = CopySize {
+            kind: CopyKind::Screenshots,
+            files: 5,
+            bytes: 120 * 1024 * 1024,
+            waiting_files: 2,
+            waiting_bytes: 3 * 1024 * 1024,
+        };
+        let p = size_text(&pending);
+        assert!(p.contains('5'), "file count missing: {p}");
+        assert!(
+            !p.contains("120"),
+            "held bytes should live in legend only: {p}"
+        );
     }
 }

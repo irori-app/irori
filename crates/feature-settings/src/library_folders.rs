@@ -19,14 +19,40 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, Styled as _, Subscription, Window, div,
+    ParentElement as _, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::GameInfo;
 use irori_core::settings::{LibraryFolder, folder_name, library_folder_of, same_folder};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, library_folders, models};
 
-use crate::widgets::{muted, panel};
+use crate::widgets::{CAPSULE_RADIUS, capsule_input_shell, plain_tooltip};
+
+/// Shorten a leading `$HOME` directory prefix to `~` without filesystem I/O.
+fn shorten_home(path: &str) -> String {
+    static HOME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let home = HOME
+        .get_or_init(|| {
+            std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .ok()
+                .map(|s| s.trim_end_matches(['/', '\\']).to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .as_deref();
+    shorten_home_with(path, home)
+}
+
+fn shorten_home_with(path: &str, home: Option<&str>) -> String {
+    if let Some(h) = home
+        && let Some(rest) = path.strip_prefix(h)
+        && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('\\'))
+    {
+        return format!("~{rest}");
+    }
+    path.to_string()
+}
 
 /// The installed games Irori moves, by the library folder holding them.
 pub(crate) fn games_by_folder(
@@ -263,6 +289,7 @@ impl LibraryFoldersPanel {
                 .debug_selector(move || format!("library-folder-move-{ix}"))
                 .small()
                 .outline()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::FolderInput)
                 .label(t("settings.library_folders.move_to"))
                 .disabled(count == 0)
@@ -285,8 +312,10 @@ impl LibraryFoldersPanel {
             .debug_selector(move || format!("library-folder-open-{ix}"))
             .small()
             .ghost()
+            .rounded(CAPSULE_RADIUS)
             .icon(IconName::ExternalLink)
-            .label(t("settings.action.open_folder"))
+            .tooltip(t("settings.action.open_folder"))
+            .accessibility_label(t("settings.action.open_folder"))
             .disabled(folder.path.trim().is_empty())
             .on_click({
                 let path = folder.path.clone();
@@ -297,20 +326,51 @@ impl LibraryFoldersPanel {
                 .debug_selector(|| "library-folder-change-default".into())
                 .small()
                 .outline()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::FolderOpen)
                 .label(t("settings.library_folders.change"))
                 .on_click(cx.listener(|this, _, window, cx| this.pick_default_folder(window, cx)))
         });
         let theme = cx.theme();
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let display_path = shorten_home(&folder.path);
+        let full_path: SharedString = folder.path.clone().into();
+        let has_path = !folder.path.trim().is_empty();
+        let actions = h_flex()
+            .flex_shrink_0()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(open_folder)
+            .children(change_default)
+            .children(move_to)
+            .when(!folder.is_default(), |row| {
+                let folder = folder.clone();
+                row.child(
+                    Button::new(ElementId::Name(
+                        format!("library-folder-remove-{ix}").into(),
+                    ))
+                    .ghost()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .icon(IconName::Trash)
+                    .tooltip(t("settings.library_folders.remove"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.remove(&folder, cx))),
+                )
+            });
         h_flex()
-            .px_4()
+            .w_full()
+            .min_w_0()
+            .flex_wrap()
             .py_2()
-            .gap_3()
-            .when(ix > 0, |row| row.border_t_1().border_color(theme.border))
+            .gap_x_3()
+            .gap_y_2()
+            .items_center()
+            .when(ix > 0, |row| row.border_t_1().border_color(hairline))
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(10.))
                     .gap_0p5()
                     .child(
                         div()
@@ -321,10 +381,18 @@ impl LibraryFoldersPanel {
                     )
                     .child(
                         div()
+                            .id(ElementId::Name(format!("library-folder-path-{ix}").into()))
+                            .min_w_0()
                             .text_xs()
+                            .font_family(theme.mono_font_family.clone())
                             .text_color(theme.muted_foreground)
                             .truncate()
-                            .child(folder.path.clone()),
+                            .when(has_path, |d| {
+                                d.tooltip(move |window, cx| {
+                                    plain_tooltip(full_path.clone(), window, cx)
+                                })
+                            })
+                            .child(display_path),
                     )
                     .child(
                         div()
@@ -333,21 +401,7 @@ impl LibraryFoldersPanel {
                             .child(meta),
                     ),
             )
-            .child(open_folder)
-            .children(change_default)
-            .children(move_to)
-            .when(!folder.is_default(), |row| {
-                row.child(
-                    Button::new(ElementId::Name(
-                        format!("library-folder-remove-{ix}").into(),
-                    ))
-                    .ghost()
-                    .small()
-                    .icon(IconName::Trash)
-                    .tooltip(t("settings.library_folders.remove"))
-                    .on_click(cx.listener(move |this, _, _, cx| this.remove(&folder, cx))),
-                )
-            })
+            .child(actions)
             .into_any_element()
     }
 }
@@ -357,35 +411,34 @@ impl Render for LibraryFoldersPanel {
         let rows: Vec<AnyElement> = (0..self.folders.len())
             .map(|ix| self.render_row(ix, cx))
             .collect();
-        panel(cx)
-            .children(rows)
-            .when(self.folders.len() < 2, |body| {
-                body.child(
-                    div()
-                        .px_4()
-                        .pb_2()
-                        .child(muted(t("settings.library_folders.empty"), cx)),
+        let hairline = irori_ui::surface::hairline_color(cx);
+        v_flex().w_full().min_w_0().children(rows).child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .flex_wrap()
+                .pt_2p5()
+                .mt_1()
+                .gap_2()
+                .items_center()
+                .border_t_1()
+                .border_color(hairline)
+                .child(
+                    capsule_input_shell(cx)
+                        .flex_1()
+                        .min_w(rems(9.))
+                        .child(Input::new(&self.name).appearance(false)),
                 )
-            })
-            .child(
-                h_flex()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.name)))
-                    .child(
-                        Button::new("library-folder-add")
-                            .outline()
-                            .small()
-                            .icon(IconName::FolderPlus)
-                            .label(t("settings.library_folders.add"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick_folder(window, cx)),
-                            ),
-                    ),
-            )
+                .child(
+                    Button::new("library-folder-add")
+                        .outline()
+                        .small()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::FolderPlus)
+                        .label(t("settings.library_folders.add"))
+                        .on_click(cx.listener(|this, _, window, cx| this.pick_folder(window, cx))),
+                ),
+        )
     }
 }
 
@@ -444,5 +497,22 @@ mod tests {
         assert_eq!(by[0].len(), 1);
         assert_eq!(by[1].len(), 1);
         assert_eq!(&*by[1][0].app_name, "b");
+    }
+
+    #[test]
+    fn shortens_home_prefix_without_touching_sibling_paths() {
+        assert_eq!(
+            shorten_home_with("/home/edward/Games/Irori", Some("/home/edward")),
+            "~/Games/Irori"
+        );
+        assert_eq!(shorten_home_with("/home/edward", Some("/home/edward")), "~");
+        assert_eq!(
+            shorten_home_with("/home/edward2/Games", Some("/home/edward")),
+            "/home/edward2/Games"
+        );
+        assert_eq!(
+            shorten_home_with("/run/media/deck/SD", Some("/home/edward")),
+            "/run/media/deck/SD"
+        );
     }
 }

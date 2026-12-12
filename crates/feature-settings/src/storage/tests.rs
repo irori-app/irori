@@ -1,7 +1,7 @@
 use super::model::*;
 use super::*;
 use irori_core::GameId;
-use irori_services::storage::{Cleanup, CleanupItem, DiskUsage, ItemNote};
+use irori_services::storage::{Cleanup, CleanupItem, DiskUsage, Holding, ItemNote};
 
 fn item(path: &str, bytes: u64) -> CleanupItem {
     CleanupItem {
@@ -123,6 +123,79 @@ fn what_may_hold_saves_waits_to_be_chosen() {
         assert!(!chosen_by_default(kind), "{kind:?}");
     }
     assert!(chosen_by_default(CleanupKind::Logs));
+    assert!(is_check_saves(CleanupKind::OrphanPrefixes));
+    assert!(is_check_saves(CleanupKind::SteamLeftovers));
+    assert!(is_check_saves(CleanupKind::StrayFolders));
+    assert!(!is_check_saves(CleanupKind::ShaderCaches));
+    assert!(!is_check_saves(CleanupKind::ArtCache));
+}
+
+#[test]
+fn holdings_link_to_cleanable_categories() {
+    assert_eq!(
+        holding_cleanup_target(Holding::Prefix),
+        Some(CleanupKind::OrphanPrefixes)
+    );
+    assert_eq!(
+        holding_cleanup_target(Holding::WineBuild),
+        Some(CleanupKind::UnusedWineBuilds)
+    );
+    assert_eq!(
+        holding_cleanup_target(Holding::IroriData),
+        Some(CleanupKind::ArtCache)
+    );
+    assert_eq!(
+        holding_cleanup_target(Holding::Unfinished),
+        Some(CleanupKind::DownloadLeftovers)
+    );
+    assert_eq!(holding_cleanup_target(Holding::Emulators), None);
+    assert_eq!(holding_cleanup_target(Holding::Game), None);
+}
+
+#[test]
+fn cache_and_driver_item_labels_hide_internal_paths() {
+    crate::i18n::register();
+    let cases = [
+        (
+            CleanupItem {
+                path: "/home/user/.cache/irori/images/orig".into(),
+                bytes: 100,
+                note: ItemNote::ArtOriginals,
+            },
+            "images/orig",
+        ),
+        (
+            CleanupItem {
+                path: "/home/user/.cache/irori/images/thumbs".into(),
+                bytes: 100,
+                note: ItemNote::ArtThumbnails,
+            },
+            "images/thumbs",
+        ),
+        (
+            CleanupItem {
+                path: "/home/user/.cache/irori/cache/stores".into(),
+                bytes: 100,
+                note: ItemNote::StoreCatalogs,
+            },
+            "cache/stores",
+        ),
+        (
+            CleanupItem {
+                path: "/home/user/.cache/mesa_shader_cache_db".into(),
+                bytes: 100,
+                note: ItemNote::DriverShaders,
+            },
+            "mesa_shader_cache_db",
+        ),
+    ];
+    for (ci, forbidden) in cases {
+        let label = item_label(&ci);
+        assert!(
+            !label.contains(forbidden),
+            "label {label:?} should not expose internal path {forbidden:?}"
+        );
+    }
 }
 
 #[test]

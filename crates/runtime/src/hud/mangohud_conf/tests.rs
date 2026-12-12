@@ -221,6 +221,8 @@ fn palette_strips_hash_and_alpha_and_preserves_block_order() {
     assert!(cl.contains(&"preset=4,1,2,3"));
     assert!(cl.contains(&"background_color=112233"));
     assert!(cl.contains(&"gpu_color=2E9762"));
+    assert!(cl.contains(&"wine_color=EB5B5B"));
+    assert!(!cl.iter().any(|line| line.starts_with("io_color=")));
     assert!(cl.contains(&"background_alpha=0.65"));
     assert!(cl.contains(&"alpha=0.90"));
     assert!(cl.contains(&"pci_dev=0000:03:00.0"));

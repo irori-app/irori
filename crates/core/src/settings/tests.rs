@@ -596,8 +596,8 @@ fn web_download_prefs_default_round_trip_and_folder_fallbacks() {
     let app: AppSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(app.web_downloads, WebDownloadPrefs::default());
     assert_eq!(app.web_downloads.default_folder, "");
-    assert_eq!(app.web_downloads.max_concurrent, 3);
-    assert_eq!(app.web_downloads.clamped_max_concurrent(), 3);
+    assert_eq!(app.web_downloads.max_concurrent, 5);
+    assert_eq!(app.web_downloads.clamped_max_concurrent(), 5);
     assert!(app.web_downloads.auto_extract);
     assert!(!app.web_downloads.delete_archive_after_extract);
     assert!(app.web_downloads.auto_add_to_library);
@@ -628,7 +628,7 @@ fn web_download_prefs_default_round_trip_and_folder_fallbacks() {
     assert_eq!(custom.web_downloads.aria2_path, "/usr/local/bin/aria2c");
 
     let zero: WebDownloadPrefs = serde_json::from_str(r#"{"maxConcurrent": 0}"#).unwrap();
-    assert_eq!(zero.clamped_max_concurrent(), 1);
+    assert_eq!(zero.clamped_max_concurrent(), 5);
 
     let json = serde_json::to_value(&custom).unwrap();
     assert_eq!(
@@ -1151,23 +1151,27 @@ fn shortcut_icon_from_exe_defaults_to_true_and_respects_explicit_false() {
 }
 
 #[test]
-fn notification_time_defaults_to_ten_seconds_and_reads_leniently() {
+fn notification_time_defaults_to_fifteen_seconds_and_reads_leniently() {
     use std::time::Duration;
 
     let read = |json: &str| serde_json::from_str::<AppSettings>(json).map(|a| a.notification_time);
-    assert_eq!(read("{}").ok(), Some(NotificationTime::Seconds10));
+    assert_eq!(read("{}").ok(), Some(NotificationTime::Seconds15));
     assert_eq!(
         read(r#"{"iroriNotificationTime": "dismiss"}"#).ok(),
         Some(NotificationTime::UntilDismissed)
     );
     assert_eq!(
+        read(r#"{"iroriNotificationTime": "10"}"#).ok(),
+        Some(NotificationTime::Seconds10)
+    );
+    assert_eq!(
         read(r#"{"iroriNotificationTime": "45"}"#).ok(),
-        Some(NotificationTime::Seconds10),
+        Some(NotificationTime::Seconds15),
         "a value from a newer Irori"
     );
     assert_eq!(
         read(r#"{"iroriNotificationTime": 20}"#).ok(),
-        Some(NotificationTime::Seconds10),
+        Some(NotificationTime::Seconds15),
         "a hand-written number"
     );
     assert_eq!(
@@ -1177,8 +1181,8 @@ fn notification_time_defaults_to_ten_seconds_and_reads_leniently() {
 
     assert_eq!(NotificationTime::Desktop.duration(), None);
     assert_eq!(
-        NotificationTime::Seconds10.duration(),
-        Some(Duration::from_secs(10))
+        NotificationTime::Seconds15.duration(),
+        Some(Duration::from_secs(15))
     );
     assert_eq!(
         NotificationTime::UntilDismissed.duration(),

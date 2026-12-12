@@ -1,7 +1,7 @@
 use super::options::{
     AGE_RATING_BOARDS, LANGUAGES, NEEDS_ACHIEVEMENT_NOTICES, NEEDS_AGE_RATINGS, NEEDS_DISCORD,
-    NEEDS_EXIT_TO_TRAY, NEEDS_START_WITH_SYSTEM, NEEDS_SUNSHINE, NEEDS_TRAY, NOTIFICATION_TIME,
-    SUNSHINE_GAMES, UPDATE_HOURS,
+    NEEDS_EXIT_TO_TRAY, NEEDS_START_WITH_SYSTEM, NEEDS_SUNSHINE, NEEDS_TRAY, SUNSHINE_GAMES,
+    UPDATE_HOURS,
 };
 use super::types::{
     CustomKind,
@@ -13,15 +13,14 @@ use super::types::{
 };
 
 pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
-    // ---- General: Basics ----
+    // ---- General: App & startup ----
     app(
         "uiLanguage",
         "settings.field.ui_language.label",
         General,
-        "settings.group.language",
+        "settings.group.tray_and_window",
         Choice(&LANGUAGES),
     )
-    .help("settings.field.ui_language.help")
     .tooltip("settings.field.ui_language.tip")
     .keywords(&["language", "locale", "translation", "interface"]),
     app(
@@ -31,7 +30,7 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.folders",
         Panel(PanelKind::LibraryFolders),
     )
-    .help("settings.field.panel_library_folders.help")
+    .tooltip("settings.field.panel_library_folders.help")
     .keywords(&[
         "library",
         "folders",
@@ -52,7 +51,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.folders",
         Toggle,
     )
-    .help("settings.field.install_per_store.help")
     .tooltip("settings.field.install_per_store.tip")
     .keywords(&["path", "directory", "folder", "store", "install"]),
     app(
@@ -62,7 +60,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.new_installs",
         Toggle,
     )
-    .help("settings.field.add_desktop_shortcuts.help")
     .tooltip("settings.field.add_desktop_shortcuts.tip")
     .keywords(&["shortcut", "desktop"]),
     app(
@@ -81,7 +78,7 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.new_installs",
         Toggle,
     )
-    .help("settings.field.shortcut_icon_from_exe.help")
+    .tooltip("settings.field.shortcut_icon_from_exe.help")
     .keywords(&["shortcut", "icon", "exe", "program"]),
     app(
         "addSteamShortcuts",
@@ -90,52 +87,9 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.new_installs",
         Toggle,
     )
-    .help("settings.field.add_steam_shortcuts.help")
     .tooltip("settings.field.add_steam_shortcuts.tip")
     .keywords(&["steam", "shortcut", "deck"]),
-    // ---- General: Window ----
-    app(
-        "iroriStartWithSystem",
-        "settings.field.start_with_system.label",
-        General,
-        "settings.group.startup",
-        Toggle,
-    )
-    .help("settings.field.start_with_system.help")
-    .tooltip("settings.field.start_with_system.tip")
-    .keywords(&["autostart", "login", "startup", "boot", "log in"]),
-    app(
-        "iroriStartWithSystemMinimized",
-        "settings.field.start_with_system_minimized.label",
-        General,
-        "settings.group.startup",
-        Toggle,
-    )
-    .help("settings.field.start_with_system_minimized.help")
-    .tooltip("settings.field.start_with_system_minimized.tip")
-    .keywords(&["autostart", "tray", "minimized", "startup"])
-    .requires(NEEDS_START_WITH_SYSTEM),
-    app(
-        "startInTray",
-        "settings.field.start_in_tray.label",
-        General,
-        "settings.group.startup",
-        Toggle,
-    )
-    .help("settings.field.start_in_tray.help")
-    .tooltip("settings.field.start_in_tray.tip")
-    .keywords(&["tray", "minimized", "startup"])
-    .requires(NEEDS_EXIT_TO_TRAY),
-    app(
-        "iroriUi.startMaximized",
-        "settings.field.ui_start_maximized.label",
-        General,
-        "settings.group.startup",
-        Toggle,
-    )
-    .help("settings.field.ui_start_maximized.help")
-    .tooltip("settings.field.ui_start_maximized.tip")
-    .keywords(&["maximize", "maximized", "window", "startup", "full size"]),
+    // ---- General: Startup & tray ----
     app(
         "noTrayIcon",
         "settings.field.tray_icon.label",
@@ -143,7 +97,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.tray_and_window",
         Custom(CustomKind::TrayIcon),
     )
-    .help("settings.field.tray_icon.help")
     .tooltip("settings.field.tray_icon.tip")
     .keywords(&[
         "tray",
@@ -170,10 +123,19 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.tray_and_window",
         Toggle,
     )
-    .help("settings.field.exit_to_tray.help")
     .tooltip("settings.field.exit_to_tray.tip")
     .keywords(&["tray", "exit", "close", "background"])
     .requires(NEEDS_TRAY),
+    app(
+        "startInTray",
+        "settings.field.start_in_tray.label",
+        General,
+        "settings.group.tray_and_window",
+        Toggle,
+    )
+    .tooltip("settings.field.start_in_tray.tip")
+    .keywords(&["tray", "minimized", "startup"])
+    .requires(NEEDS_EXIT_TO_TRAY),
     app(
         "minimizeOnLaunch",
         "settings.field.minimize_on_launch.label",
@@ -181,10 +143,37 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.tray_and_window",
         Toggle,
     )
-    .help("settings.field.minimize_on_launch.help")
     .tooltip("settings.field.minimize_on_launch.tip")
     .keywords(&["minimize", "hide", "launch"])
     .requires(NEEDS_TRAY),
+    app(
+        "iroriStartWithSystem",
+        "settings.field.start_with_system.label",
+        General,
+        "settings.group.tray_and_window",
+        Toggle,
+    )
+    .tooltip("settings.field.start_with_system.tip")
+    .keywords(&["autostart", "login", "startup", "boot", "log in"]),
+    app(
+        "iroriStartWithSystemMinimized",
+        "settings.field.start_with_system_minimized.label",
+        General,
+        "settings.group.tray_and_window",
+        Toggle,
+    )
+    .tooltip("settings.field.start_with_system_minimized.tip")
+    .keywords(&["autostart", "tray", "minimized", "startup"])
+    .requires(NEEDS_START_WITH_SYSTEM),
+    app(
+        "iroriUi.startMaximized",
+        "settings.field.ui_start_maximized.label",
+        General,
+        "settings.group.tray_and_window",
+        Toggle,
+    )
+    .tooltip("settings.field.ui_start_maximized.tip")
+    .keywords(&["maximize", "maximized", "window", "startup", "full size"]),
     app(
         "hideWindowOnProtocolLaunch",
         "settings.field.hide_window_on_protocol_launch.label",
@@ -192,7 +181,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.tray_and_window",
         Toggle,
     )
-    .help("settings.field.hide_window_on_protocol_launch.help")
     .tooltip("settings.field.hide_window_on_protocol_launch.tip")
     .keywords(&["protocol", "url", "heroic://", "link", "shortcut"]),
     app(
@@ -202,7 +190,6 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "settings.group.tray_and_window",
         Toggle,
     )
-    .help("settings.field.ui_middle_click_scroll.help")
     .tooltip("settings.field.ui_middle_click_scroll.tip")
     .keywords(&[
         "middle",
@@ -214,38 +201,13 @@ pub(super) const BASICS_AND_WINDOW: &[FieldSpec] = &[
         "scrollanywhere",
     ]),
     app(
-        "iroriNotificationEmoji",
-        "settings.field.notification_emoji.label",
-        General,
-        "settings.group.notifications",
-        Toggle,
-    )
-    .help("settings.field.notification_emoji.help")
-    .keywords(&["notification", "emoji", "desktop", "symbol", "icon"]),
-    app(
-        "iroriNotificationTime",
-        "settings.field.notification_time.label",
-        General,
-        "settings.group.notifications",
-        Choice(NOTIFICATION_TIME),
-    )
-    .help("settings.field.notification_time.help")
-    .keywords(&[
-        "notification",
-        "duration",
-        "timeout",
-        "seconds",
-        "popup",
-        "play",
-    ]),
-    app(
         "iroriUi.quickLaunchShortcut",
         "settings.field.quick_launch_shortcut.label",
         General,
         "settings.group.quick_launch",
         Toggle,
     )
-    .help("settings.field.quick_launch_shortcut.help")
+    .tooltip("settings.field.quick_launch_shortcut.help")
     .keywords(&[
         "quick launch",
         "launcher",
@@ -282,7 +244,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.updates",
         Toggle,
     )
-    .help("settings.field.auto_update_games.help")
     .tooltip("settings.field.auto_update_games.tip")
     .keywords(&["update", "automatic"]),
     app(
@@ -292,7 +253,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.updates",
         Toggle,
     )
-    .help("settings.field.auto_update_components.help")
     .tooltip("settings.field.auto_update_components.tip")
     .keywords(&["update", "automatic", "wine", "proton", "dxvk", "emulator"]),
     app(
@@ -302,7 +262,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.updates",
         Choice(UPDATE_HOURS),
     )
-    .help("settings.field.auto_update_window.help")
     .tooltip("settings.field.auto_update_from.tip")
     .keywords(&["update", "schedule", "night", "window", "time"]),
     app(
@@ -321,19 +280,8 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.updates",
         Toggle,
     )
-    .help("settings.field.auto_update_unmetered.help")
     .tooltip("settings.field.auto_update_unmetered.tip")
     .keywords(&["update", "metered", "data limit", "mobile", "hotspot"]),
-    app(
-        "checkUpdatesInterval",
-        "settings.field.check_updates_interval.label",
-        General,
-        "settings.group.updates",
-        Text(TextKind::Number { min: 5, max: 1440 }),
-    )
-    .help("settings.field.check_updates_interval.help")
-    .tooltip("settings.field.check_updates_interval.tip")
-    .keywords(&["minutes", "update", "frequency"]),
     app(
         "iroriNetworkMode",
         "settings.field.network_mode.label",
@@ -341,7 +289,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.network",
         Custom(CustomKind::NetworkMode),
     )
-    .help("settings.field.network_mode.help")
+    .tooltip("settings.field.network_mode.help")
     .keywords(&[
         "offline",
         "online",
@@ -351,15 +299,16 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "airplane",
     ]),
     app(
-        "iroriNetworkTimeout",
-        "settings.field.network_timeout.label",
+        "downloadNoHttps",
+        "settings.field.download_no_https.label",
         General,
         "settings.group.network",
-        Text(TextKind::Number { min: 0, max: 600 }),
+        Toggle,
     )
-    .help("settings.field.network_timeout.help")
-    .keywords(&["timeout", "slow", "network", "connection", "seconds"]),
-    // ---- General: Integrations ----
+    .tag(Verbatim("Epic"))
+    .tooltip("settings.field.download_no_https.tip")
+    .keywords(&["https", "lancache", "cdn", "cache"]),
+    // ---- General: Library ----
     app(
         "iroriUi.viewerMode",
         "settings.field.ui_viewer_mode.label",
@@ -367,7 +316,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Toggle,
     )
-    .help("settings.field.ui_viewer_mode.help")
     .tooltip("settings.field.ui_viewer_mode.tip")
     .keywords(&[
         "viewer",
@@ -387,7 +335,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Toggle,
     )
-    .help("settings.field.ui_group_copies.help")
     .tooltip("settings.field.ui_group_copies.tip")
     .keywords(&["copies", "duplicate", "stores", "merge", "combine", "group"]),
     app(
@@ -397,7 +344,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Toggle,
     )
-    .help("settings.field.ui_show_age_ratings.help")
+    .tooltip("settings.field.ui_show_age_ratings.help")
     .keywords(&["age", "rating", "pegi", "esrb", "usk", "cero", "board"]),
     app(
         "iroriUi.ageRatingBoard",
@@ -406,7 +353,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Choice(AGE_RATING_BOARDS),
     )
-    .help("settings.field.ui_age_rating_board.help")
+    .tooltip("settings.field.ui_age_rating_board.help")
     .keywords(&[
         "age", "rating", "pegi", "esrb", "usk", "cero", "board", "region",
     ])
@@ -418,7 +365,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Toggle,
     )
-    .help("settings.field.ui_trailer_autoplay.help")
+    .tooltip("settings.field.ui_trailer_autoplay.help")
     .keywords(&["trailer", "video", "movie", "autoplay", "ffmpeg"]),
     app(
         "iroriUi.libraryOpenDetailsOnSelect",
@@ -427,8 +374,24 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Toggle,
     )
-    .help("settings.field.ui_open_details_on_select.help")
+    .tooltip("settings.field.ui_open_details_on_select.help")
     .keywords(&["click", "drawer", "details", "select", "grid", "panel"]),
+    app(
+        "iroriUi.sidebarRecentGames",
+        "settings.field.ui_sidebar_recent_games.label",
+        General,
+        "settings.group.library",
+        Toggle,
+    )
+    .tooltip("settings.field.ui_sidebar_recent_games.tip")
+    .keywords(&[
+        "recent",
+        "recently played",
+        "sidebar",
+        "hide",
+        "navigation",
+        "history",
+    ]),
     app(
         "maxRecentGames",
         "settings.field.max_recent_games.label",
@@ -445,7 +408,6 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.library",
         Text(TextKind::Number { min: 0, max: 1440 }),
     )
-    .help("settings.field.launchers_rescan.help")
     .tooltip("settings.field.launchers_rescan.tip")
     .keywords(&[
         "battle.net",
@@ -458,13 +420,35 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "minutes",
     ]),
     app(
+        "disablePlaytimeSync",
+        "settings.field.disable_playtime_sync.label",
+        General,
+        "settings.group.library",
+        Toggle,
+    )
+    .inverted()
+    .tooltip("settings.field.disable_playtime_sync.tip")
+    .tag(Verbatim("Steam · GOG · Epic"))
+    .keywords(&[
+        "playtime", "sync", "steam", "gog", "epic", "disable", "don't",
+    ]),
+    // ---- General: Notifications & achievements ----
+    app(
+        "iroriNotificationEmoji",
+        "settings.field.notification_emoji.label",
+        General,
+        "settings.group.notifications",
+        Toggle,
+    )
+    .tooltip("settings.field.notification_emoji.help")
+    .keywords(&["notification", "emoji", "desktop", "symbol", "icon"]),
+    app(
         "iroriAchievementNotices",
         "settings.field.achievement_notices.label",
         General,
-        "settings.group.achievements",
+        "settings.group.notifications",
         Toggle,
     )
-    .help("settings.field.achievement_notices.help")
     .tooltip("settings.field.achievement_notices.tip")
     .keywords(&[
         "achievements",
@@ -477,10 +461,10 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "iroriAchievementToast.overGame",
         "settings.field.achievement_toast_over_game.label",
         General,
-        "settings.group.achievements",
+        "settings.group.notifications",
         Toggle,
     )
-    .help("settings.field.achievement_toast_over_game.help")
+    .tooltip("settings.field.achievement_toast_over_game.help")
     .keywords(&[
         "achievements",
         "unlocked",
@@ -491,13 +475,31 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
     ])
     .requires(NEEDS_ACHIEVEMENT_NOTICES),
     app(
+        "iroriFileAchievements",
+        "settings.field.file_achievements.label",
+        General,
+        "settings.group.notifications",
+        Toggle,
+    )
+    .tooltip("settings.field.file_achievements.tip")
+    .keywords(&[
+        "achievements",
+        "goldberg",
+        "gbe",
+        "emulator",
+        "steam_api",
+        "codex",
+        "drm-free",
+        "offline",
+    ]),
+    app(
         "panel.achievement-details",
         "settings.field.panel_achievement_details.label",
         General,
-        "settings.group.achievements",
+        "settings.group.notifications",
         Panel(PanelKind::AchievementDetails),
     )
-    .help("settings.field.achievement_toast_line.help")
+    .tooltip("settings.field.achievement_toast_line.help")
     .keywords(&[
         "achievements",
         "unlocked",
@@ -511,32 +513,13 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "points",
     ]),
     app(
-        "iroriFileAchievements",
-        "settings.field.file_achievements.label",
-        General,
-        "settings.group.achievements",
-        Toggle,
-    )
-    .help("settings.field.file_achievements.help")
-    .tooltip("settings.field.file_achievements.tip")
-    .keywords(&[
-        "achievements",
-        "goldberg",
-        "gbe",
-        "emulator",
-        "steam_api",
-        "codex",
-        "drm-free",
-        "offline",
-    ]),
-    app(
         "iroriNews",
         "settings.field.news.label",
         General,
         "settings.group.storefront",
         Toggle,
     )
-    .help("settings.field.news.help")
+    .tooltip("settings.field.news.help")
     .keywords(&[
         "news",
         "patch notes",
@@ -552,7 +535,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.storefront",
         Toggle,
     )
-    .help("settings.field.deals.help")
+    .tooltip("settings.field.deals.help")
     .keywords(&["deals", "sale", "discount", "price", "offers"]),
     app(
         "iroriRecomps",
@@ -561,7 +544,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.storefront",
         Toggle,
     )
-    .help("settings.field.recomps.help")
+    .tooltip("settings.field.recomps.help")
     .keywords(&[
         "recomp",
         "recompilation",
@@ -576,7 +559,7 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.group.storefront",
         Text(TextKind::Plain),
     )
-    .help("settings.field.recomps_catalog_url.help")
+    .tooltip("settings.field.recomps_catalog_url.help")
     .placeholder(Verbatim("https://recomplauncher.com/pc-catalog.json"))
     .requires(&[when(
         "iroriRecomps",
@@ -584,24 +567,23 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "settings.field.recomps_catalog_url.off",
     )])
     .keywords(&["recomp", "catalog", "url", "custom", "json"]),
+    // ---- General: Discord ----
     app(
         "discordRPC",
         "settings.field.discord_rpc.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.discord",
         Toggle,
     )
-    .help("settings.field.discord_rpc.help")
     .tooltip("settings.field.discord_rpc.tip")
     .keywords(&["discord", "presence", "rpc"]),
     app(
         "discordClientId",
         "settings.field.discord_client_id.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.discord",
         Text(TextKind::Digits { max_len: 20 }),
     )
-    .help("settings.field.discord_client_id.help")
     .tooltip("settings.field.discord_client_id.tip")
     .placeholder(Key("settings.field.discord_client_id.placeholder"))
     .keywords(&[
@@ -613,17 +595,18 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "developers",
     ])
     .requires(NEEDS_DISCORD),
+    // ---- General: Sunshine / Apollo ----
     app(
         "iroriSunshine.enabled",
         "settings.field.sunshine_enabled.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.sunshine",
         Toggle,
     )
-    .help("settings.field.sunshine_enabled.help")
     .tooltip("settings.field.sunshine_enabled.tip")
     .keywords(&[
         "sunshine",
+        "apollo",
         "moonlight",
         "stream",
         "streaming",
@@ -633,35 +616,34 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "iroriSunshine.games",
         "settings.field.sunshine_games.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.sunshine",
         Choice(SUNSHINE_GAMES),
     )
     .tooltip("settings.field.sunshine_games.tip")
-    .keywords(&["sunshine", "moonlight", "stream", "favourites"])
+    .keywords(&["sunshine", "apollo", "moonlight", "stream", "favourites"])
     .requires(NEEDS_SUNSHINE),
     app(
         "iroriSunshine.bigPicture",
         "settings.field.sunshine_big_picture.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.sunshine",
         Toggle,
     )
-    .help("settings.field.sunshine_big_picture.help")
     .tooltip("settings.field.sunshine_big_picture.tip")
-    .keywords(&["sunshine", "moonlight", "big picture", "couch"])
+    .keywords(&["sunshine", "apollo", "moonlight", "big picture", "couch"])
     .requires(NEEDS_SUNSHINE),
     app(
         "iroriSunshine.address",
         "settings.field.sunshine_address.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.sunshine",
         Text(TextKind::Plain),
     )
-    .help("settings.field.sunshine_address.help")
     .tooltip("settings.field.sunshine_address.tip")
     .placeholder(Key("settings.field.sunshine_address.placeholder"))
     .keywords(&[
         "sunshine",
+        "apollo",
         "moonlight",
         "address",
         "another computer",
@@ -674,13 +656,13 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "iroriSunshine.matchClient",
         "settings.field.sunshine_match_client.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.sunshine",
         Toggle,
     )
-    .help("settings.field.sunshine_match_client.help")
     .tooltip("settings.field.sunshine_match_client.tip")
     .keywords(&[
         "sunshine",
+        "apollo",
         "moonlight",
         "resolution",
         "refresh rate",
@@ -693,30 +675,17 @@ pub(super) const UPDATES_AND_INTEGRATIONS: &[FieldSpec] = &[
         "panel.sunshine",
         "settings.field.panel_sunshine.label",
         General,
-        "settings.group.external_apps",
+        "settings.group.sunshine",
         Panel(PanelKind::Sunshine),
     )
     .tooltip("settings.field.panel_sunshine.tip")
     .keywords(&[
         "sunshine",
+        "apollo",
         "moonlight",
         "stream",
         "password",
         "login",
         "certificate",
-    ]),
-    app(
-        "disablePlaytimeSync",
-        "settings.field.disable_playtime_sync.label",
-        General,
-        "settings.group.store_services",
-        Toggle,
-    )
-    .inverted()
-    .help("settings.field.disable_playtime_sync.help")
-    .tooltip("settings.field.disable_playtime_sync.tip")
-    .tag(Verbatim("Steam · GOG · Epic"))
-    .keywords(&[
-        "playtime", "sync", "steam", "gog", "epic", "disable", "don't",
     ]),
 ];

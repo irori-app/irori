@@ -354,65 +354,20 @@ pub struct OptiscalerConfig {
     pub fg_input: FgInput,
     /// `[FrameGen] FGOutput` override (`Auto` leaves OptiScaler's default).
     pub fg_output: FgOutput,
-    /// `[Reflex] ForceReflex` (`0` = follow game, `1` = force disable, `2` = force enable).
+    /// `[fakenvapi] ForceReflex` (`0` = follow game, `1` = force disable, `2` = force enable).
     pub force_reflex: u8,
-    /// `[Reflex] ForceLatencyFlex` low-latency override.
+    /// `[fakenvapi] ForceLatencyFlex` low-latency override.
     pub force_latency_flex: bool,
-    /// `[Reflex] LatencyFlexMode` (`0` = conservative, `1` = aggressive, `2` = reflex frame IDs).
+    /// `[fakenvapi] LatencyFlexMode` (`0` = conservative, `1` = aggressive, `2` = reflex frame IDs).
     pub latency_flex_mode: u8,
-    /// Enable FSR 4 INT8 / RDNA 3 path.
+    /// Legacy INT8 flag; prefer [`Self::fsr4_gpu_mode`].
     pub force_fsr4_i8: bool,
-    /// Force MLFG frame generation on RDNA 3 GPUs.
+    /// Set `PROTON_MLFG_UPGRADE=1` on Linux Proton for RDNA 3 MLFG.
     pub force_mlfg_rdna3: bool,
-}
-
-impl OptiscalerConfig {
-    /// Build an initial per-game configuration from the global [`irori_core::OptiscalerDefaults`].
-    /// `shortcut_key` is left as `None` so the game inherits the global shortcut until
-    /// explicitly overridden per game.
-    pub fn from_defaults(defaults: &irori_core::OptiscalerDefaults) -> Self {
-        let channel = if defaults.channel.eq_ignore_ascii_case("nightly") {
-            OptiscalerChannel::Nightly
-        } else {
-            OptiscalerChannel::Stable
-        };
-        let gpu_driver = if defaults.gpu_driver.eq_ignore_ascii_case("nvidia") {
-            GpuDriverMode::Nvidia
-        } else {
-            GpuDriverMode::MesaAuto
-        };
-        let proxy_dll = ProxyDll::from_file_name(defaults.proxy_dll.trim()).unwrap_or_default();
-        Self {
-            channel,
-            gpu_driver,
-            proxy_dll,
-            enable_optipatcher: defaults.enable_optipatcher,
-            force_reflex: defaults.force_reflex.min(2),
-            force_latency_flex: defaults.force_latency_flex,
-            latency_flex_mode: defaults.latency_flex_mode.min(2),
-            force_fsr4_i8: defaults.force_fsr4_i8,
-            force_mlfg_rdna3: defaults.force_mlfg_rdna3,
-            ..Self::default()
-        }
-    }
-
-    /// Whether any setting backed by `OptiScaler.ini` differs from `other`.
-    pub fn ini_differs_from(&self, other: &Self) -> bool {
-        self.gpu_driver != other.gpu_driver
-            || self.enable_optipatcher != other.enable_optipatcher
-            || self.shortcut_key != other.shortcut_key
-            || self.dx12_upscaler != other.dx12_upscaler
-            || self.dx11_upscaler != other.dx11_upscaler
-            || self.spoof_dxgi != other.spoof_dxgi
-            || self.streamline_spoofing != other.streamline_spoofing
-            || self.fg_input != other.fg_input
-            || self.fg_output != other.fg_output
-            || self.force_reflex != other.force_reflex
-            || self.force_latency_flex != other.force_latency_flex
-            || self.latency_flex_mode != other.latency_flex_mode
-            || self.force_fsr4_i8 != other.force_fsr4_i8
-            || self.force_mlfg_rdna3 != other.force_mlfg_rdna3
-    }
+    /// `[fakenvapi] LowLatencyOutput` override (`Auto` picks Anti-Lag Vk / Anti-Lag 2 / XeLL).
+    pub low_latency_output: LowLatencyOutput,
+    /// `[FSR] Fsr4GpuSupport` override (`Auto`, `Fp8`, `Int8`, `Int8Lite`).
+    pub fsr4_gpu_mode: Fsr4GpuMode,
 }
 
 /// Normalize the global default shortcut key from [`irori_core::OptiscalerDefaults`],
@@ -1324,7 +1279,10 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> R
 
 mod ini;
 use ini::patch_optiscaler_ini_with_previous;
-pub use ini::{patch_fakenvapi_ini, patch_ini, patch_optiscaler_ini};
+pub use ini::{
+    Fsr4GpuMode, LowLatencyOutput, patch_fakenvapi_ini, patch_fakenvapi_ini_for_config, patch_ini,
+    patch_optiscaler_ini,
+};
 
 /// Detect the 64-bit game executable and install folder for OptiScaler.
 /// Blocking.
@@ -1674,7 +1632,7 @@ pub async fn install(
                 .or_else(|| bundled_fakenvapi_ini.as_deref().map(read_small_text))
                 .transpose()?
                 .unwrap_or_else(|| "[fakenvapi]\r\n".to_string());
-            let patched_fake_ini = patch_fakenvapi_ini(&fake_ini_raw, &[]);
+            let patched_fake_ini = patch_fakenvapi_ini_for_config(&fake_ini_raw, None, &config);
             staged.push(StagedFile::from_bytes(
                 "fakenvapi.ini",
                 patched_fake_ini.into_bytes(),
@@ -2044,7 +2002,8 @@ fn apply_reconfigure_companions(
                             .map(|(_, full)| read_small_text(full))
                             .transpose()?
                             .unwrap_or_else(|| "[fakenvapi]\r\n".to_string());
-                        let patched_fake_ini = patch_fakenvapi_ini(&fake_ini_raw, &[]);
+                        let patched_fake_ini =
+                            patch_fakenvapi_ini_for_config(&fake_ini_raw, None, new_config);
                         let bytes = patched_fake_ini.into_bytes();
                         let sha256 = journal::sha256_bytes(&bytes);
                         let size = bytes.len() as u64;
@@ -2101,7 +2060,7 @@ fn apply_reconfigure_companions(
         }
     }
 
-    // 4. Surgical OptiScaler.ini patch when any INI-backed option changed.
+    // 4. Surgical OptiScaler.ini & fakenvapi.ini patches when INI options changed.
     if old_config.ini_differs_from(new_config) {
         let reset_shortcut = old_config.shortcut_key.is_some() && new_config.shortcut_key.is_none();
         let _ = patch_tracked_ini_in_place(dir, manifest, Path::new("OptiScaler.ini"), |raw| {
@@ -2116,6 +2075,13 @@ fn apply_reconfigure_companions(
                 }
             }
             patch_optiscaler_ini_with_previous(raw, Some(old_config), &cfg)
+        })?;
+    }
+    if new_config.gpu_driver == GpuDriverMode::MesaAuto
+        && old_config.fakenvapi_ini_differs_from(new_config)
+    {
+        let _ = patch_tracked_ini_in_place(dir, manifest, Path::new("fakenvapi.ini"), |raw| {
+            patch_fakenvapi_ini_for_config(raw, Some(old_config), new_config)
         })?;
     }
 

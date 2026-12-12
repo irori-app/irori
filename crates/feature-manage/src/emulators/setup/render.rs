@@ -1,4 +1,4 @@
-//! Rendering for the single-screen emulation setup guide.
+//! Rendering for the unified single-screen ROM folders and emulation setup modal.
 
 use super::*;
 
@@ -14,6 +14,8 @@ impl Render for SetupGuide {
         let warning = theme.warning;
         let success = theme.success;
         let info = theme.info;
+        let warn_fg = legible(warning, &[secondary, bg], TEXT_CONTRAST, cx);
+        let success_fg = legible(success, &[secondary, bg], TEXT_CONTRAST, cx);
 
         if self.language.changed() {
             self.folder_selects.clear();
@@ -33,8 +35,18 @@ impl Render for SetupGuide {
             .filter(|(_, _, c, ready)| c.is_some() && !*ready)
             .count();
         let any_installing = !self.ops.read(cx).running.is_empty();
-        let found_add: Vec<PathBuf> = self.found.as_ref().map(found_paths).unwrap_or_default();
-        let found_systems = self.found.as_ref().map_or(0, |f| f.add.len());
+        let found_add_entries = self
+            .found
+            .as_ref()
+            .map(|f| f.add.clone())
+            .unwrap_or_default();
+        let found_unplayable = self
+            .found
+            .as_ref()
+            .map(|f| f.unplayable.clone())
+            .unwrap_or_default();
+        let found_systems = found_add_entries.len();
+        let selected_found = self.selected_found_paths();
         let host = Host::current();
         let has_fp = irori_engines::flatpak::is_available();
 
@@ -42,31 +54,14 @@ impl Render for SetupGuide {
             .keys()
             .filter_map(|system| {
                 let status = self.bios.get(system)?;
-                let (warn, text) = bios_line(status)?;
+                if !matches!(
+                    status.state,
+                    SystemState::Missing | SystemState::Unrecognized
+                ) {
+                    return None;
+                }
+                let (_, text) = bios_line(status)?;
                 let name = systems::get(system).map_or(system.clone(), |s| s.name.clone());
-                let saved = app
-                    .system_bios_folders
-                    .get(system)
-                    .filter(|s| !s.trim().is_empty())
-                    .cloned()
-                    .or_else(|| {
-                        (!app.bios_folder.trim().is_empty()).then(|| app.bios_folder.clone())
-                    });
-                let open_dir = saved.as_deref().map(PathBuf::from);
-                let is_ready = status.state == SystemState::Ready;
-                let file_sys_id = system.clone();
-                let file_sys_name = name.clone();
-                let sys_id = system.clone();
-                let sys_name = name.clone();
-                let subtitle: SharedString = if is_ready {
-                    saved
-                        .map(SharedString::from)
-                        .unwrap_or_else(|| t("manage.emulators.bios.ready"))
-                } else if saved.is_none() {
-                    format!("{text} · {}", t("manage.emulators.bios.not_chosen")).into()
-                } else {
-                    text
-                };
                 Some(
                     h_flex()
                         .id(ElementId::Name(format!("setup-bios-{system}").into()))
@@ -80,92 +75,28 @@ impl Render for SetupGuide {
                                 .flex_1()
                                 .min_w_0()
                                 .gap_0p5()
-                                .child(
-                                    h_flex()
-                                        .gap_1p5()
-                                        .items_center()
-                                        .child(div().text_xs().font_semibold().child(name))
-                                        .when(is_ready, |r| {
-                                            r.child(
-                                                Tag::success()
-                                                    .xsmall()
-                                                    .child(t("manage.emulators.bios.ready")),
-                                            )
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(if warn { warning } else { muted })
-                                        .truncate()
-                                        .child(subtitle),
-                                ),
+                                .child(div().text_xs().font_semibold().truncate().child(name))
+                                .child(div().text_xs().text_color(warn_fg).truncate().child(text)),
                         )
                         .child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .gap_1()
-                                .items_center()
-                                .when_some(open_dir, |r, dir| {
-                                    r.child(
-                                        Button::new(ElementId::Name(
-                                            format!("setup-bios-open-{system}").into(),
-                                        ))
-                                        .ghost()
-                                        .xsmall()
-                                        .compact()
-                                        .rounded(PILL)
-                                        .icon(IconName::ExternalLink)
-                                        .tooltip(t("manage.emulators.bios.open_folder"))
-                                        .on_click(move |_, _, cx| cx.reveal_path(&dir)),
-                                    )
-                                })
-                                .child(
-                                    Button::new(ElementId::Name(
-                                        format!("setup-bios-file-{system}").into(),
-                                    ))
-                                    .outline()
-                                    .xsmall()
-                                    .rounded(PILL)
-                                    .icon(IconName::File)
-                                    .label(t("manage.emulators.bios.add_file"))
-                                    .disabled(self.scanning)
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.pick_system_bios_files(
-                                                file_sys_id.clone(),
-                                                file_sys_name.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        },
-                                    )),
-                                )
-                                .child(
-                                    Button::new(ElementId::Name(
-                                        format!("setup-bios-pick-{system}").into(),
-                                    ))
-                                    .outline()
-                                    .xsmall()
-                                    .rounded(PILL)
-                                    .icon(IconName::FolderOpen)
-                                    .label(if is_ready {
-                                        t("manage.emulators.bios.change_folder")
-                                    } else {
-                                        t("manage.emulators.bios.folder_short")
-                                    })
-                                    .disabled(self.scanning)
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.pick_system_bios(
-                                                sys_id.clone(),
-                                                sys_name.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        },
-                                    )),
-                                ),
+                            Button::new(ElementId::Name(
+                                format!("setup-bios-open-{system}").into(),
+                            ))
+                            .outline()
+                            .xsmall()
+                            .rounded(PILL)
+                            .icon(IconName::Cpu)
+                            .label(t("manage.emulators.card.bios"))
+                            .disabled(self.scanning)
+                            .on_click(|_, window, cx| {
+                                let handle = window.window_handle();
+                                window.close_dialog(cx);
+                                cx.defer(move |cx| {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        crate::emulators::bios_dialog::open_bios_dialog(window, cx);
+                                    });
+                                });
+                            }),
                         )
                         .into_any_element(),
                 )
@@ -175,9 +106,15 @@ impl Render for SetupGuide {
         let rem = window.rem_size();
         let max_body_h = (visible_size(window).height - rem * 15.).max(rem * 12.);
 
-        let emulators_section = (!choices.is_empty()).then(|| {
-            let rows: Vec<AnyElement> = choices
-                .iter()
+        let pending_choices: Vec<&(String, usize, Option<EngineRef>, bool)> = choices
+            .iter()
+            .filter(|(_, _, choice, ready)| {
+                !*ready || self.choice_progress(choice.as_ref(), cx).is_some()
+            })
+            .collect();
+        let emulators_section = (!pending_choices.is_empty()).then(|| {
+            let rows: Vec<AnyElement> = pending_choices
+                .into_iter()
                 .map(|(system, count, choice, ready)| {
                     let name = systems::get(system).map_or(system.clone(), |s| s.name.clone());
                     let progress = self.choice_progress(choice.as_ref(), cx);
@@ -207,9 +144,7 @@ impl Render for SetupGuide {
                             })
                             .into_any_element()
                     } else if *ready {
-                        Tag::success()
-                            .xsmall()
-                            .child(t("manage.emulators.system.ready"))
+                        semantic_pill(t("manage.emulators.system.ready"), success, cx)
                             .into_any_element()
                     } else if let Some((c, eng_inst)) = row_install {
                         Button::new(ElementId::Name(format!("setup-install-{system}").into()))
@@ -224,10 +159,7 @@ impl Render for SetupGuide {
                             }))
                             .into_any_element()
                     } else {
-                        Tag::secondary()
-                            .xsmall()
-                            .child(t("manage.setup.emulators.to_install"))
-                            .into_any_element()
+                        neutral_pill(t("manage.setup.emulators.to_install"), cx).into_any_element()
                     };
                     let engine = choice.as_ref().map(choice_name).unwrap_or_default();
                     let closed_source = choice
@@ -259,11 +191,10 @@ impl Render for SetupGuide {
                                         .items_center()
                                         .child(div().text_sm().font_medium().truncate().child(name))
                                         .when(closed_source, |r| {
-                                            r.child(
-                                                Tag::secondary()
-                                                    .xsmall()
-                                                    .child(t("manage.emulators.tag.closed_source")),
-                                            )
+                                            r.child(neutral_pill(
+                                                t("manage.emulators.tag.closed_source"),
+                                                cx,
+                                            ))
                                         }),
                                 )
                                 .child(div().text_xs().text_color(muted).truncate().child(meta)),
@@ -293,12 +224,7 @@ impl Render for SetupGuide {
                     h_flex()
                         .items_center()
                         .gap_1p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("manage.setup.emulators.heading")),
-                        )
+                        .child(caption(t("manage.setup.emulators.heading"), cx))
                         .child(info_tip(
                             "setup-emulators-tip",
                             t("manage.setup.emulators.intro"),
@@ -344,12 +270,7 @@ impl Render for SetupGuide {
                     h_flex()
                         .items_center()
                         .gap_1p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_semibold()
-                                .child(t("manage.emulators.bios.dialog_title")),
-                        )
+                        .child(caption(t("manage.emulators.bios.dialog_title"), cx))
                         .child(info_tip(
                             "setup-bios-tip",
                             t("manage.emulators.bios.description"),
@@ -379,7 +300,7 @@ impl Render for SetupGuide {
                             .rounded(radius)
                             .bg(info.opacity(0.1))
                             .border_1()
-                            .border_color(info.opacity(0.35))
+                            .border_color(info.opacity(0.32))
                             .items_center()
                             .child(Icon::new(IconName::FolderSearch).small().text_color(info))
                             .child(div().flex_1().min_w_0().text_xs().truncate().child(label))
@@ -399,9 +320,12 @@ impl Render for SetupGuide {
                 .child(list)
         });
 
-        let add_folder_primary = games == 0 && found_add.is_empty();
-        let is_empty_state =
-            folder_rows.is_empty() && found_add.is_empty() && choices.is_empty() && !self.scanning;
+        let add_folder_primary = games == 0 && found_add_entries.is_empty();
+        let is_empty_state = folder_rows.is_empty()
+            && found_add_entries.is_empty()
+            && found_unplayable.is_empty()
+            && choices.is_empty()
+            && !self.scanning;
 
         let folders_body: AnyElement = if is_empty_state {
             v_flex()
@@ -462,54 +386,149 @@ impl Render for SetupGuide {
                 }
                 folders_list = folders_list.child(row);
             }
+            let mut sys_occurrences: HashMap<&str, usize> = HashMap::new();
+            for (sys_id, _) in &found_add_entries {
+                *sys_occurrences.entry(sys_id.as_str()).or_insert(0) += 1;
+            }
+            let found_checkboxes: Vec<AnyElement> = found_add_entries
+                .iter()
+                .enumerate()
+                .map(|(ix, (sys_id, path))| {
+                    let base_name = systems::get(sys_id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_else(|| sys_id.clone());
+                    let source_lbl = self.found_source_label(path);
+                    let label = if sys_occurrences.get(sys_id.as_str()).copied().unwrap_or(0) > 1 {
+                        let tag = source_lbl
+                            .as_ref()
+                            .map(|s| s.to_string())
+                            .or_else(|| {
+                                path.parent()
+                                    .and_then(|p| p.file_name())
+                                    .map(|n| n.to_string_lossy().into_owned())
+                            })
+                            .unwrap_or_else(|| path.display().to_string());
+                        format!("{base_name} ({tag})")
+                    } else {
+                        base_name
+                    };
+                    let tip: SharedString = match source_lbl {
+                        Some(src) => format!("{src} · {}", path.display()).into(),
+                        None => path.display().to_string().into(),
+                    };
+                    let checked = !self.excluded_found.contains(path);
+                    let toggle_path = path.clone();
+                    div()
+                        .id(ElementId::Name(format!("setup-found-wrap-{ix}").into()))
+                        .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
+                        .child(
+                            Checkbox::new(SharedString::from(format!("setup-found-sys-{ix}")))
+                                .label(label)
+                                .checked(checked)
+                                .disabled(self.scanning)
+                                .on_change(cx.listener(move |this, on: &bool, _, cx| {
+                                    if *on {
+                                        this.excluded_found.remove(&toggle_path);
+                                    } else {
+                                        this.excluded_found.insert(toggle_path.clone());
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                        .into_any_element()
+                })
+                .collect();
+
             v_flex()
                 .gap_3()
-                .when(!found_add.is_empty(), |d| {
-                    let paths = found_add.clone();
+                .when(!found_add_entries.is_empty(), |d| {
+                    let paths = selected_found.clone();
                     d.child(
-                        h_flex()
-                            .gap_3()
+                        v_flex()
+                            .gap_2()
                             .p_3()
                             .rounded(radius)
-                            .bg(info.opacity(0.1))
+                            .bg(info.opacity(0.09))
                             .border_1()
-                            .border_color(info.opacity(0.35))
-                            .items_center()
-                            .child(Icon::new(IconName::FolderSearch).small().text_color(info))
-                            .child(div().flex_1().min_w_0().text_xs().child(
-                                if found_systems == 1 {
-                                    t("manage.rom_sources.found_one")
-                                } else {
-                                    t_args(
-                                        "manage.rom_sources.found_other",
-                                        &[("count", &found_systems.to_string())],
-                                    )
-                                },
-                            ))
+                            .border_color(info.opacity(0.32))
                             .child(
-                                Button::new("setup-add-found")
-                                    .debug_selector(|| "setup-add-found".into())
-                                    .small()
-                                    .primary()
-                                    .rounded(PILL)
-                                    .label(t("manage.setup.folders.add_found"))
-                                    .disabled(self.scanning)
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.add_folders(paths.clone(), window, cx);
-                                    })),
-                            ),
+                                h_flex()
+                                    .gap_3()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        h_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_2()
+                                            .items_center()
+                                            .child(
+                                                Icon::new(IconName::FolderSearch)
+                                                    .small()
+                                                    .text_color(info),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_xs()
+                                                    .font_semibold()
+                                                    .child(if found_systems == 1 {
+                                                        t("manage.rom_sources.found_one")
+                                                    } else {
+                                                        t_args(
+                                                            "manage.rom_sources.found_other",
+                                                            &[(
+                                                                "count",
+                                                                &found_systems.to_string(),
+                                                            )],
+                                                        )
+                                                    }),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new("setup-add-found")
+                                            .debug_selector(|| "setup-add-found".into())
+                                            .xsmall()
+                                            .primary()
+                                            .rounded(PILL)
+                                            .label(t("manage.setup.folders.add_found"))
+                                            .disabled(self.scanning || paths.is_empty())
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.add_folders(paths.clone(), window, cx);
+                                            })),
+                                    ),
+                            )
+                            .child(h_flex().gap_3().flex_wrap().children(found_checkboxes)),
                     )
                 })
-                .when(has_folders, |d| d.child(folders_list))
+                .when(!found_unplayable.is_empty(), |d| {
+                    d.child(Alert::info(
+                        "setup-found-unplayable",
+                        t_args(
+                            "manage.rom_sources.unplayable",
+                            &[("systems", &found_unplayable.join(", "))],
+                        ),
+                    ))
+                })
+                .when(has_folders, |d| {
+                    d.child(
+                        v_flex()
+                            .gap_1p5()
+                            .child(caption(t("manage.setup.active_folders"), cx))
+                            .child(folders_list),
+                    )
+                })
                 .child(
                     h_flex()
                         .gap_2p5()
                         .items_center()
+                        .justify_between()
                         .flex_wrap()
                         .child(
                             Button::new("setup-add-folder")
                                 .debug_selector(|| "setup-add-folder".into())
-                                .small()
+                                .xsmall()
                                 .rounded(PILL)
                                 .map(|b| {
                                     if add_folder_primary {
@@ -532,7 +551,7 @@ impl Render for SetupGuide {
                                     .items_center()
                                     .text_xs()
                                     .text_color(if games > 0 && !self.scanning {
-                                        success
+                                        success_fg
                                     } else {
                                         muted
                                     })
@@ -562,22 +581,19 @@ impl Render for SetupGuide {
             .id("emulation-setup-dialog")
             .debug_selector(|| "emulation-setup-dialog".into())
             .gap_3p5()
-            .child(
-                v_flex().w_full().max_h(max_body_h).child(
-                    v_flex().flex_1().w_full().overflow_hidden().child(
-                        div().flex_1().w_full().overflow_hidden().child(
-                            v_flex()
-                                .id("emulation-setup-scroll")
-                                .size_full()
-                                .overflow_y_scrollbar()
-                                .gap_3()
-                                .child(folders_body)
-                                .children(emulators_section)
-                                .children(bios_section),
-                        ),
-                    ),
-                ),
-            )
+            .child(scrollable_viewport(
+                "emulation-setup-viewport",
+                max_body_h,
+                v_flex()
+                    .id("emulation-setup-scroll")
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .pr_2()
+                    .gap_3()
+                    .child(folders_body)
+                    .children(emulators_section)
+                    .children(bios_section),
+            ))
             .child(
                 h_flex()
                     .pt_2p5()
@@ -587,12 +603,19 @@ impl Render for SetupGuide {
                     .items_center()
                     .justify_between()
                     .flex_wrap()
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(t("manage.setup.files_stay")),
-                    )
+                    .child(discrete_link(
+                        "setup-launchbox-link",
+                        t("manage.emulators.artwork_link"),
+                        Some(IconName::ArrowRight),
+                        |_, window, cx| {
+                            window.close_dialog(cx);
+                            irori_ui::navigate(
+                                irori_ui::Route::Settings("advanced/artwork".into()),
+                                cx,
+                            );
+                        },
+                        cx,
+                    ))
                     .child(
                         h_flex()
                             .gap_2()

@@ -1,113 +1,140 @@
-//! The Emulators page's Achievements tab: the ROM library's
-//! RetroAchievements account (a username and Web API key, checked with
-//! RetroAchievements before it is kept), and signing the installed
-//! emulators in to the same account with the password, which is used once
-//! and not kept.
+//! RetroAchievements dialog and state: the ROM library's RetroAchievements
+//! account (username + Web API key verified against RetroAchievements before
+//! saving), and one-click emulator sign-in with the password (used once and
+//! never stored).
+
+mod render;
 
 use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Window, div, rems,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, ParentElement as _,
+    SharedString, Styled as _, Subscription, Window,
 };
 use irori_core::Runner;
 use irori_emulation::retro::{self, EmulatorSignIn};
-use irori_engines::cheevos::{self, Outcome};
+use irori_engines::cheevos;
 use irori_engines::{Host, systems};
 use irori_services::EngineStatus;
-use irori_ui::i18n::{t, t_args};
+use irori_ui::i18n::{LanguageStamp, t, t_args};
 use irori_ui::{backend, models};
 
-use super::ops::{EngineOps, engine_key, engine_ops};
-use super::{
-    install_engine_target, muted_xs, open, open_engine, preview_names, row_between, start_install,
+use super::open;
+use super::ops::{EngineOps, engine_ops};
+use super::ui::{
+    dialog_scroll_height, dialog_title, dialog_width, discrete_link, muted_xs, preview_names,
+    scrollable_viewport,
 };
-use crate::common::{card, notify_success, plain_tooltip};
+use crate::common::{PILL, notify_error, notify_success};
 
 #[derive(Debug, Clone)]
-struct SupportedEngine {
-    id: String,
-    name: String,
-    systems_hint: String,
-    installed: bool,
-    downloadable: bool,
-    can_open: bool,
-    manual_login: bool,
+pub(super) struct SupportedEngine {
+    pub id: String,
+    pub name: String,
+    pub systems_hint: String,
+    pub installed: bool,
+    pub downloadable: bool,
+    pub can_open: bool,
+    pub manual_login: bool,
 }
 
 /// Open the RetroAchievements configuration modal.
 pub(crate) fn open_retro_dialog(retro: Entity<RetroView>, window: &mut Window, cx: &mut App) {
     crate::i18n::register();
-    let width =
-        (window.rem_size() * 54.).min(window.viewport_size().width - window.rem_size() * 4.);
-    let account = retro.read(cx).account().map(str::to_string);
-    window.open_dialog(cx, move |d, _, _| {
+    let width = dialog_width(50., window);
+    window.open_dialog(cx, move |d, window, cx| {
         let retro = retro.clone();
-        let account = account.clone();
-        d.title(t("manage.emulators.tab.achievements"))
-            .width(width)
-            .child(
-                v_flex()
-                    .id("retro-achievements-dialog")
-                    .debug_selector(|| "retro-achievements-dialog".into())
-                    .gap_3()
-                    .max_h(rems(38.))
-                    .overflow_y_scrollbar()
-                    .child(retro),
-            )
-            .footer(
-                DialogFooter::new()
-                    .when_some(account, |f, name| {
-                        let url = format!("https://retroachievements.org/user/{name}");
-                        f.child(
-                            Button::new("retro-profile")
-                                .outline()
-                                .icon(IconName::ExternalLink)
-                                .label(t("manage.retro.view_profile"))
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
-                        )
-                    })
-                    .child(
-                        Button::new("retro-dialog-close")
+        let account = retro.read(cx).account().map(str::to_string);
+        let max_h = dialog_scroll_height(38., 11., window);
+        let title = dialog_title(
+            IconName::Trophy,
+            cx.theme().primary,
+            t("manage.emulators.tab.achievements"),
+            Some(("retro-dialog-tip", t("manage.retro.description"))),
+            cx,
+        );
+        let body = scrollable_viewport(
+            "retro-achievements-viewport",
+            max_h,
+            v_flex()
+                .id("retro-achievements-dialog")
+                .debug_selector(|| "retro-achievements-dialog".into())
+                .size_full()
+                .overflow_y_scrollbar()
+                .pr_2()
+                .gap_3()
+                .child(retro),
+        );
+        let notifications_link = h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1p5()
+            .items_center()
+            .flex_wrap()
+            .child(muted_xs(t("manage.retro.notifications_label"), cx))
+            .child(discrete_link(
+                "retro-integrations-link",
+                t("manage.retro.notifications_link"),
+                Some(IconName::ArrowRight),
+                |_, window, cx| {
+                    window.close_dialog(cx);
+                    irori_ui::navigate(
+                        irori_ui::Route::Settings("general/integrations".into()),
+                        cx,
+                    );
+                },
+                cx,
+            ));
+        d.title(title).width(width).child(body).footer(
+            DialogFooter::new()
+                .child(notifications_link)
+                .when_some(account, |f, name| {
+                    let url = format!("https://retroachievements.org/user/{name}");
+                    f.child(
+                        Button::new("retro-profile")
+                            .debug_selector(|| "retro-profile".into())
                             .outline()
-                            .label(t("manage.emulators.close"))
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    ),
-            )
+                            .rounded(PILL)
+                            .icon(IconName::ExternalLink)
+                            .label(t("manage.retro.view_profile"))
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    )
+                })
+                .child(
+                    Button::new("retro-dialog-close")
+                        .outline()
+                        .rounded(PILL)
+                        .label(t("manage.emulators.close"))
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                ),
+        )
     });
 }
 
 /// The RetroAchievements account and emulator sign-in.
 pub struct RetroView {
     /// The signed-in username.
-    account: Option<String>,
-    engines: Vec<SupportedEngine>,
-    username: Entity<InputState>,
-    api_key: Entity<InputState>,
-    password: Entity<InputState>,
-    hardcore: bool,
-    signing_in: bool,
-    signing_out: bool,
-    signing_emulators: bool,
-    error: Option<SharedString>,
-    emulator_error: Option<SharedString>,
-    results: HashMap<String, EmulatorSignIn>,
-    ops: Entity<EngineOps>,
+    pub(super) account: Option<String>,
+    pub(super) engines: Vec<SupportedEngine>,
+    pub(super) username: Entity<InputState>,
+    pub(super) api_key: Entity<InputState>,
+    pub(super) password: Entity<InputState>,
+    pub(super) hardcore: bool,
+    pub(super) signing_in: bool,
+    pub(super) signing_out: bool,
+    pub(super) signing_emulators: bool,
+    pub(super) error: Option<SharedString>,
+    pub(super) emulator_error: Option<SharedString>,
+    pub(super) results: HashMap<String, EmulatorSignIn>,
+    pub(super) ops: Entity<EngineOps>,
+    pub(super) language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -146,78 +173,6 @@ fn build_supported_engines(statuses: Option<&[EngineStatus]>) -> Vec<SupportedEn
             })
         })
         .collect()
-}
-
-fn inset_box(cx: &App) -> Div {
-    let t = cx.theme();
-    div()
-        .rounded(t.radius)
-        .bg(t.background)
-        .border_1()
-        .border_color(t.border)
-}
-
-fn tip_wrap(id: String, tip: SharedString, child: impl IntoElement) -> AnyElement {
-    div()
-        .id(ElementId::Name(id.into()))
-        .tooltip(move |w, cx| plain_tooltip(tip.clone(), w, cx))
-        .child(child)
-        .into_any_element()
-}
-
-fn labeled(label: SharedString, field: impl IntoElement) -> Div {
-    v_flex()
-        .gap_1()
-        .child(div().text_xs().font_medium().child(label))
-        .child(field)
-}
-
-fn circle_badge(
-    size: f32,
-    bg: gpui_kit::Hsla,
-    fg: gpui_kit::Hsla,
-    text: impl Into<SharedString>,
-) -> Div {
-    div()
-        .size(rems(size))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_xs()
-        .font_bold()
-        .flex_shrink_0()
-        .bg(bg)
-        .text_color(fg)
-        .child(text.into())
-}
-
-fn step_header(
-    num: &'static str,
-    title: SharedString,
-    active: bool,
-    done: bool,
-    trailing: Option<AnyElement>,
-    cx: &App,
-) -> Div {
-    let t = cx.theme();
-    let (bg, fg) = if done {
-        (t.success.opacity(0.18), t.success)
-    } else if active {
-        (t.primary, t.primary_foreground)
-    } else {
-        (t.secondary, t.muted_foreground)
-    };
-    row_between()
-        .gap_2()
-        .child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(circle_badge(1.35, bg, fg, num))
-                .child(div().text_sm().font_bold().child(title)),
-        )
-        .children(trailing)
 }
 
 impl RetroView {
@@ -276,6 +231,7 @@ impl RetroView {
             emulator_error: None,
             results: HashMap::new(),
             ops,
+            language: LanguageStamp::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -289,7 +245,7 @@ impl RetroView {
         cx.notify();
     }
 
-    fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.signing_in {
             return;
         }
@@ -332,7 +288,7 @@ impl RetroView {
         .detach();
     }
 
-    fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sign_out(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.signing_out {
             return;
         }
@@ -354,12 +310,7 @@ impl RetroView {
                         this.account = None;
                         this.results.clear();
                     }
-                    Err(e) => crate::common::notify_error(
-                        t("manage.retro.sign_out_failed"),
-                        &e,
-                        window,
-                        cx,
-                    ),
+                    Err(e) => notify_error(t("manage.retro.sign_out_failed"), &e, window, cx),
                 }
                 cx.notify();
             });
@@ -367,7 +318,7 @@ impl RetroView {
         .detach();
     }
 
-    fn sign_in_emulators(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sign_in_emulators(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(username) = self.account.clone() else {
             return;
         };
@@ -408,440 +359,8 @@ impl RetroView {
         })
         .detach();
     }
-
-    fn render_account(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (fg, border, secondary) = (
-            cx.theme().foreground,
-            cx.theme().border,
-            cx.theme().secondary,
-        );
-        if let Some(name) = &self.account {
-            let initials: String = name.chars().take(2).collect::<String>().to_uppercase();
-            return v_flex()
-                .gap_3()
-                .child(
-                    inset_box(cx).p_3().child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(
-                                circle_badge(2.25, secondary, fg, initials)
-                                    .border_1()
-                                    .border_color(border),
-                            )
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .truncate()
-                                            .child(name.clone()),
-                                    )
-                                    .child(
-                                        muted_xs(t("manage.retro.syncing_progress"), cx).truncate(),
-                                    ),
-                            )
-                            .child(
-                                Button::new("retro-sign-out")
-                                    .small()
-                                    .outline()
-                                    .icon(IconName::LogOut)
-                                    .label(t("manage.retro.sign_out"))
-                                    .loading(self.signing_out)
-                                    .disabled(self.signing_out)
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.sign_out(window, cx)
-                                        }),
-                                    ),
-                            ),
-                    ),
-                )
-                .child(muted_xs(t("manage.retro.description"), cx))
-                .into_any_element();
-        }
-        let api_url = irori_retroachievements_api_url();
-        v_flex()
-            .gap_3()
-            .child(muted_xs(t("manage.retro.description"), cx))
-            .child(
-                inset_box(cx).p_3().child(
-                    row_between()
-                        .child(
-                            muted_xs(t("manage.retro.key_hint"), cx)
-                                .flex_1()
-                                .min_w(rems(12.)),
-                        )
-                        .child(
-                            Button::new("retro-open-settings")
-                                .outline()
-                                .small()
-                                .icon(IconName::ExternalLink)
-                                .label(t("manage.retro.key_link"))
-                                .on_click(move |_, _, cx| cx.open_url(&api_url)),
-                        ),
-                ),
-            )
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_3()
-                    .child(
-                        labeled(
-                            t("manage.retro.username"),
-                            Input::new(&self.username).disabled(self.signing_in),
-                        )
-                        .flex_1()
-                        .min_w(rems(11.)),
-                    )
-                    .child(
-                        labeled(
-                            t("manage.retro.api_key"),
-                            Input::new(&self.api_key)
-                                .mask_toggle()
-                                .disabled(self.signing_in),
-                        )
-                        .flex_1()
-                        .min_w(rems(13.)),
-                    ),
-            )
-            .children(
-                self.error
-                    .clone()
-                    .map(|e| Alert::error("retro-error", e).into_any_element()),
-            )
-            .child(
-                row_between()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(muted_xs(t("manage.retro.keyring_note"), cx))
-                    .child(
-                        Button::new("retro-sign-in")
-                            .primary()
-                            .small()
-                            .icon(IconName::LogIn)
-                            .label(t("manage.retro.sign_in"))
-                            .loading(self.signing_in)
-                            .disabled(self.signing_in)
-                            .on_click(cx.listener(|this, _, window, cx| this.sign_in(window, cx))),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn render_emulators(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (fg, muted, border, success, info) = {
-            let t = cx.theme();
-            (
-                t.foreground,
-                t.muted_foreground,
-                t.border,
-                t.success,
-                t.info,
-            )
-        };
-        let connected = self.account.is_some();
-        let openable = open::openable(cx);
-        let running = &self.ops.read(cx).running;
-        let opening_set = &openable.read(cx).opening;
-        let installed_count = self.engines.iter().filter(|e| e.installed).count();
-        let rows: Vec<AnyElement> = self
-            .engines
-            .iter()
-            .enumerate()
-            .map(|(ix, eng)| {
-                let sel = format!("retro-engine-{}", eng.id);
-                let status_el: AnyElement = if running.contains_key(&engine_key(&eng.id)) {
-                    h_flex()
-                        .gap_1p5()
-                        .items_center()
-                        .child(Spinner::new().xsmall())
-                        .child(muted_xs(t("manage.emulators.progress.starting"), cx))
-                        .into_any_element()
-                } else if let Some(res) = self.results.get(&eng.id) {
-                    match &res.result {
-                        Ok(Outcome::SignedIn(path)) => tip_wrap(
-                            format!("ra-ok-{}", eng.id),
-                            t_args(
-                                "manage.retro.emulator_signed_in",
-                                &[("engine", &res.name), ("path", &path.display().to_string())],
-                            ),
-                            Tag::success()
-                                .xsmall()
-                                .child(t("manage.retro.status.signed_in")),
-                        ),
-                        Ok(Outcome::Enabled(_)) => {
-                            let (id, name) = (eng.id.clone(), SharedString::from(eng.name.clone()));
-                            h_flex()
-                                .gap_1p5()
-                                .items_center()
-                                .child(tip_wrap(
-                                    format!("ra-en-{}", eng.id),
-                                    t_args(
-                                        "manage.retro.emulator_enabled",
-                                        &[("engine", &res.name)],
-                                    ),
-                                    Tag::info().xsmall().child(t("manage.retro.status.enabled")),
-                                ))
-                                .when(eng.can_open, |row| {
-                                    row.child(
-                                        Button::new(ElementId::Name(
-                                            format!("ra-open-{}", eng.id).into(),
-                                        ))
-                                        .outline()
-                                        .xsmall()
-                                        .icon(IconName::Play)
-                                        .label(t("manage.emulators.open.button"))
-                                        .loading(opening_set.contains(&eng.id))
-                                        .on_click(
-                                            move |_, w, cx| {
-                                                open_engine(id.clone(), name.clone(), w, cx)
-                                            },
-                                        ),
-                                    )
-                                })
-                                .into_any_element()
-                        }
-                        Err(e) => tip_wrap(
-                            format!("ra-err-{}", eng.id),
-                            t_args(
-                                "manage.retro.emulator_failed",
-                                &[("engine", &res.name), ("error", e)],
-                            ),
-                            Tag::danger()
-                                .xsmall()
-                                .child(t("manage.retro.status.failed")),
-                        ),
-                    }
-                } else if eng.installed && eng.manual_login {
-                    tip_wrap(
-                        format!("ra-man-{}", eng.id),
-                        t_args("manage.retro.emulator_enabled", &[("engine", &eng.name)]),
-                        Tag::secondary()
-                            .xsmall()
-                            .child(t("manage.retro.manual_login")),
-                    )
-                } else if eng.installed {
-                    Tag::secondary()
-                        .xsmall()
-                        .child(t("manage.retro.ready_to_sync"))
-                        .into_any_element()
-                } else if eng.downloadable {
-                    let id = eng.id.clone();
-                    Button::new(ElementId::Name(format!("ra-install-{}", eng.id).into()))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Download)
-                        .label(t("manage.emulators.install"))
-                        .on_click(move |_, _, cx| {
-                            start_install(install_engine_target(id.clone()), cx)
-                        })
-                        .into_any_element()
-                } else {
-                    muted_xs(t("manage.retro.not_installed"), cx).into_any_element()
-                };
-                h_flex()
-                    .id(ElementId::Name(sel.clone().into()))
-                    .debug_selector(move || sel.clone())
-                    .px_3()
-                    .py_2()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .when(ix > 0, |r| r.border_t_1().border_color(border))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                div()
-                                    .size(rems(0.5))
-                                    .rounded_full()
-                                    .flex_shrink_0()
-                                    .bg(if eng.installed { success } else { border }),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if eng.installed { fg } else { muted })
-                                    .truncate()
-                                    .child(eng.name.clone()),
-                            )
-                            .child(muted_xs(eng.systems_hint.clone(), cx).truncate()),
-                    )
-                    .child(div().flex_shrink_0().child(status_el))
-                    .into_any_element()
-            })
-            .collect();
-
-        let busy = self.signing_emulators;
-        let sync_label = match installed_count {
-            0 => t("manage.retro.sign_in_emulators"),
-            1 => t("manage.retro.sign_in_count_one"),
-            n => t_args(
-                "manage.retro.sign_in_count_other",
-                &[("count", &n.to_string())],
-            ),
-        };
-        let col = v_flex()
-            .gap_3()
-            .child(muted_xs(t("manage.retro.emulators_intro"), cx))
-            .child(
-                inset_box(cx)
-                    .w_full()
-                    .overflow_hidden()
-                    .child(v_flex().children(rows)),
-            );
-        if !connected {
-            return col
-                .child(
-                    inset_box(cx)
-                        .p_3()
-                        .child(muted_xs(t("manage.retro.connect_first"), cx)),
-                )
-                .into_any_element();
-        }
-        col.child(
-            h_flex()
-                .pt_2()
-                .border_t_1()
-                .border_color(border)
-                .gap_2()
-                .items_start()
-                .child(Icon::new(IconName::ShieldCheck).small().text_color(info))
-                .child(
-                    muted_xs(t("manage.retro.emulators_hint"), cx)
-                        .flex_1()
-                        .min_w_0(),
-                ),
-        )
-        .child(labeled(
-            t("manage.retro.password"),
-            Input::new(&self.password).mask_toggle().disabled(busy),
-        ))
-        .child(
-            inset_box(cx).p_3().child(
-                h_flex()
-                    .gap_3()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .child(t("manage.retro.hardcore")),
-                            )
-                            .child(muted_xs(t("manage.retro.hardcore_help"), cx)),
-                    )
-                    .child(
-                        Switch::new("retro-hardcore")
-                            .checked(self.hardcore)
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                this.hardcore = *on;
-                                cx.notify();
-                            })),
-                    ),
-            ),
-        )
-        .children(
-            self.emulator_error
-                .clone()
-                .map(|e| Alert::error("retro-emulator-error", e).into_any_element()),
-        )
-        .child(
-            row_between()
-                .child(muted_xs(
-                    t_args(
-                        "manage.retro.installed_summary",
-                        &[
-                            ("installed", &installed_count.to_string()),
-                            ("total", &self.engines.len().to_string()),
-                        ],
-                    ),
-                    cx,
-                ))
-                .child(
-                    Button::new("retro-sign-in-emulators")
-                        .primary()
-                        .small()
-                        .icon(IconName::Gamepad2)
-                        .label(sync_label)
-                        .loading(busy)
-                        .disabled(busy || installed_count == 0)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.sign_in_emulators(window, cx)),
-                        ),
-                ),
-        )
-        .into_any_element()
-    }
 }
 
-fn irori_retroachievements_api_url() -> SharedString {
+pub(super) fn retroachievements_api_url() -> SharedString {
     SharedString::new_static(irori_retroachievements_api::API_KEY_URL)
-}
-
-impl Render for RetroView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let connected = self.account.is_some();
-        let muted = cx.theme().muted_foreground;
-        let account_card = card(cx)
-            .flex_1()
-            .min_w(rems(24.))
-            .gap_3()
-            .child(step_header(
-                if connected { "✓" } else { "1" },
-                t("manage.retro.account_title"),
-                !connected,
-                connected,
-                Some(if connected {
-                    Tag::success()
-                        .xsmall()
-                        .child(t("manage.retro.connected"))
-                        .into_any_element()
-                } else {
-                    Icon::new(IconName::Trophy)
-                        .small()
-                        .text_color(muted)
-                        .into_any_element()
-                }),
-                cx,
-            ))
-            .child(self.render_account(cx));
-
-        let emulators_card = card(cx)
-            .flex_1()
-            .min_w(rems(24.))
-            .gap_3()
-            .child(step_header(
-                "2",
-                t("manage.retro.emulators_title"),
-                connected,
-                false,
-                None,
-                cx,
-            ))
-            .child(self.render_emulators(cx));
-
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_start()
-            .gap_4()
-            .child(account_card)
-            .child(emulators_card)
-    }
 }

@@ -57,30 +57,6 @@ pub(super) const WINDOWS_GPU: &[ChoiceOption] = &[
     ),
 ];
 
-/// `iroriNotificationTime`: how long notifications with buttons stay up.
-pub(super) const NOTIFICATION_TIME: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("desktop"),
-        Key("settings.option.notification_time.desktop"),
-    ),
-    opt(
-        ChoiceValue::Str("10"),
-        Key("settings.option.notification_time.seconds_10"),
-    ),
-    opt(
-        ChoiceValue::Str("15"),
-        Key("settings.option.notification_time.seconds_15"),
-    ),
-    opt(
-        ChoiceValue::Str("30"),
-        Key("settings.option.notification_time.seconds_30"),
-    ),
-    opt(
-        ChoiceValue::Str("dismiss"),
-        Key("settings.option.notification_time.dismiss"),
-    ),
-];
-
 pub(crate) const NETWORK_MODE: &[ChoiceOption] = &[
     opt(
         ChoiceValue::Str("auto"),
@@ -572,6 +548,17 @@ pub(super) const REPLAY_CAPTURE: &[ChoiceOption] = &[
     ),
 ];
 
+pub(super) const REPLAY_STORAGE: &[ChoiceOption] = &[
+    opt(
+        ChoiceValue::Str("ram"),
+        Key("settings.option.replay_storage.ram"),
+    ),
+    opt(
+        ChoiceValue::Str("disk"),
+        Key("settings.option.replay_storage.disk"),
+    ),
+];
+
 pub(super) const NEEDS_AGE_RATINGS: &[Condition] = &[when(
     "iroriUi.showAgeRatings",
     true,
@@ -607,14 +594,6 @@ pub(super) const NEEDS_FPS_LIMIT: &[Condition] = &[when(
 )];
 pub(super) const NEEDS_MANGOHUD: &[Condition] =
     &[when("showMangohud", true, "settings.requires.mangohud")];
-
-/// On Linux the frame limit goes through the limiter chosen below it
-/// (`irori_runtime::frame_limit`); elsewhere through DXVK.
-pub(super) const FPS_LIMIT_HELP: &str = if cfg!(target_os = "linux") {
-    "settings.field.enable_dxvk_fps_limit.help_linux"
-} else {
-    "settings.field.enable_dxvk_fps_limit.help"
-};
 
 pub(super) const FPS_LIMITER: &[ChoiceOption] = &[
     opt(
@@ -738,29 +717,6 @@ pub(super) const NEEDS_WALLPAPER_COLORS: &[Condition] = &[when(
     "settings.requires.wallpaper_colors",
 )];
 
-/// The in-game overlay works differently per system (its Windows and macOS
-/// shortcut, the controller grab only Linux has, macOS's system-only volume).
-pub(super) const OVERLAY_HELP: &str = if cfg!(windows) {
-    "settings.field.overlay.help_windows"
-} else if cfg!(target_os = "macos") {
-    "settings.field.overlay.help_macos"
-} else {
-    "settings.field.overlay.help"
-};
-
-pub(super) const OVERLAY_TIP: &str = if cfg!(windows) {
-    "settings.field.overlay.tip_windows"
-} else if cfg!(target_os = "macos") {
-    "settings.field.overlay.tip_macos"
-} else {
-    "settings.field.overlay.tip"
-};
-
-pub(super) const NEEDS_OVERLAY: &[Condition] = &[when(
-    "iroriOverlay.enabled",
-    true,
-    "settings.requires.overlay",
-)];
 pub(super) const NEEDS_AUTO_EXTRACT: &[Condition] = &[when(
     "iroriWebDownloads.autoExtract",
     true,
@@ -771,18 +727,3 @@ pub(super) const NEEDS_BITTORRENT: &[Condition] = &[when(
     true,
     "settings.requires.web_bittorrent",
 )];
-
-pub(super) const OVERLAY_SIDE: &[ChoiceOption] = &[
-    opt(
-        ChoiceValue::Str("center"),
-        Key("settings.option.overlay_side.center"),
-    ),
-    opt(
-        ChoiceValue::Str("left"),
-        Key("settings.option.overlay_side.left"),
-    ),
-    opt(
-        ChoiceValue::Str("right"),
-        Key("settings.option.overlay_side.right"),
-    ),
-];

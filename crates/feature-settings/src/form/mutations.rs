@@ -433,6 +433,7 @@ impl SettingsForm {
                     .unwrap_or(Value::Array(Vec::new()));
                 let editor = self.pairs.get_mut(path).expect("editor exists");
                 let next = upsert_row(&current, editor.editing, row);
+                editor.adding = false;
                 editor.editing = None;
                 editor.error = None;
                 editor.first.update(cx, |s, cx| s.set_value("", window, cx));
@@ -442,6 +443,27 @@ impl SettingsForm {
                 self.write(path, next, window, cx);
             }
         }
+    }
+
+    pub(super) fn open_pair_add(
+        &mut self,
+        path: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(editor) = self.pairs.get_mut(path) else {
+            return;
+        };
+        editor.text = None;
+        editor.editing = None;
+        editor.adding = true;
+        editor.error = None;
+        editor.first.update(cx, |s, cx| s.set_value("", window, cx));
+        editor
+            .second
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        editor.first.read(cx).focus_handle(cx).focus(window, cx);
+        cx.notify();
     }
 
     pub(super) fn edit_row(
@@ -458,6 +480,7 @@ impl SettingsForm {
         let Some(editor) = self.pairs.get_mut(path) else {
             return;
         };
+        editor.adding = false;
         editor.editing = Some(ix);
         editor.error = None;
         editor.first.update(cx, |s, cx| s.set_value(a, window, cx));
@@ -475,6 +498,7 @@ impl SettingsForm {
         let Some(editor) = self.pairs.get_mut(path) else {
             return;
         };
+        editor.adding = false;
         editor.editing = None;
         editor.error = None;
         editor.first.update(cx, |s, cx| s.set_value("", window, cx));
@@ -521,6 +545,7 @@ impl SettingsForm {
                 .default_value(text)
         });
         state.read(cx).focus_handle(cx).focus(window, cx);
+        editor.adding = false;
         editor.editing = None;
         editor.error = None;
         editor.text = Some(state);

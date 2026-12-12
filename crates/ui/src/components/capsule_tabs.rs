@@ -143,6 +143,7 @@ impl RenderOnce for CapsuleTabs {
         let selected_ix = self.selected;
         let on_click = self.on_click;
         let translucent = self.translucent;
+        let compact_pills = self.items.len() >= 5;
 
         div().flex().child(
             h_flex()
@@ -152,7 +153,7 @@ impl RenderOnce for CapsuleTabs {
                 .items_center()
                 .gap_0p5()
                 .p_1()
-                .rounded_full()
+                .rounded(gpui_kit::rems(1.1))
                 .bg(track)
                 .when(!translucent, |bar| bar.border_1().border_color(border))
                 .children(self.items.into_iter().enumerate().map(|(ix, item)| {
@@ -169,7 +170,8 @@ impl RenderOnce for CapsuleTabs {
                         .keyboard_focusable(cx)
                         .gap_1p5()
                         .items_center()
-                        .px_3()
+                        .when(compact_pills, |d| d.px_2p5())
+                        .when(!compact_pills, |d| d.px_3())
                         .py_1()
                         .rounded_full()
                         .text_sm()

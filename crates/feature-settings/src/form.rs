@@ -3,16 +3,26 @@
 
 mod actions;
 mod bento;
+mod changed_view;
 mod control_helpers;
 mod controls;
 mod frame_rate;
+mod gamescope;
 mod github;
+mod launch_layout;
+mod launch_right;
 mod loaders;
 mod mutations;
+mod panels;
 mod render;
+mod render_controls;
 mod render_custom;
+mod render_pairs;
+mod saves_layout;
+mod search_render;
 #[cfg(test)]
 mod tests;
+mod wine_tuning;
 
 pub(crate) use actions::{open_config_folder, open_existing_directory};
 
@@ -24,8 +34,8 @@ use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::component::select::{SelectItem, SelectState};
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::{
-    AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Task, Window, div,
+    AnyView, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
 };
 use irori_core::settings::{GameSettings, WineInstallation};
 use irori_core::{GameId, Runner};
@@ -101,6 +111,7 @@ struct PairEditor {
     kind: CustomKind,
     first: Entity<InputState>,
     second: Entity<InputState>,
+    adding: bool,
     editing: Option<usize>,
     error: Option<SharedString>,
     /// The variables edited as text (environment variables only), while
@@ -185,6 +196,8 @@ pub struct SettingsForm {
     /// The displays, for the HDR and gamescope hints (Linux, where those
     /// settings exist).
     displays: Option<Arc<irori_services::displays::DisplayReport>>,
+    /// Probed `gamescope --version` on Linux: `None` before probe, `Some(None)` if missing.
+    gamescope_version: Option<Option<String>>,
     /// Game target: the prefixes it could use instead of its own, once
     /// looked for.
     prefix_choices: Option<Arc<Vec<irori_services::PrefixChoice>>>,
@@ -213,17 +226,31 @@ pub struct SettingsForm {
     launchbox_visible: bool,
     /// Per-game OptiScaler panel when built for `FormTarget::Game`.
     optiscaler_panel: Option<Entity<OptiscalerPanel>>,
+    /// Per-game Steam Launch Options panel when built for a Steam game.
+    steam_launch_panel: Option<Entity<crate::steam_launch::SteamLaunchPanel>>,
     /// Dedicated live controller tester panel on `Controller -> Test`, so 60Hz
     /// telemetry and raw button capture run only while that sub-tab is visible.
     controller_test_panel: Option<Entity<crate::controller_map::ButtonMapPanel>>,
+    /// Per-game Ludusavi backups panel when built for `FormTarget::Game`.
+    save_backups_panel: Option<Entity<irori_ui::save_backups::SaveBackupsPanel>>,
     /// Game target: the game is installed as this system's own build.
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
     supports_optiscaler: bool,
     /// Game target: optional Aurelia launching is enabled for Steam games.
     steam_aurelia_launch: bool,
+    /// Game target: the game's store and build support Irori cloud saves.
+    supports_cloud_saves: bool,
+    /// Game target: Ludusavi save backups apply to this game.
+    offers_save_backups: bool,
     /// On-demand GitHub API token test state.
     github_test: github::GithubTokenTest,
+    /// Whether the optional `settings.group.scripts` group is manually expanded when empty.
+    scripts_expanded: bool,
+    /// Whether the Wine & Proton `Advanced` disclosure card is manually expanded.
+    wine_advanced_expanded: bool,
+    /// Whether the Gamescope Studio `Advanced` disclosure card is manually expanded.
+    gamescope_advanced_expanded: bool,
     /// Language of the retained placeholders and select items.
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
@@ -233,6 +260,13 @@ pub struct SettingsForm {
 /// per-game settings. Build it with [`SettingsForm::new`] and a
 /// [`FormTarget::Defaults`] or [`FormTarget::Game`] target.
 pub type GameSettingsForm = SettingsForm;
+
+/// Emitted by [`SettingsForm`] search jump rows so [`GameSettingsView`] opens
+/// the field's home tab and highlights it with [`SettingsForm::reveal_field`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct JumpToField(pub(crate) &'static FieldSpec);
+
+impl EventEmitter<JumpToField> for SettingsForm {}
 
 impl SettingsForm {
     /// Create a form for `target`, showing every section that applies to it.
@@ -278,6 +312,7 @@ impl SettingsForm {
             graphics: None,
             hideable_gpus: None,
             displays: None,
+            gamescope_version: None,
             prefix_choices: None,
             exe_candidates: None,
             exe_scan_install_path: None,
@@ -294,11 +329,18 @@ impl SettingsForm {
             panels: HashMap::new(),
             launchbox_visible: false,
             optiscaler_panel: None,
+            steam_launch_panel: None,
             controller_test_panel: None,
+            save_backups_panel: None,
             native: false,
             supports_optiscaler: false,
             steam_aurelia_launch: false,
+            supports_cloud_saves: false,
+            offers_save_backups: true,
             github_test: github::GithubTokenTest::Idle,
+            scripts_expanded: false,
+            wine_advanced_expanded: false,
+            gamescope_advanced_expanded: false,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
         };
@@ -360,8 +402,19 @@ impl SettingsForm {
     }
 
     /// Per-game OptiScaler panel embedded in this form, when bound to a game.
+    /// First matching visible field (used by `Enter` in search when no page matched).
+    pub(crate) fn first_visible_field(&self) -> Option<&'static FieldSpec> {
+        self.visible_fields().next()
+    }
+
     pub(crate) fn optiscaler_panel(&self) -> Option<Entity<OptiscalerPanel>> {
         self.optiscaler_panel.clone()
+    }
+
+    pub(crate) fn steam_launch_panel(
+        &self,
+    ) -> Option<Entity<crate::steam_launch::SteamLaunchPanel>> {
+        self.steam_launch_panel.clone()
     }
 
     /// The edited target.
@@ -371,7 +424,7 @@ impl SettingsForm {
 
     /// Sync the Controller -> Test panel's telemetry & button capture guards so
     /// 60Hz polling runs only while that tab is actually visible.
-    fn sync_controller_test_telemetry(&self, cx: &mut Context<Self>) {
+    pub(super) fn sync_controller_test_telemetry(&self, cx: &mut Context<Self>) {
         let Some(panel) = &self.controller_test_panel else {
             return;
         };
@@ -473,6 +526,13 @@ impl SettingsForm {
             self.highlight_timer = None;
             return false;
         }
+        if spec.group == "settings.group.scripts" {
+            self.scripts_expanded = true;
+        } else if spec.group == "settings.page.advanced" {
+            self.wine_advanced_expanded = true;
+        } else if spec.group == "settings.group.gamescope" {
+            self.gamescope_advanced_expanded = true;
+        }
         self.highlighted_field = Some(spec.path);
         let path = spec.path;
         self.highlight_timer = Some(cx.spawn_in(window, async move |this, cx| {
@@ -503,10 +563,13 @@ impl Render for SettingsForm {
         }
         let searching = matches!(&self.filter, FormFilter::Query(_));
         let multi_section = match &self.filter {
-            FormFilter::Sections(s) => s.len() > 1,
+            FormFilter::Sections(s) => s.len() > 1 && self.subtab.is_none(),
             FormFilter::Query(_) | FormFilter::Changed => true,
         };
         let fields: Vec<&'static FieldSpec> = self.visible_fields().collect();
+        if !searching {
+            self.ensure_visible_panels(&fields, window, cx);
+        }
         if self.compact && !searching {
             let (fields, blocked_count) = if matches!(self.target, FormTarget::Defaults) {
                 let mut available = Vec::with_capacity(fields.len());

@@ -5,10 +5,6 @@ use gpui_kit::SharedString;
 use irori_services::displays::{Display, DisplayMode, DisplayReport, HdrSummary, refresh_texts};
 use irori_ui::i18n::{t, t_args};
 
-/// Sizes listed per display before "and N more" in plain-row summaries.
-#[cfg(test)]
-const SIZES_SHOWN: usize = 6;
-
 /// Visual emphasis of a display capability badge (HDR or VRR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CapabilityTone {
@@ -85,79 +81,6 @@ pub(crate) fn mode_size_entries(d: &Display) -> Vec<(SharedString, SharedString,
         .collect()
 }
 
-/// The System info rows of every display: what it is and runs at, then the
-/// modes it offers.
-#[cfg(test)]
-pub(crate) fn rows(report: &DisplayReport) -> Vec<(SharedString, SharedString)> {
-    if report.displays.is_empty() {
-        return vec![(t("settings.display.label"), t("settings.display.none"))];
-    }
-    let several = report.displays.len() > 1;
-    let mut rows = Vec::new();
-    for (i, d) in report.displays.iter().enumerate() {
-        let number = (i + 1).to_string();
-        let (label, modes_label) = if several {
-            (
-                t_args("settings.display.numbered", &[("number", &number)]),
-                t_args("settings.display.modes_numbered", &[("number", &number)]),
-            )
-        } else {
-            (t("settings.display.label"), t("settings.display.modes"))
-        };
-        rows.push((label, summary(d)));
-        let modes = if !report.lists_modes {
-            Some(t("settings.display.modes_unlisted"))
-        } else if d.modes.is_empty() {
-            None
-        } else {
-            Some(sizes(d))
-        };
-        if let Some(modes) = modes {
-            rows.push((modes_label, modes));
-        }
-    }
-    rows
-}
-
-/// `M32QC (HDMI-A-2) · main · 2560 × 1440 at 144 Hz · HDR on · VRR on`.
-#[cfg(test)]
-fn summary(d: &Display) -> SharedString {
-    let mut parts: Vec<SharedString> = Vec::new();
-    let mut title = d.label();
-    if d.name.is_some() && !d.connector.is_empty() {
-        title = format!("{title} ({})", d.connector);
-    }
-    if !title.is_empty() {
-        parts.push(title.into());
-    }
-    if d.primary {
-        parts.push(t("settings.display.main"));
-    }
-    if !d.enabled {
-        parts.push(t("settings.display.off"));
-    } else {
-        parts.push(match &d.current {
-            Some(m) => mode_text(m),
-            None => t("settings.display.mode_unknown"),
-        });
-    }
-    let hdr = match (d.hdr_on, d.hdr_capable) {
-        (Some(true), _) => Some("settings.display.hdr_on"),
-        (_, Some(false)) => Some("settings.display.hdr_unsupported"),
-        (Some(false), _) => Some("settings.display.hdr_off"),
-        (None, Some(true)) => Some("settings.display.hdr_supported"),
-        (None, None) => None,
-    };
-    if let Some(key) = hdr.filter(|_| d.enabled) {
-        parts.push(t(key));
-    }
-    if let Some((key, args)) = vrr(d).filter(|_| d.enabled) {
-        let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        parts.push(t_args(key, &args));
-    }
-    parts.join(" · ").into()
-}
-
 /// What to say about variable refresh: its state when the system says,
 /// else whether (and over which range) the display can; nothing when
 /// neither is known.
@@ -175,42 +98,6 @@ fn vrr(d: &Display) -> Option<(&'static str, Vec<(&'static str, String)>)> {
     }
 }
 
-/// The sizes a display offers with their refresh rates, the largest first.
-#[cfg(test)]
-fn sizes(d: &Display) -> SharedString {
-    let all = d.sizes();
-    let mut shown: Vec<String> = all
-        .iter()
-        .take(SIZES_SHOWN)
-        .map(|((w, h), rates)| {
-            let (w, h) = (w.to_string(), h.to_string());
-            let hz = refresh_texts(rates);
-            if hz.is_empty() {
-                t_args(
-                    "settings.display.mode_size",
-                    &[("width", &w), ("height", &h)],
-                )
-            } else {
-                t_args(
-                    "settings.display.mode_rates",
-                    &[("width", &w), ("height", &h), ("rates", &hz.join(", "))],
-                )
-            }
-            .to_string()
-        })
-        .collect();
-    let more = all.len().saturating_sub(SIZES_SHOWN);
-    if more > 0 {
-        let key = if more == 1 {
-            "settings.display.more_one"
-        } else {
-            "settings.display.more_other"
-        };
-        shown.push(t_args(key, &[("count", &more.to_string())]).to_string());
-    }
-    shown.join(", ").into()
-}
-
 /// What a settings field says about the displays, as a translation key and
 /// its arguments; `None` when there's nothing useful to say.
 pub(crate) fn hint(
@@ -218,7 +105,7 @@ pub(crate) fn hint(
     report: &DisplayReport,
 ) -> Option<(&'static str, Vec<(&'static str, String)>)> {
     match path {
-        "enableHDR" | "gamescope.additionalOptions" => match report.hdr() {
+        "enableHDR" | "gamescope.enableHdr" => match report.hdr() {
             HdrSummary::On(display) => {
                 Some(("settings.display.hint_hdr_on", vec![("display", display)]))
             }
@@ -298,7 +185,7 @@ mod tests {
         d.hdr_on = Some(false);
         d.hdr_capable = Some(true);
         assert_eq!(
-            hint("gamescope.additionalOptions", &report(vec![d.clone()]))
+            hint("gamescope.enableHdr", &report(vec![d.clone()]))
                 .unwrap()
                 .0,
             "settings.display.hint_hdr_off"

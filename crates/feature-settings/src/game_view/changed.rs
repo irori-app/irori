@@ -1,28 +1,29 @@
 //! Rendering for `GameSection::Changed`: shows regular form overrides plus
 //! readable summary rows with 1-click Open and Reset actions for overrides
 //! managed by dedicated panels (`iroriGameHud`, `iroriLsfg`, `iroriSmoothMotion`,
-//! `iroriVkBasalt`, `iroriOptiscaler`, etc.) so `Changed` is never blank when
-//! `overridden_count() > 0`.
+//! `iroriVkBasalt`, `iroriOptiscaler`, `iroriEngine*`, etc.) so `Changed` is
+//! never blank or cryptic when `overridden_count() > 0`.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
-    Styled as _, div,
+    Styled as _, Window, div, rems,
 };
 use irori_core::{FrameGenLayer, GameHudMode, GameSettings};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::icon_halo;
 
 use super::{GameSection, GameSettingsView};
-use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_heading, group_panel};
+use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_panel, neutral_pill_tag};
 
 struct PanelOverrideInfo {
     label: SharedString,
     summary: SharedString,
-    target: Option<(GameSection, Option<usize>)>,
+    target: Option<(GameSection, Option<&'static str>)>,
 }
 
 fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
@@ -47,7 +48,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: t("settings.framegen.title"),
                 summary,
-                target: Some((GameSection::FrameGen, None)),
+                target: Some((GameSection::UpscalingFrameGen, Some("frame-gen"))),
             }
         }
         "iroriAfmf" => {
@@ -75,7 +76,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: SharedString::new_static("AFMF (afmf-linux)"),
                 summary,
-                target: Some((GameSection::FrameGen, None)),
+                target: Some((GameSection::UpscalingFrameGen, Some("frame-gen"))),
             }
         }
         "iroriSmoothMotion" => PanelOverrideInfo {
@@ -85,7 +86,16 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             } else {
                 t("settings.framegen.method.none")
             },
-            target: Some((GameSection::FrameGen, None)),
+            target: Some((GameSection::UpscalingFrameGen, Some("frame-gen"))),
+        },
+        "iroriSmoothMotionGraphicsQueue" => PanelOverrideInfo {
+            label: t("settings.framegen.smooth_motion.graphics_queue"),
+            summary: if settings.smooth_motion_graphics_queue {
+                t("settings.common.on")
+            } else {
+                t("settings.framegen.method.none")
+            },
+            target: Some((GameSection::UpscalingFrameGen, Some("frame-gen"))),
         },
         "iroriVkBasalt" => {
             let v = &settings.vkbasalt;
@@ -105,14 +115,19 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 if v.dls > 0 {
                     parts.push(format!("DLS {}%", v.dls));
                 }
-                if !v.effects.is_empty() {
-                    parts.push(
+                match v.effects.len() {
+                    0 => {}
+                    1 => parts.push(
+                        t_args("settings.game.changed.vkbasalt_fx_one", &[("count", "1")])
+                            .to_string(),
+                    ),
+                    n => parts.push(
                         t_args(
-                            "settings.game.changed.vkbasalt_fx",
-                            &[("count", &v.effects.len().to_string())],
+                            "settings.game.changed.vkbasalt_fx_other",
+                            &[("count", &n.to_string())],
                         )
                         .to_string(),
-                    );
+                    ),
                 }
                 if parts.is_empty() {
                     t("settings.common.on")
@@ -123,7 +138,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: SharedString::new_static("vkBasalt"),
                 summary,
-                target: Some((GameSection::Reshade, Some(1))),
+                target: Some((GameSection::ShadersHdr, None)),
             }
         }
         "iroriGameHud" => {
@@ -141,24 +156,25 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
         "iroriOptiscaler" => {
             let o = &settings.optiscaler;
             let mut parts: Vec<String> = Vec::new();
+            match o.low_latency_output.trim().to_ascii_lowercase().as_str() {
+                "antilagvk" | "anti_lag_vk" | "5" => parts.push("Anti-Lag Vk".into()),
+                "antilag2" | "anti_lag_2" | "3" => parts.push("Anti-Lag 2".into()),
+                "latencyflex" | "lfx" | "2" => parts.push("LatencyFlex".into()),
+                "xell" | "4" => parts.push("XeLL".into()),
+                _ if o.force_latency_flex => parts.push("LatencyFlex".into()),
+                _ => {}
+            }
             if o.force_reflex == 1 {
-                parts.push(format!(
-                    "{}: {}",
-                    t("settings.optiscaler.reflex.label"),
-                    t("settings.optiscaler.reflex.disable")
-                ));
+                parts.push(format!("Reflex: {}", t("settings.gamescope.off")));
             } else if o.force_reflex == 2 {
-                parts.push(format!(
-                    "{}: {}",
-                    t("settings.optiscaler.reflex.label"),
-                    t("settings.optiscaler.reflex.enable")
-                ));
+                parts.push(format!("Reflex: {}", t("settings.common.on")));
             }
-            if o.force_latency_flex {
-                parts.push("LatencyFlex".into());
-            }
-            if o.force_fsr4_i8 {
-                parts.push("FSR 4 INT8".into());
+            match o.fsr4_gpu_mode {
+                1 => parts.push("FSR 4 FP8".into()),
+                2 | 3 => parts.push("FSR 4 INT8".into()),
+                4 => parts.push("FSR 4 Lite".into()),
+                _ if o.force_fsr4_i8 => parts.push("FSR 4 INT8".into()),
+                _ => {}
             }
             if o.force_mlfg_rdna3 {
                 parts.push("MLFG RDNA 3".into());
@@ -171,7 +187,7 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
             PanelOverrideInfo {
                 label: SharedString::new_static("OptiScaler"),
                 summary,
-                target: Some((GameSection::Optiscaler, None)),
+                target: Some((GameSection::UpscalingFrameGen, Some("optiscaler"))),
             }
         }
         "iroriReplay" => PanelOverrideInfo {
@@ -182,6 +198,57 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
                 t("settings.framegen.method.none")
             },
             target: Some((GameSection::Replay, None)),
+        },
+        "iroriEngine" => PanelOverrideInfo {
+            label: t("settings.game.changed.emulator"),
+            summary: if settings.engine.trim().is_empty() {
+                t("settings.preview.default")
+            } else {
+                settings.engine.clone().into()
+            },
+            target: None,
+        },
+        "iroriEngineVersion" => PanelOverrideInfo {
+            label: t("settings.game.changed.emulator_version"),
+            summary: if settings.engine_version.trim().is_empty() {
+                t("settings.preview.default")
+            } else {
+                settings.engine_version.clone().into()
+            },
+            target: None,
+        },
+        "iroriEngineOptions" => {
+            let count = settings.engine_options.len();
+            PanelOverrideInfo {
+                label: t("settings.game.changed.emulator_options"),
+                summary: match count {
+                    0 => t("settings.preview.default"),
+                    1 => t("settings.game.overridden_one"),
+                    n => t_args(
+                        "settings.game.overridden_other",
+                        &[("count", &n.to_string())],
+                    ),
+                },
+                target: None,
+            }
+        }
+        "iroriEngineOwnSettings" => PanelOverrideInfo {
+            label: t("settings.game.changed.emulator_own_settings"),
+            summary: if settings.engine_own_settings {
+                t("settings.common.on")
+            } else {
+                t("settings.framegen.method.none")
+            },
+            target: None,
+        },
+        "iroriExoUseNativeScript" => PanelOverrideInfo {
+            label: t("settings.game.changed.exo_native_script"),
+            summary: if settings.exo_use_native_script {
+                t("settings.common.on")
+            } else {
+                t("settings.framegen.method.none")
+            },
+            target: None,
         },
         other => {
             let label = crate::registry::FIELDS
@@ -199,26 +266,48 @@ fn describe_override(key: &str, settings: &GameSettings) -> PanelOverrideInfo {
 }
 
 impl GameSettingsView {
-    pub(super) fn render_changed(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_changed(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let form = self.form.read(cx);
         let has_form_rows = form.visible_count() > 0;
+        let two_cols = has_form_rows && form.changed_uses_two_columns(window);
         let unmatched = form.unmatched_overridden_keys();
         if unmatched.is_empty() {
             return self.form.clone().into_any_element();
         }
         let settings = backend(cx).settings.game(&self.id);
         let valid_sections = self.sections(cx);
-        let border = cx.theme().border;
+        let hairline = irori_ui::surface::hairline_color(cx);
+
+        let panel_count = unmatched.len();
+        let panel_header = h_flex()
+            .w_full()
+            .px_4()
+            .py_3()
+            .gap_2p5()
+            .items_center()
+            .child(icon_halo(
+                IconName::Layers,
+                cx.theme().primary,
+                rems(1.85),
+                cx,
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(t("settings.game.changed.panels_heading")),
+            )
+            .child(neutral_pill_tag(panel_count.to_string(), cx));
 
         let panel_card =
             unmatched
                 .into_iter()
-                .enumerate()
-                .fold(group_panel(cx), |card, (ix, key)| {
+                .fold(group_panel(cx).child(panel_header), |card, key| {
                     let info = describe_override(&key, &settings);
                     let row = RowState {
                         label: info.label,
                         help: info.summary,
+                        hide_overridden_pill: true,
                         ..Default::default()
                     };
                     let open_target = info.target.filter(|(sec, _)| valid_sections.contains(sec));
@@ -226,22 +315,17 @@ impl GameSettingsView {
                     let open_btn = open_target.map(|(sec, subtab)| {
                         Button::new(ElementId::Name(format!("changed-open-{key}").into()))
                             .outline()
-                            .small()
+                            .xsmall()
                             .rounded(CAPSULE_RADIUS)
                             .label(t("settings.game.changed.open_panel"))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(tab) = subtab
-                                    && sec == GameSection::Reshade
-                                {
-                                    this.postfx_tab = tab;
-                                }
-                                this.open(sec, window, cx);
+                                this.open_with_subtab(sec, subtab, window, cx);
                             }))
                     });
                     let reset_btn =
                         Button::new(ElementId::Name(format!("changed-reset-{key}").into()))
                             .ghost()
-                            .small()
+                            .xsmall()
                             .rounded(CAPSULE_RADIUS)
                             .icon(IconName::RotateCcw)
                             .label(t("settings.game.reset_all.confirm"))
@@ -259,22 +343,18 @@ impl GameSettingsView {
                         .into_any_element();
                     card.child(
                         div()
-                            .when(ix > 0, |d| d.border_t_1().border_color(border))
+                            .border_t_1()
+                            .border_color(hairline)
                             .child(field_row(row, control, cx)),
                     )
                 });
 
         v_flex()
             .w_full()
-            .gap_3()
+            .max_w(if two_cols { rems(84.) } else { rems(60.) })
+            .gap_4()
             .when(has_form_rows, |col| col.child(self.form.clone()))
-            .child(
-                v_flex()
-                    .w_full()
-                    .gap_1()
-                    .child(group_heading(t("settings.game.changed.panels_heading"), cx))
-                    .child(panel_card),
-            )
+            .child(panel_card)
             .into_any_element()
     }
 }
@@ -285,6 +365,7 @@ mod tests {
 
     #[test]
     fn describes_panel_overrides_with_readable_summaries() {
+        crate::i18n::register();
         let mut s = GameSettings::default();
         s.lsfg.enabled = true;
         s.lsfg.layer = irori_core::LAYER_MAKO.into();
@@ -292,18 +373,37 @@ mod tests {
         let lsfg = describe_override("iroriLsfg", &s);
         assert!(lsfg.summary.contains("MAKO"), "{}", lsfg.summary);
         assert!(lsfg.summary.contains("3×"), "{}", lsfg.summary);
-        assert_eq!(lsfg.target, Some((GameSection::FrameGen, None)));
+        assert_eq!(
+            lsfg.target,
+            Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+        );
 
         s.vkbasalt.enabled = true;
         s.vkbasalt.cas = 40;
+        s.vkbasalt.effects = vec!["clarity.fx".into()];
         let vk = describe_override("iroriVkBasalt", &s);
         assert!(vk.summary.contains("CAS 40%"), "{}", vk.summary);
-        assert_eq!(vk.target, Some((GameSection::Reshade, Some(1))));
+        assert!(!vk.summary.contains("{count}"), "{}", vk.summary);
+        assert!(vk.summary.contains('1'), "{}", vk.summary);
+        assert_eq!(vk.target, Some((GameSection::ShadersHdr, None)));
 
         s.afmf.enabled = true;
         s.afmf.gamescope_compat = true;
         let afmf = describe_override("iroriAfmf", &s);
         assert!(afmf.summary.contains("Gamescope"), "{}", afmf.summary);
-        assert_eq!(afmf.target, Some((GameSection::FrameGen, None)));
+        assert_eq!(
+            afmf.target,
+            Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+        );
+
+        s.engine = "retroarch".into();
+        let emu = describe_override("iroriEngine", &s);
+        assert_eq!(emu.summary.as_ref(), "retroarch");
+        assert_eq!(emu.target, None);
+
+        s.engine_options
+            .insert("retroarch".into(), serde_json::Map::new());
+        let emu_opts = describe_override("iroriEngineOptions", &s);
+        assert_eq!(emu_opts.summary, t("settings.game.overridden_one"));
     }
 }

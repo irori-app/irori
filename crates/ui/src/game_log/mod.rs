@@ -21,7 +21,8 @@ pub enum LineLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LevelFilter {
     All,
-    Problems,
+    Errors,
+    Warnings,
 }
 
 impl LineLevel {
@@ -452,6 +453,18 @@ pub fn known_harmless(line: &ParsedLine) -> Option<&'static str> {
     {
         return Some("ui.logs.harmless.metadata_offline");
     }
+    if msg.contains("radv is not a conformant Vulkan implementation") {
+        return Some("ui.logs.harmless.radv_nonconformant");
+    }
+    if msg.contains("ProtonFixes") && msg.contains("Skipping fix execution") {
+        return Some("ui.logs.harmless.protonfixes_skip");
+    }
+    if msg.contains("Services\\winebth") || msg.contains("Services\\\\winebth") {
+        return Some("ui.logs.harmless.wine_bluetooth");
+    }
+    if msg.contains("OpenXR: Unable to get required Vulkan") {
+        return Some("ui.logs.harmless.openxr_vulkan");
+    }
     None
 }
 
@@ -525,6 +538,64 @@ pub fn build_rows(
         });
     }
     out
+}
+
+/// Filter structured lines by [`LevelFilter`] (`All`, `Errors`, `Warnings`),
+/// optionally hiding [`known_harmless`] entries and collapsing consecutive duplicates.
+pub fn build_rows_filtered(
+    lines: &[ParsedLine],
+    output_start: usize,
+    filter: LevelFilter,
+    hide_harmless: bool,
+    query: &str,
+) -> Vec<DisplayRow> {
+    let q = query.trim().to_lowercase();
+    let mut out: Vec<DisplayRow> = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if idx < output_start || is_wine_noise(line) {
+            continue;
+        }
+        let harmless = known_harmless(line).is_some();
+        match filter {
+            LevelFilter::All => {
+                if hide_harmless && harmless {
+                    continue;
+                }
+            }
+            LevelFilter::Errors => {
+                if line.level != LineLevel::Error || harmless {
+                    continue;
+                }
+            }
+            LevelFilter::Warnings => {
+                if line.level != LineLevel::Warning || (hide_harmless && harmless) {
+                    continue;
+                }
+            }
+        }
+        if !q.is_empty() && !line.raw.to_lowercase().contains(&q) {
+            continue;
+        }
+        if let Some(prev) = out.last_mut()
+            && lines[prev.entry_idx].dedupe_key == line.dedupe_key
+        {
+            prev.count += 1;
+            prev.last_idx = idx;
+            continue;
+        }
+        out.push(DisplayRow {
+            entry_idx: idx,
+            last_idx: idx,
+            count: 1,
+        });
+    }
+    out
+}
+
+/// Returns `true` if at least one visible row carries a parsed timestamp.
+pub fn has_any_timestamp(lines: &[ParsedLine], rows: &[DisplayRow]) -> bool {
+    rows.iter()
+        .any(|r| lines.get(r.entry_idx).is_some_and(|l| l.ts_short.is_some()))
 }
 
 /// Concise summary extracted from Irori's game log header (before `Launch command:`).

@@ -1,7 +1,7 @@
 //! Per-game artwork panel of the Artwork section: replace the store's cover,
 //! wide cover, background, logo, and shortcut icon with a file, a SteamGridDB
 //! image, the game's executable icon, or one of the user's screenshots, and
-//! fetch the store's details again.
+//! reload the store's metadata or local art cache.
 //!
 //! Choices are the library's art overrides (`UserData::overrides`), the
 //! same ones the "Edit details" dialog writes; the store never sees them.
@@ -10,53 +10,56 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, StyledExt as _,
-    WindowExt as _, h_flex, v_flex,
-};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, PathPromptOptions, Rems, Render, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Subscription, Window, div, rems,
+    App, Context, IntoElement, ParentElement as _, PathPromptOptions, Render, Styled as _,
+    Subscription, Window, div, rems,
 };
 use irori_core::{GameId, GameInfo, GameOverrides};
 use irori_ui::art_picker::{self, ArtSlot};
-use irori_ui::components::{ArtImage, art_image, art_loading, physical_width};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
-use crate::widgets::muted;
 
+mod render;
 mod slots;
-use slots::{SLOTS, override_of, preview_size, slot_hint, slot_id, slot_label};
+mod tray;
+
 #[cfg(test)]
-use slots::{Source, is_exe, is_icon_file, is_image, source, source_with_exe, store_art, with_art};
+use slots::{
+    Source, accepts_screenshot, clear_all_art, custom_count, is_exe, is_icon_file, is_image,
+    is_local_runner, override_of, source, source_with_exe, store_art, with_art,
+};
 #[cfg(not(test))]
-use slots::{Source, is_exe, is_icon_file, is_image, source_with_exe, store_art, with_art};
+use slots::{
+    clear_all_art, is_exe, is_icon_file, is_image, is_local_runner, override_of, store_art,
+    with_art,
+};
 
 /// Screenshots offered at once, newest first. Older ones are rarely the
 /// picture someone wants as art, and each costs a thumbnail.
 const MAX_SCREENSHOTS: usize = 24;
 
 /// Screenshots of the game, once listed.
-enum Shots {
+pub(super) enum Shots {
     NotLoaded,
     Loading,
     Loaded(Vec<String>),
 }
 
 pub(crate) struct ArtworkPanel {
-    id: GameId,
-    shots: Shots,
+    pub(super) id: GameId,
+    pub(super) shots: Shots,
     /// The slot a screenshot is being chosen for.
-    choosing: Option<ArtSlot>,
+    pub(super) choosing: Option<ArtSlot>,
     /// Extracted PNG path of the game's Windows `.exe` icon, loaded off the UI thread.
-    exe_icon: Option<String>,
-    refetching: bool,
+    pub(super) exe_icon: Option<String>,
+    /// Whether the Background preview shows a live composite of the Logo on top.
+    pub(super) preview_logo: bool,
+    pub(super) refetching: bool,
     language: LanguageStamp,
     _subscriptions: Vec<Subscription>,
 }
@@ -72,6 +75,7 @@ impl ArtworkPanel {
             shots: Shots::NotLoaded,
             choosing: None,
             exe_icon: None,
+            preview_logo: false,
             refetching: false,
             language: LanguageStamp::new(),
             _subscriptions: vec![
@@ -126,7 +130,7 @@ impl ArtworkPanel {
             .unwrap_or_else(|| self.id.app_name.to_string())
     }
 
-    fn set_art(&mut self, slot: ArtSlot, value: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn set_art(&mut self, slot: ArtSlot, value: Option<String>, cx: &mut Context<Self>) {
         let store = self.store_game(cx);
         let next = with_art(&self.overrides(cx), store.as_deref(), slot, value);
         let b = backend(cx);
@@ -137,7 +141,79 @@ impl ArtworkPanel {
         cx.notify();
     }
 
-    fn use_exe_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn confirm_reset_all_art(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        let width = window.rem_size() * 28.;
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let (danger, muted_fg) = {
+                let th = cx.theme();
+                (th.danger, th.muted_foreground)
+            };
+            let weak = weak.clone();
+            let title_el = h_flex()
+                .items_center()
+                .gap_2p5()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .size(rems(1.9))
+                        .rounded_full()
+                        .bg(danger.opacity(0.14))
+                        .border_1()
+                        .border_color(danger.opacity(0.35))
+                        .child(Icon::new(IconName::RotateCcw).small().text_color(danger)),
+                )
+                .child(t("settings.art.reset_all_title"));
+            dialog.title(title_el).w(width).child(
+                v_flex()
+                    .w_full()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted_fg)
+                            .child(t("settings.art.reset_all_body")),
+                    )
+                    .child(
+                        DialogFooter::new()
+                            .child(
+                                Button::new("art-reset-all-cancel")
+                                    .ghost()
+                                    .rounded(crate::widgets::CAPSULE_RADIUS)
+                                    .label(t("settings.common.cancel"))
+                                    .on_click(|_, window, cx| window.close_dialog(cx)),
+                            )
+                            .child(
+                                Button::new("art-reset-all-confirm")
+                                    .danger()
+                                    .rounded(crate::widgets::CAPSULE_RADIUS)
+                                    .icon(IconName::RotateCcw)
+                                    .label(t("settings.game.reset_all.confirm"))
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        let _ = weak.update(cx, |this, cx| this.reset_all_art(cx));
+                                    }),
+                            ),
+                    )
+                    .into_any_element(),
+            )
+        });
+    }
+
+    pub(super) fn reset_all_art(&mut self, cx: &mut Context<Self>) {
+        let next = clear_all_art(&self.overrides(cx));
+        let b = backend(cx);
+        let id = self.id.clone();
+        irori_ui::state::run_infallible(cx, async move { b.set_game_overrides(&id, next).await })
+            .detach();
+        self.choosing = None;
+        cx.notify();
+    }
+
+    pub(super) fn use_exe_icon(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
         if from_exe
             && override_of(&self.overrides(cx), ArtSlot::Icon).is_some()
@@ -178,7 +254,12 @@ impl ArtworkPanel {
         .detach();
     }
 
-    fn choose_file(&mut self, slot: ArtSlot, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_file(
+        &mut self,
+        slot: ArtSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -251,7 +332,12 @@ impl ArtworkPanel {
         .detach();
     }
 
-    fn search_online(&mut self, slot: ArtSlot, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn search_online(
+        &mut self,
+        slot: ArtSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let this = cx.entity().downgrade();
         let title = self.title(cx);
         art_picker::open_for_game(
@@ -267,7 +353,12 @@ impl ArtworkPanel {
         );
     }
 
-    fn choose_screenshot(&mut self, slot: ArtSlot, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn choose_screenshot(
+        &mut self,
+        slot: ArtSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.choosing == Some(slot) {
             self.choosing = None;
             cx.notify();
@@ -301,7 +392,7 @@ impl ArtworkPanel {
         cx.notify();
     }
 
-    fn refetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn refetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.refetching {
             return;
         }
@@ -327,6 +418,7 @@ impl ArtworkPanel {
         }
         let b = backend(cx);
         let runner = self.id.runner;
+        let local = is_local_runner(runner);
         let title = self.title(cx);
         let task = irori_ui::run(cx, async move { b.refresh_store(runner, true).await });
         cx.spawn_in(window, async move |this, cx| {
@@ -337,13 +429,12 @@ impl ArtworkPanel {
                     Ok(()) => {
                         let art = irori_ui::art::art_store(cx);
                         art.update(cx, |s, cx| s.forget(urls, cx));
-                        window.push_notification(
-                            Notification::success(t_args(
-                                "settings.art.refetched",
-                                &[("title", &title)],
-                            )),
-                            cx,
-                        );
+                        let msg = if local {
+                            t_args("settings.art.cache_reloaded", &[("title", &title)])
+                        } else {
+                            t_args("settings.art.refetched", &[("title", &title)])
+                        };
+                        window.push_notification(Notification::success(msg), cx);
                     }
                     Err(e) => window.push_notification(
                         Notification::error(format!("{e:#}"))
@@ -358,242 +449,6 @@ impl ArtworkPanel {
         .detach();
         cx.notify();
     }
-
-    fn preview(
-        &self,
-        slot: ArtSlot,
-        url: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (w, h) = preview_size(slot);
-        let contain = matches!(slot, ArtSlot::Logo | ArtSlot::Icon);
-        let theme = cx.theme();
-        let frame = div()
-            .w(rems(w))
-            .h(rems(h))
-            .flex_shrink_0()
-            .overflow_hidden()
-            .rounded(theme.radius)
-            .bg(theme.muted);
-        let image = url.map(|u| art_image(u, physical_width(Rems(w), window), contain, cx));
-        match image {
-            Some(ArtImage::Ready(img)) => frame
-                .when(contain, |f| f.p_2())
-                .child(img.size_full().object_fit(if contain {
-                    ObjectFit::Contain
-                } else {
-                    ObjectFit::Cover
-                }))
-                .into_any_element(),
-            Some(ArtImage::Loading) => frame.child(art_loading()).into_any_element(),
-            _ => frame
-                .child(
-                    v_flex()
-                        .size_full()
-                        .items_center()
-                        .justify_center()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(Icon::new(IconName::ImageOff)),
-                )
-                .into_any_element(),
-        }
-    }
-
-    fn render_slot(
-        &self,
-        slot: ArtSlot,
-        overrides: &GameOverrides,
-        store: Option<&GameInfo>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let name = slot_id(slot);
-        let id = |part: &str| ElementId::Name(format!("art-{part}-{name}").into());
-        let from_exe = models(cx).settings.read(cx).app.shortcut_icon_from_exe;
-        let has_exe_icon = self.exe_icon.is_some();
-        let source = source_with_exe(overrides, store, slot, from_exe, has_exe_icon);
-        let shown = if source == Source::Program {
-            self.exe_icon.as_deref()
-        } else {
-            override_of(overrides, slot).or_else(|| store.and_then(|g| store_art(g, slot)))
-        };
-        let source_text = t(match source {
-            Source::Store => "settings.art.source.store",
-            Source::Program => "settings.art.source.program",
-            Source::File => "settings.art.source.file",
-            Source::Web => "settings.art.source.web",
-            Source::None => "settings.art.source.none",
-        });
-        let custom = matches!(source, Source::File | Source::Web);
-        let show_exe_button = slot == ArtSlot::Icon && has_exe_icon && source != Source::Program;
-        let online = art_picker::available(cx);
-        let choosing = self.choosing == Some(slot);
-        let reset_label = if slot == ArtSlot::Icon {
-            t("settings.art.use_default")
-        } else {
-            t("settings.art.use_store")
-        };
-        let buttons = h_flex()
-            .gap_2()
-            .flex_wrap()
-            .child(
-                Button::new(id("file"))
-                    .outline()
-                    .small()
-                    .icon(IconName::FolderOpen)
-                    .label(t("settings.art.choose_file"))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| this.choose_file(slot, window, cx)),
-                    ),
-            )
-            .child(
-                Button::new(id("online"))
-                    .outline()
-                    .small()
-                    .icon(IconName::Globe)
-                    .label(t("settings.art.search_online"))
-                    .disabled(!online)
-                    .when(!online, |b| b.tooltip(t("settings.art.search_unavailable")))
-                    .on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.search_online(slot, window, cx)
-                        }),
-                    ),
-            )
-            .when(slot != ArtSlot::Icon, |row| {
-                row.child(
-                    Button::new(id("shot"))
-                        .outline()
-                        .small()
-                        .icon(IconName::Camera)
-                        .label(t("settings.art.use_screenshot"))
-                        .selected(choosing)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.choose_screenshot(slot, window, cx)
-                        })),
-                )
-            })
-            .when(show_exe_button, |row| {
-                row.child(
-                    Button::new(id("exe"))
-                        .outline()
-                        .small()
-                        .icon(IconName::AppWindow)
-                        .label(t("settings.art.use_exe_icon"))
-                        .on_click(cx.listener(|this, _, window, cx| this.use_exe_icon(window, cx))),
-                )
-            })
-            .when(custom, |row| {
-                row.child(
-                    Button::new(id("reset"))
-                        .ghost()
-                        .small()
-                        .icon(IconName::RotateCcw)
-                        .label(reset_label)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_art(slot, None, cx))),
-                )
-            });
-        let text = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(div().text_sm().font_medium().child(slot_label(slot)))
-                    .child(if custom {
-                        Tag::info().xsmall().child(source_text)
-                    } else {
-                        Tag::secondary().xsmall().outline().child(source_text)
-                    }),
-            )
-            .child(muted(slot_hint(slot), cx).text_xs())
-            .when_some(
-                override_of(overrides, slot).filter(|_| source == Source::File),
-                |v, path| v.child(muted(path.to_string(), cx).text_xs().truncate()),
-            )
-            .child(buttons);
-        v_flex()
-            .id(id("slot"))
-            .w_full()
-            .gap_3()
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .items_start()
-                    .child(self.preview(slot, shown, window, cx))
-                    .child(text),
-            )
-            .when(choosing, |v| v.child(self.render_shots(slot, window, cx)))
-            .into_any_element()
-    }
-
-    fn render_shots(
-        &self,
-        slot: ArtSlot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let shots = match &self.shots {
-            Shots::NotLoaded | Shots::Loading => {
-                return muted(t("settings.art.screenshots_loading"), cx).into_any_element();
-            }
-            Shots::Loaded(shots) if shots.is_empty() => {
-                return muted(t("settings.art.no_screenshots"), cx).into_any_element();
-            }
-            Shots::Loaded(shots) => shots.clone(),
-        };
-        let (w, h) = (8.0, 4.5);
-        let width = physical_width(Rems(w), window);
-        let radius = cx.theme().radius;
-        let ring = cx.theme().ring;
-        let muted_bg = cx.theme().muted;
-        let tiles: Vec<AnyElement> = shots
-            .into_iter()
-            .enumerate()
-            .map(|(ix, path)| {
-                let image = art_image(&path, width, false, cx);
-                let label = t_args("settings.art.screenshot_n", &[("n", &(ix + 1).to_string())]);
-                let tile = div()
-                    .id(ElementId::Name(
-                        format!("art-shot-{}-{ix}", slot_id(slot)).into(),
-                    ))
-                    .w(rems(w))
-                    .h(rems(h))
-                    .flex_shrink_0()
-                    .overflow_hidden()
-                    .rounded(radius)
-                    .bg(muted_bg)
-                    .cursor_pointer()
-                    .border_2()
-                    .border_color(gpui_kit::transparent_black())
-                    .hover(|s| s.border_color(ring))
-                    .focus(|s| s.border_color(ring))
-                    .tab_stop(true)
-                    .aria_label(label);
-                let tile = match image {
-                    ArtImage::Ready(img) => {
-                        tile.child(img.size_full().object_fit(ObjectFit::Cover))
-                    }
-                    ArtImage::Loading => tile.child(art_loading()),
-                    ArtImage::Missing => tile,
-                };
-                let pick = path.clone();
-                tile.on_click(
-                    cx.listener(move |this, _, _, cx| this.set_art(slot, Some(pick.clone()), cx)),
-                )
-                .into_any_element()
-            })
-            .collect();
-        v_flex()
-            .gap_2()
-            .child(muted(t("settings.art.pick_screenshot"), cx).text_xs())
-            .child(h_flex().gap_2().flex_wrap().children(tiles))
-            .into_any_element()
-    }
 }
 
 impl Render for ArtworkPanel {
@@ -601,59 +456,7 @@ impl Render for ArtworkPanel {
         self.language.changed();
         let overrides = self.overrides(cx);
         let store = self.store_game(cx);
-        let border = cx.theme().border;
-        let slots: Vec<AnyElement> = SLOTS
-            .into_iter()
-            .map(|slot| self.render_slot(slot, &overrides, store.as_deref(), window, cx))
-            .collect();
-        v_flex()
-            .w_full()
-            .gap_4()
-            .children(slots.into_iter().enumerate().map(|(ix, slot)| {
-                div()
-                    .w_full()
-                    .when(ix > 0, |d| d.pt_4().border_t_1().border_color(border))
-                    .child(slot)
-            }))
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_4()
-                    .pt_4()
-                    .border_t_1()
-                    .border_color(border)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .child(t("settings.art.refetch")),
-                            )
-                            .child(
-                                muted(
-                                    t_args(
-                                        "settings.art.refetch_help",
-                                        &[("store", self.id.runner.store_name())],
-                                    ),
-                                    cx,
-                                )
-                                .text_xs(),
-                            ),
-                    )
-                    .child(
-                        Button::new("art-refetch")
-                            .outline()
-                            .icon(IconName::RefreshCw)
-                            .label(t("settings.art.refetch_action"))
-                            .loading(self.refetching)
-                            .disabled(self.refetching)
-                            .on_click(cx.listener(|this, _, window, cx| this.refetch(window, cx))),
-                    ),
-            )
+        self.render_studio(&overrides, store.as_deref(), window, cx)
     }
 }
 

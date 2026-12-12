@@ -234,6 +234,11 @@ pub fn hooks() -> Hooks {
             cx.new(|cx| irori_manage::WineManagerView::new(window, cx))
                 .into()
         })),
+        set_wine_manager_tab: Some(Arc::new(|view, tab, window, cx| {
+            if let Ok(wine) = view.clone().downcast::<irori_manage::WineManagerView>() {
+                wine.update(cx, |v, cx| v.set_tab_by_id(tab, window, cx));
+            }
+        })),
         emulators_view: Some(Arc::new(|window, cx| {
             cx.new(|cx| irori_manage::EmulatorsView::new(window, cx))
                 .into()

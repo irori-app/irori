@@ -623,14 +623,16 @@ fn apply_launch_env(
         env.insert("PROTON_ENABLE_NVAPI".into(), "1".into());
     }
 
-    if is_linux
-        && manifest
-            .optiscaler
-            .as_ref()
-            .is_some_and(|cfg| cfg.fsr4_upgrade)
-        && !env.contains_key("PROTON_FSR4_UPGRADE")
-    {
-        env.insert("PROTON_FSR4_UPGRADE".into(), "1".into());
+    if is_linux && let Some(cfg) = manifest.optiscaler.as_ref() {
+        if cfg.fsr4_upgrade && !env.contains_key("PROTON_FSR4_UPGRADE") {
+            env.insert("PROTON_FSR4_UPGRADE".into(), "1".into());
+        }
+        if cfg.effective_fsr4_mode().uses_int8() && !env.contains_key("PROTON_FSR4_RDNA3_UPGRADE") {
+            env.insert("PROTON_FSR4_RDNA3_UPGRADE".into(), "1".into());
+        }
+        if cfg.force_mlfg_rdna3 && !env.contains_key("PROTON_MLFG_UPGRADE") {
+            env.insert("PROTON_MLFG_UPGRADE".into(), "1".into());
+        }
     }
 }
 

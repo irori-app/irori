@@ -14,11 +14,11 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::wine_choice::build_label;
 use serde_json::Value;
 
-use crate::registry::{CustomKind, FieldKind};
+use crate::registry::{self, CustomKind, FieldKind};
 use crate::value::value_to_text;
 
-use super::controls::hide_gpu_items;
-use super::{ChoiceItem, FormTarget, SettingsForm};
+use super::controls::{choice_items, hide_gpu_items};
+use super::{ChoiceItem, FormTarget, PairEditor, SettingsForm};
 
 impl SettingsForm {
     /// Load the Wine/Proton builds for the version picker (once).
@@ -297,11 +297,20 @@ impl SettingsForm {
     /// Read the displays for the HDR and gamescope fields' hints.
     pub(super) fn load_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { Ok(b.displays(false).await) });
+        let task = irori_ui::run(cx, async move {
+            let (displays, gs_ver) = tokio::join!(
+                b.displays(false),
+                irori_runtime::wrappers::gamescope_version()
+            );
+            Ok((displays, gs_ver))
+        });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(displays) = task.await else { return };
+            let Ok((displays, gs_ver)) = task.await else {
+                return;
+            };
             this.update(cx, |this, cx| {
                 this.displays.get_or_insert(displays);
+                this.gamescope_version = Some(gs_ver);
                 cx.notify();
             })
             .ok();
@@ -465,5 +474,39 @@ impl SettingsForm {
             s.set_items(items, window, cx);
             s.set_selected_value(&key, window, cx);
         });
+    }
+
+    /// Rebuild the retained text (placeholders, select items) in the
+    /// current interface language.
+    pub(super) fn retranslate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (path, input) in &self.texts {
+            if let Some(spec) = registry::find(path) {
+                let placeholder = self.placeholder(spec, cx);
+                input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+            }
+        }
+        for editor in self.pairs.values() {
+            let (first, second) = PairEditor::placeholders(editor.kind);
+            editor
+                .first
+                .update(cx, |s, cx| s.set_placeholder(first, window, cx));
+            editor
+                .second
+                .update(cx, |s, cx| s.set_placeholder(second, window, cx));
+        }
+        for (path, state) in &self.choices {
+            let items = match registry::find(path).map(|f| f.kind) {
+                Some(FieldKind::Choice(options)) => choice_items(options),
+                Some(FieldKind::Custom(CustomKind::ToolVersion(_) | CustomKind::DxmtVersion)) => {
+                    self.tool_version_items(path)
+                }
+                _ => continue,
+            };
+            state.update(cx, |s, cx| s.set_items(items, window, cx));
+        }
+        self.sync_wine_select(window, cx);
+        self.sync_gpu_select(window, cx);
+        self.sync_hide_gpu_select(window, cx);
+        cx.notify();
     }
 }

@@ -5,9 +5,10 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, ClickEvent, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_core::{HudOrientation, HudPosition, MetalHudAlignment};
+use irori_ui::surface::{hairline_color, hairline_strong};
 
 /// Map [`HudPosition`] to its index in `HudLabels::position_labels` (`HudPosition::ALL`).
 pub(super) fn position_label_index(pos: HudPosition) -> usize {
@@ -22,18 +23,19 @@ pub(super) fn render_mangohud_position_grid(
     on_select: impl Fn(HudPosition, &ClickEvent, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
-    let (bg, card_bg, border, hover_bg, primary, primary_fg, muted_fg) = {
+    let (bg, card_bg, hover_bg, primary, primary_fg, muted_fg) = {
         let theme = cx.theme();
         (
             theme.background,
             theme.secondary,
-            theme.border,
             theme.muted,
             theme.primary,
             theme.primary_foreground,
             theme.muted_foreground,
         )
     };
+    let border = hairline_color(cx);
+    let bezel_border = hairline_strong(cx);
 
     let cell = |id: &'static str, pos: HudPosition| {
         let active = current == pos;
@@ -42,11 +44,12 @@ pub(super) fn render_mangohud_position_grid(
         let mut el = div()
             .id(id)
             .flex_1()
+            .min_w_0()
             .h_full()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
+            .rounded(rems(0.25))
             .border_1()
             .border_color(if active { primary } else { border })
             .bg(if active { primary } else { card_bg })
@@ -63,10 +66,10 @@ pub(super) fn render_mangohud_position_grid(
 
         if active {
             let cue = match orientation {
-                HudOrientation::Vertical => div().w(px(6.)).h(px(16.)),
-                HudOrientation::Horizontal => div().w(px(22.)).h(px(6.)),
+                HudOrientation::Vertical => div().w(rems(0.35)).h(rems(0.9)),
+                HudOrientation::Horizontal => div().w(rems(1.25)).h(rems(0.35)),
             }
-            .rounded(px(2.))
+            .rounded(rems(0.12))
             .bg(primary_fg.opacity(0.85));
             el = el.child(cue);
         }
@@ -75,6 +78,7 @@ pub(super) fn render_mangohud_position_grid(
 
     let center_cell = div()
         .flex_1()
+        .min_w_0()
         .h_full()
         .flex()
         .items_center()
@@ -84,19 +88,20 @@ pub(super) fn render_mangohud_position_grid(
         .child(SharedString::new_static("16:9"));
 
     v_flex()
-        .w(px(184.))
-        .h(px(108.))
-        .p(px(6.))
-        .gap(px(5.))
-        .rounded(px(8.))
+        .w(rems(10.5))
+        .h(rems(6.2))
+        .flex_shrink_0()
+        .p(rems(0.35))
+        .gap(rems(0.28))
+        .rounded(rems(0.45))
         .bg(bg)
-        .border_2()
-        .border_color(border)
+        .border_1()
+        .border_color(bezel_border)
         .child(
             h_flex()
                 .flex_1()
                 .w_full()
-                .gap(px(5.))
+                .gap(rems(0.28))
                 .child(cell("hud-pos-top-left", HudPosition::TopLeft))
                 .child(cell("hud-pos-top-center", HudPosition::TopCenter))
                 .child(cell("hud-pos-top-right", HudPosition::TopRight)),
@@ -105,7 +110,7 @@ pub(super) fn render_mangohud_position_grid(
             h_flex()
                 .flex_1()
                 .w_full()
-                .gap(px(5.))
+                .gap(rems(0.28))
                 .child(cell("hud-pos-middle-left", HudPosition::MiddleLeft))
                 .child(center_cell)
                 .child(cell("hud-pos-middle-right", HudPosition::MiddleRight)),
@@ -114,7 +119,7 @@ pub(super) fn render_mangohud_position_grid(
             h_flex()
                 .flex_1()
                 .w_full()
-                .gap(px(5.))
+                .gap(rems(0.28))
                 .child(cell("hud-pos-bottom-left", HudPosition::BottomLeft))
                 .child(cell("hud-pos-bottom-center", HudPosition::BottomCenter))
                 .child(cell("hud-pos-bottom-right", HudPosition::BottomRight)),
@@ -129,16 +134,17 @@ pub(super) fn render_metal_position_grid(
     on_select: impl Fn(MetalHudAlignment, &ClickEvent, &mut Window, &mut App) + Clone + 'static,
     cx: &App,
 ) -> AnyElement {
-    let (bg, card_bg, border, hover_bg, primary) = {
+    let (bg, card_bg, hover_bg, primary) = {
         let theme = cx.theme();
         (
             theme.background,
             theme.secondary,
-            theme.border,
             theme.muted,
             theme.primary,
         )
     };
+    let border = hairline_color(cx);
+    let bezel_border = hairline_strong(cx);
 
     let cell = |id: &'static str, align: MetalHudAlignment, label_ix: usize| {
         let active = current == align;
@@ -147,8 +153,9 @@ pub(super) fn render_metal_position_grid(
         div()
             .id(id)
             .flex_1()
+            .min_w_0()
             .h_full()
-            .rounded(px(4.))
+            .rounded(rems(0.25))
             .border_1()
             .border_color(if active { primary } else { border })
             .bg(if active { primary } else { card_bg })
@@ -159,19 +166,20 @@ pub(super) fn render_metal_position_grid(
     };
 
     v_flex()
-        .w(px(164.))
-        .h(px(96.))
-        .p(px(6.))
-        .gap(px(6.))
-        .rounded(px(8.))
+        .w(rems(9.5))
+        .h(rems(5.6))
+        .flex_shrink_0()
+        .p(rems(0.35))
+        .gap(rems(0.32))
+        .rounded(rems(0.45))
         .bg(bg)
-        .border_2()
-        .border_color(border)
+        .border_1()
+        .border_color(bezel_border)
         .child(
             h_flex()
                 .flex_1()
                 .w_full()
-                .gap(px(6.))
+                .gap(rems(0.32))
                 .child(cell("hud-metal-top-left", MetalHudAlignment::TopLeft, 0))
                 .child(cell("hud-metal-top-right", MetalHudAlignment::TopRight, 1)),
         )
@@ -179,7 +187,7 @@ pub(super) fn render_metal_position_grid(
             h_flex()
                 .flex_1()
                 .w_full()
-                .gap(px(6.))
+                .gap(rems(0.32))
                 .child(cell(
                     "hud-metal-bottom-left",
                     MetalHudAlignment::BottomLeft,

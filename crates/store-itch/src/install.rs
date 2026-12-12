@@ -445,7 +445,7 @@ impl ItchStore {
                 remove: &[],
             },
             &irori_depot::Options {
-                workers: settings.max_workers as usize,
+                workers: 0,
                 max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
                 signer: Some(irori_depot::Signer(Arc::new(LinkSigner {
                     api,

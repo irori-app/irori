@@ -1,5 +1,4 @@
 use gpui_kit::SharedString;
-use irori_core::HudPreset;
 use irori_ui::i18n::t;
 
 pub(super) struct HudLabels {
@@ -7,7 +6,6 @@ pub(super) struct HudLabels {
     pub(super) group_mode: SharedString,
     pub(super) mode_label: SharedString,
     pub(super) mode_global_help: SharedString,
-    pub(super) mode_global_per_game_hint: SharedString,
     pub(super) mode_game_help: SharedString,
     pub(super) mode_off: SharedString,
     pub(super) mode_irori_profile: SharedString,
@@ -39,13 +37,10 @@ pub(super) struct HudLabels {
 
     pub(super) launcher_restart_notice: SharedString,
 
-    pub(super) steam_card_subtitle: SharedString,
     pub(super) steam_snippet_label: SharedString,
     pub(super) steam_copy: SharedString,
     pub(super) steam_copied: SharedString,
     pub(super) steam_how_to_paste: SharedString,
-    pub(super) steam_show_command: SharedString,
-    pub(super) steam_hide_command: SharedString,
     pub(super) steam_none_needed: SharedString,
 
     pub(super) tab_metrics: SharedString,
@@ -61,6 +56,7 @@ pub(super) struct HudLabels {
     pub(super) preset_custom_horizontal: SharedString,
 
     pub(super) group_hardware: SharedString,
+    pub(super) group_labels: SharedString,
     pub(super) gpu_selection_label: SharedString,
     pub(super) gpu_selection_help: SharedString,
     pub(super) gpu_selection_auto: SharedString,
@@ -71,7 +67,6 @@ pub(super) struct HudLabels {
     pub(super) cpu_label_label: SharedString,
     pub(super) label_reset: SharedString,
 
-    pub(super) group_visible_metrics: SharedString,
     pub(super) group_metrics_gpu: SharedString,
     pub(super) metric_gpu_stats: SharedString,
     pub(super) metric_gpu_stats_help: SharedString,
@@ -149,6 +144,8 @@ pub(super) struct HudLabels {
     pub(super) metric_device_battery_help: SharedString,
     pub(super) metric_gamepad_battery: SharedString,
     pub(super) metric_gamepad_battery_help: SharedString,
+    pub(super) metrics_gamescope_only: SharedString,
+    pub(super) metrics_gamescope_only_help: SharedString,
     pub(super) metrics_all: SharedString,
     pub(super) metrics_clear: SharedString,
 
@@ -186,9 +183,6 @@ pub(super) struct HudLabels {
     pub(super) toggle_preset_label: SharedString,
     pub(super) toggle_preset_help: SharedString,
     pub(super) shortcut_conflict: SharedString,
-    pub(super) wayland_note: SharedString,
-    pub(super) cycle_order_title: SharedString,
-    pub(super) cycle_order_hint: SharedString,
     pub(super) no_display_label: SharedString,
 
     pub(super) group_colors: SharedString,
@@ -201,8 +195,8 @@ pub(super) struct HudLabels {
     pub(super) fps_color_change_label: SharedString,
     pub(super) fps_color_change_to: SharedString,
     pub(super) fps_color_change_reset: SharedString,
-    pub(super) color_slot_labels: [SharedString; 11],
-    pub(super) color_slot_tips: [SharedString; 11],
+    pub(super) color_slot_labels: [SharedString; 10],
+    pub(super) color_slot_tips: [SharedString; 10],
     pub(super) color_group_surface: SharedString,
     pub(super) color_group_metrics: SharedString,
     pub(super) color_contrast_label: SharedString,
@@ -237,7 +231,6 @@ impl HudLabels {
             group_mode: t("settings.hud.group.mode"),
             mode_label: t("settings.hud.mode.label"),
             mode_global_help: t("settings.hud.mode.global_help"),
-            mode_global_per_game_hint: t("settings.hud.mode.global_per_game_hint"),
             mode_game_help: t("settings.hud.mode.game_help"),
             mode_off: t("settings.hud.mode.off"),
             mode_irori_profile: t("settings.hud.mode.irori_profile"),
@@ -271,13 +264,10 @@ impl HudLabels {
 
             launcher_restart_notice: t("settings.hud.launcher_restart_notice"),
 
-            steam_card_subtitle: t("settings.hud.steam.card_subtitle"),
             steam_snippet_label: t("settings.hud.steam.snippet_label"),
             steam_copy: t("settings.hud.steam.copy"),
             steam_copied: t("settings.hud.steam.copied"),
             steam_how_to_paste: t("settings.hud.steam.how_to_paste"),
-            steam_show_command: t("settings.hud.steam.show_command"),
-            steam_hide_command: t("settings.hud.steam.hide_command"),
             steam_none_needed: t("settings.hud.steam.none_needed"),
 
             tab_metrics: t("settings.hud.tab.metrics"),
@@ -293,6 +283,7 @@ impl HudLabels {
             preset_custom_horizontal: t("settings.hud.preset.custom_horizontal"),
 
             group_hardware: t("settings.hud.group.hardware"),
+            group_labels: t("settings.hud.group.labels"),
             gpu_selection_label: t("settings.hud.gpu_selection.label"),
             gpu_selection_help: t("settings.hud.gpu_selection.help"),
             gpu_selection_auto: t("settings.hud.gpu_selection.auto_dedicated"),
@@ -303,7 +294,6 @@ impl HudLabels {
             cpu_label_label: t("settings.hud.cpu_label.label"),
             label_reset: t("settings.hud.label.reset"),
 
-            group_visible_metrics: t("settings.hud.group.visible_metrics"),
             group_metrics_gpu: t("settings.hud.group.metrics_gpu"),
             metric_gpu_stats: t("settings.hud.metric.gpu_stats"),
             metric_gpu_stats_help: metric_tip(
@@ -468,6 +458,8 @@ impl HudLabels {
                 "settings.hud.metric.gamepad_battery",
                 "settings.hud.metric.gamepad_battery_help",
             ),
+            metrics_gamescope_only: t("settings.hud.metrics.gamescope_only"),
+            metrics_gamescope_only_help: t("settings.hud.metrics.gamescope_only_help"),
             metrics_all: t("settings.hud.metrics.all"),
             metrics_clear: t("settings.hud.metrics.clear"),
 
@@ -510,13 +502,14 @@ impl HudLabels {
             background_alpha_label: t("settings.hud.background_alpha.label"),
             alpha_label: t("settings.hud.alpha.label"),
             toggle_hud_label: t("settings.hud.toggle_hud.label"),
-            toggle_hud_help: t("settings.hud.toggle_hud.help"),
+            toggle_hud_help: SharedString::from(format!(
+                "{}\n{}",
+                t("settings.hud.toggle_hud.help"),
+                t("settings.hud.shortcut.wayland_note")
+            )),
             toggle_preset_label: t("settings.hud.toggle_preset.label"),
             toggle_preset_help: t("settings.hud.toggle_preset.help"),
             shortcut_conflict: t("settings.hud.shortcut.conflict"),
-            wayland_note: t("settings.hud.shortcut.wayland_note"),
-            cycle_order_title: t("settings.hud.cycle_order.title"),
-            cycle_order_hint: t("settings.hud.cycle_order.hint"),
             no_display_label: t("settings.hud.no_display.label"),
 
             group_colors: t("settings.hud.group.colors"),
@@ -538,9 +531,8 @@ impl HudLabels {
                 t("settings.hud.color.ram"),
                 t("settings.hud.color.engine"),
                 t("settings.hud.color.frametime"),
-                t("settings.hud.color.io"),
                 t("settings.hud.color.battery"),
-                t("settings.hud.color.accent"),
+                t("settings.hud.color.wine"),
             ],
             color_slot_tips: [
                 metric_tip(
@@ -576,15 +568,11 @@ impl HudLabels {
                     "settings.hud.color.pick_tooltip",
                 ),
                 metric_tip(
-                    "settings.hud.color.tip.io",
-                    "settings.hud.color.pick_tooltip",
-                ),
-                metric_tip(
                     "settings.hud.color.tip.battery",
                     "settings.hud.color.pick_tooltip",
                 ),
                 metric_tip(
-                    "settings.hud.color.tip.accent",
+                    "settings.hud.color.tip.wine",
                     "settings.hud.color.pick_tooltip",
                 ),
             ],
@@ -608,17 +596,6 @@ impl HudLabels {
             metal_alignment_label: t("settings.hud.metal.alignment.label"),
             metal_alignment_help: t("settings.hud.metal.alignment.help"),
             metal_note: t("settings.hud.metal.note"),
-        }
-    }
-
-    pub(super) fn preset_name(&self, preset: HudPreset) -> &SharedString {
-        match preset {
-            HudPreset::MinimalFps => &self.preset_minimal_fps,
-            HudPreset::HorizontalCompact => &self.preset_horizontal_compact,
-            HudPreset::BalancedGaming => &self.preset_balanced_gaming,
-            HudPreset::FullDiagnostics => &self.preset_full_diagnostics,
-            HudPreset::Custom => &self.preset_custom,
-            HudPreset::CustomHorizontal => &self.preset_custom_horizontal,
         }
     }
 }

@@ -260,7 +260,11 @@ impl Backend {
                 .mods
                 .iter()
                 .filter(|m| m.enabled)
-                .map(|m| Ok((m.id.clone(), lib.index(&m.id)?)))
+                .map(|m| {
+                    let files =
+                        effective_mod_files(lib.index(&m.id)?, list.disabled_files.get(&m.id));
+                    Ok((m.id.clone(), files))
+                })
                 .collect::<Result<_>>()?;
             let refs: Vec<(&str, &[String])> = enabled
                 .iter()
@@ -333,6 +337,21 @@ impl Backend {
                 true
             }
             _ => false,
+        })
+        .await
+    }
+
+    /// Enable or disable every installed mod atomically in one save and event.
+    pub async fn set_all_mods_enabled(&self, id: &GameId, enabled: bool) -> Result<()> {
+        self.edit_mods(id, |list| {
+            let mut changed = false;
+            for m in &mut list.mods {
+                if m.enabled != enabled {
+                    m.enabled = enabled;
+                    changed = true;
+                }
+            }
+            changed
         })
         .await
     }
@@ -1534,6 +1553,22 @@ fn add_proxy_overrides(dlls: &[String], env: &mut std::collections::BTreeMap<Str
 /// loose `.psarc` or Unreal packages still land in their mod folder.
 fn fomod_target_prefix(built: &Path, game_dir: &Path) -> String {
     layout::data_dir(game_dir).unwrap_or_else(|| layout::target_prefix(built, game_dir))
+}
+
+/// Drop per-file exclusions recorded in `ModList::disabled_files` from a mod's
+/// indexed paths so conflict detection matches what deployment actually places.
+fn effective_mod_files(files: Vec<String>, excluded: Option<&Vec<String>>) -> Vec<String> {
+    let Some(excluded) = excluded.filter(|e| !e.is_empty()) else {
+        return files;
+    };
+    let set: HashSet<String> = excluded
+        .iter()
+        .map(|p| p.replace('\\', "/").to_ascii_lowercase())
+        .collect();
+    files
+        .into_iter()
+        .filter(|rel| !set.contains(&rel.replace('\\', "/").to_ascii_lowercase()))
+        .collect()
 }
 
 /// Every enabled mod's files, lower-cased.

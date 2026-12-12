@@ -410,7 +410,7 @@ impl GogStore {
                 remove: &plan.remove_game,
             },
             &irori_depot::Options {
-                workers: settings.max_workers as usize,
+                workers: 0,
                 max_bytes_per_sec: u64::from(settings.max_download_speed) * 1024,
                 journal: Some(self.paths.resume_file(crate::library::REDIST_APP)),
                 signer: Some(irori_depot::Signer(Arc::new(gplan::Signer::new(

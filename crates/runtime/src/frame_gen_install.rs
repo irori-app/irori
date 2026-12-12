@@ -1,14 +1,16 @@
 //! One-click user-scope installer for Linux Frame Generation Vulkan implicit
-//! layers (`afmf-linux` and `lsfg-vk` v2) from their official GitHub Releases.
+//! layers (`afmf-linux`, `lsfg-vk` v2, and `MAKO Renderer`) from their official
+//! GitHub Releases.
 //!
-//! Installs into `~/.local/lib/<tool>/` and registers the Vulkan implicit layer
-//! manifest in `${XDG_DATA_HOME:-~/.local/share}/vulkan/implicit_layer.d/`
+//! Installs into `~/.local/{bin,lib,lib32,share}/` and registers Vulkan implicit
+//! layer manifests in `${XDG_DATA_HOME:-~/.local/share}/vulkan/implicit_layer.d/`
 //! with no root privileges required.
 
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use irori_core::archive_guard;
 use irori_core::github_releases::{self, CheckKind, GuardedFetch};
 use serde::Deserialize;
 
@@ -18,14 +20,18 @@ const AFMF_RELEASE_URL: &str =
     "https://api.github.com/repos/serialexperimentslainnnn/afmf-linux/releases/latest";
 const LSFG_RELEASES_URL: &str =
     "https://api.github.com/repos/PancakeTAS/lsfg-vk/releases?per_page=10";
+const MAKO_RELEASES_URL: &str =
+    "https://api.github.com/repos/eugeniosegala/MAKO/releases?per_page=15";
 
 const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_UNPACKED_BYTES: usize = 128 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
 
 /// A Linux Vulkan implicit frame generation layer installable in one click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameGenTool {
     LsfgVk,
+    Mako,
     Afmf,
 }
 
@@ -33,6 +39,7 @@ impl FrameGenTool {
     pub fn label(self) -> &'static str {
         match self {
             FrameGenTool::LsfgVk => "LSFG-VK",
+            FrameGenTool::Mako => "MAKO",
             FrameGenTool::Afmf => "AFMF",
         }
     }
@@ -40,6 +47,7 @@ impl FrameGenTool {
     fn subdir(self) -> &'static str {
         match self {
             FrameGenTool::LsfgVk => "lsfg-vk",
+            FrameGenTool::Mako => "mako-render",
             FrameGenTool::Afmf => "afmf-linux",
         }
     }
@@ -47,6 +55,7 @@ impl FrameGenTool {
     fn lib_filename(self) -> &'static str {
         match self {
             FrameGenTool::LsfgVk => "liblsfg-vk-layer.so",
+            FrameGenTool::Mako => "libmako-render.so",
             FrameGenTool::Afmf => "libafmf-linux.so",
         }
     }
@@ -54,6 +63,7 @@ impl FrameGenTool {
     fn manifest_filename(self) -> &'static str {
         match self {
             FrameGenTool::LsfgVk => "VkLayer_LSFGVK_frame_generation.json",
+            FrameGenTool::Mako => "VkLayer_MAKO_render.json",
             FrameGenTool::Afmf => "afmf-linux.json",
         }
     }
@@ -99,8 +109,11 @@ pub async fn install_frame_gen_layer(tool: FrameGenTool) -> Result<String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
 
-    irori_core::task::spawn_blocking(move || {
-        install_from_tar_xz(tool, &archive_bytes, &home, &data_home)
+    irori_core::task::spawn_blocking(move || match tool {
+        FrameGenTool::Mako => install_mako_from_tar_xz(&archive_bytes, &home, &data_home),
+        FrameGenTool::LsfgVk | FrameGenTool::Afmf => {
+            install_from_tar_xz(tool, &archive_bytes, &home, &data_home)
+        }
     })
     .await
     .context("Frame generation installer worker failed")??;
@@ -124,6 +137,22 @@ async fn resolve_release_asset(tool: FrameGenTool) -> Result<(String, String)> {
                 })
                 .context("No x86_64 tar.xz release archive found for afmf-linux")?;
             Ok((release.tag_name, asset.browser_download_url.clone()))
+        }
+        FrameGenTool::Mako => {
+            let body = fetch_release_body(MAKO_RELEASES_URL, "framegen:mako", "MAKO").await?;
+            let releases: Vec<GhRelease> = irori_core::json_store::from_str(&body)
+                .context("Invalid GitHub releases JSON for MAKO")?;
+            for release in releases {
+                if !release.tag_name.starts_with("render-v") {
+                    continue;
+                }
+                if let Some(asset) = release.assets.iter().find(|a| {
+                    a.name.starts_with("MAKO-Renderer-v") && a.name.ends_with("-linux.tar.xz")
+                }) {
+                    return Ok((release.tag_name, asset.browser_download_url.clone()));
+                }
+            }
+            bail!("No MAKO Renderer Linux tar.xz release archive was found on GitHub")
         }
         FrameGenTool::LsfgVk => {
             let body = fetch_release_body(LSFG_RELEASES_URL, "framegen:lsfg-vk", "LSFG-VK").await?;
@@ -267,6 +296,149 @@ fn install_from_tar_xz(
     Ok(())
 }
 
+/// Safe `~/.local` subtrees installed from `MAKO-Renderer-v*-linux.tar.xz`.
+/// Omits desktop shortcuts (`share/applications`, `share/icons`) and shell
+/// installer entrypoints to keep the installation scoped to the runtime.
+fn is_allowed_mako_entry(rel: &Path) -> bool {
+    rel.starts_with("bin")
+        || rel.starts_with("lib")
+        || rel.starts_with("lib32")
+        || rel.starts_with("share/vulkan/implicit_layer.d")
+        || rel.starts_with("share/mako-render")
+        || rel.starts_with("share/doc/mako-render")
+}
+
+/// Resolve a relative `layer.library_path` inside a Vulkan manifest against
+/// `manifest_dir` while ensuring it stays strictly inside `prefix`.
+fn resolve_manifest_library_path(
+    prefix: &Path,
+    manifest_rel: &Path,
+    raw_lib_path: &str,
+) -> Option<PathBuf> {
+    let lib_p = Path::new(raw_lib_path);
+    if lib_p.is_absolute() {
+        return None;
+    }
+    let mut resolved = manifest_rel.parent().unwrap_or(Path::new("")).to_path_buf();
+    for part in lib_p.components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(seg) => resolved.push(seg),
+            Component::ParentDir => {
+                if !resolved.pop() {
+                    return None;
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    (!resolved.as_os_str().is_empty()).then(|| prefix.join(resolved))
+}
+
+fn rewrite_mako_manifest(prefix: &Path, manifest_rel: &Path, bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut manifest: serde_json::Value = serde_json::from_slice(bytes)
+        .with_context(|| format!("Invalid Vulkan layer JSON at {}", manifest_rel.display()))?;
+    if let Some(layer) = manifest.get_mut("layer").and_then(|v| v.as_object_mut())
+        && let Some(raw_path) = layer.get("library_path").and_then(|v| v.as_str())
+        && let Some(abs_path) = resolve_manifest_library_path(prefix, manifest_rel, raw_path)
+    {
+        layer.insert(
+            "library_path".into(),
+            serde_json::Value::String(abs_path.to_string_lossy().into_owned()),
+        );
+    }
+    Ok(serde_json::to_vec_pretty(&manifest)?)
+}
+
+/// Extract the official `MAKO-Renderer-v*-linux.tar.xz` package safely into
+/// `~/.local` without executing bundled shell installers, rewriting Vulkan
+/// layer manifests to absolute paths and mirroring implicit layers into
+/// `data_home/vulkan/implicit_layer.d` when `XDG_DATA_HOME` differs from
+/// `~/.local/share`.
+fn install_mako_from_tar_xz(tar_xz: &[u8], home: &Path, data_home: &Path) -> Result<()> {
+    let decoder = xz2::read::XzDecoder::new(tar_xz);
+    let mut archive = tar::Archive::new(decoder);
+    let local_root = home.join(".local");
+    let default_share = local_root.join("share");
+    let mirror_implicit_layers = data_home != default_share;
+
+    let mut total_bytes = 0usize;
+    let mut has_launcher = false;
+    let mut has_layer_lib = false;
+
+    for entry in archive.entries().context("Invalid MAKO tar.xz archive")? {
+        let mut entry = entry.context("Corrupt MAKO tar entry")?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let raw_path = entry.path().context("Invalid MAKO tar entry path")?;
+        let Some(rel) = archive_guard::relative_entry_path(&raw_path) else {
+            continue;
+        };
+        if !is_allowed_mako_entry(&rel) {
+            continue;
+        }
+        archive_guard::ensure_no_symlinks(&local_root, &rel)?;
+
+        let mode = entry.header().mode().unwrap_or(0o644);
+        let executable = (mode & 0o111) != 0 || rel.starts_with("bin");
+
+        let mut buf = Vec::new();
+        entry
+            .by_ref()
+            .take((MAX_ARCHIVE_BYTES + 1) as u64)
+            .read_to_end(&mut buf)?;
+        if buf.len() > MAX_ARCHIVE_BYTES {
+            bail!("MAKO archive entry {} exceeds size limit", rel.display());
+        }
+        total_bytes = total_bytes.saturating_add(buf.len());
+        if total_bytes > MAX_UNPACKED_BYTES {
+            bail!("MAKO archive exceeds the 128 MiB unpacked safety limit");
+        }
+
+        let is_implicit_manifest = rel.starts_with("share/vulkan/implicit_layer.d")
+            && rel.extension().is_some_and(|ext| ext == "json");
+        let is_mako_vulkan_manifest = rel.starts_with("share/mako-render/vulkan")
+            && rel.extension().is_some_and(|ext| ext == "json");
+
+        let out_bytes = if is_implicit_manifest || is_mako_vulkan_manifest {
+            rewrite_mako_manifest(&local_root, &rel, &buf)?
+        } else {
+            buf
+        };
+
+        let dest = local_root.join(&rel);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("Cannot create {}", parent.display()))?;
+        }
+        write_atomic(&dest, &out_bytes, executable)?;
+
+        if is_implicit_manifest
+            && mirror_implicit_layers
+            && let Some(file_name) = rel.file_name()
+        {
+            let xdg_layer_dir = data_home.join("vulkan/implicit_layer.d");
+            std::fs::create_dir_all(&xdg_layer_dir)
+                .with_context(|| format!("Cannot create {}", xdg_layer_dir.display()))?;
+            write_atomic(&xdg_layer_dir.join(file_name), &out_bytes, false)?;
+        }
+
+        if rel == Path::new("bin/mako-launch") {
+            has_launcher = true;
+        } else if rel == Path::new("lib/libmako-render.so") {
+            has_layer_lib = true;
+        }
+    }
+
+    if !has_launcher || !has_layer_lib {
+        bail!(
+            "MAKO archive is missing required runtime files (bin/mako-launch or lib/libmako-render.so)"
+        );
+    }
+    Ok(())
+}
+
 fn write_atomic(dest: &Path, bytes: &[u8], executable: bool) -> Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -375,6 +547,81 @@ mod tests {
                 .as_str()
                 .map(std::path::Path::new),
             Some(expected_lib.as_path())
+        );
+    }
+
+    #[test]
+    fn installs_mako_renderer_layers_and_rewrites_manifest_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let custom_data = dir.path().join("xdg-data");
+        let manifest_64 = br#"{"file_format_version":"1.2.1","layer":{"name":"VK_LAYER_MAKO_render","library_path":"../../../lib/libmako-render.so"}}"#;
+        let manifest_32 = br#"{"file_format_version":"1.2.1","layer":{"name":"VK_LAYER_MAKO_render","library_path":"../../../lib32/libmako-render.so"}}"#;
+        let archive = build_tar_xz(&[
+            ("./bin/mako-launch", b"#!/bin/sh\nexec \"$@\"\n"),
+            ("./lib/libmako-render.so", b"\x7fELF64"),
+            ("./lib32/libmako-render.so", b"\x7fELF32"),
+            ("./lib/mako-fg/version.json", br#"{"version":"1.30"}"#),
+            (
+                "./share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json",
+                manifest_64,
+            ),
+            (
+                "./share/vulkan/implicit_layer.d/VkLayer_MAKO_render.x86.json",
+                manifest_32,
+            ),
+            (
+                "./share/applications/io.github.eugeniosegala.mako.desktop",
+                b"[Desktop Entry]",
+            ),
+        ]);
+
+        install_mako_from_tar_xz(&archive, &home, &custom_data).unwrap();
+
+        let launcher = home.join(".local/bin/mako-launch");
+        assert!(launcher.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_ne!(
+                std::fs::metadata(&launcher).unwrap().permissions().mode() & 0o111,
+                0
+            );
+        }
+        assert!(home.join(".local/lib/mako-fg/version.json").is_file());
+        assert!(
+            !home
+                .join(".local/share/applications/io.github.eugeniosegala.mako.desktop")
+                .exists()
+        );
+
+        let expected_64 = home.join(".local/lib/libmako-render.so");
+        let expected_32 = home.join(".local/lib32/libmako-render.so");
+        for manifest_path in [
+            home.join(".local/share/vulkan/implicit_layer.d/VkLayer_MAKO_render.json"),
+            custom_data.join("vulkan/implicit_layer.d/VkLayer_MAKO_render.json"),
+        ] {
+            let json: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+            assert_eq!(
+                json["layer"]["library_path"]
+                    .as_str()
+                    .map(std::path::Path::new),
+                Some(expected_64.as_path())
+            );
+        }
+        let json32: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(
+                custom_data.join("vulkan/implicit_layer.d/VkLayer_MAKO_render.x86.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            json32["layer"]["library_path"]
+                .as_str()
+                .map(std::path::Path::new),
+            Some(expected_32.as_path())
         );
     }
 }

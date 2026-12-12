@@ -8,25 +8,30 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _, Subscription, Window,
-    div, rems,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
+    Subscription, Window, div, rems,
 };
 use irori_engines::custom::{CustomEngine, PLACEHOLDERS};
 use irori_engines::systems;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 
-use crate::common::{notify_error, notify_success};
+use super::ui::{
+    confirm_danger_dialog, dialog_scroll_height, dialog_title, dialog_width, scrollable_viewport,
+};
+use crate::common::{PILL, notify_error, notify_success};
 
 /// Open the dialog: a new emulator, or `existing` (its id and what it is) to
 /// change.
@@ -35,56 +40,115 @@ pub fn open_custom_engine_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_custom_engine_dialog_inner(existing, None, window, cx);
+}
+
+/// Open the "Add emulator" dialog with one platform pre-checked.
+pub(super) fn open_custom_engine_dialog_for_system(
+    system_id: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    open_custom_engine_dialog_inner(None, Some(system_id), window, cx);
+}
+
+fn open_custom_engine_dialog_inner(
+    existing: Option<(String, CustomEngine)>,
+    initial_system: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     crate::i18n::register();
-    let title = if existing.is_some() {
+    let is_edit = existing.is_some();
+    let title = if is_edit {
         t("manage.emulators.custom.edit_title")
     } else {
         t("manage.emulators.custom.add_title")
     };
-    let dialog = cx.new(|cx| CustomEngineDialog::new(existing, window, cx));
-    let width = window.rem_size() * 36.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(title.clone()).width(width).child(dialog.clone())
+    let icon = if is_edit {
+        IconName::Settings
+    } else {
+        IconName::Plus
+    };
+    let dialog = cx.new(|cx| CustomEngineDialog::new(existing, initial_system, window, cx));
+    let width = dialog_width(36., window);
+    window.open_dialog(cx, move |d, _, cx| {
+        let header = dialog_title(
+            icon,
+            cx.theme().primary,
+            title.clone(),
+            Some(("custom-emu-tip", t("manage.emulators.custom.description"))),
+            cx,
+        );
+        d.title(header).width(width).child(dialog.clone())
     });
 }
 
 /// Ask before forgetting the emulator `id` the user added.
 pub fn confirm_remove_custom_engine(id: String, name: String, window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let (id, name) = (id.clone(), name.clone());
-        alert
-            .confirm()
-            .title(t_args(
-                "manage.emulators.custom.remove_title",
-                &[("engine", &name)],
-            ))
-            .description(t("manage.emulators.custom.remove_message"))
-            .ok_text(t("manage.emulators.custom.remove_confirm"))
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                let (b, engine, name) = (backend(cx), id.clone(), name.clone());
-                let task = irori_ui::run(cx, async move { b.remove_custom_engine(&engine).await });
-                window
-                    .spawn(cx, async move |cx| {
-                        let result = task.await;
-                        let _ = cx.update(|window, cx| {
-                            if let Err(e) = result {
-                                notify_error(
-                                    t_args(
-                                        "manage.emulators.custom.remove_failed",
-                                        &[("engine", &name)],
-                                    ),
-                                    &e,
-                                    window,
-                                    cx,
-                                );
-                            }
-                        });
-                    })
-                    .detach();
-                true
-            })
-    });
+    confirm_danger_dialog(
+        "custom-remove-engine",
+        t_args("manage.emulators.custom.remove_title", &[("engine", &name)]),
+        t("manage.emulators.custom.remove_message"),
+        t("manage.emulators.custom.remove_confirm"),
+        move |window, cx| {
+            let (b, engine, name) = (backend(cx), id.clone(), name.clone());
+            let task = irori_ui::run(cx, async move { b.remove_custom_engine(&engine).await });
+            window
+                .spawn(cx, async move |cx| {
+                    let result = task.await;
+                    let _ = cx.update(|window, cx| {
+                        if let Err(e) = result {
+                            notify_error(
+                                t_args(
+                                    "manage.emulators.custom.remove_failed",
+                                    &[("engine", &name)],
+                                ),
+                                &e,
+                                window,
+                                cx,
+                            );
+                        }
+                    });
+                })
+                .detach();
+        },
+        window,
+        cx,
+    );
+}
+
+fn capsule_text_input(
+    state: &Entity<InputState>,
+    disabled: bool,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    let focused = state.focus_handle(cx).is_focused(window);
+    let theme = cx.theme();
+    let border = if focused {
+        theme.primary.opacity(0.65)
+    } else {
+        hairline_color(cx)
+    };
+    h_flex()
+        .w_full()
+        .h(rems(2.05))
+        .px_3()
+        .items_center()
+        .rounded_full()
+        .bg(theme.background)
+        .border_1()
+        .border_color(border)
+        .child(
+            div().flex_1().min_w_0().child(
+                Input::new(state)
+                    .appearance(false)
+                    .small()
+                    .disabled(disabled),
+            ),
+        )
+        .into_any_element()
 }
 
 struct CustomEngineDialog {
@@ -100,6 +164,7 @@ struct CustomEngineDialog {
 impl CustomEngineDialog {
     fn new(
         existing: Option<(String, CustomEngine)>,
+        initial_system: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -109,6 +174,7 @@ impl CustomEngineDialog {
                 None,
                 CustomEngine {
                     args: "{rom}".into(),
+                    systems: initial_system.into_iter().collect(),
                     ..Default::default()
                 },
             ),
@@ -216,15 +282,17 @@ impl CustomEngineDialog {
     fn field(label: SharedString, body: impl IntoElement) -> AnyElement {
         v_flex()
             .gap_1()
-            .child(div().text_sm().font_medium().child(label))
+            .child(div().text_xs().font_semibold().child(label))
             .child(body)
             .into_any_element()
     }
 }
 
 impl Render for CustomEngineDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (muted, radius, secondary) = (theme.muted_foreground, theme.radius, theme.secondary);
+        let hairline = hairline_color(cx);
         let def = self.def(cx);
         let ready = !def.name.is_empty()
             && !def.program.as_os_str().is_empty()
@@ -257,29 +325,27 @@ impl Render for CustomEngineDialog {
             })
             .collect();
         v_flex()
-            .gap_4()
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(t("manage.emulators.custom.description")),
-            )
+            .gap_3p5()
             .child(Self::field(
                 t("manage.emulators.custom.name"),
-                Input::new(&self.name).disabled(self.saving),
+                capsule_text_input(&self.name, self.saving, window, cx),
             ))
             .child(Self::field(
                 t("manage.emulators.custom.program"),
                 h_flex()
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.program).disabled(self.saving)),
-                    )
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(capsule_text_input(
+                        &self.program,
+                        self.saving,
+                        window,
+                        cx,
+                    )))
                     .child(
                         Button::new("custom-choose-program")
+                            .outline()
+                            .small()
+                            .rounded(PILL)
                             .icon(IconName::FolderOpen)
                             .label(t("manage.emulators.custom.choose"))
                             .disabled(self.saving)
@@ -292,7 +358,7 @@ impl Render for CustomEngineDialog {
                 t("manage.emulators.custom.args"),
                 v_flex()
                     .gap_1()
-                    .child(Input::new(&self.args).disabled(self.saving))
+                    .child(capsule_text_input(&self.args, self.saving, window, cx))
                     .child(div().text_xs().text_color(muted).child(t_args(
                         "manage.emulators.custom.args_help",
                         &[("rom", "{rom}"), ("placeholders", &placeholders)],
@@ -301,30 +367,43 @@ impl Render for CustomEngineDialog {
             .child(Self::field(
                 t("manage.emulators.custom.systems"),
                 // One scroll owner for the list, so the dialog fits small windows.
-                div()
-                    .id("custom-systems")
-                    .max_h(rems(14.))
-                    .overflow_y_scrollbar()
-                    .child(
-                        div()
-                            .grid()
-                            .grid_cols(2)
-                            .gap_x_4()
-                            .gap_y_2()
-                            .children(boxes),
-                    ),
+                scrollable_viewport(
+                    "custom-systems-viewport",
+                    dialog_scroll_height(13., 24., window),
+                    div()
+                        .id("custom-systems")
+                        .size_full()
+                        .p_3()
+                        .overflow_y_scrollbar()
+                        .child(
+                            div()
+                                .debug_selector(|| "custom-systems-grid".into())
+                                .grid()
+                                .grid_cols(2)
+                                .gap_x_4()
+                                .gap_y_2()
+                                .children(boxes),
+                        ),
+                )
+                .rounded(radius)
+                .bg(secondary)
+                .border_1()
+                .border_color(hairline)
+                .overflow_hidden(),
             ))
             .child(
                 DialogFooter::new()
                     .child(
                         Button::new("custom-cancel")
                             .ghost()
+                            .rounded(PILL)
                             .label(t("manage.emulators.cancel"))
                             .on_click(|_, window, cx| window.close_dialog(cx)),
                     )
                     .child(
                         Button::new("custom-save")
                             .primary()
+                            .rounded(PILL)
                             .label(t("manage.emulators.custom.save"))
                             .loading(self.saving)
                             .disabled(!ready)

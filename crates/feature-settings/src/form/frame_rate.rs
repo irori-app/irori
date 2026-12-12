@@ -1,12 +1,12 @@
 //! Unified tactile "Frame rate & VSync" card rendered inside `SettingsForm`
 //! for both Global defaults (`Settings -> Game defaults -> Performance`) and
-//! Per-Game settings (`Game Settings -> Performance`).
+//! Per-Game settings (`Game Settings -> Display & Performance`).
 //!
 //! Consolidates FPS cap presets + custom value, Linux limiter backend
-//! (`Auto | Gamescope | MangoHud | DXVK`), contextual `Unfocused FPS`
-//! (gamescope `-o`) and `Frame pacing` (MangoHud `Late | Early`), plus
-//! `VSync` into one coherent surface while keeping every underlying registry
-//! field searchable and individually inspectable in `Changed`.
+//! (`Auto | Gamescope | MangoHud | DXVK`), contextual `Frame pacing`
+//! (MangoHud `Late | Early`), plus `VSync` into one coherent surface while
+//! keeping every underlying registry field searchable and individually
+//! inspectable in `Changed`.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -21,18 +21,27 @@ use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use serde_json::Value;
 
-use crate::widgets::{CAPSULE_RADIUS, SegmentedOption, capsule_choice, group_panel, muted};
+use crate::widgets::{
+    CAPSULE_RADIUS, SegmentedOption, capsule_choice, capsule_choice_gated, group_panel,
+    label_with_tooltip, muted,
+};
 
 use super::{FormTarget, SettingsForm};
 
-const FPS_CHIPS: [u32; 6] = [30, 40, 60, 90, 120, 144];
-const UNFOCUSED_CHIPS: [u32; 2] = [15, 30];
+/// Adaptive VRR frame-rate cap (`hz - max(3, round(hz² / 3600))`), matching
+/// NVIDIA Reflex / Special K headroom across 60 Hz..480 Hz displays.
+pub(super) fn vrr_fps_cap(hz: u32) -> u32 {
+    let hz_u64 = u64::from(hz);
+    let margin = ((hz_u64 * hz_u64 + 1800) / 3600).max(3) as u32;
+    hz.saturating_sub(margin).max(1)
+}
 
-const GROUP_PATHS: [&str; 6] = [
+const FPS_CHIPS: [u32; 6] = [30, 40, 60, 90, 120, 144];
+
+const GROUP_PATHS: [&str; 5] = [
     "enableDXVKFpsLimit",
     "DXVKFpsCap",
     "iroriFpsLimiter",
-    "gamescope.fpsLimiterNoFocus",
     "iroriFpsLimitMethod",
     "iroriVsync",
 ];
@@ -79,45 +88,15 @@ fn resolve_backend(
     }
 }
 
-fn info_tip(id: &'static str, help: SharedString) -> Button {
-    Button::new(id)
-        .ghost()
-        .xsmall()
-        .icon(IconName::Info)
-        .accessibility_label(help.clone())
-        .tooltip(help)
-}
-
-fn pill_button(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    active: bool,
-    cx: &Context<SettingsForm>,
-) -> Button {
-    let theme = cx.theme();
-    let base = Button::new(id)
-        .small()
-        .rounded(CAPSULE_RADIUS)
-        .label(label.into());
-    if active {
-        base.outline()
-            .bg(theme.primary.opacity(0.16))
-            .border_color(theme.primary.opacity(0.45))
-            .text_color(irori_ui::style::legible(
-                theme.primary,
-                &[theme.secondary],
-                irori_ui::style::TEXT_CONTRAST,
-                cx,
-            ))
-    } else {
-        base.ghost()
-    }
-}
-
 impl SettingsForm {
     /// Persist a frame-rate cap change (`None` = Off, `Some(fps)` = On + cap)
     /// and mirror it to a running MangoHud-limited session when applicable.
-    fn apply_fps_cap(&mut self, cap: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn apply_fps_cap(
+        &mut self,
+        cap: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match cap {
             Some(fps) => {
                 let text = fps.to_string();
@@ -178,7 +157,7 @@ impl SettingsForm {
     ) -> gpui_kit::Div {
         let is_linux = cfg!(target_os = "linux");
         let theme = cx.theme();
-        let border = theme.border;
+        let border = irori_ui::surface::hairline_color(cx);
         let muted_fg = theme.muted_foreground;
         let mono_font = theme.mono_font_family.clone();
         let accent = irori_ui::style::legible(
@@ -239,46 +218,83 @@ impl SettingsForm {
                 .iter()
                 .filter_map(|p| crate::registry::find(p))
                 .any(|spec| self.is_overridden(spec));
+        let any_highlighted = self
+            .highlighted_field
+            .is_some_and(|p| GROUP_PATHS.contains(&p));
         let any_changed_default = self.highlight_changed
             && matches!(self.target, FormTarget::App | FormTarget::Defaults)
             && GROUP_PATHS
                 .iter()
                 .any(|p| self.changed_app_fields.contains(p));
         let warning = theme.warning;
+        let primary = theme.primary;
 
-        // Row 1: Frame rate cap presets + custom input + display refresh hint.
-        let mut cap_pills = h_flex().flex_wrap().items_center().gap_1p5().child(
-            pill_button(
-                "fr-cap-off",
-                t("settings.hud.fps_limit.off"),
-                active_cap.is_none(),
-                cx,
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
+        // Dynamic VRR target chip (display Hz - 4) when a >= 48 Hz display is known.
+        let vrr_fps = self
+            .displays
+            .as_deref()
+            .and_then(|r| r.main())
+            .and_then(|d| d.current)
+            .and_then(|m| m.refresh_mhz)
+            .map(|mhz| (mhz + 500) / 1000)
+            .filter(|&hz| hz >= 48)
+            .map(vrr_fps_cap)
+            .filter(|cap| !FPS_CHIPS.contains(cap));
+
+        // Row 1: Frame rate cap presets + dynamic VRR chip + custom input.
+        let cap_options = std::iter::once(SegmentedOption {
+            id: "fr-cap-off".into(),
+            debug_id: "fr-cap-off".into(),
+            label: t("settings.hud.fps_limit.off"),
+            tooltip: None,
+            selected: active_cap.is_none(),
+            on_click: Box::new(cx.listener(|this, _, window, cx| {
                 this.apply_fps_cap(None, window, cx);
             })),
-        );
-        for cap in FPS_CHIPS {
-            let label: SharedString = cap.to_string().into();
-            cap_pills = cap_pills.child(
-                pill_button(
-                    ElementId::Name(format!("fr-cap-{cap}").into()),
-                    label,
-                    active_cap == Some(cap),
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, window, cx| {
+        })
+        .chain(FPS_CHIPS.into_iter().map(|cap| {
+            let id = format!("fr-cap-{cap}");
+            SegmentedOption {
+                id: ElementId::Name(id.clone().into()),
+                debug_id: id,
+                label: cap.to_string().into(),
+                tooltip: None,
+                selected: active_cap == Some(cap),
+                on_click: Box::new(cx.listener(move |this, _, window, cx| {
                     this.apply_fps_cap(Some(cap), window, cx);
                 })),
-            );
-        }
+            }
+        }))
+        .chain(vrr_fps.into_iter().map(|cap| {
+            let id = format!("fr-cap-vrr-{cap}");
+            SegmentedOption {
+                id: ElementId::Name(id.clone().into()),
+                debug_id: id,
+                label: format!("{cap} VRR").into(),
+                tooltip: Some(t_args(
+                    "settings.gamescope.match_vrr",
+                    &[("fps", &cap.to_string())],
+                )),
+                selected: active_cap == Some(cap),
+                on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                    this.apply_fps_cap(Some(cap), window, cx);
+                })),
+            }
+        }));
+        let mut cap_pills = h_flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(capsule_choice(cap_options, false, cx));
         if let Some(cap_input) = self.texts.get("DXVKFpsCap") {
             cap_pills = cap_pills.child(
-                Input::new(cap_input)
-                    .id("fr-cap-custom")
-                    .small()
-                    .w_20()
-                    .aria_label(t("settings.field.dxvk_fps_cap.label")),
+                crate::widgets::capsule_input_shell(cx).w_20().child(
+                    Input::new(cap_input)
+                        .id("fr-cap-custom")
+                        .appearance(false)
+                        .small()
+                        .aria_label(t("settings.field.dxvk_fps_cap.label")),
+                ),
             );
         }
 
@@ -337,16 +353,14 @@ impl SettingsForm {
                     .child(
                         h_flex()
                             .items_center()
-                            .gap_1p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_medium()
-                                    .child(t("settings.field.enable_dxvk_fps_limit.label")),
-                            )
-                            .child(info_tip(
-                                "fr-limit-tip",
-                                t("settings.field.enable_dxvk_fps_limit.tip"),
+                            .gap_2()
+                            .child(label_with_tooltip(
+                                t("settings.field.enable_dxvk_fps_limit.label"),
+                                Some((
+                                    SharedString::new_static("fr-limit"),
+                                    t("settings.field.enable_dxvk_fps_limit.tip"),
+                                )),
+                                muted_fg,
                             ))
                             .children(active_badge),
                     )
@@ -357,7 +371,11 @@ impl SettingsForm {
 
         let mut card = group_panel(cx)
             .debug_selector(|| "frame-rate-unified-card".into())
-            .when(any_changed_default, |d| {
+            .when(any_highlighted, |d| {
+                d.bg(primary.opacity(0.14))
+                    .border_color(primary.opacity(0.45))
+            })
+            .when(!any_highlighted && any_changed_default, |d| {
                 d.bg(warning.opacity(0.08))
                     .border_color(warning.opacity(0.55))
             })
@@ -369,23 +387,54 @@ impl SettingsForm {
 
         // Row 2: Linux limiter selector (when FPS cap is active) + contextual Frame pacing.
         if active_cap.is_some() {
-            let limiter_choice = capsule_choice(
+            let effective_limiter = match limiter_str {
+                "gamescope" if !gamescope_on => "auto",
+                "dxvk" if self.native => "auto",
+                other => other,
+            };
+            let limiter_choice = capsule_choice_gated(
                 [
-                    ("auto", t("settings.option.fps_limiter.auto")),
-                    ("gamescope", SharedString::new_static("gamescope")),
-                    ("mangohud", SharedString::new_static("MangoHud")),
-                    ("dxvk", SharedString::new_static("DXVK")),
+                    ("auto", t("settings.option.fps_limiter.auto"), false, None),
+                    (
+                        "gamescope",
+                        SharedString::new_static("gamescope"),
+                        !gamescope_on,
+                        (!gamescope_on).then(|| t("settings.frame_rate.needs_gamescope")),
+                    ),
+                    (
+                        "mangohud",
+                        SharedString::new_static("MangoHud"),
+                        false,
+                        None,
+                    ),
+                    (
+                        "dxvk",
+                        SharedString::new_static("DXVK"),
+                        self.native,
+                        self.native
+                            .then(|| t("settings.frame_rate.dxvk_windows_only")),
+                    ),
                 ]
                 .into_iter()
-                .map(|(val, label)| SegmentedOption {
-                    id: ElementId::Name(format!("fr-limiter-{val}").into()),
-                    debug_id: format!("fr-limiter-{val}"),
-                    label,
-                    tooltip: None,
-                    selected: limiter_str == val,
-                    on_click: Box::new(cx.listener(move |this, _, window, cx| {
-                        this.write("iroriFpsLimiter", Value::String(val.into()), window, cx);
-                    })),
+                .map(|(val, label, opt_disabled, tip)| {
+                    (
+                        SegmentedOption {
+                            id: ElementId::Name(format!("fr-limiter-{val}").into()),
+                            debug_id: format!("fr-limiter-{val}"),
+                            label,
+                            tooltip: tip,
+                            selected: effective_limiter == val,
+                            on_click: Box::new(cx.listener(move |this, _, window, cx| {
+                                this.write(
+                                    "iroriFpsLimiter",
+                                    Value::String(val.into()),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                        },
+                        opt_disabled,
+                    )
                 }),
                 false,
                 cx,
@@ -430,23 +479,16 @@ impl SettingsForm {
                     cx,
                 );
                 v_flex()
+                    .items_start()
                     .gap_1p5()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(muted_fg)
-                                    .child(t("settings.hud.fps_limit_method.pacing")),
-                            )
-                            .child(info_tip(
-                                "fr-pacing-tip",
-                                t("settings.hud.fps_limit_method.help"),
-                            )),
-                    )
+                    .child(label_with_tooltip(
+                        t("settings.hud.fps_limit_method.pacing"),
+                        Some((
+                            SharedString::new_static("fr-pacing"),
+                            t("settings.hud.fps_limit_method.help"),
+                        )),
+                        muted_fg,
+                    ))
                     .child(pacing_choice)
             });
 
@@ -461,23 +503,16 @@ impl SettingsForm {
                 .py_3()
                 .child(
                     v_flex()
+                        .items_start()
                         .gap_1p5()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_medium()
-                                        .text_color(muted_fg)
-                                        .child(t("settings.field.fps_limiter.label")),
-                                )
-                                .child(info_tip(
-                                    "fr-limiter-tip",
-                                    t("settings.field.fps_limiter.help"),
-                                )),
-                        )
+                        .child(label_with_tooltip(
+                            t("settings.field.fps_limiter.label"),
+                            Some((
+                                SharedString::new_static("fr-limiter"),
+                                t("settings.field.fps_limiter.help"),
+                            )),
+                            muted_fg,
+                        ))
                         .child(limiter_choice),
                 )
                 .children(pacing_col);
@@ -485,89 +520,7 @@ impl SettingsForm {
             card = card.child(div().border_t_1().border_color(border).child(limiter_row));
         }
 
-        // Row 3: Contextual Unfocused FPS (-o) when Gamescope is enabled.
-        if gamescope_on {
-            let nf_str = self
-                .value("gamescope.fpsLimiterNoFocus")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            let active_nf = irori_runtime::frame_limit::parse_fps(&nf_str);
-            let mut nf_pills = h_flex().flex_wrap().items_center().gap_1p5().child(
-                pill_button(
-                    "fr-nofocus-off",
-                    t("settings.hud.fps_limit.off"),
-                    active_nf.is_none(),
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.write(
-                        "gamescope.fpsLimiterNoFocus",
-                        Value::String(String::new()),
-                        window,
-                        cx,
-                    );
-                })),
-            );
-            for cap in UNFOCUSED_CHIPS {
-                let label: SharedString = cap.to_string().into();
-                nf_pills = nf_pills.child(
-                    pill_button(
-                        ElementId::Name(format!("fr-nofocus-{cap}").into()),
-                        label,
-                        active_nf == Some(cap),
-                        cx,
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.write(
-                            "gamescope.fpsLimiterNoFocus",
-                            Value::String(cap.to_string()),
-                            window,
-                            cx,
-                        );
-                    })),
-                );
-            }
-            if let Some(nf_input) = self.texts.get("gamescope.fpsLimiterNoFocus") {
-                nf_pills = nf_pills.child(
-                    Input::new(nf_input)
-                        .id("fr-nofocus-custom")
-                        .small()
-                        .w_20()
-                        .aria_label(t("settings.field.gamescope_fps_limiter_no_focus.label")),
-                );
-            }
-
-            let nf_row = h_flex()
-                .w_full()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .child(t("settings.field.gamescope_fps_limiter_no_focus.label")),
-                        )
-                        .child(info_tip(
-                            "fr-nofocus-tip",
-                            t("settings.field.gamescope_fps_limiter_no_focus.tip"),
-                        )),
-                )
-                .child(nf_pills);
-
-            card = card.child(div().border_t_1().border_color(border).child(nf_row));
-        }
-
-        // Row 4: VSync (Linux, via MangoHud vsync/gl_vsync).
+        // Row 3: VSync (Linux, via MangoHud vsync/gl_vsync).
         let vsync_str = self
             .value("iroriVsync")
             .and_then(Value::as_str)
@@ -603,18 +556,14 @@ impl SettingsForm {
             .gap_3()
             .px_4()
             .py_3()
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_medium()
-                            .child(t("settings.hud.vsync.label")),
-                    )
-                    .child(info_tip("fr-vsync-tip", t("settings.hud.vsync.help"))),
-            )
+            .child(label_with_tooltip(
+                t("settings.hud.vsync.label"),
+                Some((
+                    SharedString::new_static("fr-vsync"),
+                    t("settings.hud.vsync.help"),
+                )),
+                muted_fg,
+            ))
             .child(vsync_choice);
 
         card.child(div().border_t_1().border_color(border).child(vsync_row))
@@ -652,5 +601,16 @@ mod tests {
             resolve_backend("dxvk", false, false, true),
             ResolvedBackend::MangoHud
         );
+    }
+
+    #[test]
+    fn vrr_fps_cap_scales_headroom_with_refresh_rate() {
+        assert_eq!(vrr_fps_cap(60), 57);
+        assert_eq!(vrr_fps_cap(120), 116);
+        assert_eq!(vrr_fps_cap(144), 138);
+        assert_eq!(vrr_fps_cap(165), 157);
+        assert_eq!(vrr_fps_cap(180), 171);
+        assert_eq!(vrr_fps_cap(240), 224);
+        assert_eq!(vrr_fps_cap(360), 324);
     }
 }

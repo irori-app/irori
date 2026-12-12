@@ -41,6 +41,14 @@ impl VkBasaltSettings {
     }
 }
 
+/// Canonical vkBasalt config scope name for a game (`<runner>_<app>`) or global.
+pub fn vkbasalt_scope_name(id: Option<&crate::GameId>) -> String {
+    match id {
+        Some(id) => format!("{}_{}", id.runner.id(), id.app_name),
+        None => "global".to_string(),
+    }
+}
+
 impl Default for VkBasaltSettings {
     fn default() -> Self {
         Self {

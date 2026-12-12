@@ -521,6 +521,11 @@ pub struct OptiscalerDefaults {
     pub force_fsr4_i8: bool,
     /// Force Machine Learning Frame Generation on RDNA 3 GPUs.
     pub force_mlfg_rdna3: bool,
+    /// `[fakenvapi] LowLatencyOutput` preference (`""`/`"auto"`, `"antiLagVk"`,
+    /// `"antiLag2"`, `"latencyFlex"`, `"xell"`).
+    pub low_latency_output: String,
+    /// `[FSR] Fsr4GpuSupport` mode (`0` = Auto, `1` = FP8, `2` = INT8, `4` = INT8 Lite).
+    pub fsr4_gpu_mode: u8,
 }
 
 impl Default for OptiscalerDefaults {
@@ -536,13 +541,15 @@ impl Default for OptiscalerDefaults {
             latency_flex_mode: 0,
             force_fsr4_i8: false,
             force_mlfg_rdna3: false,
+            low_latency_output: String::new(),
+            fsr4_gpu_mode: 0,
         }
     }
 }
 
-/// Default concurrency for direct-link and BitTorrent downloads
+/// Fixed concurrency cap for direct-link and BitTorrent downloads
 /// (`iroriWebDownloads.maxConcurrent`).
-pub const DEFAULT_WEB_DOWNLOAD_CONCURRENT: u32 = 3;
+pub const DEFAULT_WEB_DOWNLOAD_CONCURRENT: u32 = 5;
 
 /// Settings for direct HTTP/HTTPS link and opt-in BitTorrent downloads
 /// (`iroriWebDownloads`). Irori-only.
@@ -582,9 +589,9 @@ impl Default for WebDownloadPrefs {
 }
 
 impl WebDownloadPrefs {
-    /// [`Self::max_concurrent`] clamped to the supported `1..=5` range.
+    /// Effective active concurrent web downloads (fixed at 5).
     pub fn clamped_max_concurrent(&self) -> usize {
-        self.max_concurrent.clamp(1, 5) as usize
+        DEFAULT_WEB_DOWNLOAD_CONCURRENT as usize
     }
 
     /// Resolve the effective download folder from this setting and platform defaults.

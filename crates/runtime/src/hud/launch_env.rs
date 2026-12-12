@@ -70,6 +70,14 @@ pub struct HudLaunchPlan {
     pub external_config: bool,
 }
 
+/// Apply HUD environment removals and overrides on top of assembled launch vars.
+pub(crate) fn apply_hud_env(vars: &mut crate::env::EnvMap, hud_plan: &HudLaunchPlan) {
+    for key in &hud_plan.env_remove {
+        vars.remove(key);
+    }
+    crate::env::layer(vars, hud_plan.env_set.clone());
+}
+
 /// Build the pure HUD launch plan for Linux, macOS or Windows.
 pub fn build_hud_launch_plan(input: &HudLaunchInput<'_>) -> HudLaunchPlan {
     let mut plan = HudLaunchPlan::default();

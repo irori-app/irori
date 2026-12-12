@@ -1,3 +1,6 @@
+mod games_capture;
+mod wizard_test;
+
 use std::sync::OnceLock;
 
 use gpui_kit::{
@@ -8,11 +11,12 @@ use gpui_kit::{
 use irori_core::Paths;
 use irori_services::Backend;
 use irori_ui::Route;
-use irori_ui::nav::{self, navigator};
+use irori_ui::focus_zones::{NextTab, PrevTab};
+use irori_ui::nav;
 
 use super::*;
 
-fn test_backend() -> Backend {
+pub(super) fn test_backend() -> Backend {
     static ROOT: OnceLock<std::path::PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let root = tempfile::tempdir().expect("temp dir").keep();
@@ -22,18 +26,23 @@ fn test_backend() -> Backend {
     Backend::start_for_tests(|_, _| Vec::new()).expect("backend")
 }
 
-struct PanelHost {
-    panel: Entity<ButtonMapPanel>,
-    outside: FocusHandle,
-    back_count: usize,
-    confirm_count: usize,
-    page_count: usize,
-    escape_count: usize,
+pub(super) struct PanelHost {
+    pub(super) panel: Entity<ButtonMapPanel>,
+    pub(super) outside: FocusHandle,
+    pub(super) back_count: usize,
+    pub(super) confirm_count: usize,
+    pub(super) page_count: usize,
+    pub(super) tab_nav_count: usize,
+    pub(super) escape_count: usize,
 }
 
 impl PanelHost {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let panel = cx.new(|cx| ButtonMapPanel::new(window, cx));
+    fn new(mode: PanelMode, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let panel = cx.new(|cx| match mode {
+            PanelMode::Overview => ButtonMapPanel::new_overview(window, cx),
+            PanelMode::Games => ButtonMapPanel::new_games(window, cx),
+            PanelMode::Test => ButtonMapPanel::new_test(window, cx),
+        });
         let outside = cx.focus_handle().tab_stop(true);
         Self {
             panel,
@@ -41,6 +50,7 @@ impl PanelHost {
             back_count: 0,
             confirm_count: 0,
             page_count: 0,
+            tab_nav_count: 0,
             escape_count: 0,
         }
     }
@@ -63,6 +73,12 @@ impl Render for PanelHost {
             .on_action(cx.listener(|this, _: &gamepad::NextPage, _, _| {
                 this.page_count += 1;
             }))
+            .on_action(cx.listener(|this, _: &PrevTab, _, _| {
+                this.tab_nav_count += 1;
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, _, _| {
+                this.tab_nav_count += 1;
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
                 if event.keystroke.key.eq_ignore_ascii_case("escape") {
                     this.escape_count += 1;
@@ -78,12 +94,16 @@ impl Render for PanelHost {
     }
 }
 
-fn open_host(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<PanelHost>) {
+pub(super) fn open_host_in(
+    mode: PanelMode,
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<PanelHost>) {
     cx.executor().allow_parking();
     let backend = test_backend();
     backend.settings.update_app(|s| {
         s.disable_controller = false;
         s.controller = Default::default();
+        s.overlay = Default::default();
     });
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -93,7 +113,7 @@ fn open_host(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<PanelHost>) {
     });
     let (handle, host) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| PanelHost::new(window, cx))
+            cx.new(|cx| PanelHost::new(mode, window, cx))
         })
         .expect("open window")
     });
@@ -107,86 +127,49 @@ fn open_host(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<PanelHost>) {
     (handle, host)
 }
 
-#[test]
-fn every_tab_lights_its_parts_including_left_stick() {
-    let map = ButtonMap::default();
-    let xbox = ControllerKind::Xbox;
-    let irori = lit_parts(Place::Irori, &map, xbox);
-    assert!(irori.contains(&Part::Button(PadButton::South)));
-    assert!(irori.contains(&Part::Button(PadButton::Guide)));
-    assert!(
-        irori.contains(&Part::Button(PadButton::West)),
-        "Guide + X saves a clip"
-    );
-    assert!(
-        irori.contains(&Part::LeftStick),
-        "Move uses both D-pad and left stick"
-    );
-    assert!(irori.contains(&Part::Button(PadButton::DPadUp)));
-
-    let move_parts = parts_for_job(Job::Move, &map, xbox);
-    assert!(move_parts.contains(&Part::LeftStick));
-    assert!(move_parts.contains(&Part::Button(PadButton::DPadUp)));
-
-    let games = lit_parts(Place::Games, &map, xbox);
-    assert_eq!(games.len(), CALIBRATION_ORDER.len());
-    for btn in CALIBRATION_ORDER {
-        assert!(games.contains(&Part::Button(btn)));
-    }
-
-    assert!(!entries(Place::Irori).is_empty());
+pub(super) fn open_host(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<PanelHost>) {
+    open_host_in(PanelMode::Overview, cx)
 }
 
 #[test]
-fn every_text_is_translated() {
-    crate::i18n::register();
-    for place in Place::ALL {
-        assert!(!place.label().is_empty());
-        for e in entries(place) {
-            assert_ne!(t(e.text).as_ref(), e.text, "{}", e.text);
-            assert!(!job_title(e.job).is_empty());
-        }
+fn games_and_test_light_all_17_calibration_buttons() {
+    let parts = game_and_test_lit_parts();
+    assert_eq!(parts.len(), CALIBRATION_ORDER.len());
+    for btn in CALIBRATION_ORDER {
+        assert!(parts.contains(&Part::Button(btn)));
     }
+}
+
+#[test]
+fn every_live_controller_and_overlay_key_is_translated() {
+    crate::i18n::register();
     for key in [
-        "settings.controller_map.place.irori",
-        "settings.controller_map.place.games",
-        "settings.controller_map.place.calibrate",
-        "settings.controller_map.scope_irori",
         "settings.controller_map.scope_games",
         "settings.controller_map.scope_calibrate",
-        "settings.controller_map.guide_shortcuts_label",
         "settings.controller_map.games.active_remaps",
         "settings.controller_map.games.no_remaps_hint",
         "settings.controller_map.games.steam_title",
-        "settings.controller_map.games.steam_desc",
         "settings.controller_map.games.steam_copy",
         "settings.controller_map.games.steam_copied",
-        "settings.controller_map.games.steam_empty",
         "settings.controller_map.games.reset",
         "settings.controller_map.games.enable",
-        "settings.controller_map.games.enabled_tag",
-        "settings.controller_map.games.disabled_tag",
         "settings.controller_map.games.disabled_note",
         "settings.controller_map.games.per_game_hint",
         "settings.controller_map.games.profile_label",
         "settings.controller_map.games.profile_default",
         "settings.controller_map.games.profile_new",
-        "settings.controller_map.cal.left_stick",
-        "settings.controller_map.cal.right_stick",
+        "settings.controller_map.games.profile_delete_confirm",
+        "settings.controller_map.games.profile_delete_in_use_one",
+        "settings.controller_map.games.profile_delete_in_use_other",
         "settings.controller_map.cal.left_trigger",
         "settings.controller_map.cal.right_trigger",
-        "settings.controller_map.cal.deadzone",
-        "settings.controller_map.cal.drift",
-        "settings.controller_map.cal.error",
-        "settings.controller_map.cal.auto_fix_drift",
         "settings.controller_map.cal.rumble_title",
         "settings.controller_map.cal.rumble_heavy",
         "settings.controller_map.cal.rumble_light",
         "settings.controller_map.cal.rumble_both",
-        "settings.controller_map.cal.buttons_tested",
         "settings.controller_map.cal.polling_idle",
         "settings.controller_map.cal.reset_test",
-        "settings.controller_map.cal.reset_deadzones",
+        "settings.controller_map.cal.buttons_tested",
         "settings.field.controller_profile.label",
         "settings.field.controller_profile.help",
         "settings.field.controller_profile.follow_global",
@@ -194,736 +177,59 @@ fn every_text_is_translated() {
         "settings.subtab.controller.overview",
         "settings.subtab.controller.in_game_remaps",
         "settings.subtab.controller.test",
-        "settings.controller_map.ctx.in_game",
-        "settings.controller_map.ctx.outside_games",
-        "settings.controller_map.ctx.overlay_open",
-        "settings.controller_map.ctx.big_picture",
+        "settings.subtab.controller.overlay",
         "settings.controller_map.overview.no_controller_title",
-        "settings.controller_map.overview.buttons_drawn_as",
-        "settings.controller_map.overview.confirm_button",
-        "settings.controller_map.overview.overlay_off_banner",
-        "settings.controller_map.overview.turn_on_overlay",
-        "settings.controller_map.overview.action_open_overlay",
         "settings.controller_map.overview.action_screenshot",
         "settings.controller_map.overview.action_replay",
         "settings.controller_map.overview.action_moment",
         "settings.controller_map.overview.action_volume",
         "settings.controller_map.overview.in_steps_of",
-        "settings.controller_map.overview.steam_guide_note",
+        "settings.overlay.shortcuts_title",
+        "settings.field.overlay_level_notice.label",
     ] {
         assert_ne!(t(key).as_ref(), key, "{key}");
     }
-}
-
-#[gpui_kit::test]
-fn in_games_profiles_and_disable_toggle_work_end_to_end(cx: &mut TestAppContext) {
-    let (handle, host) = open_host(cx);
-    let panel = cx.read(|cx| host.read(cx).panel.clone());
-
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.place = Place::Games;
-            this.open_profile_create(None, window, cx);
-            this.profile_name_input.update(cx, |input, cx| {
-                input.set_value("Souls".to_owned(), window, cx);
-            });
-            this.commit_profile_name(window, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    let souls_id = cx.read(|cx| {
-        let prefs = ButtonMapPanel::prefs(cx);
-        assert_eq!(prefs.game_profiles.len(), 1);
-        assert_eq!(prefs.game_profiles[0].name, "Souls");
-        prefs.active_game_profile_id().to_owned()
-    });
-
-    // Remap South -> LeftShoulder inside the "Souls" profile.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.assign_game_button(PadButton::South, PadButton::LeftShoulder, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        let prefs = ButtonMapPanel::prefs(cx);
-        // Active profile emits SDL config while enabled.
-        let cfg = prefs.sdl_gamecontrollerconfig().expect("active SDL config");
-        assert!(cfg.contains("a:b4,") && cfg.contains("leftshoulder:b0,"));
-        // Default profile stayed clean (untouched by custom profile edit).
-        assert_eq!(
-            prefs.sdl_gamecontrollerconfig_for_profile(
-                irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID,
-                None,
-            ),
-            None
-        );
-    });
-
-    // Toggle global game remap OFF: global launch stops injecting, while explicit
-    // per-game profile override still works.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.set_game_remap_enabled(false, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        let prefs = ButtonMapPanel::prefs(cx);
-        assert!(!prefs.game_remap_enabled);
-        assert_eq!(prefs.sdl_gamecontrollerconfig(), None);
-        assert!(
-            prefs
-                .sdl_gamecontrollerconfig_for_override(Some(&souls_id))
-                .is_some()
-        );
-    });
-
-    // Deleting the custom profile returns cleanly to Default.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.delete_active_game_profile(window, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        let prefs = ButtonMapPanel::prefs(cx);
-        assert!(prefs.game_profiles.is_empty());
-        assert_eq!(
-            prefs.active_game_profile_id(),
-            irori_core::controller_prefs::DEFAULT_GAME_PROFILE_ID
-        );
-    });
-}
-
-#[gpui_kit::test]
-fn in_games_remap_exports_sdl_config_and_steam_launch_options(cx: &mut TestAppContext) {
-    let (handle, host) = open_host(cx);
-    let panel = cx.read(|cx| host.read(cx).panel.clone());
-
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.place = Place::Games;
-            this.start_editing_game(PadButton::South, window, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_game_btn, Some(PadButton::South));
-        assert!(gamepad::is_capturing(cx));
-    });
-
-    // Assign physical East (B) to logical South (A) in games.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.assign_game_button(PadButton::South, PadButton::East, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_game_btn, None);
-        assert!(!gamepad::is_capturing(cx));
-        let prefs = ButtonMapPanel::prefs(cx);
-        let sdl = prefs
-            .sdl_gamecontrollerconfig()
-            .expect("SDL_GAMECONTROLLERCONFIG must be generated after in-game remap");
-        assert!(
-            sdl.contains("a:b1") && sdl.contains("b:b0"),
-            "expected swapped A/B tokens in SDL config, got: {sdl}"
-        );
-        let steam = prefs
-            .steam_launch_options(None)
-            .expect("Steam launch options snippet must be generated");
-        assert!(steam.starts_with("SDL_GAMECONTROLLERCONFIG=\""));
-        assert!(steam.ends_with("\" %command%"));
-    });
-}
-
-#[gpui_kit::test]
-fn physical_button_capture_binds_buttons_without_navigating_and_releases(cx: &mut TestAppContext) {
-    let (handle, host) = open_host(cx);
-    let panel = cx.read(|cx| host.read(cx).panel.clone());
-
-    // Start remapping Confirm (default South/A) and press physical B (East), which
-    // normally triggers Back / Escape navigation.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.set_place(Place::Irori, cx);
-            this.start_editing(GamepadInput::Confirm, window, cx);
-        });
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, Some(GamepadInput::Confirm));
-        assert!(gamepad::is_capturing(cx));
-    });
-
-    // Non-rebindable buttons (Guide, D-pad) stay suppressed and do not bind or exit capture.
-    cx.update(|cx| {
-        assert!(gamepad::dispatch_raw_button(
-            PadButton::Guide,
-            ControllerKind::Xbox,
-            cx
-        ));
-        assert!(gamepad::dispatch_raw_button(
-            PadButton::DPadUp,
-            ControllerKind::Xbox,
-            cx
-        ));
-    });
-    cx.run_until_parked();
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, Some(GamepadInput::Confirm));
-        assert!(gamepad::is_capturing(cx));
-        assert_eq!(
-            navigator(cx).read(cx).current(),
-            &Route::Settings("controller".into())
-        );
-    });
-
-    // Physical East (B) binds to Confirm (swapping Back to South) without navigating.
-    cx.update(|cx| {
-        assert!(gamepad::dispatch_raw_button(
-            PadButton::East,
-            ControllerKind::Xbox,
-            cx
-        ));
-    });
-    cx.run_until_parked();
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, None);
-        assert!(!gamepad::is_capturing(cx));
-        let prefs = ButtonMapPanel::prefs(cx);
-        let map = ButtonMap::from_prefs(&prefs);
-        assert_eq!(
-            map.button_for(GamepadInput::Confirm, ControllerKind::Xbox),
-            Some(PadButton::East)
-        );
-        assert_eq!(
-            map.button_for(GamepadInput::Back, ControllerKind::Xbox),
-            Some(PadButton::South)
-        );
-        let h = host.read(cx);
-        assert_eq!(h.back_count, 0);
-        assert_eq!(h.escape_count, 0);
-        assert_eq!(
-            navigator(cx).read(cx).current(),
-            &Route::Settings("controller".into())
-        );
-    });
-
-    // Test binding A (South), LB (LeftShoulder), and RB (RightShoulder) cleanly
-    // without triggering Confirm, PrevPage, or NextPage navigation.
-    for (job, button) in [
-        (GamepadInput::Confirm, PadButton::South),
-        (GamepadInput::Alt, PadButton::LeftShoulder),
-        (GamepadInput::Menu, PadButton::RightShoulder),
-    ] {
-        cx.update_window(handle, |_, window, cx| {
-            panel.update(cx, |this, cx| this.start_editing(job, window, cx));
-        })
-        .unwrap();
-        cx.run_until_parked();
-        cx.update(|cx| {
-            assert!(gamepad::is_capturing(cx));
-            assert!(gamepad::dispatch_raw_button(
-                button,
-                ControllerKind::Xbox,
-                cx
-            ));
-        });
-        cx.run_until_parked();
-        cx.read(|cx| {
-            assert_eq!(panel.read(cx).editing_job, None);
-            assert!(!gamepad::is_capturing(cx));
-            let map = ButtonMap::from_prefs(&ButtonMapPanel::prefs(cx));
-            assert_eq!(map.button_for(job, ControllerKind::Xbox), Some(button));
-            let h = host.read(cx);
-            assert_eq!(h.back_count, 0);
-            assert_eq!(h.confirm_count, 0);
-            assert_eq!(h.page_count, 0);
-        });
-    }
-
-    // Manual assignment (diagram click or inline picker) also works alongside capture
-    // and releases suppression cleanly.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.start_editing(GamepadInput::Alt, window, cx);
-        });
-    })
-    .unwrap();
-    cx.read(|cx| assert!(gamepad::is_capturing(cx)));
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.assign(GamepadInput::Alt, PadButton::North, window, cx);
-        });
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, None);
-        assert!(!gamepad::is_capturing(cx));
-        let map = ButtonMap::from_prefs(&ButtonMapPanel::prefs(cx));
-        assert_eq!(
-            map.button_for(GamepadInput::Alt, ControllerKind::Xbox),
-            Some(PadButton::North)
-        );
-    });
-
-    // After capture finishes, desktop routes ignore normal controller navigation
-    // (Big Picture only), while Big Picture routes resume receiving actions.
-    cx.update(|cx| {
-        assert!(!gamepad::dispatch_raw_button(
-            PadButton::East,
-            ControllerKind::Xbox,
-            cx
-        ));
-    });
-    cx.run_until_parked();
-    cx.read(|cx| {
-        assert_eq!(host.read(cx).back_count, 0);
-    });
-
-    cx.update(|cx| {
-        nav::navigate(Route::BigPicture, cx);
-        assert!(!gamepad::dispatch_raw_button(
-            PadButton::East,
-            ControllerKind::Xbox,
-            cx
-        ));
-    });
-    cx.run_until_parked();
-    cx.read(|cx| {
-        assert_eq!(host.read(cx).back_count, 1);
-    });
-}
-
-#[gpui_kit::test]
-fn capture_suppression_releases_on_escape_blur_cancel_and_drop(cx: &mut TestAppContext) {
-    let (handle, host) = open_host(cx);
-    let panel = cx.read(|cx| host.read(cx).panel.clone());
-    let mut vcx = VisualTestContext::from_window(handle, cx);
-
-    // 1. Escape cancels capture without bubbling Escape to the host.
-    vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.set_place(Place::Irori, cx);
-            this.start_editing(GamepadInput::Alt, window, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    vcx.read(|cx| assert!(gamepad::is_capturing(cx)));
-    vcx.simulate_keystrokes("escape");
-    vcx.run_until_parked();
-    vcx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, None);
-        assert!(!gamepad::is_capturing(cx));
-        assert_eq!(
-            host.read(cx).escape_count,
-            0,
-            "Escape should cancel remapping without propagating"
-        );
-    });
-
-    // 2. Focus moving outside the panel (blur / focus-out) releases capture.
-    vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.start_editing(GamepadInput::Menu, window, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    vcx.read(|cx| assert!(gamepad::is_capturing(cx)));
-    vcx.update(|window, cx| {
-        let outside = host.read(cx).outside.clone();
-        outside.focus(window, cx);
-    });
-    vcx.run_until_parked();
-    vcx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, None);
-        assert!(!gamepad::is_capturing(cx));
-    });
-
-    // 3. Explicit cancel (`stop_editing`) releases capture.
-    vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.start_editing(GamepadInput::Confirm, window, cx);
-        });
-    });
-    vcx.read(|cx| assert!(gamepad::is_capturing(cx)));
-    vcx.update(|_, cx| {
-        panel.update(cx, |this, cx| this.stop_editing(cx));
-    });
-    vcx.read(|cx| {
-        assert_eq!(panel.read(cx).editing_job, None);
-        assert!(!gamepad::is_capturing(cx));
-    });
-
-    // 4. Closing the window / dropping the panel drops ButtonCapture and releases suppression.
-    vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.start_editing(GamepadInput::Back, window, cx);
-        });
-    });
-    vcx.read(|cx| assert!(gamepad::is_capturing(cx)));
-    drop(panel);
-    drop(host);
-    vcx.update(|window, _| window.remove_window());
-    vcx.run_until_parked();
-    vcx.read(|cx| {
-        assert!(
-            !gamepad::is_capturing(cx),
-            "closing the window and dropping ButtonMapPanel must release capture"
-        );
-    });
-}
-
-#[gpui_kit::test]
-fn stage_idle_hint_wraps_without_truncating_or_overflowing(cx: &mut TestAppContext) {
-    let (handle, host) = open_host(cx);
-    let panel = cx.read(|cx| host.read(cx).panel.clone());
-    let mut vcx = VisualTestContext::from_window(handle, cx);
-    vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.mode = PanelMode::Games;
-            this.set_place(Place::Games, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-
-    let readout = vcx
-        .debug_bounds("controller-stage-readout")
-        .expect("stage readout box bounds");
-    let text = vcx
-        .debug_bounds("controller-stage-readout-text")
-        .expect("stage readout text bounds");
-
-    assert!(
-        text.right() <= readout.right(),
-        "stage hint text ({text:?}) must stay inside readout box ({readout:?})"
+    assert_eq!(
+        t("settings.controller_map.confirm.auto").as_ref(),
+        "Automatic"
+    );
+    assert_eq!(
+        t("settings.field.overlay_level_notice.label").as_ref(),
+        "Volume indicator"
+    );
+    assert_eq!(
+        t("settings.controller_map.overview.in_steps_of").as_ref(),
+        "Step"
     );
     assert!(
-        text.size.height >= px(12.0),
-        "stage idle hint must render visibly without collapsing (got height {:?})",
-        text.size.height
+        !t("settings.field.panel_controllers.tip")
+            .to_ascii_lowercase()
+            .contains("refresh"),
+        "panel_controllers.tip should not mention outdated manual refresh"
     );
-
-    // Remapping prompt also stays inside the readout box cleanly.
-    vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.start_editing_game(PadButton::South, window, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    });
-    let edit_readout = vcx
-        .debug_bounds("controller-stage-readout")
-        .expect("editing readout box bounds");
-    let edit_text = vcx
-        .debug_bounds("controller-stage-readout-text")
-        .expect("editing readout text bounds");
-    assert!(edit_text.right() <= edit_readout.right());
-    assert!(edit_text.size.height >= px(12.0));
-
-    vcx.update(|_, cx| {
-        panel.update(cx, |this, cx| this.stop_editing(cx));
-    });
+    assert!(
+        !t("settings.controller_map.ctx.hint_big_picture").contains("Hover"),
+        "context hint should not carry hover-instruction prose"
+    );
+    assert!(
+        !t("settings.controller_map.remapping_prompt").contains("on the right"),
+        "remapping_prompt should point to the dock below"
+    );
+    assert!(
+        !t("settings.field.overlay_level_notice.help").contains("Guide + Up or Down"),
+        "level notice tooltip should not hardcode Guide + Up or Down"
+    );
 }
 
 #[gpui_kit::test]
-fn calibration_wizard_walks_all_17_steps_blocks_duplicates_and_saves(cx: &mut TestAppContext) {
-    use irori_bigpicture::gamepad::bindings::CALIBRATION_ORDER;
-
-    let (handle, host) = open_host(cx);
-    let pad = gamepad::ControllerInfo::new(
-        "Test Xbox Pad",
-        ControllerKind::Xbox,
-        Some(0x045e),
-        Some(0x0b12),
-    );
-    let identity = pad.identity();
-
-    let wizard = cx
-        .update_window(handle, |_, window, cx| {
-            let view = wizard::open_calibration_wizard(pad.clone(), window, cx);
-            window.refresh();
-            let _ = window.draw(cx);
-            view
-        })
-        .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        assert!(gamepad::is_capturing(cx));
-        assert_eq!(wizard.read(cx).current_step(), 0);
-        assert_eq!(wizard.read(cx).current_target(), Some(PadButton::DPadUp));
-    });
-
-    // Helper: feed a physical press and advance past the 160ms confirmation beat.
-    let press_and_advance = |cx: &mut TestAppContext, btn: PadButton| {
-        cx.update(|cx| {
-            assert!(gamepad::dispatch_raw_button_for(
-                btn,
-                ControllerKind::Xbox,
-                identity.clone(),
-                cx,
-            ));
-        });
-        cx.executor().advance_clock(wizard::ADVANCE_DELAY);
-        cx.run_until_parked();
-    };
-
-    // Step 0 (DPadUp) -> press physical DPadUp.
-    press_and_advance(cx, PadButton::DPadUp);
-    cx.read(|cx| {
-        assert_eq!(wizard.read(cx).current_step(), 1);
-        assert_eq!(wizard.read(cx).current_target(), Some(PadButton::DPadDown));
-    });
-
-    // Duplicate physical button (DPadUp again) is blocked with inline warning.
-    cx.update(|cx| {
-        assert!(gamepad::dispatch_raw_button_for(
-            PadButton::DPadUp,
-            ControllerKind::Xbox,
-            identity.clone(),
-            cx,
-        ));
-    });
-    cx.executor().advance_clock(wizard::ADVANCE_DELAY);
-    cx.run_until_parked();
-    cx.read(|cx| {
-        assert_eq!(wizard.read(cx).current_step(), 1);
-        assert!(
-            wizard.read(cx).warning().is_some(),
-            "duplicate press must show warning"
-        );
-    });
-
-    // Back returns to step 0, then advance through steps 0..4 (D-pad).
-    cx.update(|cx| wizard.update(cx, |w, cx| w.go_back(cx)));
-    cx.read(|cx| {
-        assert_eq!(wizard.read(cx).current_step(), 0);
-        assert!(wizard.read(cx).warning().is_none());
-    });
-    for btn in [
-        PadButton::DPadUp,
-        PadButton::DPadDown,
-        PadButton::DPadLeft,
-        PadButton::DPadRight,
-    ] {
-        press_and_advance(cx, btn);
-    }
-
-    // Face buttons (steps 4..8): deliberately swap physical East <-> South to verify calibration.
-    for btn in [
-        PadButton::East,
-        PadButton::South,
-        PadButton::West,
-        PadButton::North,
-    ] {
-        press_and_advance(cx, btn);
-    }
-
-    // Steps 8..12 (L1, L2, R1, R2) highlight shoulders and triggers on the unified front SVG.
-    for (expected_step, &expected_btn) in CALIBRATION_ORDER.iter().enumerate().take(12).skip(8) {
-        cx.update_window(handle, |_, window, cx| {
-            let w = wizard.read(cx);
-            assert_eq!(w.current_step(), expected_step);
-            window.refresh();
-            let _ = window.draw(cx);
-        })
-        .unwrap();
-        press_and_advance(cx, expected_btn);
-    }
-
-    // Step 12 (LeftStickClick); skip step 13 (RightStickClick).
-    cx.read(|cx| {
-        assert_eq!(wizard.read(cx).current_step(), 12);
-    });
-    press_and_advance(cx, PadButton::LeftStickClick);
-    cx.update(|cx| wizard.update(cx, |w, cx| w.skip_step(cx)));
-
-    // Remaining steps 14..17 (Select, Start, Guide).
-    for btn in [PadButton::Select, PadButton::Start, PadButton::Guide] {
-        press_and_advance(cx, btn);
-    }
-
-    // Reached Review screen without triggering any background navigation.
-    cx.update_window(handle, |_, window, cx| {
-        assert!(wizard.read(cx).is_review());
-        assert!(gamepad::is_capturing(cx));
-        let h = host.read(cx);
-        assert_eq!(h.back_count, 0);
-        assert_eq!(h.confirm_count, 0);
-        assert_eq!(h.page_count, 0);
-        window.refresh();
-        let _ = window.draw(cx);
-        wizard.update(cx, |w, cx| w.save_and_close(window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    // Capture is released and per-device calibration is saved atomically.
-    cx.read(|cx| {
-        assert!(!gamepad::is_capturing(cx));
-        let prefs = ButtonMapPanel::prefs(cx);
-        let map = ButtonMap::from_prefs(&prefs);
-        assert!(map.has_calibration(&identity));
-        assert_eq!(
-            map.translate_physical(PadButton::East, &identity),
-            PadButton::South
-        );
-        assert_eq!(
-            map.translate_physical(PadButton::South, &identity),
-            PadButton::East
-        );
-        // Skipped button (RightStickClick) stays identity.
-        assert_eq!(
-            map.translate_physical(PadButton::RightStickClick, &identity),
-            PadButton::RightStickClick
-        );
-    });
-}
-
-#[gpui_kit::test]
-fn calibration_wizard_cancel_releases_capture_without_saving(cx: &mut TestAppContext) {
-    let (handle, _) = open_host(cx);
-    let pad = gamepad::ControllerInfo::new(
-        "DualSense",
-        ControllerKind::PlayStation5,
-        Some(0x054c),
-        Some(0x0ce6),
-    );
-    let identity = pad.identity();
-
-    let wizard = cx
-        .update_window(handle, |_, window, cx| {
-            wizard::open_calibration_wizard(pad.clone(), window, cx)
-        })
-        .unwrap();
-    cx.run_until_parked();
-    cx.read(|cx| assert!(gamepad::is_capturing(cx)));
-
-    cx.update_window(handle, |_, window, cx| {
-        wizard.update(cx, |w, cx| w.cancel(window, cx));
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        assert!(!gamepad::is_capturing(cx));
-        let map = ButtonMap::from_prefs(&ButtonMapPanel::prefs(cx));
-        assert!(!map.has_calibration(&identity));
-    });
-}
-
-#[gpui_kit::test]
-fn test_tab_caches_base_svgs_and_tracks_live_measurements(cx: &mut TestAppContext) {
+fn overview_renders_nav_contexts_without_hijacking_prev_next_tab(cx: &mut TestAppContext) {
     let (handle, host) = open_host(cx);
     let panel = cx.read(|cx| host.read(cx).panel.clone());
 
-    // Switch to Test tab and draw both front and top views repeatedly.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            this.set_place(Place::Calibrate, cx);
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.read(|cx| {
-        assert_eq!(panel.read(cx).place, Place::Calibrate);
-        assert!(
-            gamepad::is_capturing(cx),
-            "Test tab should capture buttons so Guide/Start do not hijack the screen"
-        );
-        assert_eq!(panel.read(cx).base_svgs.len(), 1);
-    });
-
-    // Absorbing live snapshots updates button/trigger metrics and reuses the single cached base SVG.
-    cx.update_window(handle, |_, window, cx| {
-        panel.update(cx, |this, cx| {
-            let snap = gamepad::LivePadSnapshot {
-                left_trigger: 1.0,
-                right_trigger: 1.0,
-                pressed_mask: gamepad::telemetry::button_bit(PadButton::South),
-                ..Default::default()
-            };
-            this.calibrate.absorb(&snap);
-            cx.notify();
-        });
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-
-    cx.read(|cx| {
-        let p = panel.read(cx);
-        assert_eq!(
-            p.base_svgs.len(),
-            1,
-            "base SVG cache must hold only the single unified front view, got {}",
-            p.base_svgs.len()
-        );
-        assert_eq!(p.calibrate.tested_count(), 1);
-        assert!((p.calibrate.lt_peak - 1.0).abs() < 1e-4);
-    });
-
-    // Leaving Test tab releases capture cleanly.
-    cx.update(|cx| {
-        panel.update(cx, |this, cx| {
-            this.calibrate.reset_measurements();
-            this.set_place(Place::Irori, cx);
-        });
-    });
-    cx.read(|cx| {
-        assert!(!gamepad::is_capturing(cx));
-        assert_eq!(panel.read(cx).calibrate.tested_count(), 0);
-    });
-}
-
-#[gpui_kit::test]
-fn overview_renders_all_contexts_and_updates_overlay_and_chords(cx: &mut TestAppContext) {
-    use irori_core::settings::{OverlayChordAction, VolumeChordMode};
-
-    let (handle, host) = open_host(cx);
-    let panel = cx.read(|cx| host.read(cx).panel.clone());
-
-    // Starts in Overview -> InGame without hijacking button capture.
+    // Starts in Overview without hijacking button capture.
     cx.read(|cx| {
         let p = panel.read(cx);
         assert_eq!(p.mode, PanelMode::Overview);
-        assert_eq!(p.overview_ctx, OverviewContext::InGame);
         assert!(!gamepad::is_capturing(cx));
     });
 
@@ -937,28 +243,79 @@ fn overview_renders_all_contexts_and_updates_overlay_and_chords(cx: &mut TestApp
         .debug_bounds("overview-status-text")
         .expect("overview status text bounds");
     assert!(
-        status_bounds.size.width >= px(200.0),
+        status_bounds.size.width >= px(160.0),
         "overview status text collapsed horizontally: {status_bounds:?}"
     );
     assert!(
         status_bounds.size.height <= px(72.0),
         "overview status text wrapped vertically: {status_bounds:?}"
     );
-    let enable_btn_bounds = vcx
-        .debug_bounds("overview-turn-on-overlay")
-        .expect("turn on overlay button bounds");
-    assert!(enable_btn_bounds.size.width > px(40.0));
+    // Non-rebindable switch chord and Move focus rows stay on the diagram only (not in the table).
+    assert!(vcx.debug_bounds("overview-nav-row-guide").is_none());
+    assert!(vcx.debug_bounds("overview-nav-row-2").is_none());
+    assert!(vcx.debug_bounds("overview-nav-row-0").is_some());
+    assert!(vcx.debug_bounds("overview-nav-row-7").is_some());
 
-    // Cycle through all 4 contexts cleanly and verify drawing succeeds.
-    for ctx in OverviewContext::ALL {
-        vcx.update(|window, cx| {
-            panel.update(cx, |this, cx| this.set_overview_ctx(ctx, cx));
-            window.refresh();
-            let _ = window.draw(cx);
-        });
-    }
+    // Focus the panel and dispatch PrevTab / NextTab: Overview MUST NOT swallow
+    // them (they bubble to the host's sub-tab bar cleanly).
+    vcx.update(|window, cx| {
+        let focus = panel.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
+        window.dispatch_action(Box::new(NextTab), cx);
+        window.dispatch_action(Box::new(PrevTab), cx);
+    });
+    vcx.run_until_parked();
+    vcx.read(|cx| {
+        assert_eq!(
+            host.read(cx).tab_nav_count,
+            2,
+            "PrevTab/NextTab must reach the enclosing sub-tab bar"
+        );
+    });
+}
 
-    // Mutate overlay enabled, volume step, and custom chords, then redraw InGame.
+#[gpui_kit::test]
+fn overlay_panel_renders_shortcuts_table_and_updates_chords(cx: &mut TestAppContext) {
+    use irori_core::settings::{OverlayChordAction, VolumeChordMode};
+
+    cx.executor().allow_parking();
+    let b = test_backend();
+    b.settings.update_app(|s| s.overlay = Default::default());
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(b, cx);
+        crate::init(cx);
+    });
+    let (handle, _panel) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| {
+            cx.new(crate::overlay::OverlayPanel::new)
+        })
+        .expect("open overlay window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        window.activate_window();
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    assert!(vcx.debug_bounds("overlay-chord-screenshot").is_some());
+    assert!(vcx.debug_bounds("overlay-chord-clip").is_some());
+    assert!(vcx.debug_bounds("overlay-chord-moment").is_some());
+    assert!(vcx.debug_bounds("overlay-chord-volume").is_some());
+    assert!(vcx.debug_bounds("overlay-vol-step-5").is_some());
+    let row_shot = vcx
+        .debug_bounds("overlay-row-screenshot")
+        .expect("screenshot row");
+    let row_moment = vcx.debug_bounds("overlay-row-moment").expect("moment row");
+    let row_volume = vcx.debug_bounds("overlay-row-volume").expect("volume row");
+    let row_replay = vcx.debug_bounds("overlay-row-replay").expect("replay row");
+    assert!(
+        row_shot.top() < row_moment.top()
+            && row_moment.top() < row_volume.top()
+            && row_volume.top() < row_replay.top(),
+        "Save replay must be the last row in In-game shortcuts: {row_shot:?}, {row_moment:?}, {row_volume:?}, {row_replay:?}"
+    );
+
     vcx.update(|_, cx| {
         backend(cx).settings.update_app(|s| {
             s.overlay.enabled = true;
@@ -971,9 +328,6 @@ fn overview_renders_all_contexts_and_updates_overlay_and_chords(cx: &mut TestApp
     });
     vcx.run_until_parked();
     vcx.update(|window, cx| {
-        panel.update(cx, |this, cx| {
-            this.set_overview_ctx(OverviewContext::InGame, cx)
-        });
         window.refresh();
         let _ = window.draw(cx);
     });
@@ -990,4 +344,149 @@ fn overview_renders_all_contexts_and_updates_overlay_and_chords(cx: &mut TestApp
             Some(VolumeChordMode::DPadHorizontal)
         );
     });
+}
+
+#[gpui_kit::test]
+fn overlay_panel_narrow_viewport_fits_without_overflow(cx: &mut TestAppContext) {
+    use gpui_kit::{WindowBounds, size};
+
+    cx.executor().allow_parking();
+    let b = test_backend();
+    b.settings.update_app(|s| s.overlay = Default::default());
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(b, cx);
+        crate::init(cx);
+    });
+    let (handle, _panel) = cx.update(|cx| {
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                None,
+                size(px(800.0), px(540.0)),
+                cx,
+            ))),
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(opts, cx, |_, cx| {
+            let overlay = cx.new(crate::overlay::OverlayPanel::new);
+            cx.new(|_| NarrowOverlayHost(overlay))
+        })
+        .expect("open narrow overlay window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        window.activate_window();
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+
+    let table = vcx
+        .debug_bounds("overlay-shortcuts-table")
+        .expect("overlay shortcuts table bounds");
+    for selector in [
+        "overlay-chord-screenshot",
+        "overlay-chord-clip",
+        "overlay-chord-moment",
+        "overlay-chord-volume",
+        "overlay-vol-step-10",
+    ] {
+        let bounds = vcx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing bounds for {selector}"));
+        assert!(
+            bounds.right() <= table.right() + px(1.0),
+            "{selector} ({bounds:?}) overflowed narrow shortcuts table ({table:?})"
+        );
+    }
+    if let Some(setup) = vcx.debug_bounds("overlay-linux-kb-setup") {
+        assert!(
+            setup.right() <= table.right() + px(1.0),
+            "linux setup button ({setup:?}) overflowed narrow shortcuts table ({table:?})"
+        );
+    }
+}
+
+struct NarrowOverlayHost(Entity<crate::overlay::OverlayPanel>);
+
+impl Render for NarrowOverlayHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(720.0)).p_4().child(self.0.clone())
+    }
+}
+
+#[gpui_kit::test]
+fn test_subtab_stacks_controller_strip_full_width_on_wide_viewport(cx: &mut TestAppContext) {
+    use gpui_kit::{WindowBounds, size};
+
+    cx.executor().allow_parking();
+    let b = test_backend();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        irori_ui::init(b, cx);
+        crate::init(cx);
+    });
+    let (handle, view) = cx.update(|cx| {
+        let opts = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                None,
+                size(px(1600.0), px(900.0)),
+                cx,
+            ))),
+            ..WindowOptions::default()
+        };
+        gpui_kit::open_window(opts, cx, |window, cx| {
+            cx.new(|cx| crate::view::SettingsView::new("gamepad".into(), window, cx))
+        })
+        .expect("open wide controller window")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| {
+        view.update(cx, |v, cx| v.set_subtab_for_test("test", window, cx));
+        window.activate_window();
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+    let strip = vcx
+        .debug_bounds("row-panel.controllers")
+        .expect("connected controllers strip bounds on Test");
+    let tester = vcx
+        .debug_bounds("row-panel.controller-test")
+        .expect("live tester bounds on Test");
+    assert!(
+        strip.bottom() <= tester.top() + px(1.0),
+        "connected controllers strip ({strip:?}) must sit above live tester ({tester:?}), not on a side rail"
+    );
+    assert!(
+        (strip.size.width - tester.size.width).abs() <= px(4.0),
+        "connected controllers strip ({strip:?}) must match full tester width ({tester:?})"
+    );
+}
+
+#[test]
+fn arrange_pill_tops_never_overlaps_even_with_seven_pills() {
+    for count in [5usize, 6, 7] {
+        let stage_h = overview::stage_height_for_pills(count);
+        let min_y = overview::TEST_SVG_Y_REM + 0.15;
+        let max_y = stage_h - 0.15;
+        let desired = vec![min_y + 1.0; count];
+        let tops = overview::arrange_pill_tops(&desired, min_y, max_y);
+        assert_eq!(tops.len(), count);
+        for (ix, &top) in tops.iter().enumerate() {
+            assert!(
+                top >= min_y - 1e-4,
+                "pill {ix} escaped top bound ({top} < {min_y})"
+            );
+            assert!(
+                top + overview::TEST_PILL_H_REM <= max_y + 1e-4,
+                "pill {ix} escaped bottom bound ({} > {max_y})",
+                top + overview::TEST_PILL_H_REM
+            );
+        }
+        for pair in tops.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= overview::TEST_PILL_H_REM - 1e-3,
+                "pills overlapped for count={count}: {tops:?}"
+            );
+        }
+    }
 }

@@ -96,9 +96,9 @@ pub enum NotificationTime {
     /// The desktop's own setting (5 seconds on KDE Plasma).
     #[serde(rename = "desktop")]
     Desktop,
-    #[default]
     #[serde(rename = "10")]
     Seconds10,
+    #[default]
     #[serde(rename = "15")]
     Seconds15,
     #[serde(rename = "30")]
@@ -128,10 +128,11 @@ impl<'de> Deserialize<'de> for NotificationTime {
         let value = serde_json::Value::deserialize(deserializer)?;
         Ok(match value.as_str().unwrap_or_default() {
             "desktop" => NotificationTime::Desktop,
+            "10" => NotificationTime::Seconds10,
             "15" => NotificationTime::Seconds15,
             "30" => NotificationTime::Seconds30,
             "dismiss" => NotificationTime::UntilDismissed,
-            _ => NotificationTime::Seconds10,
+            _ => NotificationTime::Seconds15,
         })
     }
 }

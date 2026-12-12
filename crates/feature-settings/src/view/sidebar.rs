@@ -15,7 +15,7 @@ use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
 use crate::changed_defaults::ChangedSettingsIndex;
-use crate::widgets::{nav_button_with_dot, sidebar_section_label};
+use crate::widgets::{CAPSULE_RADIUS, nav_button_with_dot, sidebar_section_label};
 
 use super::{SettingsSection, SettingsView};
 
@@ -79,6 +79,7 @@ impl SettingsView {
                     s.label(),
                     !searching && s == self.section,
                     dot,
+                    cx,
                     cx.listener(move |this, _, window, cx| this.open(s, true, window, cx)),
                 ));
             }
@@ -114,6 +115,7 @@ impl SettingsView {
             .outline()
             .small()
             .h_8()
+            .rounded(CAPSULE_RADIUS)
             .flex_1()
             .min_w_0()
             .accessibility_label(highlight_label.clone())
@@ -157,6 +159,7 @@ impl SettingsView {
             .small()
             .h_8()
             .w_12()
+            .rounded(CAPSULE_RADIUS)
             .flex_shrink_0()
             .accessibility_label(folder_label)
             .tooltip(folder_tip)
@@ -173,13 +176,14 @@ impl SettingsView {
                     ),
             )
             .on_click(|_, window, cx| crate::form::open_config_folder(window, cx));
+        let hairline = irori_ui::surface::hairline_color(cx);
         let config_footer = h_flex()
             .pt_2()
             .mt_2()
             .gap_2()
             .items_center()
             .border_t_1()
-            .border_color(cx.theme().border)
+            .border_color(hairline)
             .child(highlight_btn)
             .child(folder_btn);
         v_flex()
@@ -189,15 +193,26 @@ impl SettingsView {
             .min_h_0()
             .flex_shrink_0()
             .p_3()
+            .bg(cx.theme().sidebar)
             .border_r_1()
-            .border_color(cx.theme().border)
+            .border_color(hairline)
             .child(
-                Input::new(&self.search)
-                    .id("settings-search")
-                    .aria_label(t("settings.common.search_settings"))
-                    .prefix(Icon::new(IconName::Search).small())
-                    .cleanable(true)
-                    .mb_2(),
+                div()
+                    .w_full()
+                    .mb_2()
+                    .px_2()
+                    .rounded_full()
+                    .bg(cx.theme().background)
+                    .border_1()
+                    .border_color(irori_ui::surface::hairline_strong(cx))
+                    .child(
+                        Input::new(&self.search)
+                            .id("settings-search")
+                            .appearance(false)
+                            .aria_label(t("settings.common.search_settings"))
+                            .prefix(Icon::new(IconName::Search).small())
+                            .cleanable(true),
+                    ),
             )
             .child(list)
             .child(config_footer)

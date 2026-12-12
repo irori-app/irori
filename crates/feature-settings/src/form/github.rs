@@ -5,21 +5,22 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Styled as _, Window, div, px, rems,
+    SharedString, Styled as _, Window, div, rems,
 };
 use irori_core::github_releases::{NEW_TOKEN_URL, TokenQuota};
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
 use serde_json::Value;
 
-use crate::widgets::RowState;
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, capsule_input_shell, neutral_pill_tag, semantic_pill_tag,
+};
 
 use super::SettingsForm;
 
@@ -86,18 +87,35 @@ impl SettingsForm {
             .get("githubApiToken")
             .map(|input| input.read(cx).value().trim().to_string())
             .filter(|s| !s.is_empty());
+        let saving_typed = typed.is_some();
         self.github_test = GithubTokenTest::Testing;
         cx.notify();
 
         let b = backend(cx);
-        let task = irori_ui::run(cx, async move { b.test_github_api_token(typed).await });
+        let task = irori_ui::run(cx, async move {
+            let quota = b.test_github_api_token(typed.clone()).await?;
+            if let Some(token) = typed {
+                b.set_github_api_token(Some(token)).await?;
+            }
+            Ok(quota)
+        });
         cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update(cx, |this, cx| {
-                this.github_test = match res {
-                    Ok(quota) => GithubTokenTest::Ok(quota),
-                    Err(e) => GithubTokenTest::Err(format!("{e:#}").into()),
-                };
+            let _ = this.update_in(cx, |this, window, cx| {
+                match res {
+                    Ok(quota) => {
+                        if saving_typed {
+                            if let Some(input) = this.texts.get("githubApiToken").cloned() {
+                                input.update(cx, |s, cx| s.set_value("", window, cx));
+                            }
+                            this.reload(window, cx);
+                        }
+                        this.github_test = GithubTokenTest::Ok(quota);
+                    }
+                    Err(e) => {
+                        this.github_test = GithubTokenTest::Err(format!("{e:#}").into());
+                    }
+                }
                 cx.notify();
             });
         })
@@ -123,22 +141,17 @@ impl SettingsForm {
             row.stacked = true;
             row.status = Some(
                 if has_saved {
-                    Tag::success()
-                        .xsmall()
-                        .child(t("settings.github.configured"))
+                    semantic_pill_tag(t("settings.github.configured"), cx.theme().success, cx)
                 } else if has_env {
-                    Tag::info().xsmall().child(t("settings.github.from_env"))
+                    semantic_pill_tag(t("settings.github.from_env"), cx.theme().info, cx)
                 } else {
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.github.not_set"))
+                    neutral_pill_tag(t("settings.github.not_set"), cx)
                 }
                 .into_any_element(),
             );
         }
 
-        let input = div()
+        let input = capsule_input_shell(cx)
             .debug_selector(|| "field-githubApiToken".into())
             .flex_1()
             .min_w(rems(15.))
@@ -146,6 +159,7 @@ impl SettingsForm {
             .child(
                 Input::new(state)
                     .id("field-githubApiToken")
+                    .appearance(false)
                     .aria_label(label)
                     .disabled(disabled)
                     .mask_toggle()
@@ -193,6 +207,24 @@ impl SettingsForm {
             ),
         };
 
+        let test_btn = Button::new("github-token-test")
+            .debug_selector(|| "github-token-test".into())
+            .small()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::Check)
+            .label(if has_typed {
+                t("settings.github.test_and_save")
+            } else {
+                t("settings.github.test_token")
+            })
+            .when(has_typed, |b| b.primary())
+            .when(!has_typed, |b| b.outline())
+            .loading(testing)
+            .disabled(!can_test)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.test_github_token(window, cx);
+            }));
+
         v_flex()
             .w_full()
             .gap_2()
@@ -203,26 +235,13 @@ impl SettingsForm {
                     .items_center()
                     .gap_2()
                     .child(input)
-                    .child(
-                        Button::new("github-token-test")
-                            .debug_selector(|| "github-token-test".into())
-                            .outline()
-                            .small()
-                            .rounded(px(999.))
-                            .icon(IconName::Check)
-                            .label(t("settings.github.test_token"))
-                            .loading(testing)
-                            .disabled(!can_test)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.test_github_token(window, cx);
-                            })),
-                    )
+                    .child(test_btn)
                     .child(
                         Button::new("github-token-generate")
                             .debug_selector(|| "github-token-generate".into())
-                            .outline()
+                            .ghost()
                             .small()
-                            .rounded(px(999.))
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::ExternalLink)
                             .label(t("settings.github.generate_token"))
                             .on_click(|_, _, cx| cx.open_url(NEW_TOKEN_URL)),
@@ -233,7 +252,7 @@ impl SettingsForm {
                                 .debug_selector(|| "github-token-clear".into())
                                 .ghost()
                                 .small()
-                                .rounded(px(999.))
+                                .rounded(CAPSULE_RADIUS)
                                 .label(t("settings.github.clear"))
                                 .disabled(disabled)
                                 .on_click(cx.listener(|this, _, window, cx| {

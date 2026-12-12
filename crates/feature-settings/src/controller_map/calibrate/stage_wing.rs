@@ -11,12 +11,15 @@
 
 use std::time::Instant;
 
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, px, rems};
+use gpui_kit::{AnyElement, Context, IntoElement, ParentElement as _, Styled as _, div, rems};
 use irori_bigpicture::gamepad::{ControllerKind, LivePadSnapshot, PadButton};
 use irori_ui::i18n::t;
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
+
+use crate::widgets::{neutral_pill_tag, semantic_pill_tag};
 
 use super::super::ButtonMapPanel;
 use super::super::wizard::calibration_cap_label;
@@ -32,36 +35,38 @@ impl ButtonMapPanel {
         has_pad: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (fg, muted_fg, border, bg, success, mono_font) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.border,
-            theme.background,
-            theme.success,
-            theme.mono_font_family.clone(),
-        );
+        let (fg, muted_fg, bg, success, warning, mono_font) = {
+            let theme = cx.theme();
+            (
+                theme.foreground,
+                theme.muted_foreground,
+                theme.background,
+                theme.success,
+                theme.warning,
+                theme.mono_font_family.clone(),
+            )
+        };
+        let border = hairline_color(cx);
 
         let now = Instant::now();
         let left_drift = self.calibrate.left_stick.rest_drift(snap.left_stick, now);
         let right_drift = self.calibrate.right_stick.rest_drift(snap.right_stick, now);
         let any_drift = left_drift > DRIFT_WARN_THRESHOLD || right_drift > DRIFT_WARN_THRESHOLD;
         let drift_tag = if any_drift {
-            Tag::warning()
-                .xsmall()
-                .outline()
-                .child(t("settings.controller_map.cal.drift_detected"))
+            semantic_pill_tag(t("settings.controller_map.cal.drift_detected"), warning, cx)
         } else {
-            Tag::success()
-                .xsmall()
-                .outline()
-                .child(t("settings.controller_map.cal.centers_normally"))
+            semantic_pill_tag(
+                t("settings.controller_map.cal.centers_normally"),
+                success,
+                cx,
+            )
         };
         let triggers_tag = self.calibrate.triggers_full_travel().then(|| {
-            Tag::success()
-                .xsmall()
-                .outline()
-                .child(t("settings.controller_map.cal.triggers_full_travel"))
+            semantic_pill_tag(
+                t("settings.controller_map.cal.triggers_full_travel"),
+                success,
+                cx,
+            )
         });
 
         let hz = snap.polling_hz;
@@ -77,13 +82,13 @@ impl ButtonMapPanel {
         let polling_pill = h_flex()
             .gap_1p5()
             .items_center()
-            .px_2()
-            .py_1()
-            .rounded(theme.radius)
-            .bg(bg.opacity(0.75))
+            .px_2p5()
+            .py_0p5()
+            .rounded_full()
+            .bg(bg.opacity(0.6))
             .border_1()
             .border_color(if hz > 0 {
-                success.opacity(0.55)
+                success.opacity(0.45)
             } else {
                 border
             })
@@ -125,18 +130,21 @@ impl ButtonMapPanel {
         shown: ControllerKind,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
-        let (fg, muted_fg, border, bg, success, warning, secondary, radius, mono_font) = (
-            theme.foreground,
-            theme.muted_foreground,
-            theme.border,
-            theme.background,
-            theme.success,
-            theme.warning,
-            theme.secondary,
-            theme.radius,
-            theme.mono_font_family.clone(),
-        );
+        let (fg, muted_fg, bg, success, warning, secondary, radius, mono_font) = {
+            let theme = cx.theme();
+            (
+                theme.foreground,
+                theme.muted_foreground,
+                theme.background,
+                theme.success,
+                theme.warning,
+                theme.secondary,
+                theme.radius,
+                theme.mono_font_family.clone(),
+            )
+        };
+        let success_fg = legible(success, &[bg, secondary], TEXT_CONTRAST, cx);
+        let warning_fg = legible(warning, &[bg, secondary], TEXT_CONTRAST, cx);
 
         let now = Instant::now();
         let (
@@ -193,42 +201,30 @@ impl ButtonMapPanel {
         let trigger_bar = (0..TRIGGER_SEGMENTS).fold(
             h_flex()
                 .w_full()
-                .h(px(12.0))
-                .p(px(2.0))
-                .gap(px(2.0))
-                .rounded(radius)
-                .bg(bg.opacity(0.85))
-                .border_1()
-                .border_color(if trig_active {
-                    success.opacity(0.70)
-                } else {
-                    border
-                }),
+                .h(rems(0.65))
+                .p(rems(0.1))
+                .gap(rems(0.1))
+                .rounded_full()
+                .bg(bg.opacity(0.8)),
             |row, idx| {
                 let is_lit = idx < lit_segments;
-                row.child(div().flex_1().h_full().rounded(px(1.5)).bg(if is_lit {
+                row.child(div().flex_1().h_full().rounded_full().bg(if is_lit {
                     success
                 } else {
-                    secondary.opacity(0.95)
+                    secondary.opacity(0.85)
                 }))
             },
         );
 
         let trigger_box = v_flex()
             .w_full()
-            .p_2()
+            .p_2p5()
             .gap_1p5()
             .rounded(radius)
             .bg(if trig_active {
-                success.opacity(0.08)
+                success.opacity(0.10)
             } else {
-                bg.opacity(0.55)
-            })
-            .border_1()
-            .border_color(if trig_active {
-                success.opacity(0.60)
-            } else {
-                border
+                bg.opacity(0.5)
             })
             .child(
                 h_flex()
@@ -241,9 +237,10 @@ impl ButtonMapPanel {
                             .gap_1p5()
                             .items_center()
                             .min_w_0()
-                            .child(Tag::secondary().xsmall().outline().child(trig_cap))
+                            .child(neutral_pill_tag(trig_cap, cx))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(fg)
@@ -256,7 +253,7 @@ impl ButtonMapPanel {
                             .text_xs()
                             .font_semibold()
                             .font_family(mono_font.clone())
-                            .text_color(if trig_active { success } else { muted_fg })
+                            .text_color(if trig_active { success_fg } else { muted_fg })
                             .child(format!("{trig_pct}%")),
                     ),
             )
@@ -282,7 +279,7 @@ impl ButtonMapPanel {
                                     .text_xs()
                                     .font_semibold()
                                     .font_family(mono_font.clone())
-                                    .text_color(if peak_pct >= 98 { success } else { fg })
+                                    .text_color(if peak_pct >= 98 { success_fg } else { fg })
                                     .child(format!("{peak_pct}%")),
                             ),
                     )
@@ -301,7 +298,11 @@ impl ButtonMapPanel {
                                     .text_xs()
                                     .font_semibold()
                                     .font_family(mono_font.clone())
-                                    .text_color(if stuck_at_rest { warning } else { success })
+                                    .text_color(if stuck_at_rest {
+                                        warning_fg
+                                    } else {
+                                        success_fg
+                                    })
                                     .child(format!("{rel_pct}%")),
                             ),
                     ),
@@ -323,8 +324,8 @@ impl ButtonMapPanel {
             None => t("settings.controller_map.cal.sticks_spin_prompt"),
         };
         let acc_color = match accuracy {
-            Some(pct) if pct >= 88.0 => success,
-            Some(_) => warning,
+            Some(pct) if pct >= 88.0 => success_fg,
+            Some(_) => warning_fg,
             None => muted_fg,
         };
         let coord_text: gpui_kit::SharedString = if !stick_active {
@@ -335,20 +336,14 @@ impl ButtonMapPanel {
 
         let stick_box = v_flex()
             .w_full()
-            .p_2()
+            .p_2p5()
             .gap_2()
             .items_center()
             .rounded(radius)
             .bg(if drifting {
-                warning.opacity(0.07)
+                warning.opacity(0.09)
             } else {
-                bg.opacity(0.55)
-            })
-            .border_1()
-            .border_color(if drifting {
-                warning.opacity(0.55)
-            } else {
-                border
+                bg.opacity(0.5)
             })
             .child(
                 h_flex()
@@ -361,9 +356,10 @@ impl ButtonMapPanel {
                             .gap_1p5()
                             .items_center()
                             .min_w_0()
-                            .child(Tag::secondary().xsmall().outline().child(stick_cap))
+                            .child(neutral_pill_tag(stick_cap, cx))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(fg)
@@ -422,7 +418,7 @@ impl ButtonMapPanel {
                                     .text_xs()
                                     .font_semibold()
                                     .when(drift_pct > 2, |d| d.font_family(mono_font.clone()))
-                                    .text_color(if drifting { warning } else { success })
+                                    .text_color(if drifting { warning_fg } else { success_fg })
                                     .child(drift_text),
                             ),
                     ),

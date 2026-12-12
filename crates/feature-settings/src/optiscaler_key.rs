@@ -17,6 +17,8 @@ use irori_reshade::optiscaler_keys::{
 };
 use irori_ui::i18n::{t, t_args};
 
+use crate::widgets::CAPSULE_RADIUS;
+
 /// Emitted when the user captures a new key or resets the shortcut.
 pub(crate) struct KeyCaptured(pub(crate) Option<String>);
 
@@ -174,6 +176,7 @@ impl Render for OptiscalerKeyCapture {
 
         let mut capture_btn = Button::new(btn_id)
             .small()
+            .rounded(CAPSULE_RADIUS)
             .icon(IconName::Keyboard)
             .label(label)
             .disabled(disabled)
@@ -203,6 +206,7 @@ impl Render for OptiscalerKeyCapture {
                         Button::new(reset_id)
                             .ghost()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .label(t("settings.optiscaler.shortcut.reset"))
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),

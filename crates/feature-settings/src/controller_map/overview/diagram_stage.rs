@@ -1,26 +1,23 @@
-//! Callout connector geometry, pill widgets, and clean SVG stage for Overview diagrams.
+//! Purely visual callout connector geometry, passive hover-synced pills, and
+//! clean SVG stage for Overview diagrams.
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathBuilder, SharedString, StatefulInteractiveElement as _, Styled as _, canvas, div, img,
-    point, px, rems,
+    PathBuilder, StatefulInteractiveElement as _, Styled as _, canvas, div, img, point, px, rems,
 };
-use irori_bigpicture::gamepad::bindings::{ButtonMap, REBINDABLE};
-use irori_bigpicture::gamepad::drawing::{self, Colours, Part, Shape};
+use irori_bigpicture::gamepad::bindings::ButtonMap;
+use irori_bigpicture::gamepad::drawing::{Colours, Part, Shape};
 use irori_bigpicture::gamepad::{ControllerKind, PadButton};
-use irori_core::settings::{OverlayChordAction, OverlayPrefs, VolumeChordMode};
 use irori_ui::i18n::t;
 
 use crate::appearance::hex;
+use crate::widgets::CAPSULE_RADIUS;
 
 use super::super::stage::OverlaySpec;
-use super::super::{ButtonMapPanel, Job, guide_label};
+use super::super::{ButtonMapPanel, Job};
 
-use super::table_nav::assign_nav_button;
 use super::*;
 
 /// One dotted elbow line drawn over the diagram connecting a button edge to its pill (in rem).
@@ -34,7 +31,7 @@ pub(super) struct ConnectorLine {
     pub(super) elbow_x: Option<f32>,
     /// Whether this connector is highlighted (hovered).
     pub(super) active: bool,
-    /// Dimmed when the overlay is off and this shortcut requires it.
+    /// Dimmed when the overlay is off and this view requires it.
     pub(super) dimmed: bool,
 }
 
@@ -71,7 +68,6 @@ pub(super) fn paint_dotted_polyline(
     const STEP: f32 = DASH + GAP;
 
     if let Some(&(sx, sy)) = pts.first() {
-        // Subtle anchor tick at the button edge.
         let r = stroke_px * 1.15;
         let mut dot = PathBuilder::stroke(px(stroke_px * 1.4));
         dot.move_to(point(px(sx - r * 0.5), px(sy)));
@@ -106,102 +102,60 @@ pub(super) fn paint_dotted_polyline(
     }
 }
 
+/// Minimum vertical stage height (in rem) needed so `max_side_pills` on either
+/// side of the diagram never overlap.
+pub(in crate::controller_map) fn stage_height_for_pills(max_side_pills: usize) -> f32 {
+    if max_side_pills == 0 {
+        return STAGE_H_REM;
+    }
+    let min_gap = PILL_H_REM + 0.32;
+    let needed =
+        SVG_Y_REM + 0.30 + (max_side_pills.saturating_sub(1)) as f32 * min_gap + PILL_H_REM;
+    STAGE_H_REM.max(needed)
+}
+
 /// Lay out callout pill `top` positions vertically without overlapping, staying
 /// as close as possible to each button's natural Y coordinate.
-pub(super) fn arrange_pill_tops(desired_centers: &[f32], min_y: f32, max_y: f32) -> Vec<f32> {
-    let min_gap = PILL_H_REM + 0.36;
+pub(in crate::controller_map) fn arrange_pill_tops(
+    desired_centers: &[f32],
+    min_y: f32,
+    max_y: f32,
+) -> Vec<f32> {
+    if desired_centers.is_empty() {
+        return Vec::new();
+    }
+    let max_top = (max_y - PILL_H_REM).max(min_y);
+    let n = desired_centers.len();
+    let preferred_gap = PILL_H_REM + 0.36;
+    let gap = if n > 1 {
+        let max_even = (max_top - min_y) / (n - 1) as f32;
+        preferred_gap.min(max_even).max(0.0)
+    } else {
+        preferred_gap
+    };
     let mut tops: Vec<f32> = desired_centers
         .iter()
-        .map(|&cy| (cy - PILL_H_REM * 0.5).clamp(min_y, max_y - PILL_H_REM))
+        .map(|&cy| (cy - PILL_H_REM * 0.5).clamp(min_y, max_top))
         .collect();
-    for i in 1..tops.len() {
-        if tops[i] < tops[i - 1] + min_gap {
-            tops[i] = tops[i - 1] + min_gap;
+    for i in 1..n {
+        if tops[i] < tops[i - 1] + gap {
+            tops[i] = tops[i - 1] + gap;
         }
     }
-    if let Some(&last) = tops.last() {
-        let overflow = (last + PILL_H_REM) - max_y;
-        if overflow > 0.0 {
-            for t in &mut tops {
-                *t = (*t - overflow).max(min_y);
+    if tops[n - 1] > max_top {
+        tops[n - 1] = max_top;
+        for i in (0..n - 1).rev() {
+            if tops[i] > tops[i + 1] - gap {
+                tops[i] = (tops[i + 1] - gap).max(min_y);
             }
         }
     }
     tops
 }
 
-/// Center of the D-pad or left shoulder anchor for volume chords.
-pub(super) fn volume_anchor_spot(shape: Shape, mode: VolumeChordMode) -> (Part, (f32, f32)) {
-    match mode {
-        VolumeChordMode::DPadVertical | VolumeChordMode::DPadHorizontal => {
-            let (ux, uy) = drawing::spot(shape, Part::Button(PadButton::DPadUp));
-            let (_, dy) = drawing::spot(shape, Part::Button(PadButton::DPadDown));
-            (Part::Button(PadButton::DPadLeft), (ux, (uy + dy) * 0.5))
-        }
-        VolumeChordMode::Shoulders => {
-            let p = Part::Button(PadButton::LeftShoulder);
-            (p, drawing::spot(shape, p))
-        }
-    }
-}
-
-pub(super) fn volume_parts(mode: VolumeChordMode) -> [Part; 2] {
-    match mode {
-        VolumeChordMode::DPadVertical => [
-            Part::Button(PadButton::DPadUp),
-            Part::Button(PadButton::DPadDown),
-        ],
-        VolumeChordMode::DPadHorizontal => [
-            Part::Button(PadButton::DPadLeft),
-            Part::Button(PadButton::DPadRight),
-        ],
-        VolumeChordMode::Shoulders => [
-            Part::Button(PadButton::LeftShoulder),
-            Part::Button(PadButton::RightShoulder),
-        ],
-    }
-}
-
-/// A callout item placed in the left or right column of the `In a game` diagram.
-#[derive(Clone, Copy)]
-pub(super) enum DiagramCallout {
-    Single {
-        action: OverlayChordAction,
-        button: PadButton,
-        dimmed: bool,
-    },
-    Volume {
-        mode: VolumeChordMode,
-        dimmed: bool,
-    },
-}
-
-impl DiagramCallout {
-    pub(super) fn anchor_spot(self, shape: Shape) -> (Part, (f32, f32)) {
-        match self {
-            Self::Single { button, .. } => {
-                let p = Part::Button(button);
-                (p, drawing::spot(shape, p))
-            }
-            Self::Volume { mode, .. } => volume_anchor_spot(shape, mode),
-        }
-    }
-
-    pub(super) fn shortcut_id(self) -> HoveredShortcut {
-        match self {
-            Self::Single { action, .. } => HoveredShortcut::Single(action),
-            Self::Volume { .. } => HoveredShortcut::Volume,
-        }
-    }
-
-    pub(super) fn is_dimmed(self) -> bool {
-        match self {
-            Self::Single { dimmed, .. } | Self::Volume { dimmed, .. } => dimmed,
-        }
-    }
-}
-
 impl ButtonMapPanel {
+    /// Passive visual callout pill for a navigation binding (editing lives
+    /// exclusively in the table below, with bidirectional hover highlight).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_nav_callout_pill(
         &self,
@@ -209,6 +163,7 @@ impl ButtonMapPanel {
         left_rem: f32,
         top_rem: f32,
         row: NavBindingRow,
+        active_hover: Option<HoveredShortcut>,
         dimmed: bool,
         map: &ButtonMap,
         actual: ControllerKind,
@@ -224,107 +179,66 @@ impl ButtonMapPanel {
             theme.background,
         );
         let shortcut_id = HoveredShortcut::Nav(row.job);
-        let hovered = self.hovered_shortcut == Some(shortcut_id);
+        let hovered = active_hover == Some(shortcut_id);
 
-        let inner: AnyElement = match row.job {
-            Job::Input(input) => {
-                let current_btn = map.button_for(input, actual);
-                let badge = match current_btn {
-                    Some(btn) => render_button_badge(btn, shown, cx),
-                    None => render_text_keycap("-", cx),
-                };
-                Button::new(id)
-                    .ghost()
-                    .small()
-                    .w(rems(PILL_W_REM))
-                    .h(rems(PILL_H_REM))
-                    .px_2p5()
-                    .rounded_full()
-                    .bg(bg.opacity(0.65))
-                    .border_1()
-                    .border_color(if hovered { primary } else { border })
-                    .when(dimmed, |b| b.opacity(0.62))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(badge)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(if hovered { fg } else { muted_fg })
-                                    .truncate()
-                                    .child(t(row.label_key)),
-                            ),
-                    )
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for btn in REBINDABLE {
-                            menu = menu.item(
-                                PopupMenuItem::new(shown.button_label(btn))
-                                    .checked(current_btn == Some(btn))
-                                    .on_click(move |_, window, cx| {
-                                        assign_nav_button(input, btn, actual, window, cx);
-                                    }),
-                            );
-                        }
-                        menu
-                    })
-                    .into_any_element()
-            }
-            Job::Move | Job::Chord(_) => div()
-                .id(id)
-                .w(rems(PILL_W_REM))
-                .h(rems(PILL_H_REM))
-                .px_2p5()
-                .flex()
-                .items_center()
-                .gap_2()
-                .rounded_full()
-                .bg(bg.opacity(0.65))
-                .border_1()
-                .border_color(if hovered { primary } else { border })
-                .when(dimmed, |d| d.opacity(0.62))
-                .child(render_text_keycap("↑↓←→", cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(if hovered { fg } else { muted_fg })
-                        .truncate()
-                        .child(t(row.label_key)),
-                )
-                .into_any_element(),
+        let badge: AnyElement = match row.job {
+            Job::Input(input) => match map.button_for(input, actual) {
+                Some(btn) => render_button_badge(btn, shown, cx),
+                None => render_text_keycap("-", cx),
+            },
+            Job::Move => render_text_keycap("↑↓←→", cx),
         };
 
         div()
-            .id(ElementId::Name(
-                format!("overview-nav-wrap-{left_rem:.1}-{top_rem:.1}").into(),
-            ))
+            .id(id)
             .absolute()
             .left(rems(left_rem))
             .top(rems(top_rem))
+            .w(rems(PILL_W_REM))
+            .h(rems(PILL_H_REM))
+            .px_2p5()
+            .flex()
+            .items_center()
+            .gap_2()
+            .rounded(CAPSULE_RADIUS)
+            .bg(if hovered {
+                bg.blend(primary.opacity(0.14))
+            } else {
+                bg.opacity(0.65)
+            })
+            .border_1()
+            .border_color(if hovered { primary } else { border })
+            .when(dimmed, |d| d.opacity(0.62))
             .on_hover(cx.listener(move |this, is_hovered: &bool, _, cx| {
                 let next = is_hovered.then_some(shortcut_id);
                 if this.hovered_shortcut != next {
                     this.hovered_shortcut = next;
+                    if next.is_some() {
+                        this.hovered_part = None;
+                    }
                     cx.notify();
                 }
             }))
-            .child(inner)
+            .child(badge)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_xs()
+                    .text_color(if hovered { fg } else { muted_fg })
+                    .truncate()
+                    .child(t(row.label_key)),
+            )
             .into_any_element()
     }
 
-    pub(super) fn render_top_guide_pill(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_top_switch_pill(
         &self,
         id: &'static str,
         top_pill_x: f32,
         label_key: &'static str,
-        dimmed: bool,
+        active_hover: Option<HoveredShortcut>,
         shown: ControllerKind,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -336,7 +250,7 @@ impl ButtonMapPanel {
             theme.primary,
             theme.background,
         );
-        let hovered = self.hovered_shortcut == Some(HoveredShortcut::GuideTop);
+        let hovered = active_hover == Some(HoveredShortcut::SwitchTop);
         div()
             .id(id)
             .absolute()
@@ -348,19 +262,25 @@ impl ButtonMapPanel {
             .flex()
             .items_center()
             .gap_2()
-            .rounded_full()
-            .bg(bg.opacity(0.65))
+            .rounded(CAPSULE_RADIUS)
+            .bg(if hovered {
+                bg.blend(primary.opacity(0.14))
+            } else {
+                bg.opacity(0.65)
+            })
             .border_1()
             .border_color(if hovered { primary } else { border })
-            .when(dimmed, |d| d.opacity(0.62))
             .on_hover(cx.listener(|this, is_hovered: &bool, _, cx| {
-                let next = is_hovered.then_some(HoveredShortcut::GuideTop);
+                let next = is_hovered.then_some(HoveredShortcut::SwitchTop);
                 if this.hovered_shortcut != next {
                     this.hovered_shortcut = next;
+                    if next.is_some() {
+                        this.hovered_part = None;
+                    }
                     cx.notify();
                 }
             }))
-            .child(render_text_keycap(guide_label(shown), cx))
+            .child(render_text_keycap(select_start_label(shown), cx))
             .child(
                 div()
                     .flex_1()
@@ -373,35 +293,57 @@ impl ButtonMapPanel {
             .into_any_element()
     }
 
-    /// Narrow-viewport stage: stacks the Guide pill cleanly above the centered
-    /// controller SVG without clipping side callouts (every binding remains
-    /// editable in the Action table directly below).
+    /// Narrow-viewport stage (e.g. Steam Deck 1280x800): stacks the switch pill
+    /// cleanly above the centered controller SVG without clipping side callouts,
+    /// preserving bidirectional hover sync with the table below.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_compact_stage(
         &self,
         svg_layer: AnyElement,
         guide_id: &'static str,
         label_key: &'static str,
-        dimmed: bool,
+        active_hover: Option<HoveredShortcut>,
         shown: ControllerKind,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
+        let (border, fg, muted_fg, primary, bg) = (
+            theme.border,
+            theme.foreground,
+            theme.muted_foreground,
+            theme.primary,
+            theme.background,
+        );
+        let hovered = active_hover == Some(HoveredShortcut::SwitchTop);
         let pill = h_flex()
             .id(guide_id)
             .px_3()
             .py_1()
             .gap_2()
             .items_center()
-            .rounded_full()
-            .bg(theme.background.opacity(0.65))
+            .rounded(CAPSULE_RADIUS)
+            .bg(if hovered {
+                bg.blend(primary.opacity(0.14))
+            } else {
+                bg.opacity(0.65)
+            })
             .border_1()
-            .border_color(theme.border)
-            .when(dimmed, |d| d.opacity(0.62))
-            .child(render_text_keycap(guide_label(shown), cx))
+            .border_color(if hovered { primary } else { border })
+            .on_hover(cx.listener(|this, is_hovered: &bool, _, cx| {
+                let next = is_hovered.then_some(HoveredShortcut::SwitchTop);
+                if this.hovered_shortcut != next {
+                    this.hovered_shortcut = next;
+                    if next.is_some() {
+                        this.hovered_part = None;
+                    }
+                    cx.notify();
+                }
+            }))
+            .child(render_text_keycap(select_start_label(shown), cx))
             .child(
                 div()
                     .text_xs()
-                    .text_color(theme.muted_foreground)
+                    .text_color(if hovered { fg } else { muted_fg })
                     .child(t(label_key)),
             );
         v_flex()
@@ -417,6 +359,7 @@ impl ButtonMapPanel {
 
     pub(super) fn wrap_centered_stage(
         &self,
+        stage_h_rem: f32,
         svg_layer: AnyElement,
         connector_canvas: AnyElement,
         pills: Vec<AnyElement>,
@@ -430,7 +373,7 @@ impl ButtonMapPanel {
                 div()
                     .relative()
                     .w(rems(STAGE_W_REM))
-                    .h(rems(STAGE_H_REM))
+                    .h(rems(stage_h_rem))
                     .flex_shrink_0()
                     .child(
                         div()
@@ -447,144 +390,12 @@ impl ButtonMapPanel {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_diagram_callout_pill(
-        &self,
-        id: ElementId,
-        left_rem: f32,
-        top_rem: f32,
-        item: DiagramCallout,
-        overlay: &OverlayPrefs,
-        shown: ControllerKind,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = cx.theme();
-        let (border, fg, muted_fg, primary, bg) = (
-            theme.border,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.primary,
-            theme.background,
-        );
-        let shortcut_id = item.shortcut_id();
-        let hovered = self.hovered_shortcut == Some(shortcut_id);
-
-        let (badge, label) = match item {
-            DiagramCallout::Single { action, button, .. } => (
-                render_button_badge(button, shown, cx),
-                chord_action_label(action),
-            ),
-            DiagramCallout::Volume { mode, .. } => (
-                render_text_keycap(volume_mode_glyph(mode, shown), cx),
-                t("settings.controller_map.overview.action_volume"),
-            ),
-        };
-
-        let trigger = Button::new(id)
-            .ghost()
-            .small()
-            .w(rems(PILL_W_REM))
-            .h(rems(PILL_H_REM))
-            .px_2p5()
-            .rounded_full()
-            .bg(bg.opacity(0.65))
-            .border_1()
-            .border_color(if hovered { primary } else { border })
-            .when(item.is_dimmed(), |b| b.opacity(0.62))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .items_center()
-                    .gap_2()
-                    .child(badge)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .text_color(if hovered { fg } else { muted_fg })
-                            .truncate()
-                            .child(label),
-                    ),
-            )
-            .dropdown_menu({
-                let current_overlay = overlay.clone();
-                move |mut menu, _, _| match item {
-                    DiagramCallout::Single { action, .. } => {
-                        let current_btn = current_overlay.chord_button(action);
-                        menu = menu.item(
-                            PopupMenuItem::new(t("settings.controller_map.overview.off"))
-                                .checked(current_btn.is_none())
-                                .on_click(move |_, _, cx| {
-                                    save_overlay(cx, |o| o.set_chord_button(action, None));
-                                }),
-                        );
-                        for btn in REBINDABLE {
-                            let btn_id = btn.id();
-                            let item_label: SharedString =
-                                format!("{} + {}", guide_label(shown), shown.button_label(btn))
-                                    .into();
-                            menu = menu.item(
-                                PopupMenuItem::new(item_label)
-                                    .checked(current_btn == Some(btn_id))
-                                    .on_click(move |_, _, cx| {
-                                        save_overlay(cx, |o| {
-                                            o.set_chord_button(action, Some(btn_id));
-                                        });
-                                    }),
-                            );
-                        }
-                        menu
-                    }
-                    DiagramCallout::Volume { .. } => {
-                        let current_mode = current_overlay.volume_chord_mode();
-                        menu = menu.item(
-                            PopupMenuItem::new(t("settings.controller_map.overview.off"))
-                                .checked(current_mode.is_none())
-                                .on_click(move |_, _, cx| {
-                                    save_overlay(cx, |o| o.set_volume_chord_mode(None));
-                                }),
-                        );
-                        for mode in VolumeChordMode::ALL {
-                            menu = menu.item(
-                                PopupMenuItem::new(volume_mode_menu_label(mode, shown))
-                                    .checked(current_mode == Some(mode))
-                                    .on_click(move |_, _, cx| {
-                                        save_overlay(cx, |o| o.set_volume_chord_mode(Some(mode)));
-                                    }),
-                            );
-                        }
-                        menu
-                    }
-                }
-            });
-
-        div()
-            .id(ElementId::Name(
-                format!("overview-pill-wrap-{left_rem:.1}-{top_rem:.1}").into(),
-            ))
-            .absolute()
-            .left(rems(left_rem))
-            .top(rems(top_rem))
-            .on_hover(cx.listener(move |this, is_hovered: &bool, _, cx| {
-                let next = is_hovered.then_some(shortcut_id);
-                if this.hovered_shortcut != next {
-                    this.hovered_shortcut = next;
-                    cx.notify();
-                }
-            }))
-            .child(trigger)
-            .into_any_element()
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_clean_svg(
         &mut self,
         shape: Shape,
         shown: ControllerKind,
         lit: &[Part],
         active: &[Part],
-        chord_guide: bool,
         live: &irori_bigpicture::gamepad::LivePadSnapshot,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -606,7 +417,6 @@ impl ButtonMapPanel {
             lit,
             active,
             remapped_mask: 0,
-            chord_guide,
             live,
             rumble: None,
         };

@@ -1,19 +1,25 @@
+use super::steam_sync::show_steam_note;
 use super::*;
 
 #[test]
 fn steam_note_avoids_duplicating_hud_notice_on_performance() {
-    assert!(show_steam_note(Runner::Steam, GameSection::Launch, true));
-    assert!(show_steam_note(Runner::Steam, GameSection::Launch, false));
+    assert_eq!(
+        show_steam_note(Runner::Steam, GameSection::Launch, true),
+        !cfg!(target_os = "linux")
+    );
+    assert_eq!(
+        show_steam_note(Runner::Steam, GameSection::Launch, false),
+        !cfg!(target_os = "linux")
+    );
     assert!(!show_steam_note(
         Runner::Steam,
-        GameSection::Performance,
+        GameSection::DisplayPerformance,
         true
     ));
-    assert!(show_steam_note(
-        Runner::Steam,
-        GameSection::Performance,
-        false
-    ));
+    assert_eq!(
+        show_steam_note(Runner::Steam, GameSection::DisplayPerformance, false),
+        !cfg!(target_os = "linux")
+    );
     assert!(!show_steam_note(
         Runner::Legendary,
         GameSection::Launch,
@@ -22,16 +28,27 @@ fn steam_note_avoids_duplicating_hud_notice_on_performance() {
 }
 
 #[test]
-fn section_ids_round_trip() {
+fn section_ids_and_subtab_routes_round_trip() {
     for s in GameSection::ALL {
         assert_eq!(GameSection::from_id(s.id()), Some(s));
     }
     assert_eq!(GameSection::from_id("sync"), Some(GameSection::CloudSaves));
     assert_eq!(
-        GameSection::from_id("other"),
-        Some(GameSection::Performance)
+        GameSection::parse_route("other"),
+        Some((GameSection::DisplayPerformance, Some("frame-rate")))
     );
-    assert_eq!(GameSection::from_id("graphics"), Some(GameSection::Gpu));
+    assert_eq!(
+        GameSection::parse_route("performance"),
+        Some((GameSection::DisplayPerformance, Some("frame-rate")))
+    );
+    assert_eq!(
+        GameSection::parse_route("gamescope"),
+        Some((GameSection::DisplayPerformance, Some("gamescope")))
+    );
+    assert_eq!(
+        GameSection::parse_route("graphics"),
+        Some((GameSection::DisplayPerformance, Some("display-gpu")))
+    );
     assert_eq!(GameSection::from_id("artwork"), Some(GameSection::Artwork));
     assert_eq!(
         GameSection::from_id("fps-overlay"),
@@ -42,22 +59,42 @@ fn section_ids_round_trip() {
         Some(GameSection::PerformanceHud)
     );
     assert_eq!(
-        GameSection::from_id("upscaling"),
-        Some(GameSection::Optiscaler)
+        GameSection::parse_route("upscaling"),
+        Some((GameSection::UpscalingFrameGen, Some("optiscaler")))
     );
     assert_eq!(
-        GameSection::from_id("frame-gen"),
-        Some(GameSection::FrameGen)
+        GameSection::parse_route("optiscaler"),
+        Some((GameSection::UpscalingFrameGen, Some("optiscaler")))
     );
     assert_eq!(
-        GameSection::from_id("frame-generation"),
-        Some(GameSection::FrameGen)
+        GameSection::parse_route("frame-gen"),
+        Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
     );
-    assert_eq!(GameSection::from_id("mako"), Some(GameSection::FrameGen));
+    assert_eq!(
+        GameSection::parse_route("frame-generation"),
+        Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+    );
+    assert_eq!(
+        GameSection::parse_route("mako"),
+        Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+    );
     assert_eq!(GameSection::from_id("clips"), Some(GameSection::Replay));
-    assert_eq!(GameSection::from_id("reshade"), Some(GameSection::Reshade));
-    assert_eq!(GameSection::from_id("renodx"), Some(GameSection::Reshade));
-    assert_eq!(GameSection::from_id("hdr"), Some(GameSection::Reshade));
+    assert_eq!(
+        GameSection::parse_route("reshade"),
+        Some((GameSection::ShadersHdr, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("renodx"),
+        Some((GameSection::ShadersHdr, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("hdr"),
+        Some((GameSection::ShadersHdr, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("vkbasalt"),
+        Some((GameSection::ShadersHdr, None))
+    );
     assert_eq!(
         GameSection::from_id("hex-patches"),
         Some(GameSection::HexPatches)
@@ -66,6 +103,14 @@ fn section_ids_round_trip() {
     assert_eq!(
         GameSection::from_id("ultrawide"),
         Some(GameSection::HexPatches)
+    );
+    assert_eq!(
+        GameSection::parse_route("tools"),
+        Some((GameSection::Wine, Some("tools")))
+    );
+    assert_eq!(
+        GameSection::parse_route("winetricks"),
+        Some((GameSection::Wine, Some("tools")))
     );
     assert_eq!(GameSection::from_id("?"), None);
 }

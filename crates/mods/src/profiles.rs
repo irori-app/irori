@@ -178,25 +178,61 @@ struct ExportedModRef {
 
 /// Export the active (or specified) profile to a portable JSON document.
 pub fn export_profile_json(list: &ModList, profile_id: Option<&str>) -> Result<String> {
-    let name = profile_id
-        .or(list.active_profile.as_deref())
-        .and_then(|pid| list.profiles.iter().find(|p| p.id == pid))
-        .map(|p| p.name.clone())
-        .unwrap_or_else(|| "Default".into());
-    let doc = ExportedProfile {
-        version: 1,
-        name,
-        mods: list
-            .mods
-            .iter()
-            .map(|m| ExportedModRef {
-                id: m.id.clone(),
-                name: m.name.clone(),
-                enabled: m.enabled,
-                source_key: m.source.key(),
-            })
-            .collect(),
-        disabled_files: list.disabled_files.clone(),
+    let target_id = profile_id.or(list.active_profile.as_deref());
+    let non_active = target_id
+        .filter(|pid| list.active_profile.as_deref() != Some(*pid))
+        .and_then(|pid| list.profiles.iter().find(|p| p.id == pid));
+
+    let doc = if let Some(prof) = non_active {
+        let enabled_set: HashSet<&str> = prof.enabled.iter().map(String::as_str).collect();
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut ordered = Vec::with_capacity(list.mods.len());
+        for id in &prof.order {
+            if let Some(m) = list.get(id)
+                && seen.insert(m.id.as_str())
+            {
+                ordered.push(m);
+            }
+        }
+        for m in &list.mods {
+            if seen.insert(m.id.as_str()) {
+                ordered.push(m);
+            }
+        }
+        ExportedProfile {
+            version: 1,
+            name: prof.name.clone(),
+            mods: ordered
+                .into_iter()
+                .map(|m| ExportedModRef {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    enabled: enabled_set.contains(m.id.as_str()),
+                    source_key: m.source.key(),
+                })
+                .collect(),
+            disabled_files: prof.disabled_files.clone(),
+        }
+    } else {
+        let name = target_id
+            .and_then(|pid| list.profiles.iter().find(|p| p.id == pid))
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "Default".into());
+        ExportedProfile {
+            version: 1,
+            name,
+            mods: list
+                .mods
+                .iter()
+                .map(|m| ExportedModRef {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    enabled: m.enabled,
+                    source_key: m.source.key(),
+                })
+                .collect(),
+            disabled_files: list.disabled_files.clone(),
+        }
     };
     serde_json::to_string_pretty(&doc).context("serializing mod profile")
 }
@@ -291,6 +327,13 @@ mod tests {
         let imported = import_profile_json(&mut list, &exported).unwrap();
         assert_eq!(list.active_profile.as_deref(), Some(imported.id.as_str()));
         assert!(!list.get("b-2").unwrap().enabled);
+
+        // Exporting a non-active profile by id uses that profile's saved state, not live list state.
+        let exported_default = export_profile_json(&list, Some(DEFAULT_PROFILE_ID)).unwrap();
+        let doc: ExportedProfile = serde_json::from_str(&exported_default).unwrap();
+        assert_eq!(doc.name, "Default");
+        assert!(doc.mods.iter().find(|m| m.id == "b-2").unwrap().enabled);
+        assert!(doc.disabled_files.is_empty());
     }
 
     #[test]

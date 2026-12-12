@@ -6,12 +6,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
 };
@@ -25,21 +24,29 @@ use irori_engines::bios::SystemBios;
 use irori_engines::releases::Release;
 use irori_engines::{EngineManifest, EngineRef, Host, Origin, cheevos, systems};
 use irori_services::EngineStatus;
-use irori_ui::components::SystemLogo;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
+use super::PROGRESS_TICK;
 use super::configure::open_engine_settings;
-use super::custom::{confirm_remove_custom_engine, open_custom_engine_dialog};
-use super::found::open_rom_sources_dialog;
-use super::open::{self, open_engine};
-use super::ops::{EngineOps, cancel_install, core_key, core_name, engine_key, engine_ops};
-use super::{
-    InstallTarget, PROGRESS_TICK, bios_line, can_install_engine, cheevos_badge, choice_name,
-    custom_definition, games_label, install_choice, latest_update, muted_xs, not_downloadable_text,
-    render_op, single_install_meta, start_install, system_monogram,
+use super::custom::{
+    confirm_remove_custom_engine, open_custom_engine_dialog, open_custom_engine_dialog_for_system,
 };
-use crate::common::notify_error;
+use super::open::{self, open_engine};
+use super::ops::{
+    EngineOps, InstallTarget, cancel_install, core_key, core_name, engine_key, engine_ops,
+    start_install,
+};
+use super::setup::open_emulation_setup;
+use super::ui::{
+    bios_line, can_install_engine, cheevos_badge, choice_name, confirm_danger_dialog,
+    custom_definition, dialog_scroll_height, dialog_title, dialog_width, games_label,
+    install_choice, latest_update, muted_xs, neutral_pill, not_downloadable_text, render_op,
+    scrollable_viewport, semantic_pill, single_install_meta, themed_system_logo,
+};
+use crate::common::{PILL, notify_error};
 use crate::format;
 
 struct RowCtx<'a> {
@@ -62,26 +69,54 @@ pub(crate) fn open_platform_dialog(system_id: String, window: &mut Window, cx: &
     let title = systems::get(&system_id)
         .map(|s| SharedString::from(s.name.clone()))
         .unwrap_or_else(|| SharedString::from(system_id.clone()));
+    let add_sys_id = system_id.clone();
     let dialog = cx.new(|cx| PlatformDialog::new(system_id, window, cx));
-    let width =
-        (window.rem_size() * 44.).min(window.viewport_size().width - window.rem_size() * 4.);
-    window.open_dialog(cx, move |d, _, _| {
+    let width = dialog_width(42., window);
+    window.open_dialog(cx, move |d, _, cx| {
+        let header = dialog_title(
+            IconName::Gamepad2,
+            cx.theme().primary,
+            title.clone(),
+            None,
+            cx,
+        );
+        let add_sys = add_sys_id.clone();
+        let add_custom = div().flex_1().child(
+            Button::new("platform-add-custom")
+                .debug_selector(|| "platform-add-custom".into())
+                .ghost()
+                .xsmall()
+                .rounded(PILL)
+                .icon(IconName::Plus)
+                .label(t("manage.emulators.custom.add"))
+                .on_click(move |_, window, cx| {
+                    let sys_id = add_sys.clone();
+                    let handle = window.window_handle();
+                    window.close_dialog(cx);
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            open_custom_engine_dialog_for_system(sys_id, window, cx);
+                        });
+                    });
+                }),
+        );
         let close = Button::new("platform-dialog-close")
             .outline()
+            .rounded(PILL)
             .label(t("manage.emulators.close"))
             .on_click(|_, window, cx| window.close_dialog(cx));
-        d.title(title.clone())
+        d.title(header)
             .width(width)
             .child(dialog.clone())
-            .footer(DialogFooter::new().child(close))
+            .footer(DialogFooter::new().child(add_custom).child(close))
     });
 }
 
-struct PlatformDialog {
+pub(super) struct PlatformDialog {
     system_id: String,
-    statuses: Option<Vec<EngineStatus>>,
+    pub(super) statuses: Option<Vec<EngineStatus>>,
     bios: Option<SystemBios>,
-    releases: HashMap<String, Vec<Release>>,
+    pub(super) releases: HashMap<String, Vec<Release>>,
     games: usize,
     ops: Entity<EngineOps>,
     seen_revision: u64,
@@ -91,7 +126,7 @@ struct PlatformDialog {
 }
 
 impl PlatformDialog {
-    fn new(system_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(system_id: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ops = engine_ops(cx);
         let (settings, library, openable) = (
             models(cx).settings.clone(),
@@ -357,62 +392,40 @@ impl PlatformDialog {
                 t("manage.emulators.remove_message"),
             )
         };
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (view, engine, name, ver, fp) = (
-                view.clone(),
-                engine.clone(),
-                name.clone(),
-                ver.clone(),
-                fp.clone(),
-            );
-            alert
-                .confirm()
-                .title(title.clone())
-                .description(desc.clone())
-                .ok_text(t("manage.emulators.remove_confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let (handle, view, engine, name, ver, fp) = (
-                        window.window_handle(),
-                        view.clone(),
-                        engine.clone(),
-                        name.clone(),
-                        ver.clone(),
-                        fp.clone(),
-                    );
-                    cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, window, cx| {
-                            let b = backend(cx);
-                            let vl = if fp.is_some() {
-                                "Flathub".into()
-                            } else {
-                                ver.clone().unwrap_or_default()
-                            };
-                            let err = t_args(
-                                "manage.emulators.remove_failed",
-                                &[("engine", &name), ("version", &vl)],
-                            );
-                            let _ = view.update(cx, |this, cx| {
-                                this.run_action(err, window, cx, async move {
-                                    match fp {
-                                        Some(app_id) => {
-                                            b.remove_flatpak_engine(&engine, &app_id).await
-                                        }
-                                        None => {
-                                            b.remove_engine_version(
-                                                &engine,
-                                                &ver.unwrap_or_default(),
-                                            )
-                                            .await
-                                        }
-                                    }
-                                });
-                            });
-                        });
+        confirm_danger_dialog(
+            "platform-remove-engine",
+            title,
+            desc,
+            t("manage.emulators.remove_confirm"),
+            move |window, cx| {
+                let b = backend(cx);
+                let vl = if fp.is_some() {
+                    "Flathub".into()
+                } else {
+                    ver.clone().unwrap_or_default()
+                };
+                let err = t_args(
+                    "manage.emulators.remove_failed",
+                    &[("engine", &name), ("version", &vl)],
+                );
+                let engine = engine.clone();
+                let ver = ver.clone();
+                let fp = fp.clone();
+                let _ = view.update(cx, |this, cx| {
+                    this.run_action(err, window, cx, async move {
+                        match fp {
+                            Some(app_id) => b.remove_flatpak_engine(&engine, &app_id).await,
+                            None => {
+                                b.remove_engine_version(&engine, &ver.unwrap_or_default())
+                                    .await
+                            }
+                        }
                     });
-                    true
-                })
-        });
+                });
+            },
+            window,
+            cx,
+        );
     }
 
     fn choice_installed(choice: &EngineRef, statuses: &[EngineStatus]) -> bool {
@@ -452,10 +465,7 @@ impl PlatformDialog {
                         p.push(t("manage.emulators.platform.core_hint").to_string());
                     }
                     if !c.license.is_empty() {
-                        p.push(
-                            t_args("manage.emulators.license", &[("license", &c.license)])
-                                .to_string(),
-                        );
+                        p.push(c.license.clone());
                     }
                     p.join(" · ")
                 })
@@ -467,7 +477,7 @@ impl PlatformDialog {
                 p.push(meta);
             }
             if !m.license.is_empty() {
-                p.push(t_args("manage.emulators.license", &[("license", &m.license)]).to_string());
+                p.push(m.license.clone());
             }
             return p.join(" · ");
         }
@@ -484,7 +494,7 @@ impl PlatformDialog {
             p.push(t("manage.emulators.tag.flathub").to_string());
         }
         if !m.license.is_empty() {
-            p.push(t_args("manage.emulators.license", &[("license", &m.license)]).to_string());
+            p.push(m.license.clone());
         }
         p.join(" · ")
     }
@@ -494,8 +504,8 @@ impl PlatformDialog {
         ix: usize,
         choice: &EngineRef,
         st: &EngineStatus,
-        is_def: bool,
-        inst_total: usize,
+        can_make_default: bool,
+        update: Option<Release>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let m = &st.manifest;
@@ -505,11 +515,35 @@ impl PlatformDialog {
         let st_clone = st.clone();
         let core_rm = choice.core.clone();
         let mut row = h_flex().gap_1p5().items_center();
-        if inst_total > 1 && !is_def {
+        if let Some(rel) = update {
+            let (upd_id, lbl) = (
+                m.id.clone(),
+                t_args("manage.emulators.update", &[("version", &rel.version)]),
+            );
+            row = row.child(
+                Button::new(eid("platform-update", ix))
+                    .debug_selector(move || format!("platform-update-{ix}"))
+                    .primary()
+                    .xsmall()
+                    .rounded(PILL)
+                    .icon(IconName::RefreshCw)
+                    .label(lbl)
+                    .on_click(move |_, _, cx| {
+                        let target = InstallTarget::Engine {
+                            id: upd_id.clone(),
+                            release: Some(rel.clone()),
+                            make_default: true,
+                        };
+                        start_install(target, cx);
+                    }),
+            );
+        }
+        if can_make_default {
             row = row.child(
                 Button::new(eid("platform-default", ix))
                     .outline()
-                    .small()
+                    .xsmall()
+                    .rounded(PILL)
                     .label(t("manage.emulators.make_default"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_default(def_c.clone(), cx);
@@ -521,8 +555,10 @@ impl PlatformDialog {
             let (id, nm) = (id.clone(), SharedString::from(name.clone()));
             row = row.child(
                 Button::new(eid("platform-open", ix))
-                    .secondary()
-                    .small()
+                    .debug_selector(move || format!("platform-open-{ix}"))
+                    .outline()
+                    .xsmall()
+                    .rounded(PILL)
                     .icon(IconName::Play)
                     .label(t("manage.emulators.open.button"))
                     .loading(opening)
@@ -533,8 +569,11 @@ impl PlatformDialog {
             let id = id.clone();
             row = row.child(
                 Button::new(eid("platform-cfg", ix))
+                    .debug_selector(move || format!("platform-cfg-{ix}"))
                     .ghost()
-                    .small()
+                    .xsmall()
+                    .compact()
+                    .rounded(PILL)
                     .icon(IconName::Settings)
                     .tooltip(t("manage.emulators.configure"))
                     .accessibility_label(t("manage.emulators.configure"))
@@ -543,9 +582,11 @@ impl PlatformDialog {
         }
         row.child(
             Button::new(eid("platform-more", ix))
+                .debug_selector(move || format!("platform-more-{ix}"))
                 .ghost()
-                .small()
+                .xsmall()
                 .compact()
+                .rounded(PILL)
                 .icon(IconName::Ellipsis)
                 .accessibility_label(t("manage.emulators.more"))
                 .dropdown_menu(move |menu, _, _| {
@@ -567,10 +608,11 @@ impl PlatformDialog {
             .iter()
             .find(|s| s.manifest.id == choice.engine)?;
         let m = &st.manifest;
-        let (border, radius, bg, success) = {
+        let (radius, bg, success) = {
             let t = cx.theme();
-            (t.border, t.radius, t.secondary, t.success)
+            (t.radius, t.secondary, t.success)
         };
+        let hairline = hairline_color(cx);
         let is_inst = Self::choice_installed(choice, row_ctx.statuses);
         let is_def = is_inst && row_ctx.cur_def == Some(choice);
         let is_recommended = row_ctx.recommended.as_ref() == Some(choice);
@@ -600,31 +642,20 @@ impl PlatformDialog {
                     Button::new(eid("platform-cancel", ix))
                         .ghost()
                         .xsmall()
+                        .rounded(PILL)
                         .label(t("manage.emulators.cancel"))
                         .on_click(move |_, _, cx| cancel_install(&op_key, cx)),
                 )
                 .into_any_element()
-        } else if let Some(rel) = update {
-            let (id, lbl) = (
-                m.id.clone(),
-                t_args("manage.emulators.update", &[("version", &rel.version)]),
-            );
-            Button::new(eid("platform-update", ix))
-                .primary()
-                .small()
-                .icon(IconName::RefreshCw)
-                .label(lbl)
-                .on_click(move |_, _, cx| {
-                    let target = InstallTarget::Engine {
-                        id: id.clone(),
-                        release: Some(rel.clone()),
-                        make_default: true,
-                    };
-                    start_install(target, cx);
-                })
-                .into_any_element()
         } else if is_inst {
-            self.render_installed_actions(ix, choice, st, is_def, row_ctx.inst_total, cx)
+            self.render_installed_actions(
+                ix,
+                choice,
+                st,
+                row_ctx.inst_total > 1 && !is_def,
+                update,
+                cx,
+            )
         } else if can_dl {
             let (c, eng_inst) = (choice.clone(), st.is_installed());
             let sel = format!("platform-install-{}", choice.to_string().replace(':', "-"));
@@ -637,7 +668,8 @@ impl PlatformDialog {
                         b.outline()
                     }
                 })
-                .small()
+                .xsmall()
+                .rounded(PILL)
                 .icon(IconName::Download)
                 .label(t("manage.emulators.install"))
                 .on_click(cx.listener(move |this, _, w, cx| {
@@ -652,7 +684,8 @@ impl PlatformDialog {
             let (id, url) = (m.id.clone(), m.homepage.clone());
             let pick = Button::new(eid("platform-pick", ix))
                 .outline()
-                .small()
+                .xsmall()
+                .rounded(PILL)
                 .icon(IconName::FolderOpen)
                 .label(t("manage.emulators.use_program"))
                 .on_click(
@@ -665,7 +698,9 @@ impl PlatformDialog {
                 .when(!url.is_empty(), |r| {
                     let site = Button::new(eid("platform-site", ix))
                         .ghost()
-                        .small()
+                        .xsmall()
+                        .compact()
+                        .rounded(PILL)
                         .icon(IconName::ExternalLink)
                         .tooltip(t("manage.emulators.download_page"))
                         .accessibility_label(t("manage.emulators.download_page"))
@@ -693,15 +728,16 @@ impl PlatformDialog {
             h_flex()
                 .id(eid("platform-launcher", ix))
                 .w_full()
-                .p_3()
+                .px_3()
+                .py_2p5()
                 .gap_3()
                 .rounded(radius)
                 .bg(bg)
                 .border_1()
                 .border_color(if is_inst {
-                    success.opacity(0.4)
+                    success.opacity(0.36)
                 } else {
-                    border
+                    hairline
                 })
                 .items_center()
                 .justify_between()
@@ -709,7 +745,7 @@ impl PlatformDialog {
                     v_flex()
                         .flex_1()
                         .min_w_0()
-                        .gap_1()
+                        .gap_0p5()
                         .child(title_row)
                         .when_some(reason_line, |col, reason| {
                             col.child(

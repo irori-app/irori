@@ -31,7 +31,11 @@ use irori_ui::art::LruImageCache;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
-use super::{ButtonMapPanel, guide_label, is_round_button, render_keycap};
+use crate::widgets::CAPSULE_RADIUS;
+
+use super::{
+    ButtonMapPanel, guide_label, is_round_button, render_keycap, sync_profile_files_async,
+};
 
 /// Brief confirmation beat before advancing to the next button (ignores bounce).
 pub(super) const ADVANCE_DELAY: Duration = Duration::from_millis(160);
@@ -89,7 +93,7 @@ pub(crate) fn open_calibration_wizard_for_profile(
 ) -> Entity<CalibrationWizard> {
     let view = cx.new(|cx| CalibrationWizard::new(target, profile_id, window, cx));
     let rem = window.rem_size();
-    let max_dialog = (window.viewport_size().width - rem * 3.0).max(rem * 32.0);
+    let max_dialog = (irori_ui::style::visible_size(window).width - rem * 4.0).max(rem * 32.0);
     let width = (rem * 48.0).min(max_dialog);
     let on_close_view = view.downgrade();
     let dialog_view = view.clone();
@@ -308,7 +312,7 @@ impl CalibrationWizard {
                 &pairs,
             ),
         };
-        next.sync_profile_files(irori_core::Paths::get());
+        sync_profile_files_async(next.clone(), cx);
         backend(cx).settings.update_app(|s| s.controller = next);
         self.release_capture(cx);
         window.close_dialog(cx);
@@ -478,7 +482,7 @@ impl CalibrationWizard {
                         Button::new("wizard-back")
                             .outline()
                             .small()
-                            .rounded_full()
+                            .rounded(CAPSULE_RADIUS)
                             .disabled(self.step == 0)
                             .label(t("settings.controller_map.wizard.back"))
                             .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
@@ -487,7 +491,7 @@ impl CalibrationWizard {
                         Button::new("wizard-skip")
                             .ghost()
                             .small()
-                            .rounded_full()
+                            .rounded(CAPSULE_RADIUS)
                             .label(t("settings.controller_map.wizard.skip"))
                             .on_click(cx.listener(|this, _, _, cx| this.skip_step(cx))),
                     ),
@@ -496,7 +500,7 @@ impl CalibrationWizard {
                 Button::new("wizard-cancel")
                     .ghost()
                     .small()
-                    .rounded_full()
+                    .rounded(CAPSULE_RADIUS)
                     .label(t("settings.controller_map.wizard.cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
             );
@@ -620,7 +624,7 @@ impl CalibrationWizard {
                 Button::new("wizard-start-over")
                     .outline()
                     .small()
-                    .rounded_full()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::RotateCcw)
                     .label(t("settings.controller_map.wizard.start_over"))
                     .on_click(cx.listener(|this, _, _, cx| this.start_over(cx))),
@@ -632,7 +636,7 @@ impl CalibrationWizard {
                         Button::new("wizard-review-cancel")
                             .ghost()
                             .small()
-                            .rounded_full()
+                            .rounded(CAPSULE_RADIUS)
                             .label(t("settings.controller_map.wizard.cancel"))
                             .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))),
                     )
@@ -640,7 +644,7 @@ impl CalibrationWizard {
                         Button::new("wizard-save")
                             .primary()
                             .small()
-                            .rounded_full()
+                            .rounded(CAPSULE_RADIUS)
                             .label(t("settings.controller_map.wizard.save"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.save_and_close(window, cx)),

@@ -1,22 +1,40 @@
-//! Rendering for `ReshadePanel`: installation status, Steam DLL override
-//! prompt, shortcuts, presets, and `ReShade.ini` behavior toggles.
+//! Rendering for `ReshadePanel`: unified hero card with circular icon halo,
+//! version/anticheat status badges, integrated tonal footer (`Target` /
+//! `Game folder` / `ReShade.ini`), Steam Proton override strip, compact
+//! `ReShade.ini` shortcuts/presets/toggles, and collapsible shader packs.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, rems,
+    AnyElement, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Window, div, rems,
 };
 use irori_reshade::{Manifest, ReshadeConfig, ReshadeConfigPatch, reshade_ini};
 use irori_services::ReshadeStatus;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 
 use super::{Busy, Load, ReshadePanel};
-use crate::graphics_mods::step_text;
-use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_heading, group_panel, muted};
+use crate::graphics_mods::{mod_icon_halo, step_text};
+use crate::widgets::{
+    CAPSULE_RADIUS, RowState, capsule_input_shell, field_row, group_panel, info_tip_icon, muted,
+    neutral_pill_tag, semantic_pill_tag,
+};
+
+struct ConfigToggle {
+    id: &'static str,
+    label_key: &'static str,
+    tip_key: &'static str,
+    help_key: &'static str,
+    checked: bool,
+    disabled: bool,
+}
 
 impl ReshadePanel {
     fn render_installing(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -53,52 +71,158 @@ impl ReshadePanel {
         field_row(row, control, cx).into_any_element()
     }
 
-    fn render_installed(
+    fn anticheat_pill(status: &ReshadeStatus, cx: &Context<Self>) -> Option<AnyElement> {
+        if status.anticheat.is_empty() {
+            return None;
+        }
+        let warning = cx.theme().warning;
+        Some(semantic_pill_tag(status.anticheat.join(", "), warning, cx).into_any_element())
+    }
+
+    fn render_not_installed(&self, status: &ReshadeStatus, cx: &mut Context<Self>) -> AnyElement {
+        let (muted_fg, secondary, mono) = {
+            let th = cx.theme();
+            (
+                th.muted_foreground,
+                th.secondary,
+                th.mono_font_family.clone(),
+            )
+        };
+        let border = hairline_color(cx);
+        let busy = self.busy.is_some();
+        let target_label: SharedString = status
+            .target_exe
+            .clone()
+            .map(SharedString::from)
+            .unwrap_or_else(|| t("settings.reshade.target_auto"));
+
+        let header = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_3p5()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_3()
+                    .child(mod_icon_halo(IconName::Sparkles, true, cx))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(t("settings.reshade.label")),
+                            )
+                            .child(info_tip_icon(
+                                "reshade-help-tip",
+                                t("settings.reshade.help"),
+                                cx,
+                            ))
+                            .child(neutral_pill_tag(t("settings.reshade.not_installed"), cx))
+                            .children(Self::anticheat_pill(status, cx)),
+                    ),
+            )
+            .child(
+                Button::new("reshade-install")
+                    .primary()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(t("settings.postfx.pack.install"))
+                    .disabled(busy)
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.ask_install(None, window, cx)),
+                    ),
+            );
+
+        let footer = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_2p5()
+            .bg(secondary.opacity(0.35))
+            .border_t_1()
+            .border_color(border)
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .flex_shrink_0()
+                            .child(t("settings.reshade.target_label")),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_family(mono)
+                            .child(target_label),
+                    ),
+            )
+            .child(
+                Button::new("reshade-choose")
+                    .outline()
+                    .xsmall()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(t("settings.reshade.choose_program"))
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, window, cx| this.choose_program(window, cx))),
+            );
+
+        v_flex()
+            .w_full()
+            .child(header)
+            .child(footer)
+            .into_any_element()
+    }
+
+    fn render_installed_header(
         &self,
         status: &ReshadeStatus,
         manifest: &Manifest,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let busy = self.busy.is_some();
-        let program = manifest
-            .exe
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut help = t_args(
-            "settings.reshade.installed_help",
-            &[
-                ("dll", &manifest.dll),
-                ("api", manifest.api.label()),
-                ("program", &program),
-            ],
-        )
-        .to_string();
-        if manifest.addon {
-            help.push('\n');
-            help.push_str(&t("settings.reshade.addon_note"));
-        }
-        if !manifest.overrides.is_empty() {
-            let dlls = manifest
-                .overrides
-                .iter()
-                .map(|d| format!("{d}.dll"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            help.push('\n');
-            help.push_str(&t_args("settings.reshade.wine_note", &[("dlls", &dlls)]));
-        }
-        let incomplete = !manifest.complete;
-        let label = t_args(
-            "settings.reshade.installed_label",
-            &[("version", &manifest.version)],
-        );
-        let row = RowState {
-            label,
-            help: help.into(),
-            error: incomplete.then(|| t("settings.reshade.incomplete")),
-            ..Default::default()
+        let (primary, success, danger, secondary) = {
+            let th = cx.theme();
+            (th.primary, th.success, th.danger, th.secondary)
         };
+        let border = hairline_color(cx);
+        let busy = self.busy.is_some();
+        let incomplete = !manifest.complete;
+
+        let version_badge = if incomplete {
+            semantic_pill_tag(t("settings.renodx.badge.incomplete"), danger, cx)
+        } else if manifest.enabled {
+            semantic_pill_tag(format!("v{}", manifest.version), success, cx)
+        } else {
+            neutral_pill_tag(format!("v{}", manifest.version), cx)
+        };
+
+        let update = status
+            .update_available()
+            .then(|| status.latest.clone())
+            .flatten()
+            .filter(|_| !incomplete);
+
         let toggle = Switch::new("reshade-enabled")
             .checked(manifest.enabled)
             .disabled(busy || incomplete)
@@ -106,83 +230,188 @@ impl ReshadePanel {
             .on_change(
                 cx.listener(|this, on: &bool, window, cx| this.set_enabled(*on, window, cx)),
             );
-        let update = status
-            .update_available()
-            .then(|| status.latest.clone())
-            .flatten()
-            .filter(|_| !incomplete);
-        let control = h_flex()
-            .gap_2()
+
+        let header = h_flex()
+            .w_full()
             .flex_wrap()
             .items_center()
-            .when_some(update, |row, latest| {
-                row.child(
-                    Button::new("reshade-update")
-                        .outline()
-                        .small()
-                        .rounded(CAPSULE_RADIUS)
-                        .label(t_args("settings.reshade.update", &[("version", &latest)]))
-                        .disabled(busy)
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.install(None, false, window, cx)
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_3p5()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_3()
+                    .child(mod_icon_halo(IconName::Sparkles, manifest.enabled, cx))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_semibold()
+                                            .child(t("settings.reshade.label")),
+                                    )
+                                    .child(info_tip_icon(
+                                        "reshade-help-tip",
+                                        t("settings.reshade.help"),
+                                        cx,
+                                    ))
+                                    .child(version_badge)
+                                    .children(Self::anticheat_pill(status, cx)),
+                            )
+                            .when(incomplete, |col| {
+                                col.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(danger)
+                                        .child(t("settings.reshade.incomplete")),
+                                )
                             }),
-                        ),
-                )
-            })
-            .child(
-                Button::new("reshade-remove")
-                    .ghost()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(t("settings.common.remove"))
-                    .loading(self.busy == Some(Busy::Removing))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.confirm_remove(window, cx))),
+                    ),
             )
-            .when(!incomplete, |row| row.child(toggle))
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
-    }
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .when_some(update, |row, latest| {
+                        row.child(
+                            Button::new("reshade-update")
+                                .outline()
+                                .xsmall()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(t_args("settings.reshade.update", &[("version", &latest)]))
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.install(None, false, window, cx)
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new("reshade-remove")
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t("settings.common.remove"))
+                            .loading(self.busy == Some(Busy::Removing))
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.confirm_remove(window, cx)),
+                            ),
+                    )
+                    .when(!incomplete, |row| row.child(toggle)),
+            );
 
-    fn render_folder_row(&self, manifest: &Manifest, cx: &mut Context<Self>) -> AnyElement {
-        let dir = manifest.dir.clone();
-        let ini = reshade_ini::ini_path(&manifest.dir);
-        let row = RowState {
-            label: t("settings.reshade.config.files_label"),
-            help: t("settings.reshade.config.files_help"),
-            ..Default::default()
-        };
-        let dir_for_btn = dir.clone();
-        let ini_for_btn = ini.clone();
-        let control = h_flex()
-            .gap_2()
+        let dir_for_btn = manifest.dir.clone();
+        let ini_for_btn = reshade_ini::ini_path(&manifest.dir);
+        let footer = h_flex()
+            .w_full()
             .flex_wrap()
             .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_2p5()
+            .bg(secondary.opacity(0.35))
+            .border_t_1()
+            .border_color(border)
             .child(
-                Button::new("reshade-open-folder")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::FolderOpen)
-                    .label(t("settings.reshade.config.open_folder"))
-                    .on_click(move |_, _, cx| cx.open_with_system(&dir_for_btn)),
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .min_w_0()
+                    .child(neutral_pill_tag(manifest.dll.clone(), cx))
+                    .child(neutral_pill_tag(manifest.api.label(), cx))
+                    .when(manifest.addon, |row| {
+                        row.child(semantic_pill_tag(
+                            t("settings.reshade.addon_badge"),
+                            primary,
+                            cx,
+                        ))
+                    }),
             )
             .child(
-                Button::new("reshade-open-ini")
-                    .ghost()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::FileText)
-                    .label(t("settings.reshade.config.open_ini"))
-                    .on_click(move |_, _, cx| cx.open_with_system(&ini_for_btn)),
-            )
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1p5()
+                    .flex_shrink_0()
+                    .child(
+                        Button::new("reshade-open-folder")
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::FolderOpen)
+                            .label(t("settings.reshade.config.open_folder"))
+                            .on_click(move |_, _, cx| cx.open_with_system(&dir_for_btn)),
+                    )
+                    .child(
+                        Button::new("reshade-open-ini")
+                            .ghost()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::FileText)
+                            .label(t("settings.reshade.config.open_ini"))
+                            .on_click(move |_, _, cx| cx.open_with_system(&ini_for_btn)),
+                    ),
+            );
+
+        v_flex()
+            .w_full()
+            .child(header)
+            .child(footer)
+            .into_any_element()
     }
 
-    /// Shortcuts, preset picker, and `ReShade.ini` behavior controls.
-    fn render_config_section(
+    fn render_config_toggle(
+        &self,
+        spec: ConfigToggle,
+        patch_fn: impl Fn(bool) -> ReshadeConfigPatch + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = t(spec.label_key);
+        h_flex()
+            .flex_1()
+            .min_w(rems(11.))
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .min_w_0()
+                    .child(div().text_xs().child(label.clone()))
+                    .child(info_tip_icon(spec.tip_key, t(spec.help_key), cx)),
+            )
+            .child(
+                Switch::new(spec.id)
+                    .small()
+                    .checked(spec.checked)
+                    .disabled(spec.disabled)
+                    .accessibility_label(label)
+                    .on_change(cx.listener(move |this, on: &bool, window, cx| {
+                        this.update_config(patch_fn(*on), window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// Shortcuts, preset picker, and `ReShade.ini` behavior controls rendered
+    /// inline inside the unified ReShade card.
+    fn render_config_rows(
         &self,
         status: &ReshadeStatus,
         cfg: &ReshadeConfig,
@@ -190,222 +419,213 @@ impl ReshadePanel {
     ) -> AnyElement {
         let disabled = self.busy.is_some() || self.saving_config;
         let has_presets = !status.presets.is_empty() || cfg.preset_path.is_some();
+        let border = hairline_color(cx);
 
-        let preset_control = h_flex()
-            .gap_2()
+        let hotkeys_row = h_flex()
+            .w_full()
             .flex_wrap()
             .items_center()
-            .when(has_presets, |row| {
-                row.child(
-                    div().w(rems(13.)).min_w_0().child(
-                        Select::new(&self.preset_select)
-                            .small()
-                            .disabled(disabled)
-                            .placeholder(t("settings.reshade.config.preset_placeholder")),
-                    ),
-                )
-            })
+            .gap_x_5()
+            .gap_y_2()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(border)
             .child(
-                Button::new("reshade-import-preset")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::Upload)
-                    .label(t("settings.reshade.config.import_preset"))
-                    .disabled(disabled)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_preset(window, cx))),
+                h_flex()
+                    .flex_1()
+                    .min_w(rems(11.))
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .child(t("settings.reshade.config.overlay_key_label")),
+                            )
+                            .child(info_tip_icon(
+                                "reshade-overlay-key",
+                                t("settings.reshade.config.overlay_key_help"),
+                                cx,
+                            )),
+                    )
+                    .child(self.overlay_key.clone()),
             )
-            .into_any_element();
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w(rems(11.))
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .child(t("settings.reshade.config.effects_key_label")),
+                            )
+                            .child(info_tip_icon(
+                                "reshade-effects-key",
+                                t("settings.reshade.config.effects_key_help"),
+                                cx,
+                            )),
+                    )
+                    .child(self.effects_key.clone()),
+            );
 
-        let panel = group_panel(cx)
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.overlay_key_label"),
-                    help: t("settings.reshade.config.overlay_key_help"),
-                    ..Default::default()
-                },
-                self.overlay_key.clone().into_any_element(),
-                cx,
-            ))
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.effects_key_label"),
-                    help: t("settings.reshade.config.effects_key_help"),
-                    ..Default::default()
-                },
-                self.effects_key.clone().into_any_element(),
-                cx,
-            ))
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.preset_label"),
-                    help: t("settings.reshade.config.preset_help"),
-                    ..Default::default()
-                },
-                preset_control,
-                cx,
-            ))
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.performance_mode_label"),
-                    help: t("settings.reshade.config.performance_mode_help"),
-                    ..Default::default()
-                },
-                Switch::new("reshade-performance-mode")
-                    .checked(cfg.performance_mode)
-                    .disabled(disabled)
-                    .accessibility_label(t("settings.reshade.config.performance_mode_label"))
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.update_config(
-                            ReshadeConfigPatch {
-                                performance_mode: Some(*on),
-                                ..Default::default()
-                            },
-                            window,
-                            cx,
-                        );
-                    }))
-                    .into_any_element(),
-                cx,
-            ))
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.skip_tutorial_label"),
-                    help: t("settings.reshade.config.skip_tutorial_help"),
-                    ..Default::default()
-                },
-                Switch::new("reshade-skip-tutorial")
-                    .checked(cfg.skip_tutorial)
-                    .disabled(disabled)
-                    .accessibility_label(t("settings.reshade.config.skip_tutorial_label"))
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.update_config(
-                            ReshadeConfigPatch {
-                                skip_tutorial: Some(*on),
-                                ..Default::default()
-                            },
-                            window,
-                            cx,
-                        );
-                    }))
-                    .into_any_element(),
-                cx,
-            ))
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.show_fps_label"),
-                    help: t("settings.reshade.config.show_fps_help"),
-                    ..Default::default()
-                },
-                Switch::new("reshade-show-fps")
-                    .checked(cfg.show_fps)
-                    .disabled(disabled)
-                    .accessibility_label(t("settings.reshade.config.show_fps_label"))
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.update_config(
-                            ReshadeConfigPatch {
-                                show_fps: Some(*on),
-                                ..Default::default()
-                            },
-                            window,
-                            cx,
-                        );
-                    }))
-                    .into_any_element(),
-                cx,
-            ))
-            .child(field_row(
-                RowState {
-                    label: t("settings.reshade.config.show_clock_label"),
-                    help: t("settings.reshade.config.show_clock_help"),
-                    ..Default::default()
-                },
-                Switch::new("reshade-show-clock")
-                    .checked(cfg.show_clock)
-                    .disabled(disabled)
-                    .accessibility_label(t("settings.reshade.config.show_clock_label"))
-                    .on_change(cx.listener(|this, on: &bool, window, cx| {
-                        this.update_config(
-                            ReshadeConfigPatch {
-                                show_clock: Some(*on),
-                                ..Default::default()
-                            },
-                            window,
-                            cx,
-                        );
-                    }))
-                    .into_any_element(),
-                cx,
-            ));
+        let preset_row = h_flex()
+            .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(border)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_medium()
+                            .child(t("settings.reshade.config.preset_label")),
+                    )
+                    .child(info_tip_icon(
+                        "reshade-preset",
+                        t("settings.reshade.config.preset_help"),
+                        cx,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .gap_1p5()
+                    .flex_wrap()
+                    .items_center()
+                    .when(has_presets, |row| {
+                        row.child(
+                            capsule_input_shell(cx).w(rems(12.)).min_w_0().child(
+                                Select::new(&self.preset_select)
+                                    .appearance(false)
+                                    .small()
+                                    .disabled(disabled)
+                                    .placeholder(t("settings.reshade.config.preset_placeholder")),
+                            ),
+                        )
+                    })
+                    .child(
+                        Button::new("reshade-import-preset")
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Upload)
+                            .label(t("settings.reshade.config.import_preset"))
+                            .disabled(disabled)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.choose_preset(window, cx)),
+                            ),
+                    ),
+            );
+
+        let toggles_row = v_flex()
+            .w_full()
+            .gap_2p5()
+            .px_4()
+            .py_3()
+            .border_t_1()
+            .border_color(border)
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_x_5()
+                    .gap_y_2()
+                    .child(self.render_config_toggle(
+                        ConfigToggle {
+                            id: "reshade-performance-mode",
+                            label_key: "settings.reshade.config.performance_mode_label",
+                            tip_key: "reshade-perf-mode",
+                            help_key: "settings.reshade.config.performance_mode_help",
+                            checked: cfg.performance_mode,
+                            disabled,
+                        },
+                        |on| ReshadeConfigPatch {
+                            performance_mode: Some(on),
+                            ..Default::default()
+                        },
+                        cx,
+                    ))
+                    .child(self.render_config_toggle(
+                        ConfigToggle {
+                            id: "reshade-skip-tutorial",
+                            label_key: "settings.reshade.config.skip_tutorial_label",
+                            tip_key: "reshade-skip-tut",
+                            help_key: "settings.reshade.config.skip_tutorial_help",
+                            checked: cfg.skip_tutorial,
+                            disabled,
+                        },
+                        |on| ReshadeConfigPatch {
+                            skip_tutorial: Some(on),
+                            ..Default::default()
+                        },
+                        cx,
+                    )),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .gap_x_5()
+                    .gap_y_2()
+                    .child(self.render_config_toggle(
+                        ConfigToggle {
+                            id: "reshade-show-fps",
+                            label_key: "settings.reshade.config.show_fps_label",
+                            tip_key: "reshade-show-fps",
+                            help_key: "settings.reshade.config.show_fps_help",
+                            checked: cfg.show_fps,
+                            disabled,
+                        },
+                        |on| ReshadeConfigPatch {
+                            show_fps: Some(on),
+                            ..Default::default()
+                        },
+                        cx,
+                    ))
+                    .child(self.render_config_toggle(
+                        ConfigToggle {
+                            id: "reshade-show-clock",
+                            label_key: "settings.reshade.config.show_clock_label",
+                            tip_key: "reshade-show-clock",
+                            help_key: "settings.reshade.config.show_clock_help",
+                            checked: cfg.show_clock,
+                            disabled,
+                        },
+                        |on| ReshadeConfigPatch {
+                            show_clock: Some(on),
+                            ..Default::default()
+                        },
+                        cx,
+                    )),
+            );
 
         v_flex()
             .w_full()
-            .pt_1()
-            .child(group_heading(t("settings.reshade.config.heading"), cx))
-            .child(div().pt_2().child(panel))
+            .child(hotkeys_row)
+            .child(preset_row)
+            .child(toggles_row)
             .into_any_element()
-    }
-
-    /// Whether Steam's launch options load ReShade, with a way to fix them.
-    fn render_steam_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let steam = self.steam.as_ref()?;
-        let change = self.steam_change()?;
-        let state = steam.state.as_ref()?;
-        let help = match &change {
-            Some(line) => t_args("settings.reshade.steam.needs", &[("line", line)]),
-            None => t("settings.reshade.steam.clear"),
-        };
-        let row = RowState {
-            label: t("settings.field.panel_steam_launch.label"),
-            help,
-            disabled_reason: (state.steam_running && !state.can_close_steam)
-                .then(|| t("settings.steam_launch.session")),
-            ..Default::default()
-        };
-        let button = Button::new("reshade-steam-line")
-            .outline()
-            .small()
-            .rounded(CAPSULE_RADIUS)
-            .label(t("settings.reshade.steam.update"))
-            .loading(steam.saving)
-            .disabled(steam.saving || self.busy.is_some())
-            .on_click(cx.listener(|this, _, window, cx| this.update_steam_line(window, cx)))
-            .into_any_element();
-        Some(field_row(row, button, cx).into_any_element())
-    }
-
-    fn render_not_installed(&self, cx: &mut Context<Self>) -> AnyElement {
-        let busy = self.busy.is_some();
-        let row = RowState {
-            label: t("settings.reshade.label"),
-            help: t("settings.reshade.help"),
-            ..Default::default()
-        };
-        let control = h_flex()
-            .gap_2()
-            .flex_wrap()
-            .child(
-                Button::new("reshade-choose")
-                    .ghost()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(t("settings.reshade.choose_program"))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.choose_program(window, cx))),
-            )
-            .child(
-                Button::new("reshade-install")
-                    .primary()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .label(t("settings.reshade.install"))
-                    .disabled(busy)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.ask_install(None, window, cx)),
-                    ),
-            )
-            .into_any_element();
-        field_row(row, control, cx).into_any_element()
     }
 }
 
@@ -417,9 +637,8 @@ impl Render for ReshadePanel {
                 .child(muted(t("settings.reshade.unsupported"), cx))
                 .into_any_element();
         }
-        let mut extra_rows: Vec<AnyElement> = Vec::new();
-        let mut config_section: Option<AnyElement> = None;
-        let mut packs_card: Option<AnyElement> = None;
+        let mut config_rows: Option<AnyElement> = None;
+        let mut packs_section: Option<AnyElement> = None;
         let body: AnyElement = if self.busy == Some(Busy::Installing) {
             self.render_installing(cx)
         } else {
@@ -446,36 +665,23 @@ impl Render for ReshadePanel {
                 }
                 Load::Ready(status) => match &status.manifest {
                     Some(m) => {
-                        extra_rows.push(self.render_folder_row(m, cx));
                         if m.complete {
                             if let Some(cfg) = &status.config {
-                                config_section = Some(self.render_config_section(status, cfg, cx));
+                                config_rows = Some(self.render_config_rows(status, cfg, cx));
                             }
-                            packs_card = Some(self.render_shader_packs_card(&m.dir, cx));
+                            packs_section = Some(self.render_shader_packs_disclosure(&m.dir, cx));
                         }
-                        self.render_installed(status, m, cx)
+                        self.render_installed_header(status, m, cx)
                     }
-                    None => self.render_not_installed(cx),
+                    None => self.render_not_installed(status, cx),
                 },
             }
         };
-        let steam_line = if self.busy.is_none() {
-            self.render_steam_line(cx)
-        } else {
-            None
-        };
-        v_flex()
-            .w_full()
-            .pt_1()
-            .gap_3()
-            .child(
-                group_panel(cx)
-                    .child(body)
-                    .children(extra_rows)
-                    .children(steam_line),
-            )
-            .children(config_section)
-            .children(packs_card)
+        group_panel(cx)
+            .overflow_hidden()
+            .child(body)
+            .children(config_rows)
+            .children(packs_section)
             .into_any_element()
     }
 }

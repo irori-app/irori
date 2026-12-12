@@ -30,8 +30,8 @@ use irori_services::troubleshoot::{Diagnosis, RedistMatch};
 
 use crate::fix::{self, Undo};
 use crate::game_log::{
-    self, DisplayRow, LaunchSummary, LogStamp, ParsedLine, ParsedTail, Verdict, build_rows,
-    extract_launch_summary, verdict,
+    self, DisplayRow, LaunchSummary, LevelFilter, LogStamp, ParsedLine, ParsedTail, Verdict,
+    build_rows_filtered, extract_launch_summary, has_any_timestamp, verdict,
 };
 use crate::i18n::{language, t};
 use crate::{backend, models};
@@ -89,7 +89,10 @@ pub struct LogViewer {
     launch_summary: LaunchSummary,
     verdict: Verdict,
     query: Entity<gpui_kit::component::input::InputState>,
-    only_problems: bool,
+    filter: LevelFilter,
+    filter_user_picked: bool,
+    hide_noise: bool,
+    has_timestamps: bool,
     expanded_row: Option<usize>,
     highlighted_row: Option<usize>,
     pinned_to_bottom: bool,
@@ -157,7 +160,10 @@ impl LogViewer {
             launch_summary: LaunchSummary::default(),
             verdict: Verdict::default(),
             query,
-            only_problems: false,
+            filter: LevelFilter::All,
+            filter_user_picked: false,
+            hide_noise: true,
+            has_timestamps: false,
             expanded_row: None,
             highlighted_row: None,
             pinned_to_bottom: true,
@@ -237,7 +243,10 @@ impl LogViewer {
         self.truncated = false;
         self.lines = Arc::default();
         self.rows = Arc::default();
-        self.only_problems = false;
+        self.filter = LevelFilter::All;
+        self.filter_user_picked = false;
+        self.hide_noise = true;
+        self.has_timestamps = false;
         self.expanded_row = None;
         self.highlighted_row = None;
         self.pinned_to_bottom = true;
@@ -420,6 +429,15 @@ impl LogViewer {
                 self.verdict = verdict(&tail.lines, self.launch_summary.output_start);
                 self.lines = Arc::new(tail.lines);
                 self.state = LoadState::Loaded;
+                if !self.filter_user_picked {
+                    self.filter = if self.verdict.errors > 0 {
+                        LevelFilter::Errors
+                    } else if self.verdict.warnings > 0 {
+                        LevelFilter::Warnings
+                    } else {
+                        LevelFilter::All
+                    };
+                }
                 if self.options.game_id.is_some() {
                     self.maybe_diagnose_game(window, cx);
                 }
@@ -477,12 +495,14 @@ impl LogViewer {
 
     pub(super) fn refilter(&mut self, cx: &mut Context<Self>) {
         let query = self.query.read(cx).value();
-        let rows = build_rows(
+        let rows = build_rows_filtered(
             &self.lines,
             self.launch_summary.output_start,
-            self.only_problems,
+            self.filter,
+            self.hide_noise,
             &query,
         );
+        self.has_timestamps = has_any_timestamp(&self.lines, &rows);
         self.rows = Arc::new(rows);
         if self.expanded_row.is_some_and(|ix| ix >= self.rows.len()) {
             self.expanded_row = None;

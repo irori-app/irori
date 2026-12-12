@@ -22,10 +22,10 @@ impl LogViewer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (border, radius, bg, muted_fg, danger) = {
+        let border = crate::surface::hairline_color(cx);
+        let (radius, bg, muted_fg, danger) = {
             let theme = cx.theme();
             (
-                theme.border,
                 theme.radius_lg,
                 theme.background,
                 theme.muted_foreground,
@@ -50,6 +50,7 @@ impl LogViewer {
                         Button::new("lv-empty-folder")
                             .small()
                             .outline()
+                            .rounded(px(999.))
                             .icon(IconName::FolderOpen)
                             .label(t("ui.logs.logs_folder"))
                             .on_click(|_, window, cx| Self::open_logs_folder(window, cx)),
@@ -72,6 +73,7 @@ impl LogViewer {
                         Button::new("lv-clear-empty")
                             .small()
                             .outline()
+                            .rounded(px(999.))
                             .label(t("ui.logs.reset_filters"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.reset_filters(window, cx);
@@ -109,6 +111,7 @@ impl LogViewer {
                         Button::new("lv-new-lines")
                             .xsmall()
                             .primary()
+                            .rounded(px(999.))
                             .icon(IconName::ChevronDown)
                             .label(t_args(
                                 "ui.logs.new_lines_pill",
@@ -272,33 +275,42 @@ impl LogViewer {
             .w_full()
             .gap_2()
             .items_start()
-            .child(
-                div()
-                    .id(("log-ts", row_idx))
-                    .w(rems(4.5))
-                    .flex_shrink_0()
-                    .text_color(p.muted)
-                    .when_some(time_tip, |d, tip| {
-                        d.tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
+            .when(self.has_timestamps, |row| {
+                row.child(
+                    div()
+                        .id(("log-ts", row_idx))
+                        .w(rems(4.5))
+                        .flex_shrink_0()
+                        .text_color(p.muted)
+                        .when_some(time_tip, |d, tip| {
+                            d.tooltip(move |window, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                    .build(window, cx)
+                            })
                         })
-                    })
-                    .child(time_text),
-            )
+                        .child(time_text),
+                )
+            })
             .child(
-                div()
+                h_flex()
                     .id(("log-src", row_idx))
                     .w(src_w)
                     .flex_shrink_0()
-                    .font_semibold()
-                    .text_color(src_color)
-                    .truncate()
+                    .child(
+                        div()
+                            .max_w_full()
+                            .px_1p5()
+                            .rounded_full()
+                            .bg(src_color.opacity(0.12))
+                            .font_semibold()
+                            .text_color(src_color)
+                            .truncate()
+                            .child(src_label),
+                    )
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(raw_mod_tip.clone())
                             .build(window, cx)
-                    })
-                    .child(src_label),
+                    }),
             )
             .when_some(icon, |r, (ic, col)| {
                 r.child(
@@ -375,7 +387,9 @@ impl LogViewer {
                                 Button::new(("lv-row-copy", row_idx))
                                     .xsmall()
                                     .ghost()
+                                    .rounded(px(999.))
                                     .icon(IconName::Copy)
+                                    .accessibility_label(t("ui.logs.copy_snippet"))
                                     .tooltip(t("ui.logs.copy_snippet"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
@@ -423,7 +437,8 @@ impl LogViewer {
     }
 
     pub(super) fn render_footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let has_filters = !self.query.read(cx).value().trim().is_empty() || self.only_problems;
+        let has_filters = !self.query.read(cx).value().trim().is_empty()
+            || self.filter != crate::game_log::LevelFilter::All;
         if !has_filters && !self.truncated {
             return None;
         }
@@ -449,6 +464,7 @@ impl LogViewer {
                     Button::new("lv-footer-reset")
                         .xsmall()
                         .ghost()
+                        .rounded(px(999.))
                         .label(t("ui.logs.clear"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.reset_filters(window, cx);

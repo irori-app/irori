@@ -96,12 +96,9 @@ fn search_matches_labels_keywords_and_tags() {
         fps.contains(&"gamescope.fpsLimiterNoFocus"),
         cfg!(target_os = "linux")
     );
-    // On Linux the frame limit goes through gamescope too, which its
-    // help says.
-    assert_eq!(
-        fps.contains(&"enableDXVKFpsLimit"),
-        cfg!(target_os = "linux")
-    );
+    // `enableDXVKFpsLimit` is supported on Linux and macOS and carries the
+    // `gamescope`/`fps` keywords.
+    assert_eq!(fps.contains(&"enableDXVKFpsLimit"), !cfg!(windows));
     assert!(paths("   ").is_empty());
     assert!(paths("no such setting").is_empty());
 }
@@ -347,14 +344,15 @@ fn controller_and_epic_rows_are_findable() {
     crate::i18n::register();
     let paths = |q: &str| search(q).map(|f| f.path).collect::<Vec<_>>();
     let pads = paths("controller");
-    for p in [
-        "panel.controllers",
-        "iroriUi.bigPictureHoldButton",
-        "panel.button-map",
-    ] {
+    for p in ["panel.controllers", "panel.button-map"] {
         assert!(pads.contains(&p), "{p}");
         assert_eq!(find(p).unwrap().section, FieldSection::Controller);
     }
+    assert!(pads.contains(&"iroriUi.bigPictureHoldButton"));
+    assert_eq!(
+        find("iroriUi.bigPictureHoldButton").unwrap().section,
+        FieldSection::General
+    );
     assert!(paths("rebind").contains(&"panel.button-map"));
     assert!(paths("discord").contains(&"discordClientId"));
     assert!(paths("sync saves").contains(&"panel.sync-saves"));
@@ -405,11 +403,8 @@ fn general_redesign_relocations_and_inverted_toggles() {
         "iroriUi.bigPictureOnController",
         "iroriUi.bigPictureFullscreen",
     ] {
-        assert_eq!(
-            find(path).unwrap().section,
-            FieldSection::Controller,
-            "{path}"
-        );
+        assert_eq!(find(path).unwrap().section, FieldSection::General, "{path}");
+        assert_eq!(crate::layout::subtab_of(find(path).unwrap()), Some("app"));
     }
     assert_eq!(
         find("iroriUi.programIconArt").unwrap().section,
@@ -488,12 +483,20 @@ fn steam_games_keep_only_what_irori_does_around_the_launch() {
         assert!(applies(path), "{path}");
     }
     for path in [
-        "wineVersion",
         "useGameMode",
+        "iroriGpu",
+        "gamescope.iroriEnabled",
+        "enableDXVKFpsLimit",
+        "enableWineWayland",
+    ] {
+        assert_eq!(applies(path), cfg!(target_os = "linux"), "{path}");
+    }
+    for path in [
+        "wineVersion",
         "enviromentOptions",
         "wrapperOptions",
         "steamRuntime",
-        "iroriGpu",
+        "iroriShaderCacheSize",
         "autoSyncSaves",
         "panel.launchPresets",
         "iroriAureliaSteamMode",
@@ -502,17 +505,23 @@ fn steam_games_keep_only_what_irori_does_around_the_launch() {
     }
 
     // With optional Aurelia launch enabled, Steam games unlock the per-game
-    // Aurelia Steam mode plus wrappers, environment variables, and GameMode.
+    // Aurelia Steam mode plus wrappers and environment variables (GameMode
+    // already applies to Linux Steam games via Steam launch options).
     for path in [
         "iroriAureliaSteamMode",
         "wrapperOptions",
         "enviromentOptions",
-        "useGameMode",
     ] {
         let field = find(path).expect(path);
         assert!(!field.applies_to_steam_for(false), "{path}");
         assert!(field.applies_to_steam_for(true), "{path}");
     }
+    let gamemode = find("useGameMode").expect("useGameMode");
+    assert_eq!(
+        gamemode.applies_to_steam_for(false),
+        cfg!(target_os = "linux")
+    );
+    assert!(gamemode.applies_to_steam_for(true));
 }
 
 #[test]
@@ -571,7 +580,7 @@ fn appearance_deduplication_and_relocations() {
     // Relocated fields live on their logical sections and sub-tabs.
     let middle = find("iroriUi.middleClickScroll").expect("middleClickScroll");
     assert_eq!(middle.section, FieldSection::General);
-    assert_eq!(crate::layout::subtab_of(middle), Some("window"));
+    assert_eq!(crate::layout::subtab_of(middle), Some("app"));
 
     for path in [
         "iroriUi.viewerMode",
@@ -580,6 +589,7 @@ fn appearance_deduplication_and_relocations() {
         "iroriUi.ageRatingBoard",
         "iroriUi.trailerAutoplay",
         "iroriUi.libraryOpenDetailsOnSelect",
+        "iroriUi.sidebarRecentGames",
         "maxRecentGames",
         "iroriLaunchersRescan",
     ] {
@@ -589,8 +599,8 @@ fn appearance_deduplication_and_relocations() {
     }
 
     let bp_scale = find("iroriUi.bigPictureScale").expect("bigPictureScale");
-    assert_eq!(bp_scale.section, FieldSection::Controller);
-    assert_eq!(crate::layout::subtab_of(bp_scale), Some("big-picture"));
+    assert_eq!(bp_scale.section, FieldSection::General);
+    assert_eq!(crate::layout::subtab_of(bp_scale), Some("app"));
 
     // Appearance stays flat (no sub-tabs) and points to Library Look.
     let shortcut = find("panel.library-look-shortcut").expect("library-look-shortcut");

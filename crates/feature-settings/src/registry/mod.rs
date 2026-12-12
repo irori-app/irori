@@ -16,6 +16,7 @@
 //! The registry drives rendering order, grouping and the settings search.
 
 mod fields_app;
+mod fields_big_picture;
 mod fields_controller;
 mod fields_downloads;
 mod fields_general;
@@ -38,6 +39,7 @@ pub use types::{
 
 const SECTIONS: &[&[FieldSpec]] = &[
     fields_general::BASICS_AND_WINDOW,
+    fields_big_picture::FIELDS,
     fields_downloads::FIELDS,
     fields_general::UPDATES_AND_INTEGRATIONS,
     fields_controller::FIELDS,

@@ -43,6 +43,8 @@ pub struct ReshadeStatus {
     pub config: Option<ReshadeConfig>,
     /// `.ini` preset files discovered inside ReShade's install folder.
     pub presets: Vec<String>,
+    /// File name of the configured or store-declared game executable, when known.
+    pub target_exe: Option<String>,
 }
 
 impl ReshadeStatus {
@@ -239,6 +241,9 @@ impl Backend {
         } else {
             (None, Vec::new())
         };
+        let target_exe = self
+            .configured_exe(id, &game)
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         Ok(ReshadeStatus {
             manifest,
             latest,
@@ -246,6 +251,7 @@ impl Backend {
             renodx,
             config,
             presets,
+            target_exe,
         })
     }
 

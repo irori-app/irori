@@ -1,23 +1,25 @@
-//! Presentation layer for `HexPatchesPanel`: top target + 1-click Restore bar,
-//! Guided Custom Hex Patch card, and Applied Patches & Backup history card.
+//! Presentation shell for `HexPatchesPanel`: adaptive width cap, compact
+//! target file selector with contextual status/anti-cheat pills, and 1-col /
+//! 2-col layout orchestration.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::select::Select;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Styled as _, Window, div, px, rems,
+    StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_services::hex_patch::{HexBackupState, HexGameStatus};
-use irori_ui::i18n::t;
+use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, capsule_input_shell, group_panel, plain_tooltip, semantic_pill_tag,
+};
 
-use super::{BusyOp, HexPatchesPanel, LoadState, has_restorable_backup};
+use super::{HexPatchesPanel, LoadState};
 
 impl Render for HexPatchesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -30,16 +32,22 @@ impl Render for HexPatchesPanel {
         }
         match &self.load {
             LoadState::Idle | LoadState::Loading => group_panel(cx)
+                .max_w(rems(52.))
                 .p_6()
                 .child(
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(Button::new("hex-loading").ghost().small().loading(true))
+                        .child(
+                            Icon::new(IconName::LoaderCircle)
+                                .small()
+                                .text_color(cx.theme().muted_foreground),
+                        )
                         .child(div().text_sm().child(t("settings.hex.loading"))),
                 )
                 .into_any_element(),
             LoadState::Failed(err) => group_panel(cx)
+                .max_w(rems(52.))
                 .p_5()
                 .child(
                     v_flex()
@@ -79,153 +87,122 @@ impl HexPatchesPanel {
     ) -> AnyElement {
         let viewport_rem =
             f32::from(irori_ui::style::visible_size(window).width) / f32::from(window.rem_size());
-        let two_col = viewport_rem >= 76.0;
+        let has_backups = !status.entries.is_empty();
+        let two_col = has_backups && viewport_rem >= 72.0;
+        let max_w = if has_backups { rems(72.) } else { rems(52.) };
 
         let top_bar = self.render_target_bar(status, cx);
-        let external_banner = self.render_external_update_banner(status, cx);
-        let custom_card = self.render_custom_card(cx);
-        let backup_card = self.render_backups_card(status, cx);
+        let custom_card = self.render_custom_card(has_backups, cx);
 
-        let body = if two_col {
-            h_flex()
-                .w_full()
-                .gap_4()
-                .items_start()
-                .child(v_flex().flex_1().min_w_0().gap_4().child(custom_card))
-                .child(v_flex().flex_1().min_w_0().gap_4().child(backup_card))
-                .into_any_element()
+        let body = if has_backups {
+            let backup_card = self.render_backups_card(status, cx);
+            if two_col {
+                h_flex()
+                    .w_full()
+                    .gap_4()
+                    .items_start()
+                    .child(v_flex().flex_1().min_w_0().gap_4().child(custom_card))
+                    .child(
+                        v_flex()
+                            .w(rems(28.))
+                            .flex_shrink_0()
+                            .min_w_0()
+                            .gap_4()
+                            .child(backup_card),
+                    )
+                    .into_any_element()
+            } else {
+                v_flex()
+                    .w_full()
+                    .gap_4()
+                    .child(custom_card)
+                    .child(backup_card)
+                    .into_any_element()
+            }
         } else {
-            v_flex()
-                .w_full()
-                .gap_4()
-                .child(custom_card)
-                .child(backup_card)
-                .into_any_element()
+            custom_card
         };
 
         v_flex()
             .id("hex-patches-panel")
             .w_full()
+            .max_w(max_w)
             .gap_4()
             .child(top_bar)
-            .children(external_banner)
             .child(body)
             .into_any_element()
     }
 
     fn render_target_bar(&self, status: &HexGameStatus, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.busy.is_some();
-        let (primary, muted_fg, radius) = {
+        let (success, warning, muted_fg, mono_font) = {
             let th = cx.theme();
-            (th.primary, th.muted_foreground, th.radius)
+            (
+                th.success,
+                th.warning,
+                th.muted_foreground,
+                th.mono_font_family.clone(),
+            )
         };
         let active_entry = self.selected_entry(status);
-        let any_restorable = status.entries.iter().any(has_restorable_backup);
-        let active_restorable = active_entry.is_some_and(has_restorable_backup);
 
         let status_tag = match active_entry.map(|e| e.state) {
-            Some(HexBackupState::BackedUp) => Tag::primary()
-                .xsmall()
-                .child(t("settings.hex.status.backed_up")),
-            Some(HexBackupState::ModifiedExternally) => Tag::danger()
-                .xsmall()
-                .child(t("settings.hex.status.updated")),
-            _ => Tag::secondary()
-                .xsmall()
-                .outline()
-                .child(t("settings.hex.status.untouched")),
+            Some(HexBackupState::BackedUp) => Some(semantic_pill_tag(
+                t("settings.hex.status.backed_up"),
+                success,
+                cx,
+            )),
+            Some(HexBackupState::ModifiedExternally) => Some(semantic_pill_tag(
+                t("settings.hex.status.updated"),
+                warning,
+                cx,
+            )),
+            _ => None,
         };
 
-        let restore_btn = if active_restorable && let Some(target) = self.selected_target.clone() {
-            Some(
-                Button::new("hex-top-restore")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::RotateCcw)
-                    .label(t("settings.hex.backup.restore"))
-                    .loading(self.busy == Some(BusyOp::Restoring))
-                    .disabled(busy)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.restore_file(target.clone(), window, cx)
-                    })),
-            )
-        } else if any_restorable {
-            Some(
-                Button::new("hex-top-restore-all")
-                    .outline()
-                    .small()
-                    .rounded(CAPSULE_RADIUS)
-                    .icon(IconName::RotateCcw)
-                    .label(t("settings.hex.backup.restore_all"))
-                    .loading(self.busy == Some(BusyOp::Restoring))
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.restore_all(window, cx))),
-            )
-        } else {
-            None
-        };
-
-        let emblem = div()
-            .size(px(38.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(radius)
-            .bg(primary.opacity(0.14))
-            .border_1()
-            .border_color(primary.opacity(0.32))
-            .text_color(primary)
-            .child(Icon::new(IconName::FileBraces).small());
+        let anticheat_pill = (!status.anticheat.is_empty()).then(|| {
+            let ac_names = status.anticheat.join(", ");
+            let tip = t_args("settings.hex.anticheat.body", &[("anticheat", &ac_names)]);
+            let warning_fg = irori_ui::style::legible(
+                warning,
+                &[cx.theme().secondary, cx.theme().background],
+                irori_ui::style::TEXT_CONTRAST,
+                cx,
+            );
+            h_flex()
+                .id("hex-anticheat-pill")
+                .flex_shrink_0()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .py_0p5()
+                .rounded_full()
+                .bg(warning.opacity(0.14))
+                .border_1()
+                .border_color(warning.opacity(0.38))
+                .text_xs()
+                .font_medium()
+                .text_color(warning_fg)
+                .tooltip(move |window, cx| plain_tooltip(tip.clone(), window, cx))
+                .child(Icon::new(IconName::TriangleAlert).xsmall().flex_shrink_0())
+                .child(ac_names)
+        });
 
         group_panel(cx)
             .p_4()
             .child(
                 v_flex()
                     .w_full()
-                    .gap_3()
+                    .gap_2p5()
                     .child(
                         h_flex()
                             .w_full()
                             .flex_wrap()
                             .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w(rems(16.))
-                                    .items_start()
-                                    .gap_3()
-                                    .child(emblem)
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .gap_1()
-                                            .child(
-                                                h_flex()
-                                                    .flex_wrap()
-                                                    .items_center()
-                                                    .gap_2()
-                                                    .child(
-                                                        div()
-                                                            .text_sm()
-                                                            .font_semibold()
-                                                            .child(t("settings.hex.title")),
-                                                    )
-                                                    .child(status_tag),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(muted_fg)
-                                                    .child(t("settings.hex.subtitle")),
-                                            ),
-                                    ),
-                            )
-                            .children(restore_btn),
+                            .gap_2()
+                            .child(irori_ui::style::caption(t("settings.hex.target.label"), cx))
+                            .children(status_tag)
+                            .children(anticheat_pill),
                     )
                     .child(
                         h_flex()
@@ -234,10 +211,27 @@ impl HexPatchesPanel {
                             .items_center()
                             .gap_2()
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(rems(14.))
-                                    .child(Select::new(&self.binary_select).small()),
+                                div().flex_1().min_w(rems(14.)).child(
+                                    capsule_input_shell(cx)
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(
+                                            Icon::new(IconName::FileBraces)
+                                                .xsmall()
+                                                .flex_shrink_0()
+                                                .text_color(muted_fg),
+                                        )
+                                        .child(
+                                            div().flex_1().min_w_0().font_family(mono_font).child(
+                                                Select::new(&self.binary_select)
+                                                    .appearance(false)
+                                                    .small()
+                                                    .placeholder(t("settings.hex.target.empty")),
+                                            ),
+                                        ),
+                                ),
                             )
                             .child(
                                 Button::new("hex-choose-file")
@@ -254,102 +248,5 @@ impl HexPatchesPanel {
                     ),
             )
             .into_any_element()
-    }
-
-    fn render_external_update_banner(
-        &self,
-        status: &HexGameStatus,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let entry = self.selected_entry(status)?;
-        if entry.state != HexBackupState::ModifiedExternally {
-            return None;
-        }
-        let target = entry.entry.abs_path.clone();
-        let target_dismiss = target.clone();
-        let busy = self.busy.is_some();
-        let warning = cx.theme().warning;
-        let muted_fg = cx.theme().muted_foreground;
-        Some(
-            div()
-                .w_full()
-                .rounded(cx.theme().radius)
-                .border_1()
-                .border_color(warning.opacity(0.45))
-                .bg(warning.opacity(0.1))
-                .px_4()
-                .py_3()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w(rems(14.))
-                                .items_start()
-                                .gap_2()
-                                .child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .small()
-                                        .text_color(warning),
-                                )
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .child(t("settings.hex.updated.title")),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(muted_fg)
-                                                .child(t("settings.hex.updated.body")),
-                                        ),
-                                ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .child(
-                                    Button::new("hex-reapply")
-                                        .primary()
-                                        .small()
-                                        .rounded(CAPSULE_RADIUS)
-                                        .label(t("settings.hex.updated.reapply"))
-                                        .loading(self.busy == Some(BusyOp::Reapplying))
-                                        .disabled(busy)
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.reapply_file(target.clone(), window, cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new("hex-dismiss-external")
-                                        .ghost()
-                                        .small()
-                                        .rounded(CAPSULE_RADIUS)
-                                        .label(t("settings.hex.updated.dismiss"))
-                                        .disabled(busy)
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.dismiss_external(
-                                                target_dismiss.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        })),
-                                ),
-                        ),
-                )
-                .into_any_element(),
-        )
     }
 }

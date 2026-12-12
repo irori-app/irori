@@ -1,43 +1,40 @@
-//! Visual Goverlay-style per-game Frame Interpolation panel (`None | LSFG-VK |
-//! MAKO | AFMF | NVIDIA Smooth Motion`) with full MAKO / lsfg-vk / afmf-linux
-//! controls, Spatial Scaling, full-color project logos, and integrated unified
-//! Steam Launch Options bar.
+//! Per-game Linux Frame Generation studio (`Off | LSFG-VK | MAKO | AFMF |
+//! Smooth Motion`) with a constrained Hero + Bento layout, contextual readiness
+//! and 1-click installer footer, upstream v2 controls, and unified Steam Launch
+//! Options bar.
 
 mod afmf_card;
+mod hero;
 mod logos;
+mod lsfg_card;
 mod mako_card;
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, rems,
 };
-use irori_core::{
-    AfmfSettings, FrameGenLayer, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings, Runner,
-};
+use irori_core::{AfmfSettings, FrameGenLayer, GameId, LAYER_LSFG_VK, LAYER_MAKO, LsfgSettings};
 use irori_runtime::frame_gen_install::{FrameGenTool, install_frame_gen_layer};
-use irori_runtime::graphics::{HostGraphics, LsfgBlocker};
-use irori_services::steam_launch_compose::SteamLaunchScope;
+use irori_runtime::graphics::HostGraphics;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::caption;
+use irori_ui::surface::hairline_color;
 
 pub(crate) use self::logos::drop_cached_logos;
-use self::logos::{afmf_logo, logo_img, lsfg_logo, mako_logo, nvidia_logo};
-use crate::steam_launch_bar::render_steam_launch_bar;
-use crate::widgets::{CAPSULE_RADIUS, group_panel};
+use crate::widgets::{
+    SegmentedOption, capsule_choice, disclosure_row, group_panel, label_with_tooltip,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Method {
+pub(super) enum Method {
     None,
     LsfgVk,
     Mako,
@@ -49,7 +46,8 @@ pub struct FrameGenPanel {
     id: GameId,
     graphics: Option<Arc<HostGraphics>>,
     probed: bool,
-    installing: Option<FrameGenTool>,
+    pub(super) installing: Option<FrameGenTool>,
+    pub(super) advanced_open: bool,
 }
 
 impl FrameGenPanel {
@@ -59,89 +57,24 @@ impl FrameGenPanel {
             graphics: None,
             probed: false,
             installing: None,
+            advanced_open: false,
         }
     }
 
-    pub(crate) fn render_method_selector(&self, entity: Entity<Self>, cx: &App) -> AnyElement {
-        let method = self.current_method_app(cx);
-        let show_afmf = method == Method::Afmf || self.has_amd_gpu();
-        let show_smooth = method == Method::SmoothMotion || self.has_nvidia_gpu();
-        let (border, secondary_bg) = {
-            let th = cx.theme();
-            (th.border, th.secondary)
-        };
-        let method_item =
-            |id: &'static str, emblem: AnyElement, label: SharedString, target: Method| {
-                let active = method == target;
-                let btn = if active {
-                    Button::new(id).primary()
-                } else {
-                    Button::new(id).ghost()
-                };
-                let entity = entity.clone();
-                btn.small()
-                    .rounded(CAPSULE_RADIUS)
-                    .child(h_flex().items_center().gap_1p5().child(emblem).child(label))
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |this, cx| this.set_method(target, cx));
-                    })
-            };
-        let mut rail = h_flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .p_1()
-            .rounded(CAPSULE_RADIUS)
-            .border_1()
-            .border_color(border)
-            .bg(secondary_bg.opacity(0.45))
-            .child(method_item(
-                "fg-method-none",
-                Icon::new(IconName::Close).xsmall().into_any_element(),
-                t("settings.framegen.method.none"),
-                Method::None,
-            ))
-            .child(method_item(
-                "fg-method-lsfg",
-                logo_img(lsfg_logo()).into_any_element(),
-                SharedString::new_static("LSFG-VK"),
-                Method::LsfgVk,
-            ))
-            .child(method_item(
-                "fg-method-mako",
-                logo_img(mako_logo()).into_any_element(),
-                SharedString::new_static("MAKO"),
-                Method::Mako,
-            ));
-        if show_afmf {
-            rail = rail.child(method_item(
-                "fg-method-afmf",
-                logo_img(afmf_logo()).into_any_element(),
-                SharedString::new_static("AFMF"),
-                Method::Afmf,
-            ));
-        }
-        if show_smooth {
-            rail = rail.child(method_item(
-                "fg-method-smooth",
-                logo_img(nvidia_logo()).into_any_element(),
-                SharedString::new_static("NVIDIA Smooth Motion"),
-                Method::SmoothMotion,
-            ));
-        }
-        rail.into_any_element()
-    }
-
-    fn has_amd_gpu(&self) -> bool {
+    pub(super) fn has_amd_gpu(&self) -> bool {
         self.graphics
             .as_deref()
             .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == "AMD"))
     }
 
-    fn has_nvidia_gpu(&self) -> bool {
+    pub(super) fn has_nvidia_gpu(&self) -> bool {
         self.graphics
             .as_deref()
             .is_some_and(|g| g.adapters.iter().any(|a| a.vendor_name() == "NVIDIA"))
+    }
+
+    pub(super) fn graphics(&self) -> Option<&HostGraphics> {
+        self.graphics.as_deref()
     }
 
     pub(crate) fn activate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -168,7 +101,12 @@ impl FrameGenPanel {
         .detach();
     }
 
-    fn install_tool(&mut self, tool: FrameGenTool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn install_tool(
+        &mut self,
+        tool: FrameGenTool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.installing.is_some() {
             return;
         }
@@ -206,7 +144,7 @@ impl FrameGenPanel {
         .detach();
     }
 
-    fn current_method_app(&self, cx: &App) -> Method {
+    pub(super) fn current_method_app(&self, cx: &App) -> Method {
         let g = backend(cx).settings.game(&self.id);
         if g.smooth_motion {
             Method::SmoothMotion
@@ -225,7 +163,7 @@ impl FrameGenPanel {
         self.current_method_app(cx)
     }
 
-    fn set_method(&mut self, method: Method, cx: &mut Context<Self>) {
+    pub(super) fn set_method(&mut self, method: Method, cx: &mut Context<Self>) {
         let b = backend(cx);
         let current = b.settings.game(&self.id);
         let mut lsfg = current.lsfg;
@@ -256,6 +194,7 @@ impl FrameGenPanel {
                 smooth = true;
             }
         }
+        self.advanced_open = false;
         b.settings
             .set_game_value(&self.id, "iroriLsfg", serde_json::to_value(&lsfg).ok());
         b.settings
@@ -265,6 +204,44 @@ impl FrameGenPanel {
             "iroriSmoothMotion",
             Some(serde_json::Value::Bool(smooth)),
         );
+        cx.notify();
+    }
+
+    pub(super) fn reset_current_method(&mut self, method: Method, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        match method {
+            Method::None => {}
+            Method::LsfgVk => {
+                let lsfg = LsfgSettings {
+                    enabled: true,
+                    layer: LAYER_LSFG_VK.into(),
+                    ..Default::default()
+                };
+                b.settings
+                    .set_game_value(&self.id, "iroriLsfg", serde_json::to_value(&lsfg).ok());
+            }
+            Method::Mako => {
+                let lsfg = LsfgSettings {
+                    enabled: true,
+                    layer: LAYER_MAKO.into(),
+                    ..Default::default()
+                };
+                b.settings
+                    .set_game_value(&self.id, "iroriLsfg", serde_json::to_value(&lsfg).ok());
+            }
+            Method::Afmf => {
+                let afmf = AfmfSettings {
+                    enabled: true,
+                    ..Default::default()
+                };
+                b.settings
+                    .set_game_value(&self.id, "iroriAfmf", serde_json::to_value(&afmf).ok());
+            }
+            Method::SmoothMotion => {
+                b.settings
+                    .set_game_value(&self.id, "iroriSmoothMotionGraphicsQueue", None);
+            }
+        }
         cx.notify();
     }
 
@@ -294,39 +271,101 @@ impl FrameGenPanel {
         cx.notify();
     }
 
-    pub(super) fn chip_row<T: Copy + PartialEq + 'static>(
+    pub(super) fn update_smooth_graphics_queue(&mut self, on: bool, cx: &mut Context<Self>) {
+        let val = if on {
+            Some(serde_json::Value::Bool(true))
+        } else {
+            None
+        };
+        backend(cx)
+            .settings
+            .set_game_value(&self.id, "iroriSmoothMotionGraphicsQueue", val);
+        cx.notify();
+    }
+
+    pub(super) fn section_card(
         &self,
+        title: Option<SharedString>,
+        rows: Vec<AnyElement>,
+        cx: &App,
+    ) -> Div {
+        let border = hairline_color(cx);
+        let mut card = group_panel(cx).overflow_hidden();
+        for (ix, row) in rows.into_iter().enumerate() {
+            card = card.child(
+                div()
+                    .w_full()
+                    .when(ix > 0, |d| d.border_t_1().border_color(border))
+                    .child(row),
+            );
+        }
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_1p5()
+            .when_some(title, |col, label| {
+                col.child(div().px_1().child(caption(label, cx)))
+            })
+            .child(card)
+    }
+
+    /// Borderless column with caption and hairline-separated rows for use
+    /// inside `advanced_disclosure` (avoids nested card-in-card frames).
+    pub(super) fn section_column(
+        &self,
+        title: SharedString,
+        rows: Vec<AnyElement>,
+        cx: &App,
+    ) -> Div {
+        let border = hairline_color(cx);
+        let mut col = v_flex()
+            .w_full()
+            .min_w_0()
+            .child(div().px_4().pt_3().pb_1().child(caption(title, cx)));
+        for (ix, row) in rows.into_iter().enumerate() {
+            col = col.child(
+                div()
+                    .w_full()
+                    .when(ix > 0, |d| d.border_t_1().border_color(border))
+                    .child(row),
+            );
+        }
+        col
+    }
+
+    pub(super) fn chip_row<T: Copy + PartialEq + 'static>(
         id_prefix: &'static str,
         label: SharedString,
+        tooltip: Option<SharedString>,
         items: &[(SharedString, T)],
         current: T,
         on_pick: impl Fn(&mut Self, T, &mut Context<Self>) + Copy + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let muted_fg = cx.theme().muted_foreground;
+        let options = items.iter().enumerate().map(|(ix, (text, val))| {
+            let v = *val;
+            let id = format!("fg-{id_prefix}-{ix}");
+            SegmentedOption {
+                id: ElementId::Name(id.clone().into()),
+                debug_id: id,
+                label: text.clone(),
+                tooltip: None,
+                selected: current == v,
+                on_click: Box::new(cx.listener(move |this, _, _, cx| on_pick(this, v, cx))),
+            }
+        });
+        let tip = tooltip.map(|tip| (SharedString::new_static(id_prefix), tip));
         v_flex()
             .w_full()
-            .gap_1p5()
-            .child(div().text_xs().font_semibold().child(label))
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .children(items.iter().enumerate().map(|(ix, (text, val))| {
-                        let v = *val;
-                        let active = current == v;
-                        let id = ElementId::Name(format!("fg-{id_prefix}-{ix}").into());
-                        let btn = if active {
-                            Button::new(id).primary()
-                        } else {
-                            Button::new(id).outline()
-                        };
-                        btn.xsmall()
-                            .rounded(CAPSULE_RADIUS)
-                            .label(text.clone())
-                            .on_click(cx.listener(move |this, _, _, cx| on_pick(this, v, cx)))
-                    })),
-            )
+            .px_4()
+            .py_3()
+            .items_start()
+            .gap_2()
+            .when(!label.is_empty(), |col| {
+                col.child(label_with_tooltip(label, tip, muted_fg))
+            })
+            .child(capsule_choice(options, false, cx))
             .into_any_element()
     }
 
@@ -342,23 +381,108 @@ impl FrameGenPanel {
         let muted_fg = cx.theme().muted_foreground;
         h_flex()
             .w_full()
+            .px_4()
+            .py_3()
             .items_center()
             .justify_between()
             .gap_3()
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(div().text_xs().font_semibold().child(label))
-                    .child(div().text_xs().text_color(muted_fg).child(help)),
-            )
+            .child(div().flex_1().min_w_0().child(label_with_tooltip(
+                label,
+                Some((SharedString::new_static(id), help)),
+                muted_fg,
+            )))
             .child(
                 Switch::new(id)
                     .checked(checked)
                     .on_change(cx.listener(move |this, on: &bool, _, cx| on_change(this, *on, cx))),
             )
             .into_any_element()
+    }
+
+    pub(super) fn advanced_disclosure_rows(
+        &self,
+        id: &'static str,
+        active_overrides: usize,
+        rows: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let expanded = self.advanced_open;
+        let border = hairline_color(cx);
+        let summary = Self::advanced_summary(active_overrides);
+        let mut card = group_panel(cx).overflow_hidden().child(disclosure_row(
+            id,
+            Some(IconName::SlidersHorizontal),
+            t("settings.section.advanced"),
+            summary,
+            expanded,
+            cx,
+            cx.listener(|this, _, _, cx| {
+                this.advanced_open = !this.advanced_open;
+                cx.notify();
+            }),
+        ));
+        if expanded {
+            for row in rows {
+                card = card.child(div().w_full().border_t_1().border_color(border).child(row));
+            }
+        }
+        card.into_any_element()
+    }
+
+    pub(super) fn advanced_disclosure(
+        &self,
+        id: &'static str,
+        active_overrides: usize,
+        content: AnyElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let expanded = self.advanced_open;
+        let border = hairline_color(cx);
+        let bg = cx.theme().background;
+        let summary = Self::advanced_summary(active_overrides);
+        group_panel(cx)
+            .overflow_hidden()
+            .child(disclosure_row(
+                id,
+                Some(IconName::SlidersHorizontal),
+                t("settings.section.advanced"),
+                summary,
+                expanded,
+                cx,
+                cx.listener(|this, _, _, cx| {
+                    this.advanced_open = !this.advanced_open;
+                    cx.notify();
+                }),
+            ))
+            .when(expanded, |card| {
+                card.child(
+                    div()
+                        .w_full()
+                        .py_1()
+                        .bg(bg.opacity(0.25))
+                        .border_t_1()
+                        .border_color(border)
+                        .child(content),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn advanced_summary(active_overrides: usize) -> Option<SharedString> {
+        (active_overrides > 0).then(|| {
+            let count = active_overrides.to_string();
+            if active_overrides == 1 {
+                t_args(
+                    "settings.framegen.advanced_active_one",
+                    &[("count", count.as_str())],
+                )
+            } else {
+                t_args(
+                    "settings.framegen.advanced_active_other",
+                    &[("count", count.as_str())],
+                )
+            }
+        })
     }
 }
 
@@ -375,158 +499,27 @@ impl Render for FrameGenPanel {
         let game = backend(cx).settings.game(&self.id);
         let lsfg = game.lsfg;
         let afmf = game.afmf;
-        let muted_fg = cx.theme().muted_foreground;
+        let smooth_queue = game.smooth_motion_graphics_queue;
 
-        let has_mako = self.graphics.as_deref().is_some_and(|g| g.mako.is_some());
-        let lsfg_blocker = self.graphics.as_deref().and_then(|g| g.lsfg_blocker());
-        let lsfg_can_install = matches!(
-            lsfg_blocker,
-            Some(LsfgBlocker::NotInstalled | LsfgBlocker::Outdated)
-        );
-        let has_afmf = self.graphics.as_deref().is_some_and(|g| g.afmf);
-        let has_smooth = self
-            .graphics
-            .as_deref()
-            .is_some_and(|g| g.smooth_motion_blocker().is_none());
-        let busy = self.installing.is_some();
-
-        let standalone_selector = h_flex()
-            .w_full()
-            .min_w_0()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .child(t("settings.framegen.title")),
-            )
-            .child(self.render_method_selector(cx.entity(), cx));
-
-        // Clean compact strip: only show actionable 1-click install buttons or
-        // missing-requirement warnings for the currently selected method.
-        let status_strip: Option<AnyElement> = self.graphics.as_ref().and_then(|_| {
-            let mut items: Vec<AnyElement> = Vec::new();
-            if lsfg_can_install && cfg!(target_arch = "x86_64") {
-                items.push(
-                    Button::new("fg-install-lsfg")
-                        .outline()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::Download)
-                        .loading(self.installing == Some(FrameGenTool::LsfgVk))
-                        .disabled(busy)
-                        .label(t("settings.framegen.install_lsfg"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.install_tool(FrameGenTool::LsfgVk, window, cx);
-                        }))
-                        .into_any_element(),
-                );
-            } else if method == Method::LsfgVk
-                && lsfg_blocker == Some(LsfgBlocker::NoLosslessScaling)
-            {
-                items.push(
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.lsfg_needs_dll"))
-                        .into_any_element(),
-                );
-            }
-            if (self.has_amd_gpu() || method == Method::Afmf)
-                && !has_afmf
-                && cfg!(target_arch = "x86_64")
-            {
-                items.push(
-                    Button::new("fg-install-afmf")
-                        .outline()
-                        .xsmall()
-                        .rounded(CAPSULE_RADIUS)
-                        .icon(IconName::Download)
-                        .loading(self.installing == Some(FrameGenTool::Afmf))
-                        .disabled(busy)
-                        .label(t("settings.framegen.install_afmf"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.install_tool(FrameGenTool::Afmf, window, cx);
-                        }))
-                        .into_any_element(),
-                );
-            }
-            if method == Method::Mako && !has_mako {
-                items.push(
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.mako_missing"))
-                        .into_any_element(),
-                );
-            }
-            if method == Method::SmoothMotion && !has_smooth {
-                items.push(
-                    Tag::secondary()
-                        .xsmall()
-                        .outline()
-                        .child(t("settings.framegen.status.smooth_missing"))
-                        .into_any_element(),
-                );
-            }
-            (!items.is_empty()).then(|| {
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_1p5()
-                    .children(items)
-                    .into_any_element()
-            })
-        });
+        let is_bento = matches!(method, Method::Mako | Method::Afmf);
+        let max_w = if is_bento { rems(72.) } else { rems(52.) };
 
         let body: Option<AnyElement> = match method {
             Method::None => None,
-            Method::Mako => Some(self.render_mako_cards(&lsfg, cx)),
             Method::LsfgVk => Some(self.render_lsfg_card(&lsfg, cx)),
+            Method::Mako => Some(self.render_mako_cards(&lsfg, cx)),
             Method::Afmf => Some(self.render_afmf_cards(&afmf, cx)),
-            Method::SmoothMotion => Some(
-                group_panel(cx)
-                    .p_4()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2p5()
-                            .child(logo_img(nvidia_logo()))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_xs()
-                                    .text_color(muted_fg)
-                                    .child(t("settings.framegen.smooth_motion.desc")),
-                            ),
-                    )
-                    .into_any_element(),
-            ),
+            Method::SmoothMotion => Some(self.render_smooth_motion_card(smooth_queue, cx)),
         };
-
-        let steam_bar = (self.id.runner == Runner::Steam).then(|| {
-            render_steam_launch_bar(
-                "framegen-steam",
-                SteamLaunchScope::PerGame(self.id.clone()),
-                &[],
-                cx,
-            )
-        });
 
         v_flex()
             .id("frame-gen-panel")
             .w_full()
+            .max_w(max_w)
             .min_w_0()
-            .gap_2p5()
-            .child(standalone_selector)
-            .children(status_strip)
+            .gap_3p5()
+            .child(self.render_hero_card(method, &lsfg, &afmf, smooth_queue, cx))
             .children(body)
-            .children(steam_bar.flatten())
             .into_any_element()
     }
 }

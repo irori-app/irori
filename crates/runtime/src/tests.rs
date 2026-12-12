@@ -374,6 +374,7 @@ fn facts(wine: Option<WineContext>) -> LaunchFacts {
         dxmt: dxmt::Applied::default(),
         metalfx: metalfx::Applied::default(),
         vkbasalt_config: None,
+        vkbasalt_layer_dir: None,
         auto_proxy_dlls: Vec::new(),
     }
 }
@@ -812,5 +813,31 @@ fn frame_limits_keeps_mangohud_in_standalone_gamescope_without_nesting_gamescope
     assert_eq!(
         normal_limit.map(|l| l.limiter),
         Some(frame_limit::Limiter::Gamescope)
+    );
+}
+
+#[test]
+fn compose_env_emits_vkbasalt_config_and_mako_layer_dir() {
+    let id = GameId::new(Runner::Gog, "diablo4");
+    let g = game();
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: InstallPlatform::Linux,
+    };
+    let mut f = facts(None);
+    f.vkbasalt_config = Some(PathBuf::from("/data/vkbasalt/gog_diablo4.conf"));
+    f.vkbasalt_layer_dir = Some(PathBuf::from(
+        "/home/u/.local/share/mako-render/vulkan/vkbasalt.d",
+    ));
+    let vars = compose_env(&AppSettings::default(), target, &f);
+    assert_eq!(vars["ENABLE_VKBASALT"], "1");
+    assert_eq!(
+        vars["VKBASALT_CONFIG_FILE"],
+        "/data/vkbasalt/gog_diablo4.conf"
+    );
+    assert_eq!(
+        vars["VK_ADD_IMPLICIT_LAYER_PATH"],
+        "/home/u/.local/share/mako-render/vulkan/vkbasalt.d"
     );
 }

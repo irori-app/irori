@@ -11,21 +11,41 @@ use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    AppContext as _, ClipboardItem, Context, Entity, EventEmitter, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
     Styled as _, Subscription, Window, div,
 };
 use irori_core::GameId;
-use irori_steam::{LaunchOptionsState, SteamRunning, SteamStore};
-use irori_ui::backend;
-use irori_ui::i18n::{t, t_args};
+use irori_services::steam_launch_compose::{
+    SteamGameLaunchExtras, SteamLaunchScope, merge_into_steam_line,
+};
+use irori_steam::{LaunchOptionsState, SteamStore};
+use irori_ui::components::StoreLogo;
+use irori_ui::i18n::t;
+use irori_ui::surface::surface_inset;
+use irori_ui::{backend, models};
 
-use crate::widgets::muted;
+use crate::hud::steam_guide::open_steam_launch_guide_dialog;
+use crate::steam_launch_bar::{
+    compose_for_ui_with_extras, feature_badge_label, flush_sidecars, save_to_steam_with_callback,
+};
+use crate::widgets::{
+    CAPSULE_RADIUS, capsule_input_shell, muted, plain_tooltip, semantic_pill_tag,
+};
+
+/// Emitted whenever [`SteamLaunchPanel`] saves or clears Steam's `LaunchOptions`
+/// so sibling surfaces (such as the pinned sidebar card) update immediately.
+#[derive(Debug, Clone)]
+pub(crate) struct SteamLaunchSaved(pub(crate) Option<String>);
 
 enum Load {
     Loading,
@@ -33,21 +53,17 @@ enum Load {
     Failed(SharedString),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Busy {
-    Idle,
-    Saving,
-    Closing,
-}
-
 pub(crate) struct SteamLaunchPanel {
     id: GameId,
     steam: Arc<SteamStore>,
     load: Load,
-    busy: Busy,
+    extras: SteamGameLaunchExtras,
+    editing: bool,
     input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
+
+impl EventEmitter<SteamLaunchSaved> for SteamLaunchPanel {}
 
 /// What saving `typed` means: `None` when it is what Steam has already,
 /// else the line to write (`Some(None)` clears it).
@@ -72,16 +88,56 @@ impl SteamLaunchPanel {
                 this.save_typed(window, cx);
             }
         });
+        let settings_model = models(cx).settings.clone();
+        let settings_sub = cx.observe(&settings_model, |_, _, cx| cx.notify());
         let mut this = Self {
             id,
             steam,
             load: Load::Loading,
-            busy: Busy::Idle,
+            extras: SteamGameLaunchExtras::default(),
+            editing: false,
             input,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, settings_sub],
         };
         this.reload(window, cx);
+        this.reload_extras(window, cx);
         this
+    }
+
+    /// Update the panel's cached Steam line after another surface (like the
+    /// pinned sidebar card) saved directly to `localconfig.vdf`.
+    pub(crate) fn sync_saved_line(
+        &mut self,
+        line: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Load::Ready(state) = &mut self.load {
+            state.line = line.clone();
+            state.steam_running = false;
+        }
+        let shown = line.unwrap_or_default();
+        self.editing = false;
+        self.input
+            .update(cx, |s, cx| s.set_value(shown, window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn reload_extras(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let id = self.id.clone();
+        let task = irori_ui::run(cx, async move { Ok(b.load_steam_launch_extras(&id).await) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(extras) = task.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                this.extras = extras;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn title(&self, cx: &Context<Self>) -> String {
@@ -133,129 +189,19 @@ impl SteamLaunchPanel {
         let Load::Ready(state) = &self.load else {
             return;
         };
-        if self.busy != Busy::Idle {
-            return;
-        }
         let Some(line) = change(state.line.as_deref(), &typed) else {
             return;
         };
-        if state.steam_running {
-            self.ask_to_close_steam(line, window, cx);
-        } else {
-            self.save(line, false, window, cx);
-        }
-    }
-
-    fn ask_to_close_steam(
-        &mut self,
-        line: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let can_close = matches!(&self.load, Load::Ready(s) if s.can_close_steam);
-        if !can_close {
-            window.push_notification(
-                Notification::error(t("settings.steam_launch.session"))
-                    .title(t("settings.steam_launch.save_failed")),
-                cx,
-            );
-            return;
-        }
-        let title = self.title(cx);
-        let panel = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let panel = panel.clone();
-            let line = line.clone();
-            alert
-                .title(t_args(
-                    "settings.steam_launch.close.title",
-                    &[("title", &title)],
-                ))
-                .description(t("settings.steam_launch.close.description"))
-                .show_cancel(true)
-                .cancel_text(t("settings.common.cancel"))
-                .ok_text(t("settings.steam_launch.close.confirm"))
-                .ok_variant(ButtonVariant::Danger)
-                .on_ok(move |_, window, cx| {
-                    let line = line.clone();
-                    panel
-                        .update(cx, |p, cx| p.save(line, true, window, cx))
-                        .ok();
-                    true
-                })
-        });
-    }
-
-    /// Save `line`, closing Steam first when `close_steam`.
-    fn save(
-        &mut self,
-        line: Option<String>,
-        close_steam: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.busy = if close_steam {
-            Busy::Closing
-        } else {
-            Busy::Saving
-        };
-        cx.notify();
-        let steam = self.steam.clone();
-        let app = self.id.app_name.to_string();
-        let chosen = line.clone();
-        let task = irori_ui::run(cx, async move {
-            if close_steam {
-                steam.close_steam().await?;
-            }
-            steam.set_launch_options(&app, chosen).await
-        });
-        let title = self.title(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            this.update_in(cx, |this, window, cx| {
-                this.busy = Busy::Idle;
-                match result {
-                    Ok(()) => {
-                        if let Load::Ready(state) = &mut this.load {
-                            state.line = line.clone();
-                            state.steam_running = false;
-                        }
-                        let shown = line.clone().unwrap_or_default();
-                        this.input
-                            .update(cx, |s, cx| s.set_value(shown, window, cx));
-                        let key = if line.is_some() {
-                            "settings.steam_launch.saved"
-                        } else {
-                            "settings.steam_launch.cleared"
-                        };
-                        window.push_notification(
-                            Notification::success(t_args(key, &[("title", &title)])),
-                            cx,
-                        );
-                    }
-                    Err(e) if e.downcast_ref::<SteamRunning>().is_some() && !close_steam => {
-                        // Steam started since the panel looked.
-                        if let Load::Ready(state) = &mut this.load {
-                            state.steam_running = true;
-                        }
-                        this.ask_to_close_steam(line, window, cx);
-                    }
-                    Err(e) => {
-                        window.push_notification(
-                            Notification::error(format!("{e:#}"))
-                                .title(t("settings.steam_launch.save_failed")),
-                            cx,
-                        );
-                        if close_steam {
-                            this.reload(window, cx);
-                        }
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+        let weak = cx.entity().downgrade();
+        let on_saved = Arc::new(
+            move |saved: Option<String>, window: &mut Window, cx: &mut gpui_kit::App| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.sync_saved_line(saved.clone(), window, cx);
+                    cx.emit(SteamLaunchSaved(saved));
+                });
+            },
+        );
+        save_to_steam_with_callback(self.id.clone(), line, Some(on_saved), window, cx);
     }
 
     /// The line shown, once read.
@@ -282,52 +228,263 @@ impl Render for SteamLaunchPanel {
             }
             Load::Ready(state) => state,
         };
-        let note = match self.busy {
-            Busy::Closing => Some(t("settings.steam_launch.closing")),
-            Busy::Saving => Some(t("settings.steam_launch.saving")),
-            Busy::Idle if state.steam_running && !state.can_close_steam => {
-                Some(t("settings.steam_launch.session"))
-            }
-            Busy::Idle if state.steam_running => Some(t("settings.steam_launch.running")),
-            Busy::Idle => None,
-        };
-        let busy = self.busy != Busy::Idle;
+        let session_note = (state.steam_running && !state.can_close_steam)
+            .then(|| t("settings.steam_launch.session"));
         let has_line = self.current().is_some();
-        v_flex()
-            .gap_2()
-            .child(muted(t("settings.steam_launch.help"), cx))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(div().flex_1().min_w_64().child(Input::new(&self.input)))
-                    .child(
-                        Button::new("steam-launch-save")
-                            .outline()
-                            .small()
-                            .icon(IconName::Save)
-                            .label(t("settings.steam_launch.save"))
-                            .loading(busy)
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.save_typed(window, cx)),
-                            ),
-                    )
-                    .when(has_line, |row| {
-                        row.child(
-                            Button::new("steam-launch-clear")
-                                .ghost()
-                                .small()
-                                .icon(IconName::Trash)
-                                .label(t("settings.steam_launch.clear"))
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.clear(window, cx)),
+        let typed_changed = change(self.current(), &self.input.read(cx).value()).is_some();
+        let (primary, success, warning, muted_fg, mono) = {
+            let th = cx.theme();
+            (
+                th.primary,
+                th.success,
+                th.warning,
+                th.muted_foreground,
+                th.mono_font_family.clone(),
+            )
+        };
+        let help_tip = t("settings.steam_launch.help");
+        let scope = SteamLaunchScope::PerGame(self.id.clone());
+        let comp = compose_for_ui_with_extras(&scope, &self.extras, cx);
+        let saved_norm = state
+            .line
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let merged = merge_into_steam_line(saved_norm.as_deref(), &comp, &self.extras);
+        let dirty = merged != saved_norm;
+        let show_compact_view = !self.editing && (!comp.features.is_empty() || dirty || has_line);
+        let display_cmd = if dirty {
+            merged.clone()
+        } else {
+            saved_norm.clone()
+        };
+
+        if !show_compact_view {
+            let cancel_btn = (!comp.features.is_empty() || dirty || has_line).then(|| {
+                let reset_val = saved_norm.clone().unwrap_or_default();
+                Button::new("steam-launch-cancel-edit")
+                    .ghost()
+                    .small()
+                    .rounded(CAPSULE_RADIUS)
+                    .label(t("settings.common.cancel"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.editing = false;
+                        this.input
+                            .update(cx, |s, cx| s.set_value(reset_val.clone(), window, cx));
+                        cx.notify();
+                    }))
+            });
+            return v_flex()
+                .w_full()
+                .min_w_0()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .items_center()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            capsule_input_shell(cx)
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .flex_1()
+                                .min_w_64()
+                                .child(
+                                    div()
+                                        .id("steam-launch-brand")
+                                        .flex_shrink_0()
+                                        .tooltip(move |window, cx| {
+                                            plain_tooltip(help_tip.clone(), window, cx)
+                                        })
+                                        .child(
+                                            StoreLogo::Steam.icon().small().text_color(muted_fg),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .font_family(mono)
+                                        .child(Input::new(&self.input).appearance(false)),
                                 ),
                         )
-                    }),
+                        .child(
+                            Button::new("steam-launch-save")
+                                .primary()
+                                .small()
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::Check)
+                                .label(t("settings.steam_bar.save_to_steam"))
+                                .disabled(!typed_changed)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.save_typed(window, cx)),
+                                ),
+                        )
+                        .children(cancel_btn),
+                )
+                .when_some(session_note, |body, note| body.child(muted(note, cx)));
+        }
+
+        let status_pill = if dirty {
+            semantic_pill_tag(t("settings.steam_bar.unsaved_short"), warning, cx)
+        } else {
+            semantic_pill_tag(t("settings.steam_bar.synced_short"), success, cx)
+        };
+        let badges = comp
+            .features
+            .iter()
+            .map(|f| semantic_pill_tag(feature_badge_label(f), primary, cx));
+
+        let save_btn = dirty.then(|| {
+            let comp_apply = comp.clone();
+            let scope_apply = scope.clone();
+            let target = merged.clone().unwrap_or_default();
+            let label = if merged.is_some() {
+                t("settings.steam_bar.save_to_steam")
+            } else {
+                t("settings.steam_bar.clear_irori")
+            };
+            Button::new("steam-launch-apply-irori")
+                .primary()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Check)
+                .label(label)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    flush_sidecars(&comp_apply, &scope_apply, cx);
+                    this.choose(target.clone(), window, cx);
+                }))
+        });
+
+        let copy_btn = display_cmd.as_ref().map(|cmd| {
+            let comp_copy = comp.clone();
+            let scope_copy = scope.clone();
+            let cmd_copy = cmd.clone();
+            Button::new("steam-launch-copy-irori")
+                .outline()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::Copy)
+                .label(t("settings.common.copy"))
+                .on_click(move |_, window, cx| {
+                    flush_sidecars(&comp_copy, &scope_copy, cx);
+                    cx.write_to_clipboard(ClipboardItem::new_string(cmd_copy.clone()));
+                    window.push_notification(
+                        Notification::success(t("settings.hud.steam.copied")),
+                        cx,
+                    );
+                })
+        });
+
+        let guide_btn = display_cmd.as_ref().map(|cmd| {
+            let comp_guide = comp.clone();
+            let scope_guide = scope.clone();
+            let cmd_ss: SharedString = cmd.clone().into();
+            let title = SharedString::from(self.title(cx));
+            Button::new("steam-launch-guide")
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::CircleQuestionMark)
+                .tooltip(t("settings.hud.steam.how_to_paste"))
+                .on_click(move |_, window, cx| {
+                    flush_sidecars(&comp_guide, &scope_guide, cx);
+                    open_steam_launch_guide_dialog(
+                        None,
+                        cmd_ss.clone(),
+                        Some(title.clone()),
+                        t("settings.common.copy"),
+                        t("settings.hud.steam.copied"),
+                        window,
+                        cx,
+                    );
+                })
+        });
+
+        let edit_seed = display_cmd
+            .clone()
+            .or_else(|| saved_norm.clone())
+            .unwrap_or_default();
+        let edit_btn = Button::new("steam-launch-edit")
+            .ghost()
+            .xsmall()
+            .rounded_full()
+            .icon(IconName::Pencil)
+            .tooltip(t("settings.common.edit"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.editing = true;
+                this.input
+                    .update(cx, |s, cx| s.set_value(edit_seed.clone(), window, cx));
+                cx.notify();
+            }));
+
+        let clear_btn = has_line.then(|| {
+            Button::new("steam-launch-clear")
+                .ghost()
+                .xsmall()
+                .rounded_full()
+                .icon(IconName::Trash)
+                .tooltip(t("settings.steam_launch.clear"))
+                .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx)))
+        });
+
+        let cmd_box = display_cmd.map(|cmd| {
+            let cmd_ss: SharedString = cmd.into();
+            surface_inset(cx)
+                .id("steam-launch-command-box")
+                .w_full()
+                .min_w_0()
+                .px_3()
+                .py_2()
+                .overflow_hidden()
+                .truncate()
+                .text_xs()
+                .font_family(mono)
+                .tooltip({
+                    let full = cmd_ss.clone();
+                    move |window, cx| Tooltip::new(full.clone()).build(window, cx)
+                })
+                .child(cmd_ss)
+        });
+
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap_2()
+            .child(
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(StoreLogo::Steam.icon().small().text_color(muted_fg))
+                            .child(status_pill)
+                            .children(badges),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1()
+                            .children(save_btn)
+                            .children(copy_btn)
+                            .children(guide_btn)
+                            .child(edit_btn)
+                            .children(clear_btn),
+                    ),
             )
-            .when_some(note, |body, note| body.child(muted(note, cx)))
+            .children(cmd_box)
+            .when_some(session_note, |body, note| body.child(muted(note, cx)))
     }
 }
 

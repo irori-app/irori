@@ -1,8 +1,9 @@
 //! The game page's Setup card: what the game's own settings change from the
-//! game defaults, by section ("Wine: Wine version, Esync"), each opening its
-//! section, and the way to every setting and to the "Changed" list. It reads
-//! the same registry and overrides as the settings page, so both always
-//! agree on what changed.
+//! game defaults, by section ("Wine: Wine version, Esync") plus panel overrides
+//! (HUD, Frame Generation, OptiScaler, vkBasalt, Emulator), each opening its
+//! exact section or sub-tab, and the way to every setting and to the "Changed"
+//! list. It reads the same registry and overrides as the settings page, so both
+//! always agree on what changed.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -23,23 +24,51 @@ use crate::widgets::muted;
 /// Fields named in a section's line before "and N more".
 const NAMED: usize = 3;
 
+/// Panel-owned override keys that are rendered by dedicated panels rather than
+/// individual registry rows on a game's settings page.
+#[derive(Clone)]
+struct PanelOverrideChip {
+    label: SharedString,
+    detail: SharedString,
+    route: &'static str,
+}
+
 /// The game's changed settings by section, in the settings page's order:
-/// fields a game can set whose override differs from the defaults. Panels
-/// and actions hold no value of their own and are left out; so are fields
-/// that do nothing for a Steam game when `steam`.
+/// fields a game can set whose override differs from the defaults. Panels,
+/// actions, and `frame_generation` fields (handled as dedicated panel
+/// overrides below to avoid double-counting `iroriLsfg`/`iroriSmoothMotion`)
+/// are left out; so are fields that do nothing for a Steam game when `steam`.
+#[cfg(test)]
 pub fn changed_sections(
     defaults: &GameSettings,
     overrides: &GameSettingsOverrides,
     steam: bool,
     aurelia_launch: bool,
 ) -> Vec<(FieldSection, Vec<&'static FieldSpec>)> {
+    if overrides.0.is_empty() {
+        return Vec::new();
+    }
     let changed = effective_overrides(defaults, overrides);
+    changed_sections_with_keys(defaults, overrides, &changed, steam, aurelia_launch)
+}
+
+fn changed_sections_with_keys(
+    defaults: &GameSettings,
+    overrides: &GameSettingsOverrides,
+    changed: &[String],
+    steam: bool,
+    aurelia_launch: bool,
+) -> Vec<(FieldSection, Vec<&'static FieldSpec>)> {
+    if changed.is_empty() {
+        return Vec::new();
+    }
     let defaults_json = serde_json::to_value(defaults).unwrap_or_default();
     let effective = serde_json::to_value(overrides.apply(defaults)).unwrap_or_default();
     let mut out: Vec<(FieldSection, Vec<&'static FieldSpec>)> = Vec::new();
     for spec in FIELDS.iter().filter(|f| {
         f.applies_to_game(true)
             && !matches!(f.kind, FieldKind::Panel(_) | FieldKind::Action(_))
+            && f.group != "settings.group.frame_generation"
             && (!steam || f.applies_to_steam_for(aurelia_launch))
             && changed.iter().any(|k| k == f.override_key())
             && get_path(&defaults_json, f.path) != get_path(&effective, f.path)
@@ -48,6 +77,63 @@ pub fn changed_sections(
             Some((_, fields)) => fields.push(spec),
             None => out.push((spec.section, vec![spec])),
         }
+    }
+    out
+}
+
+/// Dedicated panel and emulator overrides active on this game, counted once
+/// each without duplicating registry rows.
+fn changed_panel_overrides(changed: &[String], steam: bool) -> Vec<PanelOverrideChip> {
+    if changed.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    type PanelEntry = (&'static str, bool, &'static str, fn() -> SharedString);
+    let entries: &[PanelEntry] = &[
+        ("iroriGameHud", true, "hud", || {
+            t("settings.page.performance_hud")
+        }),
+        ("iroriOptiscaler", true, "optiscaler", || {
+            SharedString::new_static("OptiScaler")
+        }),
+        ("iroriLsfg", true, "frame-gen", || {
+            t("settings.framegen.title")
+        }),
+        ("iroriAfmf", true, "frame-gen", || {
+            SharedString::new_static("AFMF")
+        }),
+        ("iroriSmoothMotion", true, "frame-gen", || {
+            SharedString::new_static("Smooth Motion")
+        }),
+        ("iroriVkBasalt", true, "vkbasalt", || {
+            SharedString::new_static("vkBasalt")
+        }),
+        ("iroriEngine", false, "changed", || {
+            t("settings.game.changed.emulator")
+        }),
+        ("iroriEngineVersion", false, "changed", || {
+            t("settings.game.changed.emulator_version")
+        }),
+        ("iroriEngineOptions", false, "changed", || {
+            t("settings.game.changed.emulator_options")
+        }),
+        ("iroriEngineOwnSettings", false, "changed", || {
+            t("settings.game.changed.emulator_own_settings")
+        }),
+        ("iroriExoUseNativeScript", false, "changed", || {
+            t("settings.game.changed.exo_native_script")
+        }),
+    ];
+    for &(key, steam_ok, route, label_fn) in entries {
+        if (steam && !steam_ok) || !changed.iter().any(|k| k == key) {
+            continue;
+        }
+        let label = label_fn();
+        out.push(PanelOverrideChip {
+            detail: label.clone(),
+            label,
+            route,
+        });
     }
     out
 }
@@ -63,6 +149,20 @@ pub fn section_route(section: FieldSection) -> &'static str {
         FieldSection::Artwork => "art",
         _ => "",
     }
+}
+
+/// Route id for a group of changed fields in `section`, splitting Replay and
+/// Gamescope fields to their exact routes.
+fn fields_route(section: FieldSection, fields: &[&FieldSpec]) -> &'static str {
+    if section == FieldSection::Performance && !fields.is_empty() {
+        if fields.iter().all(|f| f.group == "settings.group.gamescope") {
+            return "gamescope";
+        }
+        if fields.iter().all(|f| f.path.starts_with("iroriReplay.")) {
+            return "replay";
+        }
+    }
+    section_route(section)
 }
 
 /// "Wine version, Esync and 2 more" for one section's line.
@@ -85,16 +185,49 @@ fn named(fields: &[&FieldSpec]) -> SharedString {
 /// The Setup card of one game.
 pub struct SetupCard {
     id: GameId,
+    sections: Vec<(FieldSection, Vec<&'static FieldSpec>)>,
+    panels: Vec<PanelOverrideChip>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl SetupCard {
     pub fn new(id: GameId, cx: &mut Context<Self>) -> Self {
         let settings = models(cx).settings.clone();
+        let (sections, panels) = Self::compute(&id, cx);
         Self {
             id,
-            _subscriptions: vec![cx.observe(&settings, |_, _, cx| cx.notify())],
+            sections,
+            panels,
+            _subscriptions: vec![cx.observe(&settings, |this, _, cx| {
+                let (sections, panels) = Self::compute(&this.id, cx);
+                this.sections = sections;
+                this.panels = panels;
+                cx.notify();
+            })],
         }
+    }
+
+    fn compute(
+        id: &GameId,
+        cx: &App,
+    ) -> (
+        Vec<(FieldSection, Vec<&'static FieldSpec>)>,
+        Vec<PanelOverrideChip>,
+    ) {
+        let b = backend(cx);
+        let overrides = b.settings.overrides(id);
+        if overrides.0.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let app = b.settings.app();
+        let defaults = app.game.clone();
+        let is_steam = id.runner == Runner::Steam;
+        let aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
+        let changed = effective_overrides(&defaults, &overrides);
+        let sections =
+            changed_sections_with_keys(&defaults, &overrides, &changed, is_steam, aurelia_launch);
+        let panels = changed_panel_overrides(&changed, is_steam);
+        (sections, panels)
     }
 }
 
@@ -106,42 +239,43 @@ pub fn setup_card(id: GameId, _window: &mut Window, cx: &mut App) -> AnyView {
 
 impl Render for SetupCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let b = backend(cx);
-        let app = b.settings.app();
-        let defaults = app.game.clone();
-        let overrides = b.settings.overrides(&self.id);
-        let sections = changed_sections(
-            &defaults,
-            &overrides,
-            self.id.runner == Runner::Steam,
-            app.steam_use_aurelia && app.steam_aurelia_launch,
-        );
-        let count: usize = sections.iter().map(|(_, f)| f.len()).sum();
+        let count: usize =
+            self.sections.iter().map(|(_, f)| f.len()).sum::<usize>() + self.panels.len();
         let th = cx.theme();
         let hairline = irori_ui::surface::hairline_color(cx);
         let muted_fg = th.muted_foreground;
-        let chips = sections.iter().enumerate().map(|(ix, (section, fields))| {
-            let route = if *section == FieldSection::Performance
-                && !fields.is_empty()
-                && fields.iter().all(|f| f.group == "settings.group.gamescope")
-            {
-                "gamescope"
-            } else {
-                section_route(*section)
-            };
+        let section_chips = self
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(ix, (section, fields))| {
+                let route = fields_route(*section, fields);
+                let id = self.id.clone();
+                let detail = named(fields);
+                let label: SharedString = if fields.len() == 1 {
+                    t(fields[0].label)
+                } else {
+                    format!("{} ({})", section.label(), fields.len()).into()
+                };
+                Button::new(ElementId::Name(format!("setup-section-{ix}").into()))
+                    .xsmall()
+                    .outline()
+                    .rounded_full()
+                    .label(label)
+                    .tooltip(detail)
+                    .on_click(move |_, _, cx| {
+                        navigate(Route::GameSettings(id.clone(), route.into()), cx)
+                    })
+            });
+        let panel_chips = self.panels.iter().enumerate().map(|(ix, chip)| {
             let id = self.id.clone();
-            let detail = named(fields);
-            let label: SharedString = if fields.len() == 1 {
-                t(fields[0].label)
-            } else {
-                format!("{} ({})", section.label(), fields.len()).into()
-            };
-            Button::new(ElementId::Name(format!("setup-section-{ix}").into()))
+            let route = chip.route;
+            Button::new(ElementId::Name(format!("setup-panel-{ix}").into()))
                 .xsmall()
                 .outline()
                 .rounded_full()
-                .label(label)
-                .tooltip(detail)
+                .label(chip.label.clone())
+                .tooltip(chip.detail.clone())
                 .on_click(move |_, _, cx| {
                     navigate(Route::GameSettings(id.clone(), route.into()), cx)
                 })
@@ -210,7 +344,14 @@ impl Render for SetupCard {
                         ))
                         .children(review),
                 )
-                .child(h_flex().w_full().flex_wrap().gap_1p5().children(chips))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .gap_1p5()
+                        .children(section_chips)
+                        .children(panel_chips),
+                )
                 .into_any_element()
         };
         v_flex()
@@ -270,6 +411,49 @@ mod tests {
         assert!(aurelia_changed.iter().any(|(s, f)| {
             *s == FieldSection::Launch && f.iter().any(|spec| spec.path == "iroriAureliaSteamMode")
         }));
+    }
+
+    #[test]
+    fn panel_overrides_are_counted_once_without_duplicating_frame_gen_fields() {
+        let defaults = GameSettings::default();
+        let overrides: GameSettingsOverrides = serde_json::from_value(json!({
+            "iroriLsfg": { "enabled": true, "multiplier": 3 },
+            "iroriSmoothMotion": true,
+            "iroriVkBasalt": { "enabled": true, "cas": 40 },
+            "iroriGameHud": { "mode": "disabled" },
+            "iroriReplay": { "enabled": true },
+            "iroriEngine": "retroarch",
+        }))
+        .unwrap();
+        let sections = changed_sections(&defaults, &overrides, false, false);
+        assert!(
+            !sections
+                .iter()
+                .flat_map(|(_, fs)| fs.iter())
+                .any(|f| f.group == "settings.group.frame_generation"),
+            "frame_generation fields must not double-count alongside panel overrides"
+        );
+        let perf_fields: Vec<&FieldSpec> = sections
+            .iter()
+            .find(|(s, _)| *s == FieldSection::Performance)
+            .map(|(_, fs)| fs.clone())
+            .unwrap_or_default();
+        assert_eq!(
+            fields_route(FieldSection::Performance, &perf_fields),
+            "replay"
+        );
+
+        let changed = effective_overrides(&defaults, &overrides);
+        let panels = changed_panel_overrides(&changed, false);
+        let routes: Vec<&str> = panels.iter().map(|p| p.route).collect();
+        assert!(routes.contains(&"hud"), "{routes:?}");
+        assert!(routes.contains(&"frame-gen"), "{routes:?}");
+        assert!(routes.contains(&"vkbasalt"), "{routes:?}");
+        assert!(routes.contains(&"changed"), "{routes:?}");
+        assert_eq!(panels.len(), 5, "{routes:?}");
+
+        let steam_panels = changed_panel_overrides(&changed, true);
+        assert_eq!(steam_panels.len(), 4);
     }
 
     #[test]

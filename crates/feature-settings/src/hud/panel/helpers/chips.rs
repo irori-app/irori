@@ -1,10 +1,12 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Selectable as _, Sizable as _, StyledExt as _, h_flex,
+};
 use gpui_kit::{
     AnyElement, App, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 
 use crate::widgets::CAPSULE_RADIUS;
@@ -15,12 +17,10 @@ pub(in crate::hud::panel) fn choice_button(
     active: bool,
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    let btn = if active {
-        Button::new(id).primary()
-    } else {
-        Button::new(id).outline()
-    };
-    btn.small()
+    Button::new(id)
+        .outline()
+        .selected(active)
+        .small()
         .rounded(CAPSULE_RADIUS)
         .label(label)
         .on_click(on_click)
@@ -34,7 +34,10 @@ pub(in crate::hud::panel) fn metric_chip(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     let btn = if active {
-        Button::new(id).primary().icon(IconName::Check)
+        Button::new(id)
+            .outline()
+            .selected(true)
+            .icon(IconName::Check)
     } else {
         Button::new(id).outline()
     };
@@ -81,6 +84,7 @@ pub(in crate::hud::panel) fn info_button(id: &'static str, help: SharedString) -
     Button::new(id)
         .ghost()
         .xsmall()
+        .rounded(CAPSULE_RADIUS)
         .icon(IconName::Info)
         .accessibility_label(help.clone())
         .tooltip(help)
@@ -88,14 +92,12 @@ pub(in crate::hud::panel) fn info_button(id: &'static str, help: SharedString) -
 
 /// Three small color samples (GPU, CPU, RAM) shown inside a palette button.
 pub(in crate::hud::panel) fn palette_dots(colors: [Hsla; 3], border: Hsla) -> gpui_kit::Div {
-    h_flex()
-        .gap(px(2.))
-        .children(colors.into_iter().map(|color| {
-            div()
-                .size(px(8.))
-                .rounded_full()
-                .bg(color)
-                .border_1()
-                .border_color(border)
-        }))
+    h_flex().gap_0p5().children(colors.into_iter().map(|color| {
+        div()
+            .size(rems(0.45))
+            .rounded_full()
+            .bg(color)
+            .border_1()
+            .border_color(border)
+    }))
 }

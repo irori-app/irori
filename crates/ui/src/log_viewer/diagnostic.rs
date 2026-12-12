@@ -7,92 +7,174 @@ use gpui_kit::component::link::Link;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    SharedString, Styled as _, div,
+    AnyElement, Context, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, Styled as _, div, px, rems,
 };
 
 use super::{LoadState, LogViewer};
 use crate::fix::{self, CardAction};
 use crate::i18n::{t, t_args};
 use crate::models;
+use crate::style::{TEXT_CONTRAST, legible};
+use crate::surface::{hairline_color, icon_halo};
 
 impl LogViewer {
-    /// Renders either the game Diagnostics card (when there is an active finding,
-    /// fallback action, community tip, or undo) or a concise 1-line session verdict.
-    pub(super) fn render_top_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if let Some(card) = self.render_game_diagnostics_card(cx) {
-            return Some(card);
+    /// Renders the unified session health + context header card, followed by
+    /// the 1-click game Diagnostics card whenever there is an active finding,
+    /// fallback action, known fix, or undo.
+    pub(super) fn render_top_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut out = Vec::new();
+        if let Some(strip) = self.render_verdict_strip(cx) {
+            out.push(strip);
         }
-        self.render_verdict_strip(cx)
+        if let Some(card) = self.render_game_diagnostics_card(cx) {
+            out.push(card);
+        }
+        out
     }
 
-    fn render_verdict_strip(&self, cx: &Context<Self>) -> Option<AnyElement> {
+    fn render_verdict_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !matches!(self.state, LoadState::Loaded) {
             return None;
         }
         let theme = cx.theme();
+        let border = hairline_color(cx);
+        let (card_bg, radius, muted_fg, fg, magenta, success, danger, warning, mono) = (
+            theme
+                .secondary
+                .opacity(if theme.mode.is_dark() { 0.55 } else { 0.72 }),
+            theme.radius_lg,
+            theme.muted_foreground,
+            theme.foreground,
+            theme.magenta,
+            theme.success,
+            theme.danger,
+            theme.warning,
+            theme.mono_font_family.clone(),
+        );
         let v = self.verdict;
-        let (icon, color, text) = if v.errors > 0 && v.warnings > 0 {
-            (
-                IconName::CircleX,
-                theme.danger,
-                t_args(
-                    "ui.logs.verdict_errors_warnings",
-                    &[
-                        ("errors", &v.errors.to_string()),
-                        ("warnings", &v.warnings.to_string()),
-                    ],
-                ),
-            )
-        } else if v.errors > 0 {
-            let key = if v.errors == 1 {
-                "ui.logs.verdict_error_one"
-            } else {
-                "ui.logs.verdict_errors"
-            };
-            (
-                IconName::CircleX,
-                theme.danger,
-                t_args(key, &[("count", &v.errors.to_string())]),
-            )
-        } else if v.warnings > 0 {
-            let key = if v.warnings == 1 {
-                "ui.logs.verdict_warning_one"
-            } else {
-                "ui.logs.verdict_warnings"
-            };
-            (
-                IconName::TriangleAlert,
-                theme.warning,
-                t_args(key, &[("count", &v.warnings.to_string())]),
-            )
+        let err_part = if v.errors == 1 {
+            Some(t_args("ui.logs.verdict_error_one", &[("count", "1")]))
+        } else if v.errors > 1 {
+            Some(t_args(
+                "ui.logs.verdict_errors",
+                &[("count", &v.errors.to_string())],
+            ))
         } else {
-            (IconName::Check, theme.success, t("ui.logs.verdict_ok"))
+            None
         };
+        let warn_part = if v.warnings == 1 {
+            Some(t_args("ui.logs.verdict_warning_one", &[("count", "1")]))
+        } else if v.warnings > 1 {
+            Some(t_args(
+                "ui.logs.verdict_warnings",
+                &[("count", &v.warnings.to_string())],
+            ))
+        } else {
+            None
+        };
+        let (icon, color, text): (IconName, Hsla, SharedString) = match (err_part, warn_part) {
+            (Some(e), Some(w)) => (IconName::CircleX, danger, format!("{e} · {w}").into()),
+            (Some(e), None) => (IconName::CircleX, danger, e),
+            (None, Some(w)) => (IconName::TriangleAlert, warning, w),
+            (None, None) => (IconName::Check, success, t("ui.logs.verdict_ok")),
+        };
+
+        let tinted_pill = |label: SharedString, tone: Hsla, use_mono: bool| {
+            let text_col = legible(
+                tone,
+                &[theme.background, theme.secondary],
+                TEXT_CONTRAST,
+                cx,
+            );
+            div()
+                .px_2()
+                .py(px(1.5))
+                .rounded_full()
+                .bg(tone.opacity(0.14))
+                .border_1()
+                .border_color(tone.opacity(0.32))
+                .text_xs()
+                .font_medium()
+                .text_color(text_col)
+                .when(use_mono, |d| d.font_family(mono.clone()))
+                .child(label)
+        };
+        let neutral_pill = |label: SharedString, use_mono: bool| {
+            div()
+                .px_2()
+                .py(px(1.5))
+                .rounded_full()
+                .bg(theme.background.opacity(0.55))
+                .border_1()
+                .border_color(border)
+                .text_xs()
+                .text_color(muted_fg)
+                .when(use_mono, |d| d.font_family(mono.clone()))
+                .child(label)
+        };
+
+        let runtime_pill = self
+            .launch_summary
+            .runtime
+            .as_ref()
+            .filter(|r| !r.trim().is_empty())
+            .map(|r| tinted_pill(r.clone(), magenta, false));
+
+        let exit_pill = self
+            .diagnosis
+            .as_ref()
+            .and_then(|d| d.exit_code)
+            .map(|code| {
+                let label = t_args("ui.logs.exit_short", &[("code", &code.to_string())]);
+                if code == 0 {
+                    tinted_pill(label, success, true)
+                } else {
+                    tinted_pill(label, danger, true)
+                }
+            });
+
+        let line_count = self.lines.len();
+        let lines_pill = (line_count > 0).then(|| {
+            neutral_pill(
+                t_args(
+                    "ui.logs.footer_total",
+                    &[("count", &line_count.to_string())],
+                ),
+                false,
+            )
+        });
 
         Some(
             h_flex()
                 .debug_selector(|| "log-verdict".into())
                 .w_full()
-                .px_3()
-                .py_1p5()
-                .gap_2()
+                .px_4()
+                .py_3()
+                .gap_3()
+                .flex_wrap()
                 .items_center()
-                .rounded(theme.radius)
+                .justify_between()
+                .rounded(radius)
                 .border_1()
-                .border_color(color.opacity(0.35))
-                .bg(color.opacity(0.08))
-                .child(Icon::new(icon).small().text_color(color))
+                .border_color(border)
+                .bg(card_bg)
                 .child(
-                    div()
+                    h_flex()
                         .flex_1()
                         .min_w_0()
-                        .text_xs()
-                        .font_medium()
-                        .text_color(theme.foreground)
-                        .truncate()
-                        .child(text),
+                        .flex_wrap()
+                        .gap_2p5()
+                        .items_center()
+                        .child(icon_halo(icon, color, rems(2.0), cx))
+                        .child(div().text_sm().font_semibold().text_color(fg).child(text))
+                        .children(runtime_pill)
+                        .children(exit_pill)
+                        .children(lines_pill),
                 )
+                .when(self.options.show_header_actions, |row| {
+                    row.child(self.render_header_actions("lv", cx))
+                })
                 .into_any_element(),
         )
     }
@@ -127,10 +209,14 @@ impl LogViewer {
         let headline: SharedString = if has_findings {
             fix::diagnosis_headline(diag)
         } else if !self.pending_bundled.is_empty() {
-            t_args(
-                "ui.diagnostics.bundled_available",
-                &[("count", &self.pending_bundled.len().to_string())],
-            )
+            if self.pending_bundled.len() == 1 {
+                t("ui.diagnostics.bundled_available_one")
+            } else {
+                t_args(
+                    "ui.diagnostics.bundled_available",
+                    &[("count", &self.pending_bundled.len().to_string())],
+                )
+            }
         } else if let Some(code) = diag.exit_code.filter(|&c| c != 0) {
             t_args("ui.diagnostics.exit_code", &[("code", &code.to_string())])
         } else {
@@ -236,6 +322,7 @@ impl LogViewer {
                     Button::new("diag-undo-link")
                         .xsmall()
                         .ghost()
+                        .rounded(gpui_kit::px(999.))
                         .label(t("ui.diagnostics.undo_last"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.undo_last_fix(window, cx);
@@ -260,6 +347,7 @@ impl LogViewer {
                         Button::new("lv-fix-cancel")
                             .small()
                             .outline()
+                            .rounded(gpui_kit::px(999.))
                             .label(t("ui.backups.cancel"))
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_fix(cx))),
                     )
@@ -271,6 +359,7 @@ impl LogViewer {
                     .debug_selector(|| "lv-fix-primary".into())
                     .small()
                     .primary()
+                    .rounded(gpui_kit::px(999.))
                     .icon(match action_for_click {
                         CardAction::CopyCommand(_) => IconName::Copy,
                         _ => IconName::Play,

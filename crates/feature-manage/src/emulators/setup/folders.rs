@@ -17,6 +17,7 @@ use irori_core::AppSettings;
 use irori_emulation::FolderScanSummary;
 use irori_engines::systems::{self, System};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
 
 use super::SetupGuide;
 use crate::common::PILL;
@@ -243,6 +244,12 @@ impl SetupGuide {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let warning = theme.warning;
+        let warn_fg = legible(
+            warning,
+            &[theme.secondary, theme.background],
+            TEXT_CONTRAST,
+            cx,
+        );
         let scanning = self.scanning;
 
         rows.iter()
@@ -337,7 +344,7 @@ impl SetupGuide {
                                         .flex_1()
                                         .min_w_0()
                                         .text_xs()
-                                        .text_color(warning)
+                                        .text_color(warn_fg)
                                         .child(msg),
                                 ),
                         )

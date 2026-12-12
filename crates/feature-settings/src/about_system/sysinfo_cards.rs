@@ -13,21 +13,24 @@ use gpui_kit::{
     AnyElement, App, Context, Div, Hsla, IntoElement, ParentElement as _, SharedString,
     Styled as _, div, relative, rems,
 };
-use irori_runtime::sysinfo::{
-    GpuInfo, SoftwareVersions, SteamDeckModel, SystemInfo, UmuInfo, UmuManager, VulkanInfo,
-};
+use irori_runtime::sysinfo::{GpuInfo, SteamDeckModel, SystemInfo, VulkanInfo};
 use irori_services::displays::{Display, DisplayReport};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{TEXT_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 
+use super::sysinfo_format::{
+    ToolStatus, clean_cpu_model, clean_gpu_name, gpu_driver, host_gaming_tools, memory_percent,
+};
 use super::{
-    AboutSystemPanel, action_btn, disclosure_toggle, info_tag, mono_xs, muted_tag, row_between,
-    split_row, trunc_sm, two_col_grid, xs_muted,
+    AboutSystemPanel, action_btn, disclosure_toggle, info_tag, inset_bg, mono_xs, muted_tag,
+    row_between, split_row, trunc_sm, two_col_grid, xs_muted,
 };
 use crate::displays::{CapabilityTone, hdr_badge, mode_compact, mode_size_entries, vrr_badge};
-use crate::widgets::{muted, panel};
+use crate::widgets::{group_panel, muted, semantic_pill_tag};
 
 impl AboutSystemPanel {
-    pub(super) fn render_system_section(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_system_section(&self, narrow: bool, cx: &mut Context<Self>) -> AnyElement {
         let (copy_icon, copy_key) = if self.copied_sysinfo {
             (IconName::Check, "settings.common.copied")
         } else {
@@ -66,19 +69,23 @@ impl AboutSystemPanel {
             return v_flex()
                 .gap_2()
                 .child(header)
-                .child(panel(cx).px_4().py_3().child(muted(t(key), cx)))
+                .child(group_panel(cx).px_4().py_3().child(muted(t(key), cx)))
                 .into_any_element();
         };
 
         let show_gpu = !info.gpus.is_empty() || cfg!(target_os = "linux");
         let multi_gpu = info.gpus.len() > 1;
-        let gpu_card = show_gpu.then(|| self.render_graphics_card(info, multi_gpu, cx));
-        let hardware = two_col_grid()
+        let gpu_card = show_gpu.then(|| self.render_graphics_card(info, multi_gpu, narrow, cx));
+        let hardware = two_col_grid(narrow)
             .gap_2p5()
             .child(render_cpu_card(info, cx))
             .child(render_memory_card(info, cx))
             .children(gpu_card)
-            .child(render_os_card(info, multi_gpu || !show_gpu, cx));
+            .child(render_os_card(
+                info,
+                !narrow && (multi_gpu || !show_gpu),
+                cx,
+            ));
 
         let tools = host_gaming_tools(&info.software);
         v_flex()
@@ -86,10 +93,10 @@ impl AboutSystemPanel {
             .child(header)
             .child(hardware)
             .when_some(self.displays.as_ref(), |c, d| {
-                c.child(self.render_displays_card(d, cx))
+                c.child(self.render_displays_card(d, narrow, cx))
             })
             .when(!tools.is_empty(), |c| {
-                c.child(render_tools_card(&tools, cx))
+                c.child(render_tools_card(&tools, narrow, cx))
             })
             .into_any_element()
     }
@@ -98,6 +105,7 @@ impl AboutSystemPanel {
         &self,
         info: &SystemInfo,
         multi_gpu: bool,
+        narrow: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let title = if multi_gpu {
@@ -110,10 +118,10 @@ impl AboutSystemPanel {
         };
         let mut tags = wrap_row();
         if !multi_gpu && let Some(gpu) = info.gpus.first() {
-            tags = tags.child(muted_tag(gpu_driver(gpu)));
+            tags = tags.child(muted_tag(gpu_driver(gpu), cx));
         }
         if cfg!(target_os = "linux") {
-            tags = tags.child(vulkan_tag(&info.vulkan));
+            tags = tags.child(vulkan_tag(&info.vulkan, cx));
         }
 
         let gpu_list = if info.gpus.is_empty() {
@@ -144,31 +152,57 @@ impl AboutSystemPanel {
             )
         });
         spec_card(cx)
-            .when(multi_gpu, |c| c.col_span(2))
+            .when(multi_gpu && !narrow, |c| c.col_span(2))
             .child(spec_header(IconName::Gpu, title, tags, cx))
             .child(gpu_list)
             .children(pci_toggle)
     }
 
-    fn render_displays_card(&self, report: &DisplayReport, cx: &mut Context<Self>) -> AnyElement {
+    fn render_displays_card(
+        &self,
+        report: &DisplayReport,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if report.displays.is_empty() {
             let hdr = spec_header(
                 IconName::Monitor,
-                t("settings.display.label"),
+                t("settings.display.section"),
                 muted(t("settings.display.none"), cx),
                 cx,
             );
-            return panel(cx).px_4().py_3().child(hdr).into_any_element();
+            return group_panel(cx).px_4().py_3().child(hdr).into_any_element();
         }
-        let bdr = cx.theme().border;
+        let bdr = hairline_color(cx);
+        let count = report.displays.len();
+        let several = count > 1;
+        let count_lbl = if count == 1 {
+            t("settings.display.count_one")
+        } else {
+            t_args(
+                "settings.display.count_other",
+                &[("count", &count.to_string())],
+            )
+        };
+        let header = spec_header(
+            IconName::Monitor,
+            t("settings.display.section"),
+            muted_tag(count_lbl, cx),
+            cx,
+        )
+        .px_4()
+        .py_2()
+        .bg(header_band_bg(cx))
+        .border_b_1()
+        .border_color(bdr);
         let rows: Vec<AnyElement> = report
             .displays
             .iter()
             .enumerate()
-            .map(|(i, d)| self.render_display_row(i, d, report.lists_modes, bdr, cx))
+            .map(|(i, d)| self.render_display_row(i, d, several, report.lists_modes, narrow, cx))
             .collect();
-        panel(cx)
-            .overflow_hidden()
+        group_panel(cx)
+            .child(header)
             .children(rows)
             .into_any_element()
     }
@@ -177,10 +211,12 @@ impl AboutSystemPanel {
         &self,
         ix: usize,
         d: &Display,
+        several: bool,
         lists_modes: bool,
-        bdr: Hsla,
+        narrow: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let bdr = hairline_color(cx);
         let name = d.label();
         let mode_chip = if !d.enabled {
             t("settings.display.off")
@@ -190,38 +226,33 @@ impl AboutSystemPanel {
                 .map(mode_compact)
                 .unwrap_or_else(|| t("settings.display.mode_unknown"))
         };
-        let mut chips = wrap_row().child(muted_tag(mode_chip));
+        let mut chips = wrap_row().child(muted_tag(mode_chip, cx));
         for (lbl, tone) in [hdr_badge(d), vrr_badge(d)].into_iter().flatten() {
             chips = chips.child(match tone {
-                CapabilityTone::Active => Tag::success().xsmall().outline().child(lbl),
-                CapabilityTone::Capable => info_tag(lbl),
-                CapabilityTone::Muted => muted_tag(lbl),
+                CapabilityTone::Active => semantic_pill_tag(lbl, cx.theme().success, cx),
+                CapabilityTone::Capable => info_tag(lbl, cx),
+                CapabilityTone::Muted => muted_tag(lbl, cx),
             });
         }
         let title = wrap_row()
             .gap_2()
             .min_w_0()
-            .child(
-                Icon::new(IconName::Monitor)
-                    .small()
-                    .text_color(cx.theme().muted_foreground),
-            )
             .child(spec_value(if name.is_empty() {
                 t("settings.display.label")
             } else {
                 name.into()
             }))
             .when(d.name.is_some() && !d.connector.is_empty(), |r| {
-                r.child(muted_tag(d.connector.clone()))
+                r.child(muted_tag(d.connector.clone(), cx))
             })
-            .when(d.primary, |r| {
-                r.child(info_tag(t("settings.display.main_short")))
+            .when(several && d.primary, |r| {
+                r.child(info_tag(t("settings.display.main_short"), cx))
             });
 
         let modes = (lists_modes && !d.modes.is_empty())
             .then(|| mode_size_entries(d))
             .filter(|e| !e.is_empty())
-            .map(|e| self.render_modes_disclosure(ix, e, cx));
+            .map(|e| self.render_modes_disclosure(ix, e, narrow, cx));
         v_flex()
             .px_4()
             .py_3()
@@ -236,6 +267,7 @@ impl AboutSystemPanel {
         &self,
         ix: usize,
         entries: Vec<(SharedString, SharedString, bool)>,
+        narrow: bool,
         cx: &mut Context<Self>,
     ) -> Collapsible {
         let open = self.modes_expanded.contains(&ix);
@@ -257,22 +289,31 @@ impl AboutSystemPanel {
         let mut box_ = Collapsible::new().w_full().open(open).child(trigger);
         if open {
             let th = cx.theme();
+            let primary_fg = legible(th.primary, &[th.secondary, th.muted], TEXT_CONTRAST, cx);
             let cur_lbl = t("settings.display.current_mode");
             let cells = entries.into_iter().map(|(res, hz, cur)| {
                 let (bg, bdr) = if cur {
-                    (th.primary.opacity(0.10), th.primary.opacity(0.40))
+                    (th.primary.opacity(0.10), Some(th.primary.opacity(0.40)))
                 } else {
-                    (th.muted, th.border)
+                    (inset_bg(cx), Some(hairline_color(cx)))
                 };
                 let cur_el = cur.then(|| {
                     div()
                         .text_xs()
-                        .text_color(th.primary)
+                        .font_medium()
+                        .text_color(primary_fg)
                         .flex_shrink_0()
                         .child(cur_lbl.clone())
                 });
                 let top = row_between()
-                    .child(div().text_xs().font_semibold().truncate().child(res))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_xs()
+                            .font_semibold()
+                            .truncate()
+                            .child(res),
+                    )
                     .children(cur_el);
                 inset_box(bg, bdr, cx)
                     .min_w_0()
@@ -281,25 +322,26 @@ impl AboutSystemPanel {
             });
             box_ = box_.content(irori_ui::motion::fade_in(
                 ("display-modes-content", ix),
-                two_col_grid().gap_1p5().pt_1p5().children(cells),
+                two_col_grid(narrow).gap_1p5().pt_1p5().children(cells),
             ));
         }
         box_
     }
 }
 
-fn vulkan_tag(vk: &VulkanInfo) -> Tag {
+fn vulkan_tag(vk: &VulkanInfo, cx: &App) -> Tag {
     if !vk.available() {
-        return Tag::warning()
-            .xsmall()
-            .outline()
-            .child(format!("Vulkan · {}", t("settings.sysinfo.not_available")));
+        return semantic_pill_tag(
+            format!("Vulkan · {}", t("settings.sysinfo.not_available")),
+            cx.theme().warning,
+            cx,
+        );
     }
     let lbl: SharedString = match &vk.instance_version {
         Some(v) => format!("Vulkan {v}").into(),
         None => format!("Vulkan · {}", t("settings.sysinfo.available")).into(),
     };
-    muted_tag(lbl)
+    muted_tag(lbl, cx)
 }
 
 fn render_cpu_card(info: &SystemInfo, cx: &App) -> Div {
@@ -321,7 +363,7 @@ fn render_cpu_card(info: &SystemInfo, cx: &App) -> Div {
         .child(spec_header(
             IconName::Cpu,
             t("settings.sysinfo.cpu"),
-            muted_tag(threads),
+            muted_tag(threads, cx),
             cx,
         ))
         .child(spec_value(title))
@@ -333,10 +375,13 @@ fn render_memory_card(info: &SystemInfo, cx: &App) -> Div {
     let used = irori_core::util::format_bytes(info.memory.used);
     let total = irori_core::util::format_bytes(info.memory.total);
     let pct_tag = (info.memory.total > 0).then(|| {
-        muted_tag(t_args(
-            "settings.sysinfo.memory_percent",
-            &[("percent", &pct.to_string())],
-        ))
+        muted_tag(
+            t_args(
+                "settings.sysinfo.memory_percent",
+                &[("percent", &pct.to_string())],
+            ),
+            cx,
+        )
     });
     let bar = (info.memory.total > 0).then(|| {
         let fill = div()
@@ -346,11 +391,9 @@ fn render_memory_card(info: &SystemInfo, cx: &App) -> Div {
             .bg(th.primary);
         div()
             .w_full()
-            .h(rems(0.32))
+            .h(rems(0.35))
             .rounded_full()
-            .bg(th.muted)
-            .border_1()
-            .border_color(th.border)
+            .bg(irori_ui::surface::hairline_strong(cx))
             .overflow_hidden()
             .child(fill)
     });
@@ -378,6 +421,7 @@ fn render_gpu_entry(
     cx: &App,
 ) -> Div {
     let th = cx.theme();
+    let bdr = hairline_color(cx);
     let row = split_row()
         .child(spec_value(clean_gpu_name(gpu)).flex_1())
         .when(multi_gpu, |r| {
@@ -385,9 +429,9 @@ fn render_gpu_entry(
                 .gap_1p5()
                 .flex_shrink_0()
                 .when(gpu.boot_vga, |t_| {
-                    t_.child(info_tag(t("settings.sysinfo.gpu_primary")))
+                    t_.child(info_tag(t("settings.sysinfo.gpu_primary"), cx))
                 })
-                .child(muted_tag(gpu_driver(gpu)));
+                .child(muted_tag(gpu_driver(gpu), cx));
             r.child(badges)
         });
     let pci = pci_expanded.then(|| {
@@ -405,7 +449,7 @@ fn render_gpu_entry(
             .flatten()
             .collect::<Vec<_>>()
             .join(" · ");
-        inset_box(th.muted, th.border, cx)
+        inset_box(inset_bg(cx), Some(bdr), cx)
             .font_family(th.mono_font_family.clone())
             .text_xs()
             .text_color(th.muted_foreground)
@@ -414,13 +458,19 @@ fn render_gpu_entry(
     });
     v_flex()
         .gap_1()
-        .when(ix > 0, |d| d.pt_2().border_t_1().border_color(th.border))
+        .when(ix > 0, |d| d.pt_2().border_t_1().border_color(bdr))
         .child(row)
         .children(pci)
 }
 
-fn render_tools_card(tools: &[ToolStatus], cx: &App) -> AnyElement {
+fn render_tools_card(tools: &[ToolStatus], narrow: bool, cx: &App) -> AnyElement {
     let th = cx.theme();
+    let bdr = hairline_color(cx);
+    let cols = if narrow {
+        tools.len().clamp(1, 2)
+    } else {
+        tools.len().clamp(1, 5)
+    };
     let (ready, total) = (
         tools.iter().filter(|tool| tool.installed).count(),
         tools.len(),
@@ -430,9 +480,9 @@ fn render_tools_card(tools: &[ToolStatus], cx: &App) -> AnyElement {
         &[("ready", &ready.to_string()), ("total", &total.to_string())],
     );
     let ready_tag = if ready == total {
-        Tag::success().xsmall().outline().child(ready_lbl)
+        semantic_pill_tag(ready_lbl, th.success, cx)
     } else {
-        muted_tag(ready_lbl)
+        muted_tag(ready_lbl, cx)
     };
     let installed = t("settings.sysinfo.installed");
     let missing = t("settings.sysinfo.not_installed");
@@ -454,10 +504,12 @@ fn render_tools_card(tools: &[ToolStatus], cx: &App) -> AnyElement {
             } else {
                 xs_muted(installed.clone(), cx).truncate()
             };
-            let source = tool
-                .source
-                .as_ref()
-                .map(|src| h_flex().min_w_0().pl_3p5().child(muted_tag(src.clone())));
+            let source = tool.source.as_ref().map(|src| {
+                h_flex()
+                    .min_w_0()
+                    .pl_3p5()
+                    .child(muted_tag(src.clone(), cx))
+            });
             let lbl = trunc_sm(tool.name)
                 .font_medium()
                 .when(!ok, |d| d.text_color(th.muted_foreground));
@@ -467,13 +519,16 @@ fn render_tools_card(tools: &[ToolStatus], cx: &App) -> AnyElement {
                 .min_w_0()
                 .child(dot)
                 .child(lbl);
+            let is_odd_tail = narrow && cols == 2 && total % 2 == 1 && ix + 1 == total;
             v_flex()
                 .min_w_0()
                 .gap_1()
                 .px_3()
                 .py_2p5()
-                .when(!ok, |c| c.bg(th.muted.opacity(0.6)))
-                .when(ix > 0, |c| c.border_l_1().border_color(th.border))
+                .when(!ok, |c| c.bg(missing_cell_bg(cx)))
+                .when(ix % cols > 0, |c| c.border_l_1().border_color(bdr))
+                .when(ix >= cols, |c| c.border_t_1().border_color(bdr))
+                .when(is_odd_tail, |c| c.col_span(2))
                 .child(row)
                 .child(detail.pl_3p5())
                 .children(source)
@@ -487,19 +542,11 @@ fn render_tools_card(tools: &[ToolStatus], cx: &App) -> AnyElement {
     )
     .px_4()
     .py_2()
-    .bg(th.muted)
+    .bg(header_band_bg(cx))
     .border_b_1()
-    .border_color(th.border);
-    let grid = div()
-        .grid()
-        .grid_cols(total.clamp(1, 5) as u16)
-        .w_full()
-        .children(cells);
-    panel(cx)
-        .overflow_hidden()
-        .child(header)
-        .child(grid)
-        .into_any_element()
+    .border_color(bdr);
+    let grid = div().grid().grid_cols(cols as u16).w_full().children(cells);
+    group_panel(cx).child(header).child(grid).into_any_element()
 }
 
 fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
@@ -509,21 +556,16 @@ fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
     };
     let mut tags = wrap_row();
     if cfg!(target_os = "linux") {
-        let extras = [
-            info.desktop.as_deref(),
-            info.session_type.as_deref(),
-            info.is_flatpak.then_some("Flatpak"),
-            (!info.is_flatpak && info.is_appimage).then_some("AppImage"),
-        ];
+        let extras = [info.desktop.as_deref(), info.session_type.as_deref()];
         for val in extras.into_iter().flatten().filter(|s| !s.is_empty()) {
-            tags = tags.child(muted_tag(val.to_string()));
+            tags = tags.child(muted_tag(val.to_string(), cx));
         }
         if let Some((model, _)) = info.steam_deck {
             let key = match model {
                 SteamDeckModel::Lcd => "settings.sysinfo.steam_deck_lcd",
                 SteamDeckModel::Oled => "settings.sysinfo.steam_deck_oled",
             };
-            tags = tags.child(info_tag(t(key)));
+            tags = tags.child(info_tag(t(key), cx));
         }
     }
     let kernel = (!info.os.kernel.is_empty()).then(|| {
@@ -547,21 +589,30 @@ fn render_os_card(info: &SystemInfo, full_span: bool, cx: &App) -> Div {
         .children(kernel)
 }
 
+fn header_band_bg(cx: &App) -> Hsla {
+    let th = cx.theme();
+    th.background
+        .opacity(if th.mode.is_dark() { 0.42 } else { 0.52 })
+}
+fn missing_cell_bg(cx: &App) -> Hsla {
+    let th = cx.theme();
+    th.background
+        .opacity(if th.mode.is_dark() { 0.38 } else { 0.44 })
+}
 fn wrap_row() -> Div {
     h_flex().flex_wrap().items_center().gap_1p5()
 }
-fn inset_box(bg: Hsla, bdr: Hsla, cx: &App) -> Div {
+fn inset_box(bg: Hsla, bdr: Option<Hsla>, cx: &App) -> Div {
     v_flex()
         .gap_0p5()
         .px_2p5()
         .py_1p5()
         .rounded(cx.theme().radius)
-        .border_1()
         .bg(bg)
-        .border_color(bdr)
+        .when_some(bdr, |d, color| d.border_1().border_color(color))
 }
 fn spec_card(cx: &App) -> Div {
-    panel(cx).min_w_0().gap_1p5().px_3p5().py_3()
+    group_panel(cx).min_w_0().gap_1p5().px_3p5().py_3()
 }
 fn spec_value(text: impl IntoElement) -> Div {
     div().text_sm().font_semibold().min_w_0().child(text)
@@ -574,241 +625,4 @@ fn spec_header(icon: IconName, label: SharedString, right: impl IntoElement, cx:
         .child(Icon::new(icon).xsmall().text_color(fg))
         .child(irori_ui::style::caption(label, cx));
     split_row().child(kicker).child(right)
-}
-
-fn gpu_driver(gpu: &GpuInfo) -> SharedString {
-    match (&gpu.driver, &gpu.driver_version) {
-        (Some(d), Some(v)) => format!("{d} {v}").into(),
-        (Some(d), None) => d.clone().into(),
-        _ => t("settings.sysinfo.no_driver"),
-    }
-}
-
-/// Remove trademark noise from CPU brand strings while keeping model tokens intact.
-pub(crate) fn clean_cpu_model(raw: &str) -> String {
-    raw.replace("(R)", "")
-        .replace("(TM)", "")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// Shorten PCI database vendor and bracketed device names into a readable GPU title.
-pub(crate) fn clean_gpu_name(gpu: &GpuInfo) -> String {
-    let vendor = gpu
-        .vendor_name
-        .as_deref()
-        .map(shorten_vendor)
-        .filter(|v| !v.is_empty());
-    if let Some(dev) = gpu.device_name.as_deref().filter(|s| !s.trim().is_empty()) {
-        let model = dev
-            .split_once('[')
-            .and_then(|(_, r)| r.rsplit_once(']'))
-            .map(|(m, _)| m.trim())
-            .filter(|m| !m.is_empty())
-            .unwrap_or(dev.trim());
-        let dup = vendor.is_some_and(|v| {
-            model
-                .to_ascii_lowercase()
-                .starts_with(&v.to_ascii_lowercase())
-        });
-        return match vendor.filter(|_| !dup) {
-            Some(v) => format!("{v} {model}"),
-            None => model.to_string(),
-        };
-    }
-    match vendor {
-        Some(v) => format!("{v} ({}:{})", gpu.vendor_id, gpu.device_id),
-        None => format!("PCI {}:{}", gpu.vendor_id, gpu.device_id),
-    }
-}
-
-fn shorten_vendor(vendor: &str) -> &str {
-    match vendor.to_ascii_lowercase().as_str() {
-        l if l.contains("advanced micro devices") || l.contains("[amd") => "AMD",
-        l if l.contains("nvidia") => "NVIDIA",
-        l if l.contains("intel") => "Intel",
-        _ => vendor.trim(),
-    }
-}
-
-/// Percentage `(0..=100, 0.0..=1.0)` of memory in use, safe when `total == 0`.
-pub(crate) fn memory_percent(used: u64, total: u64) -> (u8, f32) {
-    if total == 0 {
-        return (0, 0.0);
-    }
-    let ratio = (used as f64 / total as f64).clamp(0.0, 1.0);
-    ((ratio * 100.0).round() as u8, ratio as f32)
-}
-
-/// Readiness and display metadata for one entry in the Gaming tools card.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ToolStatus {
-    pub(crate) name: &'static str,
-    pub(crate) installed: bool,
-    pub(crate) version: Option<SharedString>,
-    pub(crate) source: Option<SharedString>,
-}
-
-fn plain_tool(name: &'static str, ver: Option<&str>) -> ToolStatus {
-    ToolStatus {
-        name,
-        installed: ver.is_some(),
-        version: ver.map(|v| v.to_string().into()),
-        source: None,
-    }
-}
-
-fn umu_manager_label(manager: UmuManager) -> SharedString {
-    match manager {
-        UmuManager::System => t("settings.sysinfo.umu_source_system"),
-        UmuManager::Irori => "Irori".into(),
-        UmuManager::Heroic => "Heroic".into(),
-    }
-}
-
-fn umu_tool_status(umu: Option<&UmuInfo>) -> ToolStatus {
-    match umu {
-        Some(info) => ToolStatus {
-            name: "umu-launcher",
-            installed: true,
-            version: info.version.clone().map(Into::into),
-            source: Some(umu_manager_label(info.manager)),
-        },
-        None => ToolStatus {
-            name: "umu-launcher",
-            installed: false,
-            version: None,
-            source: None,
-        },
-    }
-}
-
-fn host_gaming_tools_for(
-    software: &SoftwareVersions,
-    is_linux: bool,
-    is_windows: bool,
-) -> Vec<ToolStatus> {
-    [
-        plain_tool("Wine", software.wine.as_deref()),
-        umu_tool_status(software.umu.as_ref()),
-        plain_tool("gamescope", software.gamescope.as_deref()),
-        plain_tool("MangoHud", software.mangohud.as_deref()),
-        plain_tool("GameMode", software.gamemode.as_deref()),
-    ]
-    .into_iter()
-    .filter(|tool| is_linux || (tool.name == "Wine" && !is_windows))
-    .collect()
-}
-
-/// Host-relevant gaming helper tools shown in the readiness strip.
-pub(crate) fn host_gaming_tools(software: &SoftwareVersions) -> Vec<ToolStatus> {
-    host_gaming_tools_for(software, cfg!(target_os = "linux"), cfg!(windows))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formatting_helpers_clean_cpu_gpu_and_memory() {
-        assert_eq!(
-            clean_cpu_model("Intel(R) Core(TM) i5-14600K"),
-            "Intel Core i5-14600K"
-        );
-        assert_eq!(
-            clean_cpu_model("AMD   Ryzen(TM) 7 7800X3D"),
-            "AMD Ryzen 7 7800X3D"
-        );
-        assert_eq!(
-            (
-                memory_percent(0, 0),
-                memory_percent(50, 200),
-                memory_percent(400, 200)
-            ),
-            ((0, 0.0), (25, 0.25), (100, 1.0))
-        );
-        let gpu = |v: Option<&str>, d: Option<&str>| GpuInfo {
-            slot: "0000:03:00.0".into(),
-            vendor_id: "1002".into(),
-            device_id: "7550".into(),
-            vendor_name: v.map(str::to_string),
-            device_name: d.map(str::to_string),
-            ..Default::default()
-        };
-        assert_eq!(
-            clean_gpu_name(&gpu(
-                Some("Advanced Micro Devices, Inc. [AMD/ATI]"),
-                Some("Navi 48 [Radeon RX 9070]")
-            )),
-            "AMD Radeon RX 9070"
-        );
-        assert_eq!(
-            clean_gpu_name(&gpu(
-                Some("NVIDIA Corporation"),
-                Some("AD103 [GeForce RTX 4080 SUPER]")
-            )),
-            "NVIDIA GeForce RTX 4080 SUPER"
-        );
-        assert_eq!(clean_gpu_name(&gpu(None, None)), "PCI 1002:7550");
-    }
-
-    #[test]
-    fn gaming_tools_surface_managed_umu_version_and_source() {
-        crate::i18n::register();
-
-        let mut sw = SoftwareVersions::default();
-        let tools = host_gaming_tools_for(&sw, true, false);
-        assert_eq!(
-            tools[1],
-            ToolStatus {
-                name: "umu-launcher",
-                installed: false,
-                version: None,
-                source: None,
-            }
-        );
-
-        sw.umu = Some(UmuInfo {
-            version: Some("1.4.4".into()),
-            manager: UmuManager::Irori,
-        });
-        assert_eq!(
-            host_gaming_tools_for(&sw, true, false)[1],
-            ToolStatus {
-                name: "umu-launcher",
-                installed: true,
-                version: Some("1.4.4".into()),
-                source: Some("Irori".into()),
-            }
-        );
-
-        sw.umu = Some(UmuInfo {
-            version: Some("1.4.3".into()),
-            manager: UmuManager::Heroic,
-        });
-        assert_eq!(
-            host_gaming_tools_for(&sw, true, false)[1],
-            ToolStatus {
-                name: "umu-launcher",
-                installed: true,
-                version: Some("1.4.3".into()),
-                source: Some("Heroic".into()),
-            }
-        );
-
-        sw.umu = Some(UmuInfo {
-            version: None,
-            manager: UmuManager::System,
-        });
-        assert_eq!(
-            host_gaming_tools_for(&sw, true, false)[1],
-            ToolStatus {
-                name: "umu-launcher",
-                installed: true,
-                version: None,
-                source: Some("System".into()),
-            }
-        );
-    }
 }

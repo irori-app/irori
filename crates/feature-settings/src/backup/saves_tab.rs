@@ -1,6 +1,6 @@
-//! `Saves & backup -> Game saves` tab: Ludusavi local save backups and
-//! options, store cloud save defaults & rollback snapshots, and a quick link
-//! to Sync cloud copies.
+//! `Saves & backup -> Game saves` tab: Card 1 holds per-game defaults
+//! (after-session, while-playing, auto-sync cloud saves) and Card 2 holds
+//! local Ludusavi & rollback settings.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -14,34 +14,53 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, PathPromptOptions, SharedString, Stateful, Styled as _, Window, div,
+    ParentElement as _, PathPromptOptions, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div,
 };
-use irori_core::{CopyMode, SyncMode};
+use irori_services::ludusavi::Source as LudusaviSource;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{ICON_CONTRAST, legible};
+use irori_ui::surface::hairline_color;
 
 use crate::form::ChoiceItem;
-use crate::widgets::{PairedRow, RowState, field_row, group_header, group_panel, paired_field_row};
+use crate::widgets::{
+    CAPSULE_RADIUS, PairedRow, RowState, SegmentedOption, capsule_choice, capsule_input_shell,
+    disclosure_row, field_row, group_header, group_panel, paired_field_row, plain_tooltip,
+};
 
-use super::{BackupPanel, BackupTab, MAX_SNAPSHOTS};
+use super::{BackupPanel, MAX_SNAPSHOTS};
 
-const INTERVALS: [(u32, &str); 5] = [
-    (0, "settings.option.ludusavi_interval.0"),
-    (15, "settings.option.ludusavi_interval.15"),
-    (30, "settings.option.ludusavi_interval.30"),
-    (60, "settings.option.ludusavi_interval.60"),
-    (120, "settings.option.ludusavi_interval.120"),
+const INTERVALS: [(u32, &str, &str); 5] = [
+    (
+        0,
+        "settings.option.ludusavi_interval_short.0",
+        "settings.option.ludusavi_interval.0",
+    ),
+    (
+        15,
+        "settings.option.ludusavi_interval_short.15",
+        "settings.option.ludusavi_interval.15",
+    ),
+    (
+        30,
+        "settings.option.ludusavi_interval_short.30",
+        "settings.option.ludusavi_interval.30",
+    ),
+    (
+        60,
+        "settings.option.ludusavi_interval_short.60",
+        "settings.option.ludusavi_interval.60",
+    ),
+    (
+        120,
+        "settings.option.ludusavi_interval_short.120",
+        "settings.option.ludusavi_interval.120",
+    ),
 ];
 
 const FULL_LIMITS: [u32; 6] = [0, 1, 2, 3, 5, 10];
 const DIFF_LIMITS: [&str; 6] = ["", "0", "1", "3", "5", "10"];
-
-fn interval_items() -> Vec<ChoiceItem> {
-    INTERVALS
-        .iter()
-        .map(|(mins, key)| ChoiceItem::new(mins.to_string(), t(key)))
-        .collect()
-}
 
 fn full_limit_items() -> Vec<ChoiceItem> {
     FULL_LIMITS
@@ -72,12 +91,6 @@ fn diff_limit_items() -> Vec<ChoiceItem> {
         .collect()
 }
 
-pub(super) fn parse_interval_key(key: &str) -> Option<u32> {
-    key.parse::<u32>()
-        .ok()
-        .filter(|v| INTERVALS.iter().any(|(m, _)| m == v))
-}
-
 pub(super) fn parse_full_limit_key(key: &str) -> Option<u32> {
     key.parse::<u32>().ok().filter(|v| FULL_LIMITS.contains(v))
 }
@@ -88,19 +101,6 @@ pub(super) fn parse_diff_limit_key(key: &str) -> String {
     } else {
         key.to_string()
     }
-}
-
-pub(super) fn build_interval_select(
-    current: u32,
-    window: &mut Window,
-    cx: &mut Context<BackupPanel>,
-) -> Entity<SelectState<Vec<ChoiceItem>>> {
-    let idx = INTERVALS
-        .iter()
-        .position(|(m, _)| *m == current)
-        .unwrap_or(0);
-    let items = interval_items();
-    cx.new(|cx| SelectState::new(items, Some(IndexPath::default().row(idx)), window, cx))
 }
 
 pub(super) fn build_full_limit_select(
@@ -138,13 +138,6 @@ impl BackupPanel {
             self.ludusavi_backup_path
                 .update(cx, |s, cx| s.set_value(v, window, cx));
         }
-        let interval_idx = INTERVALS
-            .iter()
-            .position(|(m, _)| *m == app.game.ludusavi_interval)
-            .unwrap_or(0);
-        self.ludusavi_interval.update(cx, |s, cx| {
-            s.set_selected_index(Some(IndexPath::default().row(interval_idx)), window, cx)
-        });
         let full_idx = FULL_LIMITS
             .iter()
             .position(|&n| n == app.ludusavi_full_limit)
@@ -167,15 +160,6 @@ impl BackupPanel {
         cx: &mut Context<Self>,
     ) {
         let app = backend(cx).settings.app();
-        let interval_items = interval_items();
-        let interval_idx = INTERVALS
-            .iter()
-            .position(|(m, _)| *m == app.game.ludusavi_interval)
-            .unwrap_or(0);
-        self.ludusavi_interval.update(cx, |s, cx| {
-            s.set_items(interval_items, window, cx);
-            s.set_selected_index(Some(IndexPath::default().row(interval_idx)), window, cx);
-        });
         let full_items = full_limit_items();
         let full_idx = FULL_LIMITS
             .iter()
@@ -273,26 +257,69 @@ impl BackupPanel {
             })
     }
 
+    fn render_ludusavi_status_row(&self, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
+        let content = match self.ludusavi.read(cx).info() {
+            Some(Some(info)) => {
+                let found = match (&info.version, info.source) {
+                    (Some(v), LudusaviSource::Flatpak) => {
+                        t_args("settings.saves.ludusavi_found_flatpak", &[("version", v)])
+                    }
+                    (Some(v), _) => t_args("settings.saves.ludusavi_found", &[("version", v)]),
+                    (None, _) => t("settings.saves.ludusavi_found_no_version"),
+                };
+                let cmd: SharedString = info.command.clone().into();
+                let success = legible(
+                    cx.theme().success,
+                    &[cx.theme().secondary],
+                    ICON_CONTRAST,
+                    cx,
+                );
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        h_flex()
+                            .id("ludusavi-status-pill")
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .items_center()
+                            .tooltip(move |window, cx| plain_tooltip(cmd.clone(), window, cx))
+                            .child(Icon::new(IconName::CircleCheck).small().text_color(success))
+                            .child(div().text_sm().font_semibold().truncate().child(found)),
+                    )
+                    .child(
+                        Button::new("ludusavi-refresh")
+                            .ghost()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::RefreshCw)
+                            .accessibility_label(t("settings.saves.ludusavi_check_again"))
+                            .tooltip(t("settings.saves.ludusavi_check_again"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.refresh_ludusavi(window, cx);
+                            })),
+                    )
+                    .into_any_element()
+            }
+            _ => self.ludusavi.clone().into_any_element(),
+        };
+        self.highlight_row(
+            "panel.ludusavi",
+            div().w_full().px_4().py_3().child(content),
+            cx,
+        )
+    }
+
     pub(super) fn render_saves_tab(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let border = hairline_color(cx);
         let app = backend(cx).settings.app();
         let def = crate::changed_defaults::default_app();
         let highlight_on = app.ui.highlight_changed_settings;
-        let ludusavi_missing = matches!(self.ludusavi.read(cx).info(), Some(None));
 
-        // ---- Card 1: Local save backups (Ludusavi) ----
-        let status_row = self.highlight_row(
-            "panel.ludusavi",
-            div().w_full().px_4().py_3().child(self.ludusavi.clone()),
-            cx,
-        );
-
-        let after_help = if ludusavi_missing {
-            t("settings.saves.after_session_help_missing")
-        } else {
-            t("settings.saves.default_after_session_help")
-        };
+        // ---- Card 1: Per-game defaults ----
         let after_changed =
             highlight_on && app.game.ludusavi_auto_backup != def.game.ludusavi_auto_backup;
         let after_reset = after_changed.then(|| {
@@ -301,7 +328,9 @@ impl BackupPanel {
                 .debug_selector(|| "reset-iroriLudusaviAutoBackup".into())
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(move |_, _, cx| {
                     backend(cx)
@@ -315,7 +344,6 @@ impl BackupPanel {
             field_row(
                 RowState {
                     label: t("settings.saves.default_after_session"),
-                    help: after_help,
                     tooltip: Some((
                         SharedString::new_static("iroriLudusaviAutoBackup"),
                         t("settings.field.ludusavi_auto_backup.tip"),
@@ -347,7 +375,9 @@ impl BackupPanel {
                 .debug_selector(|| "reset-iroriLudusaviInterval".into())
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(move |_, _, cx| {
                     backend(cx)
@@ -356,12 +386,27 @@ impl BackupPanel {
                 })
                 .into_any_element()
         });
+        let current_interval = app.game.ludusavi_interval;
+        let interval_options = INTERVALS.into_iter().map(|(mins, short_key, full_key)| {
+            let id_str = format!("saves-ludusavi-interval-{mins}");
+            SegmentedOption {
+                id: ElementId::Name(id_str.clone().into()),
+                debug_id: id_str,
+                label: t(short_key),
+                tooltip: Some(t(full_key)),
+                selected: current_interval == mins,
+                on_click: Box::new(move |_, _, cx| {
+                    backend(cx)
+                        .settings
+                        .update_app(|s| s.game.ludusavi_interval = mins);
+                }),
+            }
+        });
         let interval_row = self.highlight_row(
             "iroriLudusaviInterval",
             field_row(
                 RowState {
                     label: t("settings.field.ludusavi_interval.label"),
-                    help: t("settings.field.ludusavi_interval.help"),
                     tooltip: Some((
                         SharedString::new_static("iroriLudusaviInterval"),
                         t("settings.field.ludusavi_interval.tip"),
@@ -370,25 +415,12 @@ impl BackupPanel {
                     changed_from_default: interval_changed,
                     ..RowState::default()
                 },
-                Select::new(&self.ludusavi_interval)
-                    .id("saves-ludusavi-interval")
-                    .accessibility_label(t("settings.field.ludusavi_interval.label"))
-                    .w_56()
-                    .into_any_element(),
+                capsule_choice(interval_options, false, cx),
                 cx,
             ),
             cx,
         );
 
-        let ludusavi_card = self.append_ludusavi_options(
-            group_panel(cx)
-                .child(status_row)
-                .child(div().border_t_1().border_color(border).child(after_row))
-                .child(div().border_t_1().border_color(border).child(interval_row)),
-            cx,
-        );
-
-        // ---- Card 2: Store cloud saves ----
         let auto_cloud_changed =
             highlight_on && app.game.auto_sync_saves != def.game.auto_sync_saves;
         let auto_cloud_reset = auto_cloud_changed.then(|| {
@@ -397,7 +429,9 @@ impl BackupPanel {
                 .debug_selector(|| "reset-autoSyncSaves".into())
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(move |_, _, cx| {
                     backend(cx)
@@ -411,7 +445,6 @@ impl BackupPanel {
             field_row(
                 RowState {
                     label: t("settings.field.auto_sync_saves.label"),
-                    help: t("settings.field.auto_sync_saves.help"),
                     tooltip: Some((
                         SharedString::new_static("autoSyncSaves"),
                         t("settings.field.auto_sync_saves.tip"),
@@ -435,6 +468,162 @@ impl BackupPanel {
             cx,
         );
 
+        let defaults_card = group_panel(cx)
+            .child(after_row)
+            .child(div().border_t_1().border_color(border).child(interval_row))
+            .child(
+                div()
+                    .border_t_1()
+                    .border_color(border)
+                    .child(auto_cloud_row),
+            );
+
+        // ---- Card 2: Local saves & rollback ----
+        let status_row = self.render_ludusavi_status_row(cx);
+        let local_card = self.append_local_and_rollback(group_panel(cx).child(status_row), cx);
+
+        v_flex()
+            .w_full()
+            .gap_1()
+            .child(group_header(
+                t("settings.saves.defaults_heading"),
+                None,
+                true,
+                cx,
+            ))
+            .child(defaults_card)
+            .child(group_header(
+                t("settings.saves.local_rollback_heading"),
+                None,
+                false,
+                cx,
+            ))
+            .child(local_card)
+    }
+
+    fn append_local_and_rollback(
+        &mut self,
+        card: gpui_kit::Div,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let theme = cx.theme();
+        let border = hairline_color(cx);
+        let app = backend(cx).settings.app();
+        let def = crate::changed_defaults::default_app();
+        let highlight_on = app.ui.highlight_changed_settings;
+
+        let folder_picker = Button::new("pick-iroriLudusaviBackupPath")
+            .ghost()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::FolderOpen)
+            .accessibility_label(t("settings.picker.choose_folder"))
+            .tooltip(t("settings.picker.choose_folder"))
+            .on_click(cx.listener(|this, _, window, cx| this.pick_ludusavi_path(true, window, cx)));
+        let folder_row = self.highlight_row(
+            "iroriLudusaviBackupPath",
+            field_row(
+                RowState {
+                    label: t("settings.field.ludusavi_backup_path.label"),
+                    tooltip: Some((
+                        SharedString::new_static("iroriLudusaviBackupPath"),
+                        t("settings.field.ludusavi_backup_path.tip"),
+                    )),
+                    ..RowState::default()
+                },
+                capsule_input_shell(cx)
+                    .w_72()
+                    .max_w_full()
+                    .child(
+                        Input::new(&self.ludusavi_backup_path)
+                            .id("field-iroriLudusaviBackupPath")
+                            .appearance(false)
+                            .aria_label(t("settings.field.ludusavi_backup_path.label"))
+                            .w_full()
+                            .suffix(folder_picker),
+                    )
+                    .into_any_element(),
+                cx,
+            ),
+            cx,
+        );
+
+        let pair_highlighted = matches!(
+            self.highlighted_field,
+            Some("iroriLudusaviFullLimit" | "iroriLudusaviDifferentialLimit")
+        );
+        let retention_changed = highlight_on
+            && (app.ludusavi_full_limit != def.ludusavi_full_limit
+                || app.ludusavi_differential_limit.trim()
+                    != def.ludusavi_differential_limit.trim());
+        let retention_reset = retention_changed.then(|| {
+            let def_full = def.ludusavi_full_limit;
+            Button::new("reset-iroriLudusaviFullLimit")
+                .debug_selector(|| "reset-iroriLudusaviFullLimit".into())
+                .ghost()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
+                .tooltip(t("settings.field.use_default"))
+                .on_click(move |_, _, cx| {
+                    backend(cx).settings.update_app(|s| {
+                        s.ludusavi_full_limit = def_full;
+                        s.ludusavi_differential_limit.clear();
+                    });
+                })
+                .into_any_element()
+        });
+        let retention_row = paired_field_row(
+            PairedRow {
+                label: t("settings.pair.ludusavi_retention"),
+                help: SharedString::default(),
+                tooltip: Some((
+                    SharedString::new_static("iroriLudusaviFullLimit"),
+                    t("settings.pair.ludusavi_retention.tip"),
+                )),
+                first_sublabel: t("settings.pair.full_backups"),
+                first_ctrl: capsule_input_shell(cx)
+                    .w_48()
+                    .max_w_full()
+                    .child(
+                        Select::new(&self.ludusavi_full_limit)
+                            .id("field-iroriLudusaviFullLimit")
+                            .appearance(false)
+                            .accessibility_label(t("settings.field.ludusavi_full_limit.label"))
+                            .w_full(),
+                    )
+                    .into_any_element(),
+                separator: None,
+                second_sublabel: t("settings.pair.incremental_per_full"),
+                second_ctrl: capsule_input_shell(cx)
+                    .w_48()
+                    .max_w_full()
+                    .child(
+                        Select::new(&self.ludusavi_diff_limit)
+                            .id("field-iroriLudusaviDifferentialLimit")
+                            .appearance(false)
+                            .accessibility_label(t(
+                                "settings.field.ludusavi_differential_limit.label",
+                            ))
+                            .w_full(),
+                    )
+                    .into_any_element(),
+                reset: retention_reset,
+                changed_from_default: retention_changed && !pair_highlighted,
+                error: None,
+            },
+            cx,
+        )
+        .id("pair-iroriLudusaviFullLimit")
+        .debug_selector(|| "pair-iroriLudusaviFullLimit".to_string())
+        .when(pair_highlighted, |d| {
+            d.rounded(theme.radius)
+                .bg(theme.primary.opacity(0.14))
+                .border_1()
+                .border_color(theme.primary.opacity(0.45))
+        });
+
         let snapshots = app.save_snapshots.min(MAX_SNAPSHOTS);
         let snapshots_changed = highlight_on && app.save_snapshots != def.save_snapshots;
         let snapshots_reset = snapshots_changed.then(|| {
@@ -443,7 +632,9 @@ impl BackupPanel {
                 .debug_selector(|| "reset-iroriSaveSnapshots".into())
                 .ghost()
                 .xsmall()
+                .rounded(CAPSULE_RADIUS)
                 .icon(IconName::RotateCcw)
+                .accessibility_label(t("settings.field.use_default"))
                 .tooltip(t("settings.field.use_default"))
                 .on_click(move |_, _, cx| {
                     backend(cx)
@@ -459,6 +650,7 @@ impl BackupPanel {
                 Button::new("saves-snapshots-less")
                     .outline()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Minus)
                     .accessibility_label(t("settings.backup.keep_fewer"))
                     .disabled(snapshots == 0)
@@ -480,6 +672,7 @@ impl BackupPanel {
                 Button::new("saves-snapshots-more")
                     .outline()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Plus)
                     .accessibility_label(t("settings.backup.keep_more"))
                     .disabled(snapshots >= MAX_SNAPSHOTS)
@@ -489,13 +682,15 @@ impl BackupPanel {
                     }),
             )
             .into_any_element();
-
         let snapshots_row = self.highlight_row(
             "iroriSaveSnapshots",
             field_row(
                 RowState {
                     label: t("settings.field.save_snapshots.label"),
-                    help: t("settings.field.save_snapshots.help"),
+                    tooltip: Some((
+                        SharedString::new_static("iroriSaveSnapshots"),
+                        t("settings.field.save_snapshots.help"),
+                    )),
                     reset: snapshots_reset,
                     changed_from_default: snapshots_changed,
                     ..RowState::default()
@@ -506,101 +701,12 @@ impl BackupPanel {
             cx,
         );
 
-        let cloud_card = group_panel(cx)
-            .child(auto_cloud_row)
-            .child(div().border_t_1().border_color(border).child(snapshots_row));
-
-        // ---- Cross-link card to Sync -> Cloud copies ----
-        let sync_summary = self.sync.read(cx).summary(cx);
-        let bridge_sub = match sync_summary.mode {
-            SyncMode::Off => t("settings.saves.sync_bridge_off"),
-            mode => {
-                let mode_name: SharedString = match mode {
-                    SyncMode::Off => t("settings.sync.mode_off"),
-                    SyncMode::Folder => t("settings.sync.mode_folder"),
-                    SyncMode::Webdav => SharedString::new_static("WebDAV"),
-                    SyncMode::Rclone => SharedString::new_static("rclone"),
-                };
-                let copy_mode = match sync_summary.saves_copy_mode {
-                    CopyMode::Off => t("settings.sync.copies.off"),
-                    CopyMode::Manual => t("settings.sync.copies.manual"),
-                    CopyMode::Automatic => t("settings.sync.copies.automatic"),
-                };
-                t_args(
-                    "settings.saves.sync_bridge_on",
-                    &[("mode", &mode_name), ("copies", &copy_mode)],
-                )
-            }
-        };
-        let sync_bridge = group_panel(cx).child(
-            h_flex()
-                .w_full()
-                .px_4()
-                .py_3()
-                .gap_3()
-                .items_center()
-                .child(Icon::new(IconName::Cloud).text_color(muted_fg))
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_0p5()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_medium()
-                                .truncate()
-                                .child(t("settings.saves.sync_bridge_title")),
-                        )
-                        .child(div().text_xs().text_color(muted_fg).child(bridge_sub)),
-                )
-                .child(
-                    Button::new("saves-open-sync")
-                        .outline()
-                        .small()
-                        .icon(IconName::ArrowRight)
-                        .label(t("settings.saves.open_sync"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.set_tab(BackupTab::Sync, cx);
-                        })),
-                ),
-        );
-
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(group_header(
-                t("settings.group.ludusavi_local"),
-                None,
-                true,
-                cx,
-            ))
-            .child(ludusavi_card)
-            .child(group_header(
-                t("settings.group.store_cloud_saves"),
-                None,
-                false,
-                cx,
-            ))
-            .child(cloud_card)
-            .child(div().pt_3().child(sync_bridge))
-    }
-
-    fn append_ludusavi_options(
-        &mut self,
-        card: gpui_kit::Div,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
-        let theme = cx.theme();
-        let border = theme.border;
-        let app = backend(cx).settings.app();
-        let def = crate::changed_defaults::default_app();
-        let highlight_on = app.ui.highlight_changed_settings;
-
         let path_picker = Button::new("pick-iroriLudusaviPath")
             .ghost()
             .xsmall()
+            .rounded(CAPSULE_RADIUS)
             .icon(IconName::FolderOpen)
+            .accessibility_label(t("settings.picker.choose_file"))
             .tooltip(t("settings.picker.choose_file"))
             .on_click(
                 cx.listener(|this, _, window, cx| this.pick_ludusavi_path(false, window, cx)),
@@ -610,115 +716,61 @@ impl BackupPanel {
             field_row(
                 RowState {
                     label: t("settings.field.ludusavi_path.label"),
-                    help: t("settings.field.ludusavi_path.help"),
                     tooltip: Some((
                         SharedString::new_static("iroriLudusaviPath"),
                         t("settings.field.ludusavi_path.tip"),
                     )),
                     ..RowState::default()
                 },
-                Input::new(&self.ludusavi_path)
-                    .id("field-iroriLudusaviPath")
-                    .aria_label(t("settings.field.ludusavi_path.label"))
+                capsule_input_shell(cx)
                     .w_72()
-                    .suffix(path_picker)
+                    .max_w_full()
+                    .child(
+                        Input::new(&self.ludusavi_path)
+                            .id("field-iroriLudusaviPath")
+                            .appearance(false)
+                            .aria_label(t("settings.field.ludusavi_path.label"))
+                            .w_full()
+                            .suffix(path_picker),
+                    )
                     .into_any_element(),
                 cx,
             ),
             cx,
         );
 
-        let folder_picker = Button::new("pick-iroriLudusaviBackupPath")
-            .ghost()
-            .xsmall()
-            .icon(IconName::FolderOpen)
-            .tooltip(t("settings.picker.choose_folder"))
-            .on_click(cx.listener(|this, _, window, cx| this.pick_ludusavi_path(true, window, cx)));
-        let folder_row = self.highlight_row(
-            "iroriLudusaviBackupPath",
-            field_row(
-                RowState {
-                    label: t("settings.field.ludusavi_backup_path.label"),
-                    help: t("settings.field.ludusavi_backup_path.help"),
-                    tooltip: Some((
-                        SharedString::new_static("iroriLudusaviBackupPath"),
-                        t("settings.field.ludusavi_backup_path.tip"),
-                    )),
-                    ..RowState::default()
-                },
-                Input::new(&self.ludusavi_backup_path)
-                    .id("field-iroriLudusaviBackupPath")
-                    .aria_label(t("settings.field.ludusavi_backup_path.label"))
-                    .w_72()
-                    .suffix(folder_picker)
-                    .into_any_element(),
-                cx,
-            ),
-            cx,
-        );
+        let custom_path_set = !app.ludusavi_path.trim().is_empty();
+        let ludusavi_missing = matches!(self.ludusavi.read(cx).info(), Some(None));
+        let force_show_path = custom_path_set || ludusavi_missing;
+        let path_expanded = self.ludusavi_path_expanded;
 
-        let pair_highlighted = matches!(
-            self.highlighted_field,
-            Some("iroriLudusaviFullLimit" | "iroriLudusaviDifferentialLimit")
-        );
-        let retention_changed = highlight_on
-            && (app.ludusavi_full_limit != def.ludusavi_full_limit
-                || app.ludusavi_differential_limit.trim()
-                    != def.ludusavi_differential_limit.trim());
-        let retention_reset = retention_changed.then(|| {
-            let def_full = def.ludusavi_full_limit;
-            Button::new("reset-iroriLudusaviFullLimit")
-                .debug_selector(|| "reset-iroriLudusaviFullLimit".into())
-                .ghost()
-                .xsmall()
-                .icon(IconName::RotateCcw)
-                .tooltip(t("settings.field.use_default"))
-                .on_click(move |_, _, cx| {
-                    backend(cx).settings.update_app(|s| {
-                        s.ludusavi_full_limit = def_full;
-                        s.ludusavi_differential_limit.clear();
-                    });
-                })
-                .into_any_element()
-        });
-        let retention_row = paired_field_row(
-            PairedRow {
-                label: t("settings.pair.ludusavi_retention"),
-                help: t("settings.pair.ludusavi_retention_help"),
-                tooltip: Some((
-                    SharedString::new_static("iroriLudusaviFullLimit"),
-                    t("settings.pair.ludusavi_retention.tip"),
-                )),
-                first_sublabel: t("settings.pair.full_backups"),
-                first_ctrl: Select::new(&self.ludusavi_full_limit)
-                    .id("field-iroriLudusaviFullLimit")
-                    .accessibility_label(t("settings.field.ludusavi_full_limit.label"))
-                    .w_40()
-                    .into_any_element(),
-                separator: None,
-                second_sublabel: t("settings.pair.incremental_per_full"),
-                second_ctrl: Select::new(&self.ludusavi_diff_limit)
-                    .id("field-iroriLudusaviDifferentialLimit")
-                    .accessibility_label(t("settings.field.ludusavi_differential_limit.label"))
-                    .w_40()
-                    .into_any_element(),
-                reset: retention_reset,
-                changed_from_default: retention_changed && !pair_highlighted,
-                error: None,
-            },
-            cx,
-        )
-        .id("pair-iroriLudusaviFullLimit")
-        .debug_selector(|| "pair-iroriLudusaviFullLimit".to_string())
-        .when(pair_highlighted, |d| {
-            d.rounded(theme.radius)
-                .bg(theme.primary.opacity(0.14))
-                .border_1()
-                .border_color(theme.primary.opacity(0.45))
-        });
-
-        card.child(div().border_t_1().border_color(border).child(path_row))
+        let card = card
             .child(div().border_t_1().border_color(border).child(folder_row))
             .child(div().border_t_1().border_color(border).child(retention_row))
+            .child(div().border_t_1().border_color(border).child(snapshots_row));
+
+        if force_show_path {
+            card.child(div().border_t_1().border_color(border).child(path_row))
+        } else {
+            let toggle = div()
+                .debug_selector(|| "backup-ludusavi-path-disclosure".to_string())
+                .border_t_1()
+                .border_color(border)
+                .child(disclosure_row(
+                    "backup-ludusavi-path-disclosure",
+                    Some(IconName::Terminal),
+                    t("settings.field.ludusavi_path.label"),
+                    Some(t("settings.field.ludusavi_path.placeholder")),
+                    path_expanded,
+                    cx,
+                    cx.listener(|this, _, _, cx| {
+                        this.ludusavi_path_expanded = !this.ludusavi_path_expanded;
+                        cx.notify();
+                    }),
+                ));
+            card.child(toggle).when(path_expanded, |c| {
+                c.child(div().border_t_1().border_color(border).child(path_row))
+            })
+        }
     }
 }

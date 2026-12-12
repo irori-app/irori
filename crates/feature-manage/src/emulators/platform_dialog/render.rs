@@ -46,6 +46,8 @@ pub(super) fn render_row_tags(
     row_ctx: &RowCtx<'_>,
     cx: &App,
 ) -> gpui_kit::Div {
+    let theme = cx.theme();
+    let (success, primary) = (theme.success, theme.primary);
     let mut row = h_flex().gap_1p5().flex_wrap().items_center().child(
         div()
             .text_sm()
@@ -54,46 +56,30 @@ pub(super) fn render_row_tags(
             .child(choice_name(choice)),
     );
     if flags.def {
-        row = row.child(
-            Tag::success()
-                .xsmall()
-                .child(t("manage.emulators.tag.default")),
-        );
+        row = row.child(semantic_pill(
+            t("manage.emulators.tag.default"),
+            success,
+            cx,
+        ));
     }
     if flags.recommended {
-        row = row.child(
-            Tag::primary()
-                .xsmall()
-                .child(t("manage.emulators.platform.recommended")),
-        );
+        row = row.child(semantic_pill(
+            t("manage.emulators.platform.recommended"),
+            primary,
+            cx,
+        ));
     }
     if m.is_closed_source() {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.closed_source")),
-        );
+        row = row.child(neutral_pill(t("manage.emulators.tag.closed_source"), cx));
     }
     if m.installable_via_flatpak(row_ctx.host, row_ctx.has_fp) && !flags.inst {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.flathub")),
-        );
+        row = row.child(neutral_pill(t("manage.emulators.tag.flathub"), cx));
     }
     if m.experimental {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.experimental")),
-        );
+        row = row.child(neutral_pill(t("manage.emulators.tag.experimental"), cx));
     }
     if m.custom {
-        row = row.child(
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.tag.custom")),
-        );
+        row = row.child(neutral_pill(t("manage.emulators.tag.custom"), cx));
     }
     if cheevos::SUPPORTED.contains(&m.id.as_str()) {
         row = row.child(cheevos_badge(&format!("dlg-{}-{}", flags.ix, m.id), cx));
@@ -108,7 +94,10 @@ pub(super) fn build_more_menu(
     view: &WeakEntity<PlatformDialog>,
 ) -> PopupMenu {
     let m = &st.manifest;
-    let single = (st.installations.len() == 1).then(|| &st.installations[0]);
+    let single = st
+        .installations
+        .first()
+        .filter(|_| st.installations.len() == 1);
     let folder: Option<PathBuf> = single.and_then(|i| {
         i.dir
             .clone()
@@ -171,7 +160,7 @@ pub(super) fn build_more_menu(
 }
 
 impl Render for PlatformDialog {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(system) = systems::get(&self.system_id) else {
             return div().into_any_element();
         };
@@ -182,18 +171,21 @@ impl Render for PlatformDialog {
                 .child(Spinner::new())
                 .into_any_element();
         };
-        let (border, radius, bg, secondary, muted, warning, primary) = {
-            let t = cx.theme();
-            (
-                t.border,
-                t.radius,
-                t.background,
-                t.secondary,
-                t.muted_foreground,
-                t.warning,
-                t.primary,
-            )
-        };
+        let theme = cx.theme();
+        let (radius_lg, radius, bg, secondary, muted, warning, primary, success) = (
+            theme.radius_lg,
+            theme.radius,
+            theme.background,
+            theme.secondary,
+            theme.muted_foreground,
+            theme.warning,
+            theme.primary,
+            theme.success,
+        );
+        let hairline = hairline_color(cx);
+        let maker_fg = legible(primary, &[secondary, bg], TEXT_CONTRAST, cx);
+        let warn_fg = legible(warning, &[secondary, bg], TEXT_CONTRAST, cx);
+
         let mut choices = irori_engines::choices_for(&self.system_id);
         for st in statuses {
             if st.manifest.custom
@@ -212,9 +204,7 @@ impl Render for PlatformDialog {
             .filter(|c| Self::choice_installed(c, statuses))
             .count();
         let any_ready = inst_total > 0;
-        let logo = SystemLogo::of(&system.id, rems(7.5), rems(3.0))
-            .map(IntoElement::into_any_element)
-            .unwrap_or_else(|| system_monogram(&system.short, false, cx).into_any_element());
+        let logo = themed_system_logo(&system.id, rems(6.6), rems(2.6), &system.short, false, cx);
         let launchers = if choices.len() == 1 {
             t("manage.emulators.platform.launchers_one")
         } else {
@@ -229,22 +219,18 @@ impl Render for PlatformDialog {
             launchers.to_string()
         };
         let status_tag = if any_ready {
-            Tag::success()
-                .xsmall()
-                .child(t("manage.emulators.platform.ready"))
+            semantic_pill(t("manage.emulators.platform.ready"), success, cx)
         } else {
-            Tag::secondary()
-                .xsmall()
-                .child(t("manage.emulators.systems.needs_emulator"))
+            neutral_pill(t("manage.emulators.systems.needs_emulator"), cx)
         };
         let logo_box = div()
-            .w(rems(8.5))
-            .h(rems(4.0))
+            .w(rems(7.4))
+            .h(rems(3.5))
             .px_2()
             .rounded(radius)
-            .bg(secondary)
+            .bg(bg)
             .border_1()
-            .border_color(border)
+            .border_color(hairline)
             .flex()
             .items_center()
             .justify_center()
@@ -255,7 +241,8 @@ impl Render for PlatformDialog {
             Button::new("platform-view-games")
                 .debug_selector(|| "platform-view-games".into())
                 .outline()
-                .small()
+                .xsmall()
+                .rounded(PILL)
                 .icon(IconName::LibraryBig)
                 .label(t("manage.emulators.platform.view_in_library"))
                 .on_click(move |_, window, cx| {
@@ -268,7 +255,8 @@ impl Render for PlatformDialog {
             Button::new("platform-add-game")
                 .debug_selector(|| "platform-add-game".into())
                 .outline()
-                .small()
+                .xsmall()
+                .rounded(PILL)
                 .icon(IconName::Plus)
                 .label(t("manage.emulators.platform.add_game"))
                 .on_click(move |_, window, cx| {
@@ -285,27 +273,29 @@ impl Render for PlatformDialog {
         let header = h_flex()
             .w_full()
             .p_3()
-            .gap_4()
-            .rounded(radius)
-            .bg(bg)
+            .gap_3()
+            .flex_wrap()
+            .rounded(radius_lg)
+            .bg(secondary)
             .border_1()
-            .border_color(border)
+            .border_color(hairline)
             .items_center()
             .child(logo_box)
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(10.))
                     .gap_1()
                     .child(
                         h_flex()
                             .gap_2()
                             .items_center()
+                            .flex_wrap()
                             .child(
                                 div()
                                     .text_xs()
-                                    .font_semibold()
-                                    .text_color(primary)
+                                    .font_bold()
+                                    .text_color(maker_fg)
                                     .child(format!("{} · {}", system.maker, system.year)),
                             )
                             .child(status_tag),
@@ -343,7 +333,7 @@ impl Render for PlatformDialog {
             })
             .flatten();
         let bios_color = if bios_info.as_ref().is_some_and(|(w, _)| *w) {
-            warning
+            warn_fg
         } else {
             muted
         };
@@ -354,7 +344,7 @@ impl Render for PlatformDialog {
             .w_full()
             .pt_3()
             .border_t(px(1.))
-            .border_color(border)
+            .border_color(hairline)
             .gap_3()
             .flex_wrap()
             .items_center()
@@ -365,7 +355,7 @@ impl Render for PlatformDialog {
                     .items_center()
                     .min_w_0()
                     .flex_1()
-                    .child(Icon::new(IconName::Cpu).xsmall().text_color(muted))
+                    .child(Icon::new(IconName::Cpu).xsmall().text_color(bios_color))
                     .child(
                         div()
                             .flex_1()
@@ -380,12 +370,14 @@ impl Render for PlatformDialog {
                 h_flex()
                     .gap_1p5()
                     .flex_shrink_0()
+                    .flex_wrap()
                     .when_some(saved_bios_dir, |r, dir| {
                         r.child(
                             Button::new("platform-open-bios")
                                 .ghost()
                                 .xsmall()
                                 .compact()
+                                .rounded(PILL)
                                 .icon(IconName::ExternalLink)
                                 .tooltip(t("manage.emulators.bios.open_folder"))
                                 .on_click(move |_, _, cx| cx.reveal_path(&dir)),
@@ -396,6 +388,7 @@ impl Render for PlatformDialog {
                             Button::new("platform-add-bios-file")
                                 .outline()
                                 .xsmall()
+                                .rounded(PILL)
                                 .icon(IconName::File)
                                 .label(t("manage.emulators.bios.add_file"))
                                 .on_click(
@@ -406,6 +399,7 @@ impl Render for PlatformDialog {
                             Button::new("platform-choose-bios")
                                 .outline()
                                 .xsmall()
+                                .rounded(PILL)
                                 .icon(IconName::FolderOpen)
                                 .label(t("manage.emulators.bios.folder_short"))
                                 .on_click(
@@ -417,26 +411,34 @@ impl Render for PlatformDialog {
                         Button::new("platform-find-roms")
                             .ghost()
                             .xsmall()
-                            .icon(IconName::FolderSearch)
-                            .label(t("manage.emulators.systems.find_roms"))
-                            .on_click(|_, w, cx| open_rom_sources_dialog(w, cx)),
+                            .rounded(PILL)
+                            .icon(IconName::FolderPlus)
+                            .label(t("manage.emulators.rom_folders"))
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                                open_emulation_setup(window, cx);
+                            }),
                     ),
             );
 
+        let list_max_h = dialog_scroll_height(26., 18., window);
         v_flex()
             .id("platform-dialog")
             .debug_selector(|| "platform-dialog".into())
             .w_full()
-            .gap_4()
+            .gap_3p5()
             .child(header)
-            .child(
+            .child(scrollable_viewport(
+                "platform-launchers-viewport",
+                list_max_h,
                 v_flex()
                     .id("platform-launchers-scroll")
-                    .max_h(rems(26.))
+                    .size_full()
                     .overflow_y_scrollbar()
+                    .pr_2()
                     .gap_2()
                     .children(rows),
-            )
+            ))
             .child(footer)
             .into_any_element()
     }

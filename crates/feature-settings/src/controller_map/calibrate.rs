@@ -38,29 +38,7 @@ pub(super) enum RumbleSide {
     Both,
 }
 
-/// Active vibration test button / motor preset for highlighting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RumblePreset {
-    Left,
-    Right,
-    Both,
-    Burst,
-    Pulse,
-    Alternate,
-    Heartbeat,
-}
-
 const RUMBLE_INTENSITIES: [u8; 3] = [35, 70, 100];
-
-#[derive(Clone, Copy)]
-struct RumbleSpec {
-    side: RumbleSide,
-    preset: RumblePreset,
-    strong: f32,
-    weak: f32,
-    duration_ms: u64,
-    pattern: RumblePattern,
-}
 
 /// Tracks circularity and settled resting position for one analog stick.
 struct StickTracker {
@@ -130,8 +108,10 @@ pub(super) struct CalibrateState {
     pub lt_pulled: bool,
     pub rt_pulled: bool,
     pub tested_mask: u32,
+    rumble_motor: RumbleSide,
+    rumble_pattern: RumblePattern,
     rumble_intensity_pct: u8,
-    rumble_visual: Option<(RumbleSide, RumblePreset, Instant)>,
+    rumble_visual: Option<(RumbleSide, Instant)>,
 }
 
 impl Default for CalibrateState {
@@ -147,6 +127,8 @@ impl Default for CalibrateState {
             lt_pulled: false,
             rt_pulled: false,
             tested_mask: 0,
+            rumble_motor: RumbleSide::Both,
+            rumble_pattern: RumblePattern::Steady,
             rumble_intensity_pct: 100,
             rumble_visual: None,
         }
@@ -205,13 +187,8 @@ impl CalibrateState {
     }
 
     pub fn active_rumble(&self) -> Option<RumbleSide> {
-        let (side, _, until) = self.rumble_visual?;
+        let (side, until) = self.rumble_visual?;
         (Instant::now() < until).then_some(side)
-    }
-
-    fn active_rumble_preset(&self) -> Option<RumblePreset> {
-        let (_, preset, until) = self.rumble_visual?;
-        (Instant::now() < until).then_some(preset)
     }
 
     pub fn left_accuracy_pct(&self) -> Option<f32> {
@@ -291,6 +268,7 @@ fn render_stick_circularity_canvas(
         bg: theme.background.opacity(0.75),
     };
 
+    let hairline = irori_ui::surface::hairline_color(cx);
     div()
         .size(rems(7.6))
         .flex_shrink_0()
@@ -298,7 +276,7 @@ fn render_stick_circularity_canvas(
         .rounded_full()
         .bg(colors.bg)
         .border_1()
-        .border_color(theme.border)
+        .border_color(hairline)
         .child(
             canvas(
                 |_, _, _| {},

@@ -2,12 +2,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, App, Context, ElementId, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, div, rems,
 };
 use irori_core::{GameHudMode, GlobalHudMode, HudBackend, HudPreset};
 use irori_ui::components::{CapsuleTab, CapsuleTabs};
@@ -17,7 +18,7 @@ use crate::widgets::{
     group_panel, muted,
 };
 
-use super::helpers::{info_button, metric_switch_row, render_divided_group};
+use super::helpers::{info_button, render_divided_group};
 use super::position_grid::render_metal_position_grid;
 use super::{HudPanel, HudPanelScope, HudTab};
 
@@ -117,37 +118,12 @@ impl HudPanel {
         app.ui.highlight_changed_settings && crate::changed_defaults::hud_changed(&app)
     }
 
-    fn reset_global_hud_button(&self, cx: &mut Context<Self>) -> Button {
-        Button::new("reset-iroriHud")
-            .debug_selector(|| "reset-iroriHud".into())
-            .ghost()
-            .xsmall()
-            .icon(IconName::RotateCcw)
-            .tooltip(irori_ui::i18n::t("settings.field.use_default"))
-            .on_click(cx.listener(|_, _, _, cx| {
-                irori_ui::backend(cx).settings.update_app(|s| {
-                    let cached_theme_colors = s.hud.cached_theme_colors.take();
-                    s.hud = irori_core::GlobalHudSettings {
-                        cached_theme_colors,
-                        ..irori_core::GlobalHudSettings::default()
-                    };
-                    if cfg!(target_os = "linux") {
-                        s.game.show_mangohud = false;
-                    }
-                    if cfg!(target_os = "macos") {
-                        s.game.show_fps = false;
-                    }
-                });
-            }))
-    }
-
     pub(super) fn render_mode_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         let mode_control = self.render_mode_group("hud-mode-section-group", cx);
         let changed = self.global_hud_changed_highlight(cx);
-        let reset = changed.then(|| self.reset_global_hud_button(cx).into_any_element());
 
-        let help = match &self.scope {
+        let tip = match &self.scope {
             HudPanelScope::Global => self.labels.mode_global_help.clone(),
             HudPanelScope::PerGame { .. } => self.labels.mode_game_help.clone(),
         };
@@ -155,10 +131,8 @@ impl HudPanel {
         let mut panel = group_panel(cx).child(field_row(
             RowState {
                 label: self.labels.mode_label.clone(),
-                help,
-                reset,
+                tooltip: Some((SharedString::new_static("hud-mode-help"), tip)),
                 changed_from_default: changed,
-                stacked: true,
                 ..Default::default()
             },
             mode_control,
@@ -234,30 +208,28 @@ impl HudPanel {
     }
 
     pub(super) fn render_top_quick_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let (border, muted_fg, primary, primary_fg, warning, radius) = {
+        let (border, muted_fg, primary, warning, radius) = {
             let theme = cx.theme();
             (
-                theme.border,
+                irori_ui::surface::hairline_color(cx),
                 theme.muted_foreground,
                 theme.primary,
-                theme.primary_foreground,
                 theme.warning,
                 theme.radius,
             )
         };
         let p = self.active_mangohud();
         let global_changed = self.global_hud_changed_highlight(cx);
-        let global_reset = global_changed.then(|| self.reset_global_hud_button(cx));
 
-        // Row 1: Mode segmented ButtonGroup (+ inline Restore button when PerGame::Custom)
+        // Row 1: Header with HUD mode + (i) + right-aligned action, then full-width capsule rail
         let mode_group = self.render_mode_group("hud-mode-quick-group", cx);
         let inheriting_per_game = matches!(self.scope, HudPanelScope::PerGame { .. })
             && self.game.mode == GameHudMode::InheritGlobal;
         let mode_row = v_flex()
             .w_full()
-            .gap_1p5()
+            .gap_2()
             .px_4()
-            .py_2p5()
+            .py_3()
             .when(global_changed, |d| {
                 d.rounded(radius)
                     .bg(warning.opacity(0.08))
@@ -273,66 +245,80 @@ impl HudPanel {
                     .gap_2()
                     .child(
                         h_flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap_2p5()
+                            .gap_1()
                             .child(
-                                h_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .child(self.labels.mode_label.clone()),
-                                    )
-                                    .child(info_button(
-                                        "hud-mode-info",
-                                        match &self.scope {
-                                            HudPanelScope::Global => {
-                                                self.labels.mode_global_help.clone()
-                                            }
-                                            HudPanelScope::PerGame { .. } => {
-                                                self.labels.mode_game_help.clone()
-                                            }
-                                        },
-                                    )),
+                                div()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .child(self.labels.mode_label.clone()),
                             )
-                            .child(mode_group),
+                            .child(info_button(
+                                "hud-mode-info",
+                                match &self.scope {
+                                    HudPanelScope::Global => self.labels.mode_global_help.clone(),
+                                    HudPanelScope::PerGame { .. } => {
+                                        self.labels.mode_game_help.clone()
+                                    }
+                                },
+                            )),
                     )
-                    .when(matches!(self.scope, HudPanelScope::Global), |row| {
-                        row.child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .children(global_reset)
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted_fg)
-                                        .child(self.labels.mode_global_per_game_hint.clone()),
-                                ),
-                        )
-                    })
-                    .when(
-                        matches!(self.scope, HudPanelScope::PerGame { .. })
-                            && self.game.mode == GameHudMode::Custom,
-                        |row| {
-                            row.child(
+                    .child({
+                        let gs = match &self.scope {
+                            HudPanelScope::PerGame { id, .. } => {
+                                irori_ui::backend(cx).settings.game(id)
+                            }
+                            HudPanelScope::Global => {
+                                irori_ui::backend(cx).settings.app().game.clone()
+                            }
+                        };
+                        let fps_cap = if gs.enable_dxvk_fps_limit {
+                            irori_runtime::frame_limit::parse_fps(&gs.dxvk_fps_cap)
+                        } else {
+                            None
+                        };
+                        let cap_label = match fps_cap {
+                            Some(fps) => irori_ui::i18n::t_args(
+                                "settings.hud.fps_cap_on",
+                                &[("fps", &fps.to_string())],
+                            ),
+                            None => irori_ui::i18n::t("settings.hud.fps_cap_off"),
+                        };
+                        let cap_tip = irori_ui::i18n::t("settings.hud.fps_cap_tip");
+                        let restore_btn = (matches!(self.scope, HudPanelScope::PerGame { .. })
+                            && self.game.mode == GameHudMode::Custom)
+                            .then(|| {
                                 Button::new("hud-restore-from-global")
                                     .ghost()
-                                    .small()
+                                    .xsmall()
                                     .rounded(CAPSULE_RADIUS)
                                     .icon(IconName::RotateCcw)
                                     .tooltip(self.labels.restore_from_global_help.clone())
                                     .label(self.labels.restore_from_global.clone())
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.restore_game_from_global(window, cx);
+                                    }))
+                            });
+                        h_flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Button::new("hud-fps-cap-shortcut")
+                                    .outline()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::Gauge)
+                                    .label(cap_label)
+                                    .tooltip(cap_tip)
+                                    .on_click(cx.listener(|_, _, _, cx| {
+                                        cx.emit(super::OpenFpsCap);
                                     })),
                             )
-                        },
-                    ),
+                            .children(restore_btn)
+                    }),
             )
+            .child(mode_group)
             .when(inheriting_per_game, |col| {
                 col.child(
                     h_flex()
@@ -356,19 +342,16 @@ impl HudPanel {
                           saved_dot: bool,
                           cx: &mut Context<Self>| {
             let active = current_preset == preset;
-            let dot_color = if active { primary_fg } else { primary };
-            let btn = if active {
-                Button::new(id).primary()
-            } else {
-                Button::new(id).outline()
-            };
-            btn.small()
+            Button::new(id)
+                .outline()
+                .selected(active)
+                .small()
                 .compact()
                 .rounded(CAPSULE_RADIUS)
                 .icon(icon)
                 .label(label)
                 .when(saved_dot, |b| {
-                    b.child(div().size(px(6.)).rounded_full().bg(dot_color))
+                    b.child(div().size(rems(0.35)).rounded_full().bg(primary))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.edit_mangohud(window, cx, |p| p.apply_preset(preset));
@@ -376,8 +359,9 @@ impl HudPanel {
         };
 
         let preset_buttons = h_flex()
+            .w_full()
             .flex_wrap()
-            .gap_1()
+            .gap_1p5()
             .child(preset_btn(
                 "hud-preset-minimal",
                 IconName::Gauge,
@@ -474,13 +458,21 @@ impl HudPanel {
     }
 
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (muted_fg, mono_font) = {
+            let t = cx.theme();
+            (t.muted_foreground, t.mono_font_family.clone())
+        };
         let selected = match self.active_tab {
             HudTab::Metrics => 0,
             HudTab::Layout => 1,
             HudTab::Appearance => 2,
         };
-        div()
+        h_flex()
             .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_2()
             .pt_1()
             .child(
                 CapsuleTabs::new("hud-tabs")
@@ -508,6 +500,18 @@ impl HudPanel {
                         cx.notify();
                     })),
             )
+            .when(self.active_tab == HudTab::Metrics, |row| {
+                row.child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .px_1()
+                        .text_xs()
+                        .font_family(mono_font)
+                        .text_color(muted_fg)
+                        .child(self.display.metrics_total_active.clone()),
+                )
+            })
             .into_any_element()
     }
 
@@ -518,25 +522,36 @@ impl HudPanel {
         if self.game.mode == GameHudMode::Disabled {
             return None;
         }
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         let p = self.active_mangohud();
         let wrapper_enabled = p.uses_opengl_wrapper();
 
         let rows = [
-            metric_switch_row(
-                "hud-opengl-wrapper",
-                self.labels.opengl_wrapper_label.clone(),
-                self.labels.opengl_wrapper_help.clone(),
-                wrapper_enabled,
-                cx.listener(|this, on: &bool, window, cx| {
-                    this.edit_mangohud(window, cx, |p| p.disable_opengl_wrapper = !*on);
-                }),
+            field_row(
+                RowState {
+                    label: self.labels.opengl_wrapper_label.clone(),
+                    tooltip: Some((
+                        SharedString::new_static("hud-opengl-wrapper-help"),
+                        self.labels.opengl_wrapper_help.clone(),
+                    )),
+                    ..Default::default()
+                },
+                Switch::new("hud-opengl-wrapper")
+                    .checked(wrapper_enabled)
+                    .accessibility_label(self.labels.opengl_wrapper_label.clone())
+                    .on_change(cx.listener(|this, on: &bool, window, cx| {
+                        this.edit_mangohud(window, cx, |p| p.disable_opengl_wrapper = !*on);
+                    }))
+                    .into_any_element(),
                 cx,
             ),
             field_row(
                 RowState {
                     label: self.labels.mangohud_dlsym_label.clone(),
-                    help: self.labels.mangohud_dlsym_help.clone(),
+                    tooltip: Some((
+                        SharedString::new_static("hud-mangohud-dlsym-help"),
+                        self.labels.mangohud_dlsym_help.clone(),
+                    )),
                     ..Default::default()
                 },
                 Switch::new("hud-mangohud-dlsym")
@@ -560,7 +575,7 @@ impl HudPanel {
     }
 
     pub(super) fn render_metal_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let border = cx.theme().border;
+        let border = irori_ui::surface::hairline_color(cx);
         let current = self.active_metal().alignment;
         let weak = cx.entity().downgrade();
         let grid = render_metal_position_grid(

@@ -141,8 +141,8 @@ fn per_game_override_marks_and_resets(cx: &mut TestAppContext) {
 fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext) {
     use crate::registry::FieldSection;
 
-    // A game that isn't installed natively: no Steam runtime choice, but the
-    // manual save sync row is there.
+    // A sideloaded game that isn't installed natively: no Steam runtime choice
+    // and no store cloud save sync, while Ludusavi save backups apply.
     let id = GameId::new(Runner::Sideload, "ui-test-visibility");
     let target = FormTarget::Game(id);
     let (_, form) = open(cx, move |window, cx| SettingsForm::new(target, window, cx));
@@ -150,7 +150,9 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
         form.update(cx, |f, cx| f.set_query("steam linux runtime", cx));
         assert_eq!(form.read(cx).visible_count(), 0);
         form.update(cx, |f, cx| f.set_query("sync saves now", cx));
-        assert_eq!(form.read(cx).visible_count(), 1);
+        assert_eq!(form.read(cx).visible_count(), 0);
+        form.update(cx, |f, cx| f.set_query("save backups", cx));
+        assert!(form.read(cx).visible_count() >= 1);
     });
 
     // Without the Epic store handle the Epic group stays hidden, while the
@@ -164,20 +166,9 @@ fn store_and_platform_specific_rows_follow_their_context(cx: &mut TestAppContext
         app_form.update(cx, |f, cx| f.set_sections(vec![FieldSection::General], cx));
         let general = app_form.read(cx).visible_count();
         app_form.update(cx, |f, cx| f.set_query("controller", cx));
-        // The in-game overlay's switch is among the controller rows, and so
-        // are the Overview, In-game remaps, and Test panels, the button held
-        // to open Big Picture, Big Picture's size, sounds, and idle screen,
-        // and the overlay's own rows (all but Back + Start, which is Windows
-        // only), Guide + Y's moment among them, and the screenshot key on
-        // Windows and macOS.
-        let overlay_rows = if cfg!(windows) {
-            9
-        } else if cfg!(target_os = "macos") {
-            8
-        } else {
-            7
-        };
-        assert_eq!(app_form.read(cx).visible_count(), 15 + overlay_rows);
+        // Overview, In-game remaps, Test, connected controllers, Big Picture
+        // controller triggers, and the 2 in-game shortcuts rows all surface under "controller".
+        assert_eq!(app_form.read(cx).visible_count(), 6 + 2);
         assert!(general > 20);
     });
 }
@@ -256,8 +247,14 @@ fn graphics_and_artwork_tabs_draw_and_store_nested_values(cx: &mut TestAppContex
     let backend = cx.update(|cx| irori_ui::backend(cx));
     cx.update(|cx| {
         form.update(cx, |f, cx| f.set_sections(vec![FieldSection::Gpu], cx));
-        // The new options show on every system, greyed out where they can't apply.
-        assert!(form.read(cx).visible_count() >= 7);
+        // GPU/Display options show on Linux and Windows (frame generation moved
+        // to its dedicated panel for per-game settings; macOS has no per-game
+        // GPU selector fields).
+        if cfg!(target_os = "macos") {
+            assert_eq!(form.read(cx).visible_count(), 0);
+        } else {
+            assert!(form.read(cx).visible_count() >= 2);
+        }
         form.update(cx, |f, cx| f.set_query("cover background logo", cx));
         assert_eq!(form.read(cx).visible_count(), 1);
         form.update(cx, |f, cx| {
@@ -421,13 +418,25 @@ fn steam_game_settings_show_only_what_applies(cx: &mut TestAppContext) {
     // Steam games open on Launch (Steam Play was removed).
     let first = GameSection::Launch;
     cx.update(|cx| assert_eq!(view.read(cx).section(), first));
-    for hidden in ["gpu", "tools", "log", "wine"] {
+    for hidden in ["tools", "log", "wine"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| v.set_section(hidden, window, cx));
         })
         .unwrap();
         cx.update(|cx| assert_eq!(view.read(cx).section(), first, "{hidden}"));
     }
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| v.set_section("frame-rate", window, cx));
+    })
+    .unwrap();
+    let expected_perf = if cfg!(target_os = "linux") {
+        GameSection::DisplayPerformance
+    } else if cfg!(target_os = "macos") {
+        GameSection::PerformanceHud
+    } else {
+        first
+    };
+    cx.update(|cx| assert_eq!(view.read(cx).section(), expected_perf, "frame-rate"));
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_section("art", window, cx));
     })
@@ -465,11 +474,16 @@ fn windows_graphics_preference_is_stored_per_game(cx: &mut TestAppContext) {
             .overrides(&id)
             .is_overridden("iroriWindowsGpu")
     );
-    // Only Windows shows it; the card chooser stays everywhere else.
+    // Windows shows `iroriWindowsGpu`/`iroriHideGpu`; Linux shows `iroriGpu`;
+    // macOS hides Linux-only GPU selectors as hardware-blocked.
     cx.update(|cx| {
         form.update(cx, |f, cx| f.set_query("graphics card", cx));
         let visible = form.read(cx).visible_count();
-        assert!(visible >= 1, "{visible}");
+        if cfg!(target_os = "macos") {
+            assert_eq!(visible, 0, "{visible}");
+        } else {
+            assert!(visible >= 1, "{visible}");
+        }
     });
 }
 
@@ -601,36 +615,47 @@ fn system_info_lists_the_displays(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.update(|cx| assert_eq!(view.read(cx).section(), SettingsSection::About));
-    let rows = crate::displays::rows(&sample_displays());
-    let text: Vec<String> = rows.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-    assert_eq!(rows.len(), 3, "{text:?}");
+    let report = sample_displays();
+    let (hdr_label, hdr_tone) = crate::displays::hdr_badge(&report.displays[0]).unwrap();
+    assert!(hdr_label.contains("HDR"), "{hdr_label}");
+    assert_eq!(hdr_tone, crate::displays::CapabilityTone::Muted);
+    assert!(crate::displays::hdr_badge(&report.displays[1]).is_none());
+    let current = report.displays[0].current.as_ref().unwrap();
+    let compact = crate::displays::mode_compact(current);
     assert!(
-        text[0].contains("Test Monitor (DP-1)") && text[0].contains("HDR"),
-        "{text:?}"
+        compact.contains("2560") && compact.contains("165"),
+        "{compact}"
     );
-    assert!(text[1].contains("1920"), "{text:?}");
-    assert!(
-        text[2].starts_with("Display 2") && !text[2].contains("HDR"),
-        "{text:?}"
-    );
-    let entries = crate::displays::mode_size_entries(&sample_displays().displays[0]);
+    let entries = crate::displays::mode_size_entries(&report.displays[0]);
     assert_eq!(entries.len(), 2);
     assert!(entries[0].2, "active resolution should be flagged current");
+    assert!(entries[1].0.contains("1920"), "{entries:?}");
 }
 
 #[gpui_kit::test]
 fn renodx_links_map_to_the_dedicated_reshade_section(cx: &mut TestAppContext) {
     use crate::game_view::{GameSection, GameSettingsView};
-    assert_eq!(GameSection::from_id("reshade"), Some(GameSection::Reshade));
-    assert_eq!(GameSection::from_id("renodx"), Some(GameSection::Reshade));
-    assert_eq!(GameSection::from_id("hdr"), Some(GameSection::Reshade));
+    assert_eq!(
+        GameSection::from_id("reshade"),
+        Some(GameSection::ShadersHdr)
+    );
+    assert_eq!(
+        GameSection::from_id("renodx"),
+        Some(GameSection::ShadersHdr)
+    );
+    assert_eq!(GameSection::from_id("hdr"), Some(GameSection::ShadersHdr));
     // A game the backend doesn't know cannot host ReShade, so opening "renodx"
     // falls back cleanly without touching the network.
     let id = GameId::new(Runner::Sideload, "renodx-ui-test");
     let (handle, view) = open(cx, move |window, cx| {
         GameSettingsView::new(id, "renodx".into(), window, cx)
     });
-    cx.update(|cx| assert_eq!(view.read(cx).section(), GameSection::Wine));
+    let expected = if cfg!(windows) {
+        GameSection::Launch
+    } else {
+        GameSection::Wine
+    };
+    cx.update(|cx| assert_eq!(view.read(cx).section(), expected));
     cx.update_window(handle, |_, window, cx| {
         let _ = window.draw(cx);
     })
@@ -658,7 +683,7 @@ fn the_replay_panel_shows_each_way_to_get_the_shortcuts(cx: &mut TestAppContext)
 
     use crate::replay::ReplayPanel;
 
-    let (handle, panel) = open(cx, |_, cx| ReplayPanel::new(None, cx));
+    let (handle, panel) = open(cx, |window, cx| ReplayPanel::new(None, window, cx));
     let sway = Binding::new(Some(Compositor::Sway), &Program(vec!["irori".into()]));
     let states = [
         ShortcutState::Off,
@@ -721,7 +746,7 @@ fn settings_subtabs_switch_and_draw(cx: &mut TestAppContext) {
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("general".into(), window, cx)
     });
-    for tab in ["basics", "window", "downloads", "integrations"] {
+    for tab in ["app", "library", "downloads", "integrations"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| v.set_subtab_for_test(tab, window, cx));
             window.refresh();
@@ -932,8 +957,15 @@ fn settings_options_are_directly_visible_without_more_options_disclosure(cx: &mu
     })
     .unwrap();
     // Previously collapsed options under General -> Downloads render immediately.
-    assert!(vcx.debug_bounds("row-checkUpdatesInterval").is_some());
-    assert!(vcx.debug_bounds("row-iroriNetworkTimeout").is_some());
+    assert!(vcx.debug_bounds("row-checkForUpdatesOnStartup").is_some());
+    assert!(vcx.debug_bounds("updates-open-about").is_some());
+    assert!(vcx.debug_bounds("row-checkUpdatesInterval").is_none());
+    assert!(vcx.debug_bounds("row-iroriNetworkTimeout").is_none());
+    assert!(vcx.debug_bounds("row-maxWorkers").is_none());
+    assert!(
+        vcx.debug_bounds("row-iroriWebDownloads.maxConcurrent")
+            .is_none()
+    );
 
     // Appearance options render directly without a disclosure toggle.
     vcx.update_window(handle, |_, window, cx| {
@@ -955,14 +987,19 @@ fn settings_options_are_directly_visible_without_more_options_disclosure(cx: &mu
     assert!(vcx.debug_bounds("row-launcherArgs").is_some());
     assert!(vcx.debug_bounds("row-verboseLogs").is_some());
 
-    // Saves & backup -> Game saves renders all Ludusavi options directly.
+    // Saves & backup -> Game saves renders main options directly while keeping
+    // the custom Ludusavi program path tucked inside its disclosure row when empty.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| v.set_section("saves", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(vcx.debug_bounds("row-iroriLudusaviPath").is_some());
+    assert!(
+        vcx.debug_bounds("backup-ludusavi-path-disclosure")
+            .is_some()
+    );
+    assert!(vcx.debug_bounds("row-iroriLudusaviPath").is_none());
     assert!(vcx.debug_bounds("row-iroriLudusaviBackupPath").is_some());
     assert!(vcx.debug_bounds("pair-iroriLudusaviFullLimit").is_some());
 
@@ -972,14 +1009,14 @@ fn settings_options_are_directly_visible_without_more_options_disclosure(cx: &mu
         search.read(cx).focus_handle(cx).focus(window, cx);
     })
     .unwrap();
-    vcx.simulate_input("update check interval");
+    vcx.simulate_input("check for game updates");
     vcx.run_until_parked();
     vcx.update_window(handle, |_, window, cx| {
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(vcx.debug_bounds("row-checkUpdatesInterval").is_some());
+    assert!(vcx.debug_bounds("row-checkForUpdatesOnStartup").is_some());
 }
 
 #[gpui_kit::test]
@@ -1011,6 +1048,7 @@ fn tooltips_draw_on_settings_rows_pairs_and_per_game_view(cx: &mut TestAppContex
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
     vcx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| v.set_subtab_for_test("library", window, cx));
         let app_form = view.read(cx).app_form().clone();
         app_form.update(cx, |f, cx| {
             f.write_for_test("autoUpdateGames", Value::Bool(true), window, cx);
@@ -1101,19 +1139,18 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     })
     .unwrap();
 
-    // Basics: unified install folders show Change... on Default and hide Move when < 2 folders.
-    assert!(vcx.debug_bounds("library-folder-change-default").is_some());
-    assert!(vcx.debug_bounds("library-folder-move-0").is_none());
-    assert!(vcx.debug_bounds("general-footer").is_some());
+    // App: quick launch panel hides while quickLaunchShortcut is off.
+    assert!(vcx.debug_bounds("row-panel.quick_launch").is_none());
 
-    // Window: quick launch panel hides while quickLaunchShortcut is off.
+    // Library: unified install folders show Change... on Default and hide Move when < 2 folders.
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("window", window, cx));
+        view.update(cx, |v, cx| v.set_subtab_for_test("library", window, cx));
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(vcx.debug_bounds("row-panel.quick_launch").is_none());
+    assert!(vcx.debug_bounds("library-folder-change-default").is_some());
+    assert!(vcx.debug_bounds("library-folder-move-0").is_none());
 
     // Downloads: speed presets and segmented network mode control render cleanly.
     vcx.update_window(handle, |_, window, cx| {
@@ -1125,30 +1162,34 @@ fn general_redesign_controls_and_logs_toggle_render(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("speed-preset-15360").is_some());
     assert!(vcx.debug_bounds("network-mode-offline").is_some());
 
-    // Library: achievement detail chips appear only when achievement notices are enabled.
+    // Integrations: achievement notices are ON by default so detail chips render immediately,
+    // and disappear when turned off.
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("library", window, cx));
-        window.refresh();
-        let _ = window.draw(cx);
-    })
-    .unwrap();
-    assert!(vcx.debug_bounds("panel-achievement-details").is_none());
-    vcx.update_window(handle, |_, window, cx| {
-        let form = view.read(cx).app_form().clone();
-        form.update(cx, |f, cx| {
-            f.write_for_test("iroriAchievementNotices", Value::Bool(true), window, cx);
+        view.update(cx, |v, cx| {
+            v.set_subtab_for_test("integrations", window, cx)
         });
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("row-iroriNotificationTime").is_none());
     assert!(vcx.debug_bounds("panel-achievement-details").is_some());
     assert!(vcx.debug_bounds("ach-chip-rarity").is_some());
     vcx.update_window(handle, |_, window, cx| {
         let form = view.read(cx).app_form().clone();
         form.update(cx, |f, cx| {
             f.write_for_test("iroriAchievementNotices", Value::Bool(false), window, cx);
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    })
+    .unwrap();
+    vcx.run_until_parked();
+    assert!(vcx.debug_bounds("panel-achievement-details").is_none());
+    vcx.update_window(handle, |_, window, cx| {
+        let form = view.read(cx).app_form().clone();
+        form.update(cx, |f, cx| {
+            f.write_for_test("iroriAchievementNotices", Value::Bool(true), window, cx);
         });
     })
     .unwrap();
@@ -1318,7 +1359,7 @@ fn performance_optiscaler_and_replay_subtabs_render_cleanly(cx: &mut TestAppCont
             let _ = window.draw(cx);
         })
         .unwrap();
-        assert!(vcx.debug_bounds("game-defaults-related").is_some());
+        assert!(vcx.debug_bounds("game-defaults-related").is_none());
     }
     vcx.read(|cx| {
         let paths = d_view
@@ -1336,7 +1377,10 @@ fn game_defaults_redesign_layout_and_saves_consolidation(cx: &mut TestAppContext
     use gpui_kit::VisualTestContext;
 
     let tabs: Vec<_> = crate::layout::DEFAULTS_TABS.iter().map(|t| t.id).collect();
-    assert_eq!(tabs, ["wine", "performance", "gpu", "launch", "replay"]);
+    assert_eq!(
+        tabs,
+        ["wine", "performance", "gamescope", "launch", "replay"]
+    );
 
     let (handle, view) = open(cx, |window, cx| {
         SettingsView::new("game-defaults".into(), window, cx)
@@ -1347,10 +1391,8 @@ fn game_defaults_redesign_layout_and_saves_consolidation(cx: &mut TestAppContext
         let _ = window.draw(cx);
     })
     .unwrap();
-    if !cfg!(windows) {
-        assert!(vcx.debug_bounds("game-defaults-summary").is_some());
-    }
-    assert!(vcx.debug_bounds("game-defaults-related").is_some());
+    assert!(vcx.debug_bounds("game-defaults-summary").is_none());
+    assert!(vcx.debug_bounds("game-defaults-related").is_none());
 
     // Replay tab keeps the master toggle ahead of the recorder status row.
     if cfg!(target_os = "linux") {
@@ -1619,36 +1661,32 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
     assert!(vcx.debug_bounds("row-iroriLudusaviPath").is_some());
     assert!(vcx.debug_bounds("pair-iroriLudusaviFullLimit").is_some());
 
-    // Library backup draws inline save-to-file panel and Danger zone reset card.
+    // Library backup opens the Save copy to file modal; Reset all settings moved to Advanced -> System.
     vcx.update_window(handle, |_, window, cx| {
         let panel = view.read(cx).backup_panel().clone();
         panel.update(cx, |p, cx| {
             p.set_tab_for_test(BackupTab::Library, cx);
             p.set_included_open_for_test(true, cx);
-            p.set_manual_save_for_test(true, cx);
+            p.set_manual_save_for_test(true, window, cx);
         });
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
     assert!(vcx.debug_bounds("backup-manual-save-panel").is_some());
-    assert!(vcx.debug_bounds("row-action.reset-settings").is_some());
-
-    // Reset all settings no longer lives in Advanced, and deep-link opens Library backup.
+    assert!(vcx.debug_bounds("row-action.reset-settings").is_none());
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.set_section("advanced", window, cx));
+        let panel = view.read(cx).backup_panel().clone();
+        panel.update(cx, |p, cx| {
+            p.set_manual_save_for_test(false, window, cx);
+        });
         window.refresh();
         let _ = window.draw(cx);
     })
     .unwrap();
-    assert!(!vcx.read(|cx| {
-        view.read(cx)
-            .app_form()
-            .read(cx)
-            .visible_paths()
-            .contains(&"action.reset-settings")
-    }));
+    assert!(vcx.debug_bounds("backup-manual-save-panel").is_none());
 
+    // Reset all settings now lives in Advanced -> System, and deep-link opens it directly.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
             v.set_section("field:action.reset-settings", window, cx)
@@ -1660,16 +1698,21 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
     vcx.run_until_parked();
     assert_eq!(
         vcx.read(|cx| view.read(cx).section()),
-        SettingsSection::Backup
+        SettingsSection::Advanced
     );
     assert_eq!(
-        vcx.read(|cx| view.read(cx).backup_panel().read(cx).tab_for_test()),
-        BackupTab::Library
+        vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
+        "system"
     );
     assert!(vcx.debug_bounds("row-action.reset-settings").is_some());
 
-    // Search keywords for reset/factory/redefinir surface Saves & backup.
-    for query in ["reset", "factory", "redefinir", "ludusavi"] {
+    // Search keywords for reset/factory/redefinir surface Advanced, while ludusavi surfaces Saves & backup.
+    for (query, expected_btn) in [
+        ("reset", "search-page-advanced"),
+        ("factory", "search-page-advanced"),
+        ("redefinir", "search-page-advanced"),
+        ("ludusavi", "search-page-backup"),
+    ] {
         vcx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| v.set_section("general", window, cx));
             let search = view.read(cx).search_input();
@@ -1684,8 +1727,8 @@ fn unified_saves_backup_draws_all_tabs_routes_and_danger_zone(cx: &mut TestAppCo
         })
         .unwrap();
         assert!(
-            vcx.debug_bounds("search-page-backup").is_some(),
-            "expected search-page-backup for query {query}"
+            vcx.debug_bounds(expected_btn).is_some(),
+            "expected {expected_btn} for query {query}"
         );
     }
 
@@ -1720,10 +1763,10 @@ fn field_and_subtab_deep_links_open_expand_and_highlight(cx: &mut TestAppContext
     });
     let mut vcx = VisualTestContext::from_window(handle, cx);
 
-    // Deep-link jumps to General -> Downloads and highlights row-checkUpdatesInterval directly.
+    // Deep-link jumps to General -> Downloads and highlights row-checkForUpdatesOnStartup directly.
     vcx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, cx| {
-            v.set_section("field:checkUpdatesInterval", window, cx)
+            v.set_section("field:checkForUpdatesOnStartup", window, cx)
         });
         window.refresh();
         let _ = window.draw(cx);
@@ -1740,11 +1783,11 @@ fn field_and_subtab_deep_links_open_expand_and_highlight(cx: &mut TestAppContext
             .app_form()
             .read(cx)
             .highlighted_field_for_test()),
-        Some("checkUpdatesInterval")
+        Some("checkForUpdatesOnStartup")
     );
     assert!(
-        vcx.debug_bounds("row-checkUpdatesInterval").is_some(),
-        "deep-link must render row-checkUpdatesInterval directly"
+        vcx.debug_bounds("row-checkForUpdatesOnStartup").is_some(),
+        "deep-link must render row-checkForUpdatesOnStartup directly"
     );
 
     // Dependent field hidden behind a disabled parent falls back to search query.
@@ -1850,14 +1893,54 @@ fn game_settings_search_surfaces_non_form_pages(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let mut vcx = VisualTestContext::from_window(handle, cx);
 
+    // Emulation ROMs do not use Wine/Proton, so Wine and Tools are hidden.
+    vcx.read(|cx| {
+        assert_eq!(
+            view.read(cx).section(),
+            crate::game_view::GameSection::Launch
+        );
+    });
+    // `Changed` is hidden from search until at least one setting differs from defaults.
+    vcx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| v.set_section("launch", window, cx));
+        let search = view.read(cx).search_input();
+        search.read(cx).focus_handle(cx).focus(window, cx);
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    vcx.simulate_input("changed");
+    vcx.run_until_parked();
+    vcx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    assert!(
+        vcx.debug_bounds("search-game-page-changed").is_none(),
+        "Changed must stay hidden in search when no setting is overridden"
+    );
+
+    // Once a setting is overridden, both Log and Changed surface in search.
+    vcx.update_window(handle, |_, window, cx| {
+        let gid = view.read(cx).game_id().clone();
+        irori_ui::backend(cx).settings.set_game_value(
+            &gid,
+            "launcherArgs",
+            Some(serde_json::json!("-test")),
+        );
+        view.update(cx, |v, cx| v.set_section("launch", window, cx));
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
     for (query, selector) in [
-        ("winetricks", "search-game-page-tools"),
         ("log", "search-game-page-log"),
         ("changed", "search-game-page-changed"),
     ] {
         let focused_before = vcx
             .update_window(handle, |_, window, cx| {
-                view.update(cx, |v, cx| v.set_section("wine", window, cx));
+                view.update(cx, |v, cx| v.set_section("launch", window, cx));
                 let search = view.read(cx).search_input();
                 search.read(cx).focus_handle(cx).focus(window, cx);
                 window.refresh();
@@ -1886,6 +1969,26 @@ fn game_settings_search_surfaces_non_form_pages(cx: &mut TestAppContext) {
             "expected {selector} in GameSettingsView search for {query:?} (search={actual:?}, known={known}, section={section:?}, focused={focused_before}->{focused_after})"
         );
     }
+    // Searching "winetricks" on an Emulation ROM must not surface Tools.
+    vcx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| v.set_section("launch", window, cx));
+        let search = view.read(cx).search_input();
+        search.read(cx).focus_handle(cx).focus(window, cx);
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    vcx.simulate_input("winetricks");
+    vcx.run_until_parked();
+    vcx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    })
+    .unwrap();
+    assert!(
+        vcx.debug_bounds("search-game-page-tools").is_none(),
+        "Emulation ROMs must not surface Wine Tools in search"
+    );
 }
 
 #[gpui_kit::test]
@@ -1896,39 +1999,86 @@ fn search_catalog_exposes_entries_and_hides_secrets_in_preview(cx: &mut TestAppC
     cx.update(|cx| {
         let entries = crate::search_catalog::searchable_settings(cx);
         assert!(entries.len() > 20);
-        assert!(entries.iter().any(|e| e.path == "checkUpdatesInterval"));
+        assert!(entries.iter().any(|e| e.path == "checkForUpdatesOnStartup"));
+        assert!(!entries.iter().any(|e| e.path == "checkUpdatesInterval"));
+        assert!(!entries.iter().any(|e| e.path == "maxWorkers"));
+        assert!(
+            !entries
+                .iter()
+                .any(|e| e.path == "iroriWebDownloads.maxConcurrent")
+        );
+        assert!(!entries.iter().any(|e| e.path == "iroriNetworkTimeout"));
+        assert!(!entries.iter().any(|e| e.path == "iroriNotificationTime"));
+        if SettingsSection::PerformanceHud.supported_on_host() {
+            assert!(
+                entries
+                    .iter()
+                    .any(|e| e.path == crate::search_catalog::HUD_ENABLED_PATH)
+            );
+        }
 
         let subtabs = crate::search_catalog::searchable_subtabs();
         assert!(!subtabs.iter().any(|s| s.route_id == "backup/export"));
         assert!(subtabs.iter().any(|s| s.route_id == "backup/saves"));
         assert!(subtabs.iter().any(|s| s.route_id == "backup/library"));
         assert!(subtabs.iter().any(|s| s.route_id == "backup/sync"));
+        assert!(subtabs.iter().any(|s| s.route_id == "general/app"));
         assert!(subtabs.iter().any(|s| s.route_id == "general/library"));
-        assert!(
-            subtabs
-                .iter()
-                .any(|s| s.route_id == "controller/big-picture")
-        );
         assert!(subtabs.iter().any(|s| s.route_id == "controller/overlay"));
         assert!(subtabs.iter().any(|s| s.route_id == "advanced/artwork"));
-        assert!(subtabs.iter().any(|s| s.route_id == "advanced/compat"));
+        assert!(subtabs.iter().any(|s| s.route_id == "advanced/system"));
+        assert!(subtabs.iter().any(|s| s.route_id == "storage/cleanup"));
+        if SettingsSection::WineManager.supported_on_host() {
+            assert!(
+                subtabs
+                    .iter()
+                    .any(|s| s.route_id == "wine-manager/prefixes")
+            );
+            assert!(
+                subtabs
+                    .iter()
+                    .any(|s| s.route_id == "wine-manager/settings")
+            );
+        }
+        if SettingsSection::PerformanceHud.supported_on_host() {
+            assert!(subtabs.iter().any(|s| s.route_id == "hud/metrics"));
+            assert!(subtabs.iter().any(|s| s.route_id == "hud/layout"));
+            assert!(subtabs.iter().any(|s| s.route_id == "hud/appearance"));
+        }
 
         let bp = entries
             .iter()
             .find(|e| e.path == "iroriUi.bigPictureScale")
             .expect("bigPictureScale should be searchable");
         assert!(
-            bp.breadcrumb.contains("Big Picture"),
-            "expected Controller breadcrumb to include sub-tab: {}",
+            bp.breadcrumb.contains("App"),
+            "expected General breadcrumb to include App sub-tab: {}",
             bp.breadcrumb
+        );
+        // Synthetic non-form settings are indexed and inverted toggles report effective state.
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.path == crate::search_catalog::APP_UPDATES_PATH)
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.path == crate::search_catalog::SYSTEM_ACCENT_PATH)
+        );
+        // `disableLogs` is inverted: default `disable_logs = false` means logging is ON.
+        assert_eq!(
+            crate::search_catalog::toggle_state("disableLogs", cx),
+            Some(true),
+            "inverted toggle must report effective ON state when raw flag is false"
         );
         let art_cache = entries
             .iter()
             .find(|e| e.path == "iroriArtCacheLimit")
             .expect("iroriArtCacheLimit should be searchable");
         assert!(
-            art_cache.breadcrumb.contains("Artwork"),
-            "expected Advanced breadcrumb to include sub-tab: {}",
+            art_cache.breadcrumb.contains("Storage"),
+            "expected relocated art cache limit breadcrumb to point to Storage: {}",
             art_cache.breadcrumb
         );
 
@@ -2212,7 +2362,7 @@ fn tray_icon_capsule_renders_in_window_subtab_and_persists_all_modes(cx: &mut Te
         vcx.run_until_parked();
     };
     vcx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, cx| v.set_subtab_for_test("window", window, cx));
+        view.update(cx, |v, cx| v.set_subtab_for_test("app", window, cx));
     })
     .unwrap();
     redraw(&mut vcx);
@@ -2415,7 +2565,7 @@ fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
     let paths_off = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
     assert!(paths_off.contains(&"steamGridDbApiKey"));
     assert!(paths_off.contains(&"iroriIgdb"));
-    assert!(paths_off.contains(&"iroriArtCacheLimit"));
+    assert!(!paths_off.contains(&"iroriArtCacheLimit"));
     assert!(!paths_off.contains(&"panel.igdb"));
     assert!(!paths_off.contains(&"panel.launchbox"));
     assert!(!paths_off.contains(&"allowInstallationBrokenAnticheat"));
@@ -2433,13 +2583,13 @@ fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
     assert_eq!(pos("panel.igdb"), pos("iroriIgdb") + 1);
     assert!(pos("panel.igdb") < pos("iroriSteamTitleMatch"));
 
-    // Deep-linking "advanced/compat" switches directly to Wine & system.
+    // Deep-linking legacy "advanced/compat" switches directly to System.
     redraw(&mut vcx, &mut |window, cx| {
         view.update(cx, |v, cx| v.set_section("advanced/compat", window, cx));
     });
     assert_eq!(
         vcx.read(|cx| view.read(cx).advanced_tab_for_test()),
-        "compat"
+        "system"
     );
     let compat_paths = vcx.read(|cx| view.read(cx).app_form().read(cx).visible_paths());
     assert!(compat_paths.contains(&"defaultSteamPath"));
@@ -2448,9 +2598,6 @@ fn advanced_subtabs_order_igdb_and_link_to_stores(cx: &mut TestAppContext) {
         cfg!(target_os = "linux")
     );
     assert!(!compat_paths.contains(&"steamGridDbApiKey"));
-
-    // Imports moved to Stores; the footer strip links directly to Stores & imports.
-    assert!(vcx.debug_bounds("advanced-goto-stores").is_some());
 }
 
 #[gpui_kit::test]
@@ -2468,6 +2615,11 @@ fn settings_folder_shortcuts_and_directory_open_buttons_render(cx: &mut TestAppC
         vcx.debug_bounds("settings-open-config-folder").is_some(),
         "Settings sidebar should pin the Settings folder button at the bottom"
     );
+    vcx.update(|w, cx| {
+        view.update(cx, |v, cx| v.set_subtab_for_test("library", w, cx));
+        w.refresh();
+        let _ = w.draw(cx);
+    });
     assert!(
         vcx.debug_bounds("library-folder-open-0").is_some(),
         "Default install folder row should show a one-click Open folder button"
@@ -2485,15 +2637,15 @@ fn settings_folder_shortcuts_and_directory_open_buttons_render(cx: &mut TestAppC
         "Directory fields should render an open-folder suffix button"
     );
 
-    // Advanced footer strip should include the Settings folder shortcut.
+    // Deep-linking `field:iroriArtCacheLimit` routes directly to Storage -> Free up space.
     vcx.update(|w, cx| {
-        view.update(cx, |v, cx| v.open_section(SettingsSection::Advanced, w, cx));
+        view.update(cx, |v, cx| v.set_section("field:iroriArtCacheLimit", w, cx));
         w.refresh();
         let _ = w.draw(cx);
     });
-    assert!(
-        vcx.debug_bounds("advanced-open-config-folder").is_some(),
-        "Advanced footer strip should include a Settings folder button"
+    assert_eq!(
+        vcx.read(|cx| view.read(cx).section()),
+        SettingsSection::Storage
     );
 
     // Searching "config" in Settings search should surface the Settings folder shortcut.
@@ -2714,7 +2866,7 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "General sub-tabs capsule container should render"
     );
     let downloads_pill = vcx
-        .debug_bounds("settings-general-tabs-3")
+        .debug_bounds("settings-general-tabs-2")
         .expect("Downloads capsule pill should render");
     vcx.simulate_click(downloads_pill.center(), Default::default());
     vcx.run_until_parked();
@@ -2741,7 +2893,7 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         "Controller sub-tabs capsule container should render"
     );
     let overlay_pill = vcx
-        .debug_bounds("settings-controller-tabs-4")
+        .debug_bounds("settings-controller-tabs-3")
         .expect("Overlay capsule pill should render");
     vcx.simulate_click(overlay_pill.center(), Default::default());
     vcx.run_until_parked();
@@ -2750,8 +2902,8 @@ fn settings_subtabs_render_as_capsule_bar_and_switch_on_click(cx: &mut TestAppCo
         let _ = w.draw(cx);
     });
     assert!(
-        vcx.debug_bounds("row-iroriOverlay.enabled").is_some(),
-        "Clicking the Overlay capsule pill should show the in-game overlay toggle"
+        vcx.debug_bounds("row-iroriOverlay.levelNotice").is_some(),
+        "Clicking the In-game shortcuts capsule pill should show the volume indicator toggle"
     );
 
     // Advanced sub-tabs should render as a capsule bar with count badges.
@@ -2970,7 +3122,8 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
 
     vcx.read(|cx| {
         let v = view.read(cx);
-        assert_eq!(v.section(), GameSection::Optiscaler);
+        assert_eq!(v.section(), GameSection::UpscalingFrameGen);
+        assert_eq!(v.active_subtab_for_test(), Some("optiscaler"));
         let paths = v.form().read(cx).visible_paths();
         assert_eq!(paths, vec!["panel.optiscaler"]);
     });
@@ -3006,7 +3159,7 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
             assert!(!paths.contains(&"panel.performance-hud"));
         });
 
-        // Switch back to OptiScaler sidebar section.
+        // Switch back to OptiScaler sub-tab inside Upscaling & Frame Gen.
         vcx.update(|w, cx| {
             view.update(cx, |v, cx| v.set_section("optiscaler", w, cx));
             w.refresh();
@@ -3015,16 +3168,35 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         vcx.run_until_parked();
         vcx.read(|cx| {
             let v = view.read(cx);
-            assert_eq!(v.section(), GameSection::Optiscaler);
+            assert_eq!(v.section(), GameSection::UpscalingFrameGen);
+            assert_eq!(v.active_subtab_for_test(), Some("optiscaler"));
             assert_eq!(v.form().read(cx).visible_paths(), vec!["panel.optiscaler"]);
         });
+
+        // Searching "winetricks" on a Windows/Wine game surfaces Tools.
+        vcx.update(|w, cx| {
+            let search = view.read(cx).search_input();
+            search.read(cx).focus_handle(cx).focus(w, cx);
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        vcx.simulate_input("winetricks");
+        vcx.run_until_parked();
+        vcx.update(|w, cx| {
+            w.refresh();
+            let _ = w.draw(cx);
+        });
+        assert!(
+            vcx.debug_bounds("search-game-page-tools").is_some(),
+            "Windows games on Linux must surface Tools in search for \"winetricks\""
+        );
     }
     drop(vcx);
 
     if cfg!(target_os = "linux") {
-        // Installed native Linux games omit Upscaling (OptiScaler) while
-        // exposing Frame Generation (lsfg-vk / MAKO / AFMF / Smooth Motion) as
-        // its own sidebar section.
+        // Installed native Linux games omit OptiScaler while exposing Frame
+        // Generation (lsfg-vk / MAKO / AFMF / Smooth Motion) clamped to
+        // "frame-gen".
         let (native_handle, native_view) = cx.update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
                 cx.new(|cx| GameSettingsView::new(native_id, "frame-gen".into(), window, cx))
@@ -3039,7 +3211,8 @@ fn game_performance_capsule_subtabs_switch_between_performance_optiscaler_and_re
         });
         nvcx.read(|cx| {
             let v = native_view.read(cx);
-            assert_eq!(v.section(), GameSection::FrameGen);
+            assert_eq!(v.section(), GameSection::UpscalingFrameGen);
+            assert_eq!(v.active_subtab_for_test(), Some("frame-gen"));
             assert!(
                 !v.form()
                     .read(cx)
@@ -3084,6 +3257,7 @@ fn reshade_panel_renders_config_controls_when_installed(cx: &mut TestAppContext)
             show_clock: true,
         }),
         presets: vec!["ReShadePreset.ini".to_string(), "Vivid.ini".to_string()],
+        target_exe: Some("Game.exe".to_string()),
     };
     cx.update_window(handle, |_, window, cx| {
         panel.update(cx, |p, cx| p.set_status_for_test(status, window, cx));
@@ -3179,7 +3353,7 @@ fn github_api_token_field_renders_and_deep_links_on_advanced_compat(cx: &mut Tes
     vcx.read(|cx| {
         let v = view.read(cx);
         assert_eq!(v.section(), SettingsSection::Advanced);
-        assert_eq!(v.advanced_tab_for_test(), "compat");
+        assert_eq!(v.advanced_tab_for_test(), "system");
         let paths = v.app_form().read(cx).visible_paths();
         assert!(paths.contains(&"githubApiToken"));
         assert!(
@@ -3219,7 +3393,7 @@ fn settings_view_lazy_panels_memory_round_trip_and_active_work_guard(cx: &mut Te
     cx.update(|cx| {
         let v = restored.read(cx);
         assert_eq!(v.section(), SettingsSection::Advanced);
-        assert_eq!(v.advanced_tab_for_test(), "compat");
+        assert_eq!(v.advanced_tab_for_test(), "system");
         assert!(v.defaults_form().is_none());
     });
 }
@@ -3364,10 +3538,12 @@ fn game_settings_tools_shows_create_prefix_for_uninstalled_windows_game(cx: &mut
     });
     vcx.run_until_parked();
 
-    assert!(
-        vcx.debug_bounds("tool-CreatePrefix").is_some(),
-        "Create prefix button must render in Game Settings -> Tools before install"
-    );
+    if !cfg!(windows) {
+        assert!(
+            vcx.debug_bounds("tool-CreatePrefix").is_some(),
+            "Create prefix button must render in Game Settings -> Tools before install"
+        );
+    }
 }
 
 #[gpui_kit::test]
@@ -3400,7 +3576,7 @@ fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
 
     // Off by default: toggle button exists, no changed index, no sub-tab dots or reset icons.
     assert!(vcx.debug_bounds("settings-highlight-changed").is_some());
-    assert!(vcx.debug_bounds("subtab-changed-dot-window").is_none());
+    assert!(vcx.debug_bounds("subtab-changed-dot-app").is_none());
     assert!(vcx.debug_bounds("reset-exitToTray").is_none());
     vcx.read(|cx| {
         assert!(view.read(cx).changed_index_for_test().is_none());
@@ -3442,22 +3618,22 @@ fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
             .changed_index_for_test()
             .expect("changed index populated when toggle is on");
         assert!(idx.has_section(SettingsSection::General));
-        assert!(!idx.has_subtab(SettingsSection::General, "basics"));
+        assert!(!idx.has_subtab(SettingsSection::General, "library"));
         assert!(!idx.has_subtab(SettingsSection::General, "integrations"));
-        assert!(idx.has_subtab(SettingsSection::General, "window"));
+        assert!(idx.has_subtab(SettingsSection::General, "app"));
         assert!(idx.has_subtab(SettingsSection::General, "downloads"));
         assert_eq!(idx.total_count(), 2);
     });
-    assert!(vcx.debug_bounds("subtab-changed-dot-basics").is_none());
+    assert!(vcx.debug_bounds("subtab-changed-dot-library").is_none());
     assert!(
         vcx.debug_bounds("subtab-changed-dot-integrations")
             .is_none()
     );
-    assert!(vcx.debug_bounds("subtab-changed-dot-window").is_some());
+    assert!(vcx.debug_bounds("subtab-changed-dot-app").is_some());
     assert!(vcx.debug_bounds("subtab-changed-dot-downloads").is_some());
     assert!(vcx.debug_bounds("reset-exitToTray").is_some());
 
-    // Clicking the per-row reset button reverts `exitToTray` and clears the Window dot.
+    // Clicking the per-row reset button reverts `exitToTray` and clears the App dot.
     let reset_bounds = vcx
         .debug_bounds("reset-exitToTray")
         .expect("per-row reset button for exitToTray");
@@ -3472,11 +3648,11 @@ fn highlight_changed_settings_marks_sections_subtabs_skips_dormant_and_resets(
     vcx.read(|cx| {
         assert!(!irori_ui::backend(cx).settings.app().exit_to_tray);
         let idx = view.read(cx).changed_index_for_test().unwrap();
-        assert!(!idx.has_subtab(SettingsSection::General, "window"));
+        assert!(!idx.has_subtab(SettingsSection::General, "app"));
         assert!(idx.has_subtab(SettingsSection::General, "downloads"));
         assert_eq!(idx.total_count(), 1);
     });
-    assert!(vcx.debug_bounds("subtab-changed-dot-window").is_none());
+    assert!(vcx.debug_bounds("subtab-changed-dot-app").is_none());
     assert!(vcx.debug_bounds("reset-exitToTray").is_none());
 
     // Switching to Integrations confirms dormant `discordClientId` stays hidden while

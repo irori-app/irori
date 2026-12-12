@@ -119,7 +119,7 @@ fn with_dxvk_fps_limit(existing: &str, cap: i32) -> (Option<String>, bool) {
 ///
 /// DXVK 3.0 removed `DXVK_FRAME_RATE` in favor of `DXVK_CONFIG` options, and
 /// VKD3D-Proton caps DirectX 12 via `VKD3D_FRAME_RATE`.
-fn apply_fps_limit(env: &mut EnvMap, gs: &GameSettings, host: &HostEnv, include_vkd3d: bool) {
+pub fn apply_fps_limit(env: &mut EnvMap, gs: &GameSettings, host: &HostEnv, include_vkd3d: bool) {
     if !gs.enable_dxvk_fps_limit {
         return;
     }
@@ -146,6 +146,10 @@ fn apply_fps_limit(env: &mut EnvMap, gs: &GameSettings, host: &HostEnv, include_
         env.insert("VKD3D_FRAME_RATE".into(), cap);
     }
 }
+
+#[path = "env_steam.rs"]
+mod env_steam;
+pub use env_steam::proton_display_and_upscaler_env;
 
 /// Insert every variable of `top` into `base`, overwriting existing keys.
 pub fn layer(base: &mut EnvMap, top: EnvMap) {

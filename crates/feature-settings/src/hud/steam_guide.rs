@@ -1,5 +1,5 @@
-//! Visual step-by-step dialog showing where to paste Irori's Steam launch
-//! options inside Steam's game Properties window.
+//! Compact visual dialog showing where to paste Irori's Steam launch options
+//! inside Steam's game Properties window.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
@@ -13,16 +13,17 @@ use gpui_kit::{
     App, ClipboardItem, IntoElement as _, ParentElement as _, SharedString, Styled as _,
     WeakEntity, Window, div, px, rems,
 };
+use irori_ui::components::StoreLogo;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, surface_inset};
 
 use super::HudPanel;
+use crate::widgets::CAPSULE_RADIUS;
 
 #[derive(Clone)]
 struct GuideCopy {
     title: SharedString,
-    subtitle: SharedString,
     crumbs: [SharedString; 5],
-    steps: [(SharedString, SharedString, IconName); 4],
     mock_title: SharedString,
     mock_general: SharedString,
     mock_updates: SharedString,
@@ -35,13 +36,6 @@ struct GuideCopy {
 
 impl GuideCopy {
     fn load(game_title: Option<&str>) -> Self {
-        let step1_body = match game_title {
-            Some(title) if !title.trim().is_empty() => t_args(
-                "settings.hud.steam_guide.step1.body_game",
-                &[("title", title)],
-            ),
-            _ => t("settings.hud.steam_guide.step1.body"),
-        };
         let mock_title = match game_title {
             Some(title) if !title.trim().is_empty() => t_args(
                 "settings.hud.steam_guide.mock.title_game",
@@ -51,35 +45,12 @@ impl GuideCopy {
         };
         Self {
             title: t("settings.hud.steam_guide.title"),
-            subtitle: t("settings.hud.steam_guide.subtitle"),
             crumbs: [
                 t("settings.hud.steam_guide.crumb.library"),
                 t("settings.hud.steam_guide.crumb.right_click"),
                 t("settings.hud.steam_guide.crumb.properties"),
                 t("settings.hud.steam_guide.crumb.general"),
                 t("settings.hud.steam_guide.crumb.launch_options"),
-            ],
-            steps: [
-                (
-                    t("settings.hud.steam_guide.step1.title"),
-                    step1_body,
-                    IconName::LibraryBig,
-                ),
-                (
-                    t("settings.hud.steam_guide.step2.title"),
-                    t("settings.hud.steam_guide.step2.body"),
-                    IconName::Gamepad2,
-                ),
-                (
-                    t("settings.hud.steam_guide.step3.title"),
-                    t("settings.hud.steam_guide.step3.body"),
-                    IconName::Settings,
-                ),
-                (
-                    t("settings.hud.steam_guide.step4.title"),
-                    t("settings.hud.steam_guide.step4.body"),
-                    IconName::ClipboardPaste,
-                ),
             ],
             mock_title,
             mock_general: t("settings.hud.steam_guide.mock.general"),
@@ -104,65 +75,39 @@ pub(crate) fn open_steam_launch_guide_dialog(
     window: &mut Window,
     cx: &mut App,
 ) {
-    open_steam_launch_guide_inner(
-        panel, snippet, game_title, copy_label, copied_msg, window, cx,
-    );
-}
-
-/// Opens the same Steam Launch Options paste guide for non-HUD panels
-/// (mod CLI flags) using the unified composed snippet.
-#[allow(dead_code)]
-pub(crate) fn open_steam_launch_guide(
-    snippet: SharedString,
-    game_title: Option<SharedString>,
-    copy_label: SharedString,
-    copied_msg: SharedString,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    open_steam_launch_guide_inner(
-        None, snippet, game_title, copy_label, copied_msg, window, cx,
-    );
-}
-
-fn open_steam_launch_guide_inner(
-    panel: Option<WeakEntity<HudPanel>>,
-    snippet: SharedString,
-    game_title: Option<SharedString>,
-    copy_label: SharedString,
-    copied_msg: SharedString,
-    window: &mut Window,
-    cx: &mut App,
-) {
     let copy = GuideCopy::load(game_title.as_deref());
-    let width = window.rem_size() * 38.;
+    let width = window.rem_size() * 32.;
     window.open_dialog(cx, move |dialog, _, cx| {
-        let theme = cx.theme();
-        let bg = theme.background;
-        let secondary = theme.secondary;
-        let muted_bg = theme.muted;
-        let border = theme.border;
-        let primary = theme.primary;
-        let primary_fg = theme.primary_foreground;
-        let fg = theme.foreground;
-        let muted_fg = theme.muted_foreground;
-        let radius = theme.radius;
-        let radius_lg = theme.radius_lg;
-        let mono_font = theme.mono_font_family.clone();
+        let (bg, secondary, primary, fg, muted_fg, radius, radius_lg, mono_font) = {
+            let th = cx.theme();
+            (
+                th.background,
+                th.secondary,
+                th.primary,
+                th.foreground,
+                th.muted_foreground,
+                th.radius,
+                th.radius_lg,
+                th.mono_font_family.clone(),
+            )
+        };
+        let border = hairline_color(cx);
 
         let title_el = h_flex()
             .items_center()
-            .gap_2()
+            .gap_2p5()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(rems(1.75))
-                    .rounded(radius)
+                    .flex_shrink_0()
+                    .size(rems(1.9))
+                    .rounded_full()
                     .bg(primary.opacity(0.14))
-                    .text_color(primary)
-                    .child(Icon::new(IconName::Gamepad2).small()),
+                    .border_1()
+                    .border_color(primary.opacity(0.35))
+                    .child(StoreLogo::Steam.icon().small().text_color(primary)),
             )
             .child(copy.title.clone());
 
@@ -173,8 +118,8 @@ fn open_steam_launch_guide_inner(
             .gap_1p5()
             .px_3()
             .py_2()
-            .rounded(radius)
-            .bg(secondary)
+            .rounded_lg()
+            .bg(secondary.opacity(0.4))
             .border_1()
             .border_color(border);
 
@@ -191,10 +136,10 @@ fn open_steam_launch_guide_inner(
                 div()
                     .px_2()
                     .py_0p5()
-                    .rounded(radius)
-                    .bg(primary.opacity(0.16))
+                    .rounded_full()
+                    .bg(primary.opacity(0.14))
                     .border_1()
-                    .border_color(primary.opacity(0.45))
+                    .border_color(primary.opacity(0.4))
                     .text_xs()
                     .font_semibold()
                     .text_color(primary)
@@ -203,8 +148,8 @@ fn open_steam_launch_guide_inner(
                 div()
                     .px_2()
                     .py_0p5()
-                    .rounded(radius)
-                    .bg(muted_bg)
+                    .rounded_full()
+                    .bg(secondary.opacity(0.65))
                     .text_xs()
                     .font_medium()
                     .text_color(fg)
@@ -212,81 +157,6 @@ fn open_steam_launch_guide_inner(
             };
             breadcrumb = breadcrumb.child(pill);
         }
-
-        let step_card = |index: usize| {
-            let (step_title, step_body, icon) = &copy.steps[index];
-            let number = SharedString::from(format!("{}", index + 1));
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .p_3()
-                .gap_1p5()
-                .rounded(radius)
-                .bg(secondary)
-                .border_1()
-                .border_color(border)
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            h_flex()
-                                .items_center()
-                                .gap_2()
-                                .min_w_0()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .size(rems(1.35))
-                                        .rounded_full()
-                                        .bg(primary.opacity(0.16))
-                                        .text_xs()
-                                        .font_semibold()
-                                        .text_color(primary)
-                                        .child(number),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_semibold()
-                                        .truncate()
-                                        .child(step_title.clone()),
-                                ),
-                        )
-                        .child(Icon::new(*icon).xsmall().text_color(muted_fg)),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted_fg)
-                        .child(step_body.clone()),
-                )
-        };
-
-        let steps_grid = v_flex()
-            .w_full()
-            .gap_2()
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_stretch()
-                    .gap_2()
-                    .child(step_card(0))
-                    .child(step_card(1)),
-            )
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_stretch()
-                    .gap_2()
-                    .child(step_card(2))
-                    .child(step_card(3)),
-            );
 
         let window_dot = |alpha: f32| {
             div()
@@ -298,7 +168,7 @@ fn open_steam_launch_guide_inner(
         let steam_mockup = v_flex()
             .w_full()
             .rounded(radius_lg)
-            .bg(bg)
+            .bg(bg.opacity(0.85))
             .border_1()
             .border_color(border)
             .overflow_hidden()
@@ -310,7 +180,7 @@ fn open_steam_launch_guide_inner(
                     .gap_2()
                     .px_3()
                     .py_1p5()
-                    .bg(secondary)
+                    .bg(secondary.opacity(0.45))
                     .border_b_1()
                     .border_color(border)
                     .child(
@@ -343,11 +213,11 @@ fn open_steam_launch_guide_inner(
                     .items_stretch()
                     .child(
                         v_flex()
-                            .w(rems(8.5))
+                            .w(rems(8.))
                             .flex_shrink_0()
                             .p_2()
                             .gap_1()
-                            .bg(secondary.opacity(0.55))
+                            .bg(secondary.opacity(0.28))
                             .border_r_1()
                             .border_color(border)
                             .child(
@@ -355,7 +225,7 @@ fn open_steam_launch_guide_inner(
                                     .px_2()
                                     .py_1()
                                     .rounded(radius)
-                                    .bg(primary.opacity(0.16))
+                                    .bg(primary.opacity(0.14))
                                     .text_xs()
                                     .font_semibold()
                                     .text_color(primary)
@@ -367,7 +237,7 @@ fn open_steam_launch_guide_inner(
                                     .px_2()
                                     .py_0p5()
                                     .text_xs()
-                                    .text_color(muted_fg.opacity(0.75))
+                                    .text_color(muted_fg.opacity(0.7))
                                     .truncate()
                                     .child(copy.mock_updates.clone()),
                             )
@@ -376,7 +246,7 @@ fn open_steam_launch_guide_inner(
                                     .px_2()
                                     .py_0p5()
                                     .text_xs()
-                                    .text_color(muted_fg.opacity(0.75))
+                                    .text_color(muted_fg.opacity(0.7))
                                     .truncate()
                                     .child(copy.mock_installed_files.clone()),
                             )
@@ -385,7 +255,7 @@ fn open_steam_launch_guide_inner(
                                     .px_2()
                                     .py_0p5()
                                     .text_xs()
-                                    .text_color(muted_fg.opacity(0.75))
+                                    .text_color(muted_fg.opacity(0.7))
                                     .truncate()
                                     .child(copy.mock_compatibility.clone()),
                             ),
@@ -414,22 +284,23 @@ fn open_steam_launch_guide_inner(
                                             .px_2()
                                             .py_0p5()
                                             .rounded_full()
-                                            .bg(primary)
+                                            .bg(primary.opacity(0.14))
+                                            .border_1()
+                                            .border_color(primary.opacity(0.4))
                                             .text_xs()
                                             .font_semibold()
-                                            .text_color(primary_fg)
+                                            .text_color(primary)
                                             .child(copy.mock_paste_here.clone()),
                                     ),
                             )
                             .child(
-                                div()
+                                surface_inset(cx)
                                     .w_full()
                                     .min_w_0()
                                     .p_2p5()
                                     .rounded(radius)
-                                    .bg(muted_bg)
                                     .border_1()
-                                    .border_color(primary)
+                                    .border_color(primary.opacity(0.5))
                                     .overflow_hidden()
                                     .text_xs()
                                     .font_family(mono_font)
@@ -447,20 +318,21 @@ fn open_steam_launch_guide_inner(
             v_flex()
                 .w_full()
                 .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted_fg)
-                        .child(copy.subtitle.clone()),
-                )
                 .child(breadcrumb)
-                .child(steps_grid)
                 .child(steam_mockup)
                 .child(
                     DialogFooter::new()
                         .child(
+                            Button::new("hud-steam-guide-close")
+                                .ghost()
+                                .rounded(CAPSULE_RADIUS)
+                                .label(copy.got_it.clone())
+                                .on_click(|_, window, cx| window.close_dialog(cx)),
+                        )
+                        .child(
                             Button::new("hud-steam-guide-copy")
                                 .primary()
+                                .rounded(CAPSULE_RADIUS)
                                 .icon(IconName::Copy)
                                 .label(copy_label.clone())
                                 .on_click(move |_, window, cx| {
@@ -476,13 +348,8 @@ fn open_steam_launch_guide_inner(
                                         Notification::success(copied_copy.clone()),
                                         cx,
                                     );
+                                    window.close_dialog(cx);
                                 }),
-                        )
-                        .child(
-                            Button::new("hud-steam-guide-close")
-                                .outline()
-                                .label(copy.got_it.clone())
-                                .on_click(|_, window, cx| window.close_dialog(cx)),
                         ),
                 )
                 .into_any_element(),

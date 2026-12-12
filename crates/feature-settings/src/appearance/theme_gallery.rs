@@ -6,17 +6,48 @@
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    px, rems, transparent_black,
+    App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, rems,
 };
 use irori_core::settings::ThemePreference;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::KeyboardFocusable as _;
 use irori_ui::theme::{Desktop, ThemeFamilyPreview, ThemeVariantPreview};
 
-use super::{set_ui, ui_prefs};
+use crate::widgets::{SegmentedOption, capsule_choice};
+
+use super::{
+    APPEARANCE_COMPACT_MAX_W_REM, APPEARANCE_PREVIEW_RAIL_REM, APPEARANCE_SPLIT_MAX_W_REM,
+    APPEARANCE_SPLIT_REM, set_ui, ui_prefs, viewport_rem,
+};
+
+/// Settings sidebar (`15 rem`) + collapsed outer app icon rail (`4.25 rem`).
+const SIDEBAR_CHROME_REM: f32 = 15.0 + 4.25;
+/// Split gap (`gap_5` = `1.25 rem`) between left controls and right preview rail.
+const SPLIT_GAP_REM: f32 = 1.25;
+/// Horizontal padding around the Appearance form (`px_5` container + `px_4` card).
+const FORM_CHROME_PADDING_REM: f32 = 4.5;
+
+/// Column count for the theme gallery derived from the actual content pane
+/// width (subtracting the Settings sidebar, collapsed app icon rail, padding,
+/// and the right-hand preview rail whenever the 2-column split is active).
+pub(super) fn gallery_columns(window_rem: f32) -> u16 {
+    let pane_rem = (window_rem - SIDEBAR_CHROME_REM).max(0.0);
+    let form_rem = if window_rem >= APPEARANCE_SPLIT_REM {
+        let split_w = pane_rem.min(APPEARANCE_SPLIT_MAX_W_REM);
+        (split_w - APPEARANCE_PREVIEW_RAIL_REM - SPLIT_GAP_REM - FORM_CHROME_PADDING_REM).max(0.0)
+    } else {
+        (pane_rem.min(APPEARANCE_COMPACT_MAX_W_REM) - FORM_CHROME_PADDING_REM).max(0.0)
+    };
+    if form_rem < 36.0 {
+        2
+    } else if form_rem < 50.0 {
+        3
+    } else {
+        4
+    }
+}
 
 fn default_family_title(cx: &App) -> SharedString {
     match irori_ui::theme::followed_desktop(cx) {
@@ -82,22 +113,79 @@ fn card_swatch<'a>(
         .or_else(|| fam.variants.first())
 }
 
-fn palette_dots(swatch: &ThemeVariantPreview) -> impl IntoElement {
-    let dot = |fill: Hsla, ring: Option<Hsla>| {
-        div()
-            .w(px(13.))
-            .h(px(13.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(fill)
-            .when_some(ring, |d, color| d.border_1().border_color(color))
-    };
+/// Mini two-surface window wireframe showing the theme's background,
+/// sidebar/card surface, and primary accent bar at a glance.
+fn theme_wireframe(swatch: &ThemeVariantPreview) -> impl IntoElement {
     h_flex()
-        .items_center()
-        .gap_1()
-        .child(dot(swatch.background, Some(swatch.border)))
-        .child(dot(swatch.secondary, Some(swatch.border)))
-        .child(dot(swatch.primary, None))
+        .w_full()
+        .h(rems(2.4))
+        .rounded_md()
+        .overflow_hidden()
+        .bg(swatch.background)
+        .border_1()
+        .border_color(swatch.border)
+        .child(
+            // Mini sidebar rail
+            v_flex()
+                .w(rems(2.1))
+                .h_full()
+                .p_1()
+                .gap_1()
+                .bg(swatch.secondary)
+                .border_r_1()
+                .border_color(swatch.border)
+                .child(
+                    div()
+                        .w_full()
+                        .h(rems(0.18))
+                        .rounded_full()
+                        .bg(swatch.primary),
+                )
+                .child(
+                    div()
+                        .w(rems(1.1))
+                        .h(rems(0.14))
+                        .rounded_full()
+                        .bg(swatch.border),
+                ),
+        )
+        .child(
+            // Mini content canvas with accent CTA pill
+            v_flex()
+                .flex_1()
+                .h_full()
+                .p_1p5()
+                .justify_between()
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(rems(0.95))
+                                .rounded_sm()
+                                .bg(swatch.secondary)
+                                .border_1()
+                                .border_color(swatch.border),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .h(rems(0.95))
+                                .rounded_sm()
+                                .bg(swatch.secondary)
+                                .border_1()
+                                .border_color(swatch.border),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(rems(2.2))
+                        .h(rems(0.22))
+                        .rounded_full()
+                        .bg(swatch.primary),
+                ),
+        )
 }
 
 /// Theme family card gallery with automatic sub-variant strip.
@@ -125,51 +213,50 @@ impl ThemeGallery {
         cx: &App,
     ) -> impl IntoElement {
         let theme = cx.theme();
-        let (bg, border, primary, muted, hover_border) = (
+        let (bg, primary, muted, hover_border) = (
             theme.background,
-            theme.border,
             theme.primary,
             theme.muted_foreground,
             theme.foreground.opacity(0.35),
         );
+        let hairline = irori_ui::surface::hairline_color(cx);
         v_flex()
             .id(id)
             .debug_selector(move || debug_id.clone())
-            .w(rems(9.6))
+            .w_full()
             .min_w_0()
-            .px_2p5()
-            .py_2()
-            .gap_1()
+            .p_2()
+            .gap_1p5()
             .rounded(theme.radius)
+            .border_1()
             .cursor_pointer()
             .keyboard_focusable(cx)
             .when(selected, |d| {
-                d.bg(primary.opacity(0.12)).border_2().border_color(primary)
+                d.bg(primary.opacity(0.14)).border_color(primary)
             })
             .when(!selected, |d| {
                 d.bg(bg)
-                    .border_1()
-                    .border_color(border)
+                    .border_color(hairline)
                     .hover(move |s| s.border_color(hover_border))
             })
+            .child(theme_wireframe(swatch))
             .child(
                 h_flex()
                     .w_full()
                     .items_center()
                     .justify_between()
                     .gap_1()
-                    .child(palette_dots(swatch))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .min_w_0()
+                            .truncate()
+                            .child(title),
+                    )
                     .when(selected, |row| {
                         row.child(div().size_2().flex_shrink_0().rounded_full().bg(primary))
                     }),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .min_w_0()
-                    .truncate()
-                    .child(title),
             )
             .child(
                 div()
@@ -184,7 +271,7 @@ impl ThemeGallery {
 }
 
 impl Render for ThemeGallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let prefs = ui_prefs(cx);
         let dark = cx.theme().mode.is_dark();
         let active_name = prefs.theme_name.trim().to_string();
@@ -238,29 +325,44 @@ impl Render for ThemeGallery {
             ));
         }
 
-        let theme = cx.theme();
-        let (border, bg, primary, fg, muted, hover_bg) = (
-            theme.border,
-            theme.background,
-            theme.primary,
-            theme.foreground,
-            theme.muted_foreground,
-            theme.secondary_hover,
-        );
-        let active_fg = legible(primary, &[bg, theme.secondary], TEXT_CONTRAST, cx);
-        let radius = theme.radius;
+        let cols = gallery_columns(viewport_rem(window));
+        let hairline = irori_ui::surface::hairline_color(cx);
+        let muted = cx.theme().muted_foreground;
 
         v_flex()
             .w_full()
             .gap_2p5()
-            .child(h_flex().w_full().flex_wrap().gap_2().children(cards))
+            .child(
+                div()
+                    .w_full()
+                    .grid()
+                    .grid_cols(cols)
+                    .gap_2()
+                    .children(cards),
+            )
             .when(!active_family_variants.is_empty(), |col| {
+                let options = active_family_variants.into_iter().map(|v| {
+                    let is_active = v.name.as_ref() == active_name.as_str();
+                    let target = v.name.to_string();
+                    let slug = v.short_label.to_ascii_lowercase().replace(' ', "-");
+                    let seg_id = format!("theme-variant-{slug}");
+                    SegmentedOption {
+                        id: ElementId::Name(seg_id.clone().into()),
+                        debug_id: seg_id,
+                        label: v.short_label,
+                        tooltip: None,
+                        selected: is_active,
+                        on_click: Box::new(move |_, window, cx| {
+                            pick_theme_name(target.clone(), window, cx)
+                        }),
+                    }
+                });
                 col.child(
                     h_flex()
                         .w_full()
                         .pt_2()
                         .border_t_1()
-                        .border_color(border)
+                        .border_color(hairline)
                         .flex_wrap()
                         .items_center()
                         .justify_between()
@@ -271,48 +373,30 @@ impl Render for ThemeGallery {
                                 .text_color(muted)
                                 .child(t("settings.theme.family_variant")),
                         )
-                        .child(
-                            h_flex()
-                                .p_0p5()
-                                .gap_1()
-                                .rounded(radius)
-                                .bg(bg)
-                                .border_1()
-                                .border_color(border)
-                                .flex_wrap()
-                                .children(active_family_variants.into_iter().map(|v| {
-                                    let is_active = v.name.as_ref() == active_name.as_str();
-                                    let target = v.name.to_string();
-                                    let slug = v.short_label.to_ascii_lowercase().replace(' ', "-");
-                                    let id =
-                                        ElementId::Name(format!("theme-variant-{slug}").into());
-                                    h_flex()
-                                        .id(id)
-                                        .px_2p5()
-                                        .py_1()
-                                        .rounded_md()
-                                        .border_1()
-                                        .cursor_pointer()
-                                        .keyboard_focusable(cx)
-                                        .text_xs()
-                                        .when(is_active, |d| {
-                                            d.bg(primary.opacity(0.18))
-                                                .border_color(primary)
-                                                .text_color(active_fg)
-                                                .font_semibold()
-                                        })
-                                        .when(!is_active, |d| {
-                                            d.border_color(transparent_black())
-                                                .text_color(muted)
-                                                .hover(move |s| s.bg(hover_bg).text_color(fg))
-                                        })
-                                        .child(v.short_label)
-                                        .on_click(move |_, window, cx| {
-                                            pick_theme_name(target.clone(), window, cx)
-                                        })
-                                })),
-                        ),
+                        .child(capsule_choice(options, false, cx)),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gallery_columns;
+
+    #[test]
+    fn gallery_columns_match_real_content_pane_across_viewports() {
+        // 960x600 narrow window (~51.1 rem after CSD) -> 2 columns
+        assert_eq!(gallery_columns(51.1), 2);
+        // Steam Deck 1280x800 (~68.9 rem after CSD, ~71.1 rem without) -> 3 columns
+        assert_eq!(gallery_columns(68.9), 3);
+        assert_eq!(gallery_columns(71.1), 3);
+        // Right at the 80 rem split boundary, left pane is ~31 rem -> 2 columns
+        assert_eq!(gallery_columns(80.0), 2);
+        // Mid split (~91 rem) -> 3 columns
+        assert_eq!(gallery_columns(91.0), 3);
+        // 16:9 1920x1080 (~104.4 rem after CSD) -> 4 columns
+        assert_eq!(gallery_columns(104.4), 4);
+        // 21:9 2560x1080 (~140.0 rem after CSD) -> 4 columns
+        assert_eq!(gallery_columns(140.0), 4);
     }
 }

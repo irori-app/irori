@@ -46,8 +46,8 @@ pub fn apply_afmf_env(afmf: &AfmfSettings, env: &mut EnvMap) {
     if !afmf.frame_pacing {
         env.insert("AFMF_PACING".into(), "0".into());
     }
-    if afmf.gpu_governor {
-        env.insert("AFMF_GOVERNOR".into(), "1".into());
+    if !afmf.gpu_governor {
+        env.insert("AFMF_GOVERNOR".into(), "0".into());
     }
 
     if afmf.present_mode.trim().eq_ignore_ascii_case("keep") {
@@ -69,29 +69,46 @@ pub fn apply_afmf_env(afmf: &AfmfSettings, env: &mut EnvMap) {
     if afmf.gamescope_compat {
         env.insert("AFMF_GAMESCOPE".into(), "1".into());
     }
-    if afmf.direct_ingest {
-        env.insert("AFMF_DIRECT_INGEST".into(), "1".into());
+    if !afmf.direct_ingest {
+        env.insert("AFMF_DIRECT_INGEST".into(), "0".into());
     }
     if afmf.direct_output {
         env.insert("AFMF_DIRECT_OUTPUT".into(), "1".into());
     }
-    if afmf.async_compute {
-        env.insert("AFMF_ASYNC".into(), "1".into());
+    if !afmf.async_compute {
+        env.insert("AFMF_ASYNC".into(), "0".into());
     }
-    if afmf.static_block_sad > 0 {
+    if afmf.extra_images > 0 {
+        env.insert(
+            "AFMF_EXTRA_IMAGES".into(),
+            afmf.extra_images.clamp(1, 8).to_string(),
+        );
+    }
+    if afmf.static_block_sad != 128 {
         env.insert(
             "AFMF_STATIC_BLOCK_SAD".into(),
             afmf.static_block_sad.min(512).to_string(),
         );
     }
 
-    let log_level = afmf.log_level.trim().to_ascii_lowercase();
-    if matches!(log_level.as_str(), "error" | "warn" | "info" | "debug") {
-        env.insert("AFMF_LOG".into(), log_level);
+    if let Some(level) = normalize_afmf_log_level(&afmf.log_level) {
+        env.insert("AFMF_LOG".into(), level.into());
     }
 
     if afmf.profiling_timers {
         env.insert("AFMF_PROFILE".into(), "1".into());
+    }
+}
+
+/// Map both numeric (`"1".."3"`) and legacy string (`"warn" | "info" | "debug"`)
+/// values to upstream `afmf-linux`'s integer `AFMF_LOG` levels (`0` is the
+/// default errors-only level and is omitted).
+fn normalize_afmf_log_level(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "warn" => Some("1"),
+        "2" | "info" => Some("2"),
+        "3" | "debug" => Some("3"),
+        _ => None,
     }
 }
 
@@ -119,16 +136,17 @@ mod tests {
             search_mode: "high".into(),
             fast_motion_response: "repeat".into(),
             frame_pacing: false,
-            gpu_governor: true,
+            gpu_governor: false,
             present_mode: "keep".into(),
             min_fps: 45,
             hud_detect: false,
             gamescope_compat: true,
-            direct_ingest: true,
+            direct_ingest: false,
             direct_output: true,
-            async_compute: true,
-            static_block_sad: 64,
-            log_level: "info".into(),
+            async_compute: false,
+            extra_images: 4,
+            static_block_sad: 0,
+            log_level: "2".into(),
             profiling_timers: true,
         };
         let mut env = EnvMap::new();
@@ -138,16 +156,31 @@ mod tests {
         assert_eq!(env["AFMF_SEARCH_MODE"], "high");
         assert_eq!(env["AFMF_FAST_MOTION_RESPONSE"], "repeat");
         assert_eq!(env["AFMF_PACING"], "0");
-        assert_eq!(env["AFMF_GOVERNOR"], "1");
+        assert_eq!(env["AFMF_GOVERNOR"], "0");
         assert_eq!(env["AFMF_PRESENT_MODE"], "keep");
         assert_eq!(env["AFMF_MIN_FPS"], "45");
         assert_eq!(env["AFMF_HUD_DETECT"], "0");
         assert_eq!(env["AFMF_GAMESCOPE"], "1");
-        assert_eq!(env["AFMF_DIRECT_INGEST"], "1");
+        assert_eq!(env["AFMF_DIRECT_INGEST"], "0");
         assert_eq!(env["AFMF_DIRECT_OUTPUT"], "1");
-        assert_eq!(env["AFMF_ASYNC"], "1");
-        assert_eq!(env["AFMF_STATIC_BLOCK_SAD"], "64");
-        assert_eq!(env["AFMF_LOG"], "info");
+        assert_eq!(env["AFMF_ASYNC"], "0");
+        assert_eq!(env["AFMF_EXTRA_IMAGES"], "4");
+        assert_eq!(env["AFMF_STATIC_BLOCK_SAD"], "0");
+        assert_eq!(env["AFMF_LOG"], "2");
         assert_eq!(env["AFMF_PROFILE"], "1");
+    }
+
+    #[test]
+    fn legacy_log_level_names_map_to_numeric_upstream_values() {
+        for (legacy, expected) in [("warn", "1"), ("info", "2"), ("debug", "3")] {
+            let afmf = AfmfSettings {
+                enabled: true,
+                log_level: legacy.into(),
+                ..Default::default()
+            };
+            let mut env = EnvMap::new();
+            apply_afmf_env(&afmf, &mut env);
+            assert_eq!(env["AFMF_LOG"], expected);
+        }
     }
 }

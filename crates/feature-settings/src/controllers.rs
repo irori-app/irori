@@ -1,24 +1,119 @@
-//! The "Connected controllers" panel of Settings -> Controller.
+//! Shared connected-controller selector strip and hardware status helpers
+//! for `Settings -> Controller` (`Overview`, `In-game remaps`, and `Test`).
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::tag::Tag;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
-    rems,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Global, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Window, div, rems,
 };
 use irori_bigpicture::gamepad::bindings::ButtonMap;
 use irori_bigpicture::gamepad::{self, Battery, ConnectionKind, ControllerInfo, ControllerKind};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::models;
+use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::surface::{hairline_color, hairline_strong};
+use irori_ui::{backend, models};
 
-use crate::controller_map::wizard::open_calibration_wizard;
-use crate::widgets::{muted, panel};
+use crate::controller_map::sync_profile_files_async;
+use crate::controller_map::wizard::{open_calibration_wizard, open_calibration_wizard_for_profile};
+use crate::widgets::{
+    CAPSULE_RADIUS, group_panel, label_with_tooltip, neutral_pill_tag, plain_tooltip,
+    semantic_pill_tag,
+};
+
+/// Reactive selection of which connected controller is inspected/remapped across
+/// the `Overview`, `In-game remaps`, `Test`, and `Overlay` sub-tabs.
+#[derive(Default)]
+pub(crate) struct SelectedController {
+    /// Preferred `(slot_index, profile_key)` so two identical pads remain
+    /// distinguishable while a single pad survives reconnects on another slot.
+    selected: Option<(usize, String)>,
+}
+
+struct SelectedControllerHandle(Entity<SelectedController>);
+impl Global for SelectedControllerHandle {}
+
+/// Return (or lazily create) the app-wide selected-controller model so every
+/// Controller sub-tab stays synchronized.
+pub(crate) fn selected_controller_model(cx: &mut App) -> Entity<SelectedController> {
+    if let Some(handle) = cx.try_global::<SelectedControllerHandle>() {
+        return handle.0.clone();
+    }
+    let entity = cx.new(|_| SelectedController::default());
+    cx.set_global(SelectedControllerHandle(entity.clone()));
+    entity
+}
+
+/// Select the controller at `slot` with `profile_key` across all Controller tabs.
+pub(crate) fn select_controller(slot: usize, profile_key: String, cx: &mut App) {
+    let entity = selected_controller_model(cx);
+    entity.update(cx, |state, cx| {
+        let next = Some((slot, profile_key));
+        if state.selected != next {
+            state.selected = next;
+            cx.notify();
+        }
+    });
+}
+
+/// Snapshot of currently connected controllers.
+pub(crate) fn connected_controllers(cx: &App) -> Vec<ControllerInfo> {
+    gamepad::model(cx)
+        .map(|m| m.read(cx).controllers().to_vec())
+        .unwrap_or_else(gamepad::controllers)
+}
+
+/// Resolve the active `(slot_index, &ControllerInfo)` from `controllers`,
+/// honoring any explicit selection made in the shared controller strip before
+/// falling back to the primary or first connected controller.
+pub(crate) fn active_controller_from<'a>(
+    controllers: &'a [ControllerInfo],
+    cx: &App,
+) -> Option<(usize, &'a ControllerInfo)> {
+    if controllers.is_empty() {
+        return None;
+    }
+    if let Some((slot, key)) = cx
+        .try_global::<SelectedControllerHandle>()
+        .and_then(|h| h.0.read(cx).selected.as_ref())
+    {
+        if let Some(pad) = controllers.get(*slot)
+            && pad.identity().profile_key() == *key
+        {
+            return Some((*slot, pad));
+        }
+        if let Some((ix, pad)) = controllers
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.identity().profile_key() == *key)
+        {
+            return Some((ix, pad));
+        }
+    }
+    if let Some(primary) = gamepad::model(cx).and_then(|m| m.read(cx).primary().cloned()) {
+        let primary_key = primary.identity().profile_key();
+        if let Some((ix, pad)) = controllers
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.identity().profile_key() == primary_key)
+        {
+            return Some((ix, pad));
+        }
+    }
+    controllers.first().map(|c| (0, c))
+}
+
+/// Currently selected (or primary) connected controller, if any.
+pub(crate) fn active_controller(cx: &App) -> Option<ControllerInfo> {
+    let list = connected_controllers(cx);
+    active_controller_from(&list, cx).map(|(_, pad)| pad.clone())
+}
 
 /// Display name of a controller family.
 pub(crate) fn kind_label(kind: ControllerKind) -> &'static str {
@@ -75,7 +170,7 @@ pub(crate) fn connection_label(kind: ConnectionKind) -> Option<SharedString> {
 }
 
 /// Compact SVG-only badge showing Bluetooth, 2.4 GHz wireless, or USB cable,
-/// with a tooltip describing the transport.
+/// with a wrapped plain-language tooltip describing the transport.
 pub(crate) fn render_connection_badge(
     id: impl Into<ElementId>,
     kind: ConnectionKind,
@@ -84,22 +179,19 @@ pub(crate) fn render_connection_badge(
     let icon = connection_icon(kind)?;
     let label = connection_label(kind)?;
     let theme = cx.theme();
+    let hairline = hairline_color(cx);
     let (tint, border_tint, bg_tint) = match kind {
         ConnectionKind::Bluetooth => (
-            theme.primary,
+            legible(theme.primary, &[theme.secondary], ICON_CONTRAST, cx),
             theme.primary.opacity(0.35),
             theme.primary.opacity(0.10),
         ),
         ConnectionKind::Wireless24GHz => (
-            theme.success,
+            legible(theme.success, &[theme.secondary], ICON_CONTRAST, cx),
             theme.success.opacity(0.35),
             theme.success.opacity(0.10),
         ),
-        ConnectionKind::Wired => (
-            theme.muted_foreground,
-            theme.border,
-            theme.muted.opacity(0.65),
-        ),
+        ConnectionKind::Wired => (theme.muted_foreground, hairline, theme.muted.opacity(0.65)),
         ConnectionKind::Unknown => return None,
     };
     Some(
@@ -111,19 +203,337 @@ pub(crate) fn render_connection_badge(
             .flex_shrink_0()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(CAPSULE_RADIUS)
             .bg(bg_tint)
             .border_1()
             .border_color(border_tint)
             .child(Icon::new(icon).xsmall().text_color(tint))
-            .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+            .tooltip(move |window, cx| plain_tooltip(label.clone(), window, cx))
             .into_any_element(),
     )
 }
 
-/// Lists the controllers the gamepad reader sees. Follows connections live
-/// when controller support is running; the refresh button re-reads the list
-/// otherwise.
+/// Configuration for the shared compact connected-controller strip.
+pub(crate) struct ControllerStripSpec {
+    pub id_prefix: &'static str,
+    /// When set, the `Remap` wizard saves into this named game profile.
+    pub remap_profile_id: Option<String>,
+    /// Optional extra controls row rendered inside the same top card below a
+    /// hairline divider (e.g. `Buttons` and `Confirm` pickers on `Overview`).
+    pub footer: Option<AnyElement>,
+}
+
+/// Callback invoked when the user clicks Refresh in the shared controller strip.
+pub(crate) type RefreshCallback = std::rc::Rc<dyn Fn(&mut App)>;
+
+/// Shared compact connected-controller strip (`P1`, `P2`, ..., battery,
+/// connection badge, `Calibrated`, `Clear calibration`, `Remap`, `Refresh`).
+pub(crate) fn render_controller_strip(
+    controllers: &[ControllerInfo],
+    spec: ControllerStripSpec,
+    on_refresh: Option<RefreshCallback>,
+    cx: &App,
+) -> AnyElement {
+    let (fg, muted_fg, danger, primary, success, secondary, bg) = {
+        let theme = cx.theme();
+        (
+            theme.foreground,
+            theme.muted_foreground,
+            theme.danger,
+            theme.primary,
+            theme.success,
+            theme.secondary,
+            theme.background,
+        )
+    };
+    let danger_fg = legible(danger, &[secondary], TEXT_CONTRAST, cx);
+    let border = hairline_color(cx);
+    let strong = hairline_strong(cx);
+    let prefix = spec.id_prefix;
+
+    let refresh_btn = on_refresh.map(|refresh_cb| {
+        Button::new(ElementId::Name(format!("{prefix}-refresh").into()))
+            .ghost()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::RefreshCw)
+            .tooltip(t("settings.common.refresh"))
+            .accessibility_label(t("settings.common.refresh"))
+            .on_click(move |_, _, cx| refresh_cb(cx))
+    });
+
+    let active = active_controller_from(controllers, cx);
+    let main_row: AnyElement = if let Some((slot_ix, pad)) = active {
+        let prefs = models(cx).settings.read(cx).app.controller.clone();
+        let map = ButtonMap::from_prefs(&prefs);
+        let identity = pad.identity();
+        let calibrated = map.has_calibration(&identity);
+        let battery = battery_text(pad.battery);
+        let low = pad.battery.is_low();
+        let player = t_args(
+            "settings.controllers.player_slot",
+            &[("index", &(slot_ix + 1).to_string())],
+        );
+        let conn_badge = render_connection_badge(
+            ElementId::Name(format!("{prefix}-conn").into()),
+            pad.connection,
+            cx,
+        );
+        let pad_for_remap = pad.clone();
+        let profile_for_remap = spec.remap_profile_id;
+
+        let clear_btn = calibrated.then(|| {
+            let clear_id = identity;
+            let clear_name = pad.name.clone();
+            Button::new(ElementId::Name(format!("{prefix}-clear-cal").into()))
+                .ghost()
+                .xsmall()
+                .rounded(CAPSULE_RADIUS)
+                .icon(IconName::RotateCcw)
+                .label(t("settings.controller_map.clear_calibration"))
+                .on_click(move |_, window, cx| {
+                    let cur = models(cx).settings.read(cx).app.controller.clone();
+                    let next = ButtonMap::clearing_calibration(&cur, &clear_id);
+                    sync_profile_files_async(next.clone(), cx);
+                    backend(cx).settings.update_app(|s| s.controller = next);
+                    window.push_notification(
+                        Notification::info(t_args(
+                            "settings.controller_map.wizard.cleared_toast",
+                            &[("controller", clear_name.as_str())],
+                        )),
+                        cx,
+                    );
+                })
+        });
+
+        let remap_btn = Button::new(ElementId::Name(format!("{prefix}-remap").into()))
+            .outline()
+            .xsmall()
+            .rounded(CAPSULE_RADIUS)
+            .icon(IconName::Gamepad2)
+            .tooltip(t("settings.controller_map.remap_with_controller"))
+            .label(t("settings.controllers.remap"))
+            .on_click(move |_, window, cx| {
+                if let Some(profile_id) = profile_for_remap.clone() {
+                    open_calibration_wizard_for_profile(
+                        pad_for_remap.clone(),
+                        Some(profile_id),
+                        window,
+                        cx,
+                    );
+                } else {
+                    open_calibration_wizard(pad_for_remap.clone(), window, cx);
+                }
+            });
+
+        let info_cluster = h_flex()
+            .flex_1()
+            .min_w(rems(12.0))
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .debug_selector(|| "overview-status-text".into())
+            .child(div().size_2().flex_shrink_0().rounded_full().bg(success))
+            .child(neutral_pill_tag(player, cx))
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(rems(20.0))
+                    .truncate()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(fg)
+                    .child(pad.name.clone()),
+            )
+            .child(neutral_pill_tag(kind_text(pad.kind), cx))
+            .children(conn_badge)
+            .when_some(battery, |row, b| {
+                row.child(
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap_1()
+                        .child(div().size_1p5().rounded_full().bg(if low {
+                            danger
+                        } else {
+                            success
+                        }))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if low { danger_fg } else { muted_fg })
+                                .child(b),
+                        ),
+                )
+            })
+            .when(calibrated, |row| {
+                row.child(semantic_pill_tag(
+                    t("settings.controllers.calibrated"),
+                    primary,
+                    cx,
+                ))
+            });
+
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .px_3p5()
+            .py_2p5()
+            .gap_2p5()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .child(info_cluster)
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .gap_1p5()
+                    .flex_wrap()
+                    .items_center()
+                    .children(clear_btn)
+                    .child(remap_btn)
+                    .children(refresh_btn),
+            )
+            .into_any_element()
+    } else {
+        let no_pad_tip = t("settings.controller_map.overview.no_controller_desc");
+        h_flex()
+            .id(ElementId::Name(format!("{prefix}-empty").into()))
+            .w_full()
+            .min_w_0()
+            .px_3p5()
+            .py_2p5()
+            .gap_2p5()
+            .items_center()
+            .justify_between()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2p5()
+                    .items_center()
+                    .debug_selector(|| "overview-status-text".into())
+                    .child(
+                        div()
+                            .size_2()
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(muted_fg.opacity(0.55)),
+                    )
+                    .child(div().flex_1().min_w_0().child(label_with_tooltip(
+                        t("settings.controller_map.overview.no_controller_title"),
+                        Some((SharedString::new_static(prefix), no_pad_tip)),
+                        muted_fg,
+                    ))),
+            )
+            .children(refresh_btn)
+            .into_any_element()
+    };
+
+    // Multi-controller selector strip shown only when 2+ controllers are plugged in.
+    let selector_row = (controllers.len() > 1).then(|| {
+        let active_ix = active.map(|(ix, _)| ix).unwrap_or(0);
+        let active_bg = secondary.blend(fg.opacity(0.08));
+        let count_tag = semantic_pill_tag(
+            t_args(
+                "settings.controllers.count_other",
+                &[("count", &controllers.len().to_string())],
+            ),
+            success,
+            cx,
+        );
+        let pills =
+            controllers.iter().enumerate().fold(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1p5()
+                    .flex_wrap()
+                    .items_center(),
+                |row, (ix, pad)| {
+                    let selected = ix == active_ix;
+                    let key = pad.identity().profile_key();
+                    let player = t_args(
+                        "settings.controllers.player_slot",
+                        &[("index", &(ix + 1).to_string())],
+                    );
+                    let pill_id = format!("{prefix}-pad-{ix}");
+                    row.child(
+                        h_flex()
+                            .id(ElementId::Name(pill_id.clone().into()))
+                            .debug_selector(move || pill_id.clone())
+                            .keyboard_focusable(cx)
+                            .cursor_pointer()
+                            .gap_1p5()
+                            .px_2p5()
+                            .py_1()
+                            .max_w(rems(16.0))
+                            .items_center()
+                            .rounded(CAPSULE_RADIUS)
+                            .bg(if selected {
+                                active_bg
+                            } else {
+                                bg.opacity(0.45)
+                            })
+                            .border_1()
+                            .border_color(if selected { strong } else { border })
+                            .text_xs()
+                            .when(selected, |d| d.font_semibold().text_color(fg))
+                            .when(!selected, |d| d.font_medium().text_color(muted_fg))
+                            .hover(move |s| s.text_color(fg))
+                            .on_click(move |_, _, cx| {
+                                select_controller(ix, key.clone(), cx);
+                            })
+                            .child(div().size_1p5().flex_shrink_0().rounded_full().bg(
+                                if selected {
+                                    success
+                                } else {
+                                    muted_fg.opacity(0.45)
+                                },
+                            ))
+                            .child(div().flex_shrink_0().child(player))
+                            .child(div().min_w_0().truncate().child(pad.name.clone())),
+                    )
+                },
+            );
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .px_3p5()
+            .py_2()
+            .gap_2()
+            .flex_wrap()
+            .items_center()
+            .border_b_1()
+            .border_color(border)
+            .child(count_tag)
+            .child(pills)
+    });
+
+    group_panel(cx)
+        .min_w_0()
+        .child(
+            v_flex()
+                .w_full()
+                .min_w_0()
+                .children(selector_row)
+                .child(main_row)
+                .when_some(spec.footer, |card, footer| {
+                    card.child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .border_t_1()
+                            .border_color(border)
+                            .child(footer),
+                    )
+                }),
+        )
+        .into_any_element()
+}
+
+/// Compact connected-controller strip panel hosted on `Settings -> Controller -> Test`.
+/// Follows connections and multi-controller selection live.
 pub(crate) struct ControllersPanel {
     controllers: Vec<ControllerInfo>,
     _subscriptions: Vec<Subscription>,
@@ -137,194 +547,36 @@ impl ControllersPanel {
         }
         let settings = models(cx).settings.clone();
         subscriptions.push(cx.observe(&settings, |_, _, cx| cx.notify()));
+        let selected = selected_controller_model(cx);
+        subscriptions.push(cx.observe(&selected, |_, _, cx| cx.notify()));
         Self {
-            controllers: gamepad::controllers(),
+            controllers: connected_controllers(cx),
             _subscriptions: subscriptions,
         }
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.controllers = gamepad::controllers();
+        self.controllers = connected_controllers(cx);
         cx.notify();
     }
 }
 
 impl Render for ControllersPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let (border, muted_fg, danger, primary, bg, success) = (
-            theme.border,
-            theme.muted_foreground,
-            theme.danger,
-            theme.primary,
-            theme.background,
-            theme.success,
-        );
-        let count = self.controllers.len();
-        let refresh = Button::new("controllers-refresh")
-            .ghost()
-            .xsmall()
-            .rounded_full()
-            .icon(IconName::RefreshCw)
-            .label(t("settings.common.refresh"))
-            .on_click(cx.listener(|this, _, _, cx| this.refresh(cx)));
-        let icon_badge = |bg_tint, fg_tint| {
-            div()
-                .size_8()
-                .rounded(theme.radius)
-                .bg(bg_tint)
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .justify_center()
-                .child(Icon::new(IconName::Gamepad2).small().text_color(fg_tint))
-        };
-
-        if self.controllers.is_empty() {
-            return panel(cx)
-                .bg(bg.opacity(0.45))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap_3()
-                        .px_3()
-                        .py_2p5()
-                        .items_center()
-                        .child(icon_badge(theme.muted, muted_fg))
-                        .child(
-                            muted(t("settings.controllers.empty"), cx)
-                                .flex_1()
-                                .min_w_0(),
-                        )
-                        .child(div().flex_shrink_0().child(refresh)),
-                )
-                .into_any_element();
-        }
-
-        let key = if count == 1 {
-            "settings.controllers.count_one"
-        } else {
-            "settings.controllers.count_other"
-        };
-        let status_tag = Tag::success()
-            .xsmall()
-            .child(t_args(key, &[("count", &count.to_string())]));
-        let header = h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(status_tag)
-            .child(refresh);
-
-        let map = ButtonMap::from_prefs(&models(cx).settings.read(cx).app.controller);
-        let rows = self
-            .controllers
-            .iter()
-            .enumerate()
-            .fold(v_flex().w_full(), |list, (ix, c)| {
-                let battery = battery_text(c.battery);
-                let low = c.battery.is_low();
-                let calibrated = map.has_calibration(&c.identity());
-                let pad = c.clone();
-                let player = t_args(
-                    "settings.controllers.player_slot",
-                    &[("index", &(ix + 1).to_string())],
-                );
-                let conn_badge =
-                    render_connection_badge(("controller-connection", ix), c.connection, cx);
-                let meta = h_flex()
-                    .gap_1p5()
-                    .flex_wrap()
-                    .items_center()
-                    .child(Tag::secondary().xsmall().outline().child(player))
-                    .child(Tag::secondary().xsmall().outline().child(kind_text(c.kind)))
-                    .children(conn_badge)
-                    .when(calibrated, |r| {
-                        r.child(
-                            Tag::primary()
-                                .xsmall()
-                                .outline()
-                                .child(t("settings.controllers.calibrated")),
-                        )
-                    })
-                    .when_some(battery, |r, b| {
-                        r.child(
-                            h_flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap_1()
-                                .child(div().size_1p5().rounded_full().bg(if low {
-                                    danger
-                                } else {
-                                    success
-                                }))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(if low { danger } else { muted_fg })
-                                        .child(b),
-                                ),
-                        )
-                    });
-                list.child(
-                    h_flex()
-                        .id(ElementId::Name(format!("controller-{ix}").into()))
-                        .w_full()
-                        .gap_3()
-                        .px_3()
-                        .py_2p5()
-                        .items_center()
-                        .when(ix > 0, |r| r.border_t_1().border_color(border))
-                        .child(icon_badge(primary.opacity(0.16), primary))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_sm()
-                                        .font_medium()
-                                        .child(c.name.clone()),
-                                )
-                                .child(meta),
-                        )
-                        .child(
-                            div().flex_shrink_0().child(
-                                Button::new(("controller-remap", ix))
-                                    .outline()
-                                    .xsmall()
-                                    .rounded_full()
-                                    .label(t("settings.controllers.remap"))
-                                    .on_click(move |_, window, cx| {
-                                        open_calibration_wizard(pad.clone(), window, cx);
-                                    }),
-                            ),
-                        ),
-                )
-            });
-        let list_panel = if count > 2 {
-            panel(cx).bg(bg.opacity(0.45)).overflow_hidden().child(
-                div()
-                    .id("controllers-list-scroll")
-                    .w_full()
-                    .max_h(rems(13.5))
-                    .overflow_y_scrollbar()
-                    .child(rows),
-            )
-        } else {
-            panel(cx).bg(bg.opacity(0.45)).child(rows)
-        };
-        v_flex()
-            .w_full()
-            .gap_2()
-            .child(header)
-            .child(list_panel)
-            .into_any_element()
+        let this = cx.entity().downgrade();
+        let on_refresh = std::rc::Rc::new(move |cx: &mut App| {
+            let _ = this.update(cx, |panel, cx| panel.refresh(cx));
+        });
+        render_controller_strip(
+            &self.controllers,
+            ControllerStripSpec {
+                id_prefix: "test-controllers",
+                remap_profile_id: None,
+                footer: None,
+            },
+            Some(on_refresh),
+            cx,
+        )
     }
 }
 
@@ -369,5 +621,60 @@ mod tests {
             Some("USB cable")
         );
         assert_eq!(connection_label(ConnectionKind::Unknown), None);
+    }
+
+    #[gpui_kit::test]
+    fn multi_controller_selection_switches_and_falls_back(cx: &mut gpui_kit::TestAppContext) {
+        let xbox =
+            ControllerInfo::new("Xbox Pad", ControllerKind::Xbox, Some(0x045e), Some(0x0b12));
+        let ps5 = ControllerInfo::new(
+            "DualSense",
+            ControllerKind::PlayStation5,
+            Some(0x054c),
+            Some(0x0ce6),
+        );
+        let list = vec![xbox.clone(), ps5.clone()];
+
+        cx.update(|cx| {
+            assert_eq!(
+                active_controller_from(&list, cx).map(|(ix, c)| (ix, c.name.as_str())),
+                Some((0, "Xbox Pad"))
+            );
+            select_controller(1, ps5.identity().profile_key(), cx);
+            assert_eq!(
+                active_controller_from(&list, cx).map(|(ix, c)| (ix, c.name.as_str())),
+                Some((1, "DualSense"))
+            );
+            // If DualSense disconnects, selection falls back cleanly to remaining controller.
+            let only_xbox = vec![xbox.clone()];
+            assert_eq!(
+                active_controller_from(&only_xbox, cx).map(|(ix, c)| (ix, c.name.as_str())),
+                Some((0, "Xbox Pad"))
+            );
+            // Empty list returns None.
+            assert!(active_controller_from(&[], cx).is_none());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn multi_controller_selection_handles_identical_vid_pid_unplug(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let p1 = ControllerInfo::new("Xbox Pad", ControllerKind::Xbox, Some(0x045e), Some(0x0b12));
+        let p2 = ControllerInfo::new("Xbox Pad", ControllerKind::Xbox, Some(0x045e), Some(0x0b12));
+        let both = vec![p1.clone(), p2.clone()];
+
+        cx.update(|cx| {
+            // Two identical VID/PID pads stay distinguishable by slot index.
+            select_controller(1, p2.identity().profile_key(), cx);
+            assert_eq!(active_controller_from(&both, cx).map(|(ix, _)| ix), Some(1));
+
+            // When slot 1 unplugs, selection falls back cleanly to slot 0.
+            let one_left = vec![p1.clone()];
+            assert_eq!(
+                active_controller_from(&one_left, cx).map(|(ix, _)| ix),
+                Some(0)
+            );
+        });
     }
 }

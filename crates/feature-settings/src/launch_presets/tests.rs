@@ -92,3 +92,19 @@ fn offers_every_installed_copy_of_an_entry() {
         ]
     );
 }
+
+#[test]
+fn hides_nvidia_preset_on_non_nvidia_hosts_for_both_game_and_defaults() {
+    let game = FormTarget::Game(GameId::new(Runner::Gog, "witcher"));
+    assert!(should_hide_nvidia_preset(&game, Some(false)));
+    assert!(should_hide_nvidia_preset(
+        &FormTarget::Defaults,
+        Some(false)
+    ));
+    assert!(!should_hide_nvidia_preset(
+        &FormTarget::Defaults,
+        Some(true)
+    ));
+    assert!(!should_hide_nvidia_preset(&FormTarget::Defaults, None));
+    assert!(!should_hide_nvidia_preset(&FormTarget::App, Some(false)));
+}

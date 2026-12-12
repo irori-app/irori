@@ -1,10 +1,13 @@
-//! Per-game `Hex Editor` panel: guided custom Find & Replace / At Offset
-//! patching, anti-cheat confirmation, and SHA-256 verified 1-click restore /
-//! post-update re-apply.
+//! Per-game `Hex Editor` panel: guided Find & Replace / At Offset patching,
+//! on-demand aspect ratio encoder, anti-cheat confirmation, and SHA-256
+//! verified 1-click restore / post-update re-apply.
 
 mod actions;
 mod render;
+mod render_aspect;
+mod render_backups;
 mod render_custom;
+mod render_preview;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,8 +22,8 @@ use gpui_kit::{
 };
 use irori_core::GameId;
 use irori_services::hex_patch::{
-    HexBackupState, HexCandidateBinary, HexFileStatus, HexGameStatus, HexMatch, HexScanResult,
-    parse_hex_pattern, parse_offset,
+    AspectBase, HexBackupState, HexCandidateBinary, HexFileStatus, HexGameStatus, HexMatch,
+    HexScanResult, parse_hex_pattern, parse_offset,
 };
 use irori_ui::backend;
 use irori_ui::i18n::t;
@@ -31,6 +34,16 @@ use crate::i18n::LanguageStamp;
 pub(super) enum CustomMode {
     FindReplace,
     AtOffset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AspectPreset {
+    Detected,
+    Uw21x9_1440,
+    Uw21x9_1080,
+    Suw32x9,
+    Deck16x10,
+    Custom,
 }
 
 #[derive(Clone)]
@@ -85,7 +98,7 @@ pub struct HexPatchesPanel {
     pub(super) selected_target: Option<PathBuf>,
     pub(super) binary_select: Entity<SelectState<Vec<BinaryItem>>>,
 
-    // Custom Hex Patch state
+    // Hex patch state
     pub(super) custom_mode: CustomMode,
     pub(super) find_input: Entity<InputState>,
     pub(super) replace_input: Entity<InputState>,
@@ -94,8 +107,18 @@ pub struct HexPatchesPanel {
     pub(super) custom_scan: ScanState,
     pub(super) selected_offsets: HashSet<u64>,
     custom_scan_gen: u64,
+    last_scanned_find: String,
     pub(super) offset_preview: OffsetPreviewState,
     offset_preview_gen: u64,
+    last_replace_len: Option<usize>,
+
+    // On-demand aspect ratio / ultrawide helper
+    pub(super) aspect_open: bool,
+    pub(super) aspect_base: AspectBase,
+    pub(super) aspect_preset: AspectPreset,
+    pub(super) detected_display: Option<(u32, u32)>,
+    pub(super) custom_w_input: Entity<InputState>,
+    pub(super) custom_h_input: Entity<InputState>,
 
     pub(super) busy: Option<BusyOp>,
     pub(super) language: LanguageStamp,
@@ -111,6 +134,16 @@ impl HexPatchesPanel {
         let offset_input = cx.new(|cx| InputState::new(window, cx).placeholder("0x0024B810"));
         let label_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(t("settings.hex.custom.name_placeholder"))
+        });
+        let custom_w_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("3840");
+            s.set_value("3840", window, cx);
+            s
+        });
+        let custom_h_input = cx.new(|cx| {
+            let mut s = InputState::new(window, cx).placeholder("1600");
+            s.set_value("1600", window, cx);
+            s
         });
 
         let mut subs = Vec::new();
@@ -128,8 +161,13 @@ impl HexPatchesPanel {
             window,
             |this, _, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::Change) {
-                    this.custom_scan = ScanState::Idle;
-                    this.selected_offsets.clear();
+                    let cur = this.find_input.read(cx).value();
+                    if cur.as_ref() != this.last_scanned_find {
+                        this.custom_scan_gen = this.custom_scan_gen.wrapping_add(1);
+                        this.custom_scan = ScanState::Idle;
+                        this.selected_offsets.clear();
+                        this.last_scanned_find.clear();
+                    }
                     cx.notify();
                 } else if matches!(ev, InputEvent::PressEnter { .. }) {
                     this.scan_custom(window, cx);
@@ -139,9 +177,23 @@ impl HexPatchesPanel {
         subs.push(cx.subscribe_in(
             &replace_input,
             window,
-            |_this, _, ev: &InputEvent, _, cx| {
+            |this, _, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::Change) {
+                    let rep_len = parse_hex_pattern(&this.replace_input.read(cx).value())
+                        .ok()
+                        .map(|p| p.len());
+                    if this.custom_mode == CustomMode::AtOffset && rep_len != this.last_replace_len
+                    {
+                        this.offset_preview_gen = this.offset_preview_gen.wrapping_add(1);
+                        this.offset_preview = OffsetPreviewState::Idle;
+                    }
+                    this.last_replace_len = rep_len;
                     cx.notify();
+                } else if matches!(ev, InputEvent::PressEnter { .. }) {
+                    match this.custom_mode {
+                        CustomMode::FindReplace => this.scan_custom(window, cx),
+                        CustomMode::AtOffset => this.preview_offset(window, cx),
+                    }
                 }
             },
         ));
@@ -150,10 +202,29 @@ impl HexPatchesPanel {
             window,
             |this, _, ev: &InputEvent, window, cx| {
                 if matches!(ev, InputEvent::Change) {
+                    this.offset_preview_gen = this.offset_preview_gen.wrapping_add(1);
                     this.offset_preview = OffsetPreviewState::Idle;
                     cx.notify();
                 } else if matches!(ev, InputEvent::PressEnter { .. }) {
                     this.preview_offset(window, cx);
+                }
+            },
+        ));
+        subs.push(cx.subscribe_in(
+            &custom_w_input,
+            window,
+            |_this, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
+        subs.push(cx.subscribe_in(
+            &custom_h_input,
+            window,
+            |_this, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
                 }
             },
         ));
@@ -171,8 +242,16 @@ impl HexPatchesPanel {
             custom_scan: ScanState::Idle,
             selected_offsets: HashSet::new(),
             custom_scan_gen: 0,
+            last_scanned_find: String::new(),
             offset_preview: OffsetPreviewState::Idle,
             offset_preview_gen: 0,
+            last_replace_len: None,
+            aspect_open: false,
+            aspect_base: AspectBase::Ratio16x9Float,
+            aspect_preset: AspectPreset::Uw21x9_1440,
+            detected_display: None,
+            custom_w_input,
+            custom_h_input,
             busy: None,
             language: LanguageStamp::new(),
             _subscriptions: subs,
@@ -183,6 +262,35 @@ impl HexPatchesPanel {
         if matches!(self.load, LoadState::Idle) {
             self.reload(window, cx);
         }
+        if self.detected_display.is_none() {
+            self.load_display_resolution(window, cx);
+        }
+    }
+
+    fn load_display_resolution(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let b = backend(cx);
+        let task = irori_ui::run(cx, async move { Ok(b.displays(false).await) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(report) = task.await else {
+                return;
+            };
+            let size = report
+                .main()
+                .and_then(|d| d.current.or_else(|| d.modes.first().copied()))
+                .filter(|m| m.width >= 320 && m.height >= 200)
+                .map(|m| (m.width, m.height));
+            if let Some((w, h)) = size {
+                this.update_in(cx, |this, _, cx| {
+                    this.detected_display = Some((w, h));
+                    if this.aspect_preset == AspectPreset::Uw21x9_1440 && !this.aspect_open {
+                        this.aspect_preset = AspectPreset::Detected;
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -242,12 +350,33 @@ impl HexPatchesPanel {
         });
     }
 
-    pub(super) fn select_target(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.selected_target = Some(path);
+    pub(super) fn clear_preview_state(&mut self) {
+        self.custom_scan_gen = self.custom_scan_gen.wrapping_add(1);
         self.custom_scan = ScanState::Idle;
         self.selected_offsets.clear();
+        self.last_scanned_find.clear();
+        self.offset_preview_gen = self.offset_preview_gen.wrapping_add(1);
         self.offset_preview = OffsetPreviewState::Idle;
+    }
+
+    pub(super) fn select_target(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.selected_target = Some(path);
+        self.clear_preview_state();
         cx.notify();
+    }
+
+    pub(super) fn select_target_with_dropdown(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_target = Some(path.clone());
+        if let LoadState::Ready(s) = &self.load {
+            let snap = (**s).clone();
+            self.sync_target_dropdown(&snap, window, cx);
+        }
+        self.select_target(path, cx);
     }
 
     pub(super) fn choose_custom_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -289,12 +418,7 @@ impl HexPatchesPanel {
                     );
                     return;
                 };
-                this.selected_target = Some(canon_path.clone());
-                if let LoadState::Ready(s) = &this.load {
-                    let snap = (**s).clone();
-                    this.sync_target_dropdown(&snap, window, cx);
-                }
-                this.select_target(canon_path, cx);
+                this.select_target_with_dropdown(canon_path, window, cx);
             })
             .ok();
         })
@@ -306,11 +430,15 @@ impl HexPatchesPanel {
             return;
         };
         let find = self.find_input.read(cx).value().to_string();
-        if parse_hex_pattern(&find).is_err() {
+        let Ok(pat) = parse_hex_pattern(&find) else {
+            return;
+        };
+        if !pat.has_concrete_byte() {
             return;
         }
         self.custom_scan_gen = self.custom_scan_gen.wrapping_add(1);
         let generation = self.custom_scan_gen;
+        self.last_scanned_find = find.clone();
         self.custom_scan = ScanState::Scanning;
         self.selected_offsets.clear();
         let b = backend(cx);
@@ -324,7 +452,14 @@ impl HexPatchesPanel {
                 }
                 match result {
                     Ok(scan) => {
-                        this.selected_offsets = scan.matches.iter().map(|m| m.offset).collect();
+                        // Safety: if matches exceed the preview cap (64), do not
+                        // pre-select partial matches so the user narrows the pattern
+                        // or consciously picks specific offsets.
+                        this.selected_offsets = if scan.total_matches > scan.matches.len() {
+                            HashSet::new()
+                        } else {
+                            scan.matches.iter().map(|m| m.offset).collect()
+                        };
                         this.custom_scan = ScanState::Ready(scan);
                     }
                     Err(e) => {
@@ -345,7 +480,10 @@ impl HexPatchesPanel {
         };
         let offset_hex = self.offset_input.read(cx).value().to_string();
         let replace = self.replace_input.read(cx).value().to_string();
-        if parse_offset(&offset_hex).is_err() || parse_hex_pattern(&replace).is_err() {
+        if parse_offset(&offset_hex).is_err() {
+            return;
+        }
+        if !replace.trim().is_empty() && parse_hex_pattern(&replace).is_err() {
             return;
         }
         self.offset_preview_gen = self.offset_preview_gen.wrapping_add(1);
@@ -375,10 +513,74 @@ impl HexPatchesPanel {
         cx.notify();
     }
 
+    pub(super) fn aspect_target_resolution(&self, cx: &Context<Self>) -> Option<(u32, u32)> {
+        match self.aspect_preset {
+            AspectPreset::Detected => self.detected_display.or(Some((3440, 1440))),
+            AspectPreset::Uw21x9_1440 => Some((3440, 1440)),
+            AspectPreset::Uw21x9_1080 => Some((2560, 1080)),
+            AspectPreset::Suw32x9 => Some((5120, 1440)),
+            AspectPreset::Deck16x10 => Some((1280, 800)),
+            AspectPreset::Custom => {
+                let w = self
+                    .custom_w_input
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .parse::<u32>()
+                    .ok()?;
+                let h = self
+                    .custom_h_input
+                    .read(cx)
+                    .value()
+                    .trim()
+                    .parse::<u32>()
+                    .ok()?;
+                (w >= 320 && h >= 200).then_some((w, h))
+            }
+        }
+    }
+
+    pub(super) fn fill_aspect_and_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((w, h)) = self.aspect_target_resolution(cx) else {
+            return;
+        };
+        let Ok(replace_hex) = self.aspect_base.replace_hex(w, h) else {
+            return;
+        };
+        let find_hex = self.aspect_base.find_hex();
+        let label = format!("{w}×{h} ({})", aspect_base_label(self.aspect_base));
+        self.find_input
+            .update(cx, |i, cx| i.set_value(find_hex, window, cx));
+        self.replace_input
+            .update(cx, |i, cx| i.set_value(replace_hex, window, cx));
+        self.label_input
+            .update(cx, |i, cx| i.set_value(label, window, cx));
+        self.aspect_open = false;
+        if self.selected_target.is_some() {
+            self.scan_custom(window, cx);
+        } else {
+            self.custom_scan = ScanState::Idle;
+            self.selected_offsets.clear();
+            cx.notify();
+        }
+    }
+
     pub(super) fn toggle_offset(&mut self, offset: u64, cx: &mut Context<Self>) {
         if !self.selected_offsets.remove(&offset) {
             self.selected_offsets.insert(offset);
         }
+        cx.notify();
+    }
+
+    pub(super) fn select_all_offsets(&mut self, cx: &mut Context<Self>) {
+        if let ScanState::Ready(scan) = &self.custom_scan {
+            self.selected_offsets = scan.matches.iter().map(|m| m.offset).collect();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn clear_selected_offsets(&mut self, cx: &mut Context<Self>) {
+        self.selected_offsets.clear();
         cx.notify();
     }
 
@@ -403,16 +605,22 @@ impl HexPatchesPanel {
     }
 }
 
+pub(super) fn aspect_base_label(base: AspectBase) -> &'static str {
+    match base {
+        AspectBase::Ratio16x9Float => "16:9 f32",
+        AspectBase::Ratio16x9AltFloat => "16:9 alt",
+        AspectBase::Ratio4x3Float => "4:3 f32",
+        AspectBase::Ratio16x9Double => "16:9 f64",
+        AspectBase::Fixed1080pU32 => "1080p u32",
+        AspectBase::Fixed720pU32 => "720p u32",
+    }
+}
+
 fn candidate_item(c: &HexCandidateBinary) -> BinaryItem {
     let mb = c.size_bytes as f64 / (1024.0 * 1024.0);
-    let label = if c.recommended {
-        format!("★ {} ({mb:.1} MiB)", c.rel_path)
-    } else {
-        format!("{} ({mb:.1} MiB)", c.rel_path)
-    };
     BinaryItem {
         path: c.path.clone(),
-        label: label.into(),
+        label: format!("{} ({mb:.1} MiB)", c.rel_path).into(),
     }
 }
 

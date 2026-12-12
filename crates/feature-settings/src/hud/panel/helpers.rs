@@ -6,13 +6,11 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::select::SelectItem;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Entity, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _,
-    Window, div, rgb,
+    Window, div, rems, rgb,
 };
 use irori_core::hud::{DEFAULT_TOGGLE_HUD, resolve_effective_hud, sanitize_hex6};
 use irori_core::{
@@ -27,7 +25,7 @@ use irori_ui::theme::theme_hud_colors;
 
 use crate::hud::color_wheel::wcag_contrast_ratio;
 use crate::hud::shortcut_recorder::format_shortcut_display;
-use crate::widgets::{RowState, field_row, group_heading, group_panel};
+use crate::widgets::{CAPSULE_RADIUS, RowState, field_row, group_heading, group_panel};
 
 use super::HudPanelScope;
 use super::labels::HudLabels;
@@ -71,7 +69,7 @@ pub(super) struct CachedDisplay {
     pub(super) inherit_summary: SharedString,
     pub(super) user_config_note: SharedString,
     pub(super) steam_snippet: Option<SharedString>,
-    pub(super) custom_swatches: [Hsla; 11],
+    pub(super) custom_swatches: [Hsla; 10],
     /// `(enabled, total)` counts per metric band (GPU, CPU, FPS, runtime).
     pub(super) band_counts: [(usize, usize); 4],
     /// Compact `on/total` badges per metric band (GPU, CPU, FPS, runtime).
@@ -171,7 +169,7 @@ pub(super) fn compact_slider_cell(
     };
     v_flex()
         .flex_1()
-        .min_w_0()
+        .min_w(rems(12.))
         .gap_1()
         .child(
             h_flex()
@@ -198,16 +196,18 @@ pub(super) fn compact_slider_cell(
                                 .text_color(muted_fg)
                                 .child(value_label),
                         )
-                        .child(
-                            Button::new(reset_id)
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::RotateCcw)
-                                .disabled(is_default)
-                                .accessibility_label(reset_tooltip.clone())
-                                .tooltip(reset_tooltip)
-                                .on_click(on_reset),
-                        ),
+                        .when(!is_default, |row| {
+                            row.child(
+                                Button::new(reset_id)
+                                    .ghost()
+                                    .xsmall()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::RotateCcw)
+                                    .accessibility_label(reset_tooltip.clone())
+                                    .tooltip(reset_tooltip)
+                                    .on_click(on_reset),
+                            )
+                        }),
                 ),
         )
         .child(Slider::new(state).accessibility_label(label))
@@ -215,6 +215,7 @@ pub(super) fn compact_slider_cell(
 
 pub(super) fn metric_switch_row(
     id: &'static str,
+    tip_id: &'static str,
     label: SharedString,
     help: SharedString,
     checked: bool,
@@ -224,7 +225,7 @@ pub(super) fn metric_switch_row(
     field_row(
         RowState {
             label: label.clone(),
-            help,
+            tooltip: Some((SharedString::new_static(tip_id), help)),
             ..Default::default()
         },
         Switch::new(id)
@@ -518,6 +519,32 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
     });
 
     let p = &profile;
+    let show_wine = !matches!(
+        scope,
+        HudPanelScope::PerGame {
+            is_native_linux: true,
+            ..
+        }
+    );
+    let mut runtime_flags = Vec::with_capacity(10);
+    runtime_flags.extend_from_slice(&[
+        p.resolution,
+        p.refresh_rate,
+        p.fsr,
+        p.hdr,
+        p.gamemode,
+        p.throttling_status,
+        p.gamepad_battery,
+    ]);
+    if show_wine || p.wine {
+        runtime_flags.push(p.wine);
+    }
+    if show_wine || p.winesync {
+        runtime_flags.push(p.winesync);
+    }
+    if env.has_battery || p.device_battery {
+        runtime_flags.push(p.device_battery);
+    }
     let counts = [
         tally(&[
             p.effective_gpu_stats(),
@@ -548,18 +575,7 @@ pub(super) fn build_cached_display(inputs: DisplayInputs<'_>, cx: &App) -> Cache
             p.histogram,
             p.present_mode,
         ]),
-        tally(&[
-            p.resolution,
-            p.refresh_rate,
-            p.wine,
-            p.winesync,
-            p.fsr,
-            p.hdr,
-            p.gamemode,
-            p.throttling_status,
-            p.device_battery,
-            p.gamepad_battery,
-        ]),
+        tally(&runtime_flags),
     ];
     let band_count_badges = std::array::from_fn(|ix| {
         let (on, total) = counts[ix];

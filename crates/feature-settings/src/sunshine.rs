@@ -4,12 +4,12 @@
 //! last sync went.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -18,9 +18,13 @@ use gpui_kit::{
 };
 use irori_services::{StreamHost, SunshineLogin, SunshineReport, SunshineStatus};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 use irori_ui::{backend, models};
 
-use crate::widgets::{muted, panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, ConfirmDialogSpec, capsule_input_shell, label_with_tooltip, muted,
+    open_confirm_dialog,
+};
 
 /// Where Sunshine is published.
 const SUNSHINE_URL: &str = "https://app.lizardbyte.dev/Sunshine/";
@@ -199,6 +203,27 @@ impl SunshinePanel {
         .detach();
     }
 
+    fn confirm_remove(&mut self, count: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let title = t_args("settings.sunshine.remove", &[("count", &count.to_string())]);
+        let description = t("settings.sunshine.remove_confirm");
+        let weak = cx.entity().downgrade();
+        open_confirm_dialog(
+            ConfirmDialogSpec {
+                id_prefix: "sunshine-remove",
+                icon: IconName::Trash,
+                title: title.clone(),
+                description,
+                confirm_label: title,
+                danger: true,
+            },
+            move |window, cx| {
+                let _ = weak.update(cx, |this, cx| this.run(true, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
     /// Sunshine on another computer: where, which certificate Irori trusts,
     /// and a changed one to accept.
     fn render_remote(
@@ -209,34 +234,42 @@ impl SunshinePanel {
     ) -> AnyElement {
         let url = format!("https://{address}");
         let busy = self.busy || status.syncing;
+        let warning_fg = legible(
+            cx.theme().warning,
+            &[cx.theme().secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
         v_flex()
             .gap_2()
             .child(
                 h_flex()
                     .gap_2()
                     .flex_wrap()
+                    .items_center()
                     .child(
                         Icon::new(IconName::Globe)
                             .small()
                             .text_color(cx.theme().muted_foreground),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .child(t_args("settings.sunshine.remote", &[("address", address)])),
-                    )
+                    .child(div().flex_1().min_w_0().child(label_with_tooltip(
+                        t_args("settings.sunshine.remote", &[("address", address)]),
+                        Some((
+                            SharedString::new_static("sunshine-remote-hint"),
+                            t("settings.sunshine.remote_hint"),
+                        )),
+                        cx.theme().muted_foreground,
+                    )))
                     .child(
                         Button::new("sunshine-open")
                             .ghost()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::ExternalLink)
                             .label(t("settings.sunshine.open_web_ui"))
                             .on_click(move |_, _, cx| cx.open_url(&url)),
                     ),
             )
-            .child(muted(t("settings.sunshine.remote_hint"), cx))
             .when_some(status.pinned.clone(), |body, pin| {
                 body.child(
                     div()
@@ -251,20 +284,49 @@ impl SunshinePanel {
             })
             .when_some(status.changed_certificate.clone(), |body, fingerprint| {
                 body.child(
-                    Alert::warning(
-                        "sunshine-cert-changed",
-                        t_args(
-                            "settings.sunshine.cert_changed",
-                            &[("fingerprint", &fingerprint)],
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_start()
+                        .px_3()
+                        .py_2()
+                        .rounded(cx.theme().radius)
+                        .bg(cx.theme().warning.opacity(0.10))
+                        .child(
+                            Icon::new(IconName::TriangleAlert)
+                                .small()
+                                .text_color(warning_fg)
+                                .mt_0p5(),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(warning_fg)
+                                        .child(t("settings.sunshine.cert_changed_title")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(t_args(
+                                            "settings.sunshine.cert_changed",
+                                            &[("fingerprint", &fingerprint)],
+                                        )),
+                                ),
                         ),
-                    )
-                    .title(t("settings.sunshine.cert_changed_title")),
                 )
                 .child(
                     h_flex().child(
                         Button::new("sunshine-accept-cert")
                             .outline()
                             .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Check)
                             .label(t("settings.sunshine.cert_accept"))
                             .loading(busy)
@@ -283,10 +345,11 @@ impl SunshinePanel {
             return self.render_remote(address, status, cx);
         }
         let theme = cx.theme();
+        let success_icon = legible(theme.success, &[theme.secondary], ICON_CONTRAST, cx);
         let (icon, color, text) = match &status.install {
             Some(install) => (
                 IconName::CircleCheck,
-                theme.success,
+                success_icon,
                 if status.host() == StreamHost::Apollo {
                     t_args(
                         "settings.sunshine.found_apollo",
@@ -319,6 +382,7 @@ impl SunshinePanel {
         h_flex()
             .gap_2()
             .flex_wrap()
+            .items_center()
             .child(Icon::new(icon).small().text_color(color))
             .child(div().flex_1().min_w_0().text_sm().child(text))
             .when(status.install.is_some(), |row| {
@@ -326,6 +390,7 @@ impl SunshinePanel {
                     Button::new("sunshine-open")
                         .ghost()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::ExternalLink)
                         .label(t("settings.sunshine.open_web_ui"))
                         .on_click(move |_, _, cx| {
@@ -338,6 +403,7 @@ impl SunshinePanel {
                     Button::new("sunshine-get")
                         .ghost()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::ExternalLink)
                         .label(t("settings.sunshine.get"))
                         .on_click(|_, _, cx| cx.open_url(SUNSHINE_URL)),
@@ -350,6 +416,7 @@ impl SunshinePanel {
         match &status.username {
             Some(user) => h_flex()
                 .gap_2()
+                .items_center()
                 .child(div().flex_1().min_w_0().truncate().text_sm().child(t_args(
                     "settings.sunshine.login_saved_as",
                     &[("user", user)],
@@ -358,41 +425,85 @@ impl SunshinePanel {
                     Button::new("sunshine-forget-login")
                         .ghost()
                         .small()
+                        .rounded(CAPSULE_RADIUS)
                         .label(t("settings.sunshine.forget_login"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.set_login(None, window, cx)),
                         ),
                 )
                 .into_any_element(),
-            None => v_flex()
-                .gap_1()
+            None => h_flex()
+                .gap_2()
+                .flex_wrap()
+                .items_center()
                 .child(
-                    h_flex()
-                        .gap_2()
-                        .flex_wrap()
-                        .child(div().flex_1().min_w_32().child(Input::new(&self.username)))
-                        .child(div().flex_1().min_w_32().child(Input::new(&self.password)))
-                        .child(
-                            Button::new("sunshine-save-login")
-                                .outline()
-                                .small()
-                                .icon(IconName::LogIn)
-                                .label(t("settings.sunshine.save_login"))
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.save_login(window, cx)),
-                                ),
-                        ),
+                    capsule_input_shell(cx).flex_1().min_w_32().child(
+                        Input::new(&self.username)
+                            .appearance(false)
+                            .aria_label(t("settings.sunshine.username"))
+                            .w_full(),
+                    ),
                 )
-                .child(muted(t("settings.sunshine.login_hint"), cx))
+                .child(
+                    capsule_input_shell(cx).flex_1().min_w_32().child(
+                        Input::new(&self.password)
+                            .appearance(false)
+                            .aria_label(t("settings.sunshine.password"))
+                            .w_full(),
+                    ),
+                )
+                .child(
+                    Button::new("sunshine-save-login")
+                        .outline()
+                        .small()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(IconName::LogIn)
+                        .label(t("settings.sunshine.save_login"))
+                        .tooltip(t("settings.sunshine.login_hint"))
+                        .on_click(cx.listener(|this, _, window, cx| this.save_login(window, cx))),
+                )
                 .into_any_element(),
         }
     }
 
     fn render_last(&self, report: &SunshineReport, cx: &mut Context<Self>) -> AnyElement {
         let when = report.local_time();
+        let danger = legible(
+            cx.theme().danger,
+            &[cx.theme().secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
         if let Some(error) = &report.error {
-            return Alert::error("sunshine-last-error", SharedString::from(error.clone()))
-                .title(t_args("settings.sunshine.last_failed", &[("time", &when)]))
+            return h_flex()
+                .w_full()
+                .gap_2()
+                .items_start()
+                .child(
+                    Icon::new(IconName::CircleAlert)
+                        .small()
+                        .text_color(danger)
+                        .mt_0p5(),
+                )
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_0p5()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(danger)
+                                .child(t_args("settings.sunshine.last_failed", &[("time", &when)])),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(error.clone()),
+                        ),
+                )
                 .into_any_element();
         }
         v_flex()
@@ -404,12 +515,12 @@ impl SunshinePanel {
                 ),
                 cx,
             ))
-            .children(report.failed.iter().map(|line| {
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().danger)
-                    .child(line.clone())
-            }))
+            .children(
+                report
+                    .failed
+                    .iter()
+                    .map(|line| div().text_xs().text_color(danger).child(line.clone())),
+            )
             .into_any_element()
     }
 }
@@ -429,65 +540,98 @@ fn summary(report: &SunshineReport) -> SharedString {
 impl Render for SunshinePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(status) = self.status.clone() else {
-            return panel(cx)
-                .p_4()
+            return v_flex()
+                .w_full()
                 .child(muted(t("settings.sunshine.looking"), cx));
         };
         let enabled = backend(cx).settings.app().sunshine.enabled;
         let busy = self.busy || status.syncing;
         let can_sync = status.username.is_some() && !busy;
-        panel(cx)
-            .p_4()
-            .gap_3()
-            .child(muted(t("settings.sunshine.description"), cx))
-            .child(muted(t("settings.sunshine.apollo_works"), cx))
+        let has_host =
+            status.install.is_some() || status.remote.is_some() || status.username.is_some();
+        let danger = legible(
+            cx.theme().danger,
+            &[cx.theme().secondary],
+            TEXT_CONTRAST,
+            cx,
+        );
+        let app_count = status.applications;
+        v_flex()
+            .w_full()
+            .gap_2p5()
             .when_some(status.address_error.clone(), |body, error| {
                 body.child(
-                    Alert::error("sunshine-address", SharedString::from(error))
-                        .title(t("settings.sunshine.address_invalid")),
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .items_start()
+                        .child(
+                            Icon::new(IconName::CircleAlert)
+                                .small()
+                                .text_color(danger)
+                                .mt_0p5(),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(danger)
+                                        .child(t("settings.sunshine.address_invalid")),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(error),
+                                ),
+                        ),
                 )
             })
             .child(self.render_found(&status, cx))
-            .child(self.render_login(&status, cx))
-            .when(status.host() == StreamHost::Apollo, |body| {
-                body.child(muted(t("settings.sunshine.apollo_session"), cx))
-            })
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
-                        Button::new("sunshine-sync")
-                            .outline()
-                            .small()
-                            .icon(IconName::RefreshCw)
-                            .label(t("settings.sunshine.sync_now"))
-                            .loading(busy)
-                            .disabled(!can_sync || !enabled)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.run(false, window, cx)),
-                            ),
-                    )
-                    .when(status.applications > 0, |row| {
-                        row.child(
-                            Button::new("sunshine-remove")
-                                .ghost()
+            .when(has_host, |body| {
+                body.child(self.render_login(&status, cx)).child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            Button::new("sunshine-sync")
+                                .outline()
                                 .small()
-                                .icon(IconName::Trash)
-                                .label(t_args(
-                                    "settings.sunshine.remove",
-                                    &[("count", &status.applications.to_string())],
-                                ))
-                                .disabled(!can_sync)
+                                .rounded(CAPSULE_RADIUS)
+                                .icon(IconName::RefreshCw)
+                                .label(t("settings.sunshine.sync_now"))
+                                .loading(busy)
+                                .disabled(!can_sync || !enabled)
                                 .on_click(
-                                    cx.listener(|this, _, window, cx| this.run(true, window, cx)),
+                                    cx.listener(|this, _, window, cx| this.run(false, window, cx)),
                                 ),
                         )
-                    }),
-            )
+                        .when(app_count > 0, |row| {
+                            row.child(
+                                Button::new("sunshine-remove")
+                                    .ghost()
+                                    .small()
+                                    .rounded(CAPSULE_RADIUS)
+                                    .icon(IconName::Trash)
+                                    .label(t_args(
+                                        "settings.sunshine.remove",
+                                        &[("count", &app_count.to_string())],
+                                    ))
+                                    .disabled(!can_sync)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.confirm_remove(app_count, window, cx)
+                                    })),
+                            )
+                        }),
+                )
+            })
             .when_some(status.last.clone(), |body, report| {
                 body.child(self.render_last(&report, cx))
             })
-            .child(muted(t("settings.sunshine.quit_hint"), cx))
     }
 }

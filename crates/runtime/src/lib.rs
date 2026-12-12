@@ -523,14 +523,6 @@ async fn prepare_hud_plan(
     .await
 }
 
-/// Apply HUD environment removals and overrides on top of assembled launch vars.
-fn apply_hud_env(vars: &mut env::EnvMap, hud_plan: &hud::launch_env::HudLaunchPlan) {
-    for key in &hud_plan.env_remove {
-        vars.remove(key);
-    }
-    env::layer(vars, hud_plan.env_set.clone());
-}
-
 /// [`graphics::graphics_env`] for a launch, probing the host on a blocking
 /// thread when the settings need it. Linux only.
 async fn graphics_env(app: &AppSettings, settings: &GameSettings, host: &HostEnv) -> env::EnvMap {
@@ -586,6 +578,8 @@ pub struct LaunchFacts {
     pub metalfx: metalfx::Applied,
     /// Generated `vkBasalt` configuration path when active on Linux.
     pub vkbasalt_config: Option<PathBuf>,
+    /// Extra Vulkan implicit layer directory when `vkBasalt` comes from MAKO.
+    pub vkbasalt_layer_dir: Option<PathBuf>,
     /// Auto-detected local proxy DLL stems (merged into `WINEDLLOVERRIDES` as
     /// `native,builtin` before manual overrides when `iroriAutoProxyDlls` is on).
     pub auto_proxy_dlls: Vec<String>,
@@ -609,7 +603,7 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                     host,
                 ),
             );
-            env::layer(&mut vars, facts.graphics.clone());
+            mako_env::layer_graphics(&mut vars, &facts.settings, &facts.graphics);
             env::layer(&mut vars, facts.fixes.clone());
             // The game's own variables decide when they set it.
             if let Some((key, value)) = &facts.appimage
@@ -624,7 +618,7 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
                 &mut vars,
                 env::generic_env(&effective, install_path.as_deref(), None, host),
             );
-            env::layer(&mut vars, facts.graphics.clone());
+            mako_env::layer_graphics(&mut vars, &facts.settings, &facts.graphics);
             env::layer(&mut vars, facts.fixes.clone());
             env::layer(
                 &mut vars,
@@ -652,22 +646,16 @@ pub fn compose_env(app: &AppSettings, target: Target<'_>, facts: &LaunchFacts) -
             }
         }
     }
-    if let Some(conf) = &facts.vkbasalt_config
-        && !facts
-            .settings
-            .environment_options
-            .iter()
-            .any(|v| v.key.trim() == "ENABLE_VKBASALT")
-    {
-        vars.insert("ENABLE_VKBASALT".into(), "1".into());
-        vars.insert(
-            "VKBASALT_CONFIG_FILE".into(),
-            conf.to_string_lossy().into_owned(),
-        );
-    }
+    mako_env::apply_vkbasalt_env(
+        &mut vars,
+        &facts.settings,
+        facts.vkbasalt_config.as_deref(),
+        facts.vkbasalt_layer_dir.as_deref(),
+        host,
+    );
     // The in-game stats' variables win over the game's own, which may set
     // MangoHud's for stats switched off.
-    apply_hud_env(&mut vars, &facts.hud_plan);
+    hud::launch_env::apply_hud_env(&mut vars, &facts.hud_plan);
     vars
 }
 
@@ -712,8 +700,13 @@ async fn gather_facts(
     let (adjusted, limit, mango) = frame_limits(settings, target.platform, deck, gs, &hud_plan);
     let settings = &adjusted;
     let mut parts = wrapper_parts(settings, &hud_plan, mango.limit_only).await?;
-    let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active())
-        .then(|| irori_core::Paths::get().vkbasalt_config_file(&target.folder_id()));
+    let vkbasalt_config = (cfg!(target_os = "linux") && settings.vkbasalt.is_active()).then(|| {
+        irori_core::Paths::get()
+            .vkbasalt_config_file(&irori_core::vkbasalt_scope_name(Some(target.id)))
+    });
+    let vkbasalt_layer_dir = vkbasalt_config
+        .as_ref()
+        .and_then(|_| mako_env::vkbasalt_extra_implicit_layer_dir());
     let fixes = if cfg!(target_os = "linux") {
         hooks::hooks().known_fixes_env(target.id).await
     } else {
@@ -766,6 +759,7 @@ async fn gather_facts(
                 dxmt: dxmt::Applied::default(),
                 metalfx: metalfx::Applied::default(),
                 vkbasalt_config,
+                vkbasalt_layer_dir,
                 auto_proxy_dlls: Vec::new(),
             },
             Vec::new(),
@@ -830,6 +824,7 @@ async fn gather_facts(
             dxmt,
             metalfx,
             vkbasalt_config,
+            vkbasalt_layer_dir,
             auto_proxy_dlls,
         },
         steps,

@@ -45,6 +45,14 @@ impl WineOrigin {
             WineOrigin::Other => t("manage.wine.origin.other"),
         }
     }
+
+    /// Compact origin name for inline dropdown tags (`(Irori)`, `(Steam)`, ...).
+    pub fn short_label(self) -> SharedString {
+        match self {
+            WineOrigin::Irori => "Irori".into(),
+            other => other.label(),
+        }
+    }
 }
 
 /// Quick origin filter chip for the Installed pane.
@@ -70,6 +78,55 @@ impl OriginFilter {
     /// Whether Irori-managed releases pass this filter.
     pub(crate) fn includes_managed(self) -> bool {
         matches!(self, Self::All | Self::Irori)
+    }
+}
+
+/// Which origin filter buckets are currently populated in the Installed pane.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct OriginBuckets {
+    pub(crate) has_irori: bool,
+    pub(crate) has_steam: bool,
+    pub(crate) has_other: bool,
+}
+
+impl OriginBuckets {
+    pub(crate) fn distinct_count(self) -> usize {
+        [self.has_irori, self.has_steam, self.has_other]
+            .into_iter()
+            .filter(|present| *present)
+            .count()
+    }
+
+    pub(crate) fn sanitize(self, filter: OriginFilter) -> OriginFilter {
+        match filter {
+            OriginFilter::Irori if !self.has_irori => OriginFilter::All,
+            OriginFilter::Steam if !self.has_steam => OriginFilter::All,
+            OriginFilter::Other if !self.has_other => OriginFilter::All,
+            other => other,
+        }
+    }
+}
+
+/// Compute populated origin filter buckets consistently with [`OriginFilter`].
+pub(crate) fn origin_buckets(
+    managed: &[Release],
+    detected: &[(WineOrigin, Vec<WineInstallation>)],
+) -> OriginBuckets {
+    let has_irori = !managed.is_empty()
+        || detected
+            .iter()
+            .any(|(origin, list)| *origin == WineOrigin::Irori && !list.is_empty());
+    let has_steam = cfg!(target_os = "linux")
+        && detected
+            .iter()
+            .any(|(origin, list)| *origin == WineOrigin::Steam && !list.is_empty());
+    let has_other = detected
+        .iter()
+        .any(|(origin, list)| OriginFilter::Other.matches_detected(*origin) && !list.is_empty());
+    OriginBuckets {
+        has_irori,
+        has_steam,
+        has_other,
     }
 }
 
@@ -301,5 +358,23 @@ mod tests {
         assert!(OriginFilter::Other.matches_detected(WineOrigin::Lutris));
         assert!(OriginFilter::Other.matches_detected(WineOrigin::Custom));
         assert!(!OriginFilter::Other.matches_detected(WineOrigin::Steam));
+    }
+
+    #[test]
+    fn origin_buckets_classify_detected_irori_without_spurious_other_pill() {
+        let detected = vec![(
+            WineOrigin::Irori,
+            vec![w(
+                "GE-Proton10-4",
+                "/home/u/.local/share/irori/tools/proton/ge/proton",
+            )],
+        )];
+        let buckets = origin_buckets(&[], &detected);
+        assert!(buckets.has_irori);
+        assert!(!buckets.has_steam);
+        assert!(!buckets.has_other);
+        assert_eq!(buckets.distinct_count(), 1);
+        assert_eq!(buckets.sanitize(OriginFilter::Other), OriginFilter::All);
+        assert_eq!(buckets.sanitize(OriginFilter::Irori), OriginFilter::Irori);
     }
 }

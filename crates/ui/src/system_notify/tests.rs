@@ -126,7 +126,7 @@ fn only_notifications_with_buttons_use_the_chosen_popup_time() {
 
     assert_eq!(
         look::popup_time(&[Button::Play], NotificationTime::default()),
-        Some(Duration::from_secs(10))
+        Some(Duration::from_secs(15))
     );
     assert_eq!(
         look::popup_time(&[Button::Retry], NotificationTime::UntilDismissed),

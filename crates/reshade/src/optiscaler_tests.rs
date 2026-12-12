@@ -1479,19 +1479,46 @@ async fn overwrite_proxy_replaces_existing_dll_and_syncs_global_shortcut() {
 }
 
 #[test]
-fn patch_optiscaler_ini_writes_reflex_latencyflex_fsr4_and_mlfg() {
+fn patch_optiscaler_ini_writes_fakenvapi_latency_and_fsr4_support() {
     let cfg = OptiscalerConfig {
         force_reflex: 2,
+        low_latency_output: LowLatencyOutput::LatencyFlex,
         force_latency_flex: true,
         latency_flex_mode: 1,
-        force_fsr4_i8: true,
-        force_mlfg_rdna3: true,
+        fsr4_gpu_mode: Fsr4GpuMode::Int8,
         ..Default::default()
     };
     let out = patch_optiscaler_ini("[Menu]\r\nShortcutKey=auto\r\n", &cfg);
+    assert!(out.contains("[fakenvapi]"), "{out}");
+    assert!(!out.contains("[Reflex]"), "dead [Reflex] section: {out}");
     assert!(out.contains("ForceReflex=2"), "{out}");
+    assert!(out.contains("LowLatencyOutput=2"), "{out}");
     assert!(out.contains("ForceLatencyFlex=true"), "{out}");
     assert!(out.contains("LatencyFlexMode=1"), "{out}");
-    assert!(out.contains("Fsr4Update=true"), "{out}");
-    assert!(out.contains("ForceMLFG=true"), "{out}");
+    assert!(out.contains("[FSR]"), "{out}");
+    assert!(out.contains("Fsr4GpuSupport=2"), "{out}");
+    assert!(!out.contains("Fsr4Update"), "dead Fsr4Update key: {out}");
+    assert!(!out.contains("ForceMLFG"), "dead ForceMLFG key: {out}");
+
+    // Anti-Lag Vulkan (VK_AMD_anti_lag = 5) and Anti-Lag 2 (3) map cleanly.
+    let al_vk = OptiscalerConfig {
+        low_latency_output: LowLatencyOutput::AntiLagVk,
+        ..Default::default()
+    };
+    let al_vk_out = patch_optiscaler_ini("", &al_vk);
+    assert!(al_vk_out.contains("LowLatencyOutput=5"), "{al_vk_out}");
+
+    let al2 = OptiscalerConfig {
+        low_latency_output: LowLatencyOutput::AntiLag2,
+        ..Default::default()
+    };
+    let al2_out = patch_optiscaler_ini("", &al2);
+    assert!(al2_out.contains("LowLatencyOutput=3"), "{al2_out}");
+
+    // Standalone fakenvapi.ini receives snake_case overrides.
+    let fake_in = "[fakenvapi]\r\nforce_latencyflex=0\r\nlatencyflex_mode=0\r\nforce_reflex=0\r\n";
+    let fake_out = patch_fakenvapi_ini_for_config(fake_in, None, &cfg);
+    assert!(fake_out.contains("force_latencyflex=1"), "{fake_out}");
+    assert!(fake_out.contains("latencyflex_mode=1"), "{fake_out}");
+    assert!(fake_out.contains("force_reflex=2"), "{fake_out}");
 }

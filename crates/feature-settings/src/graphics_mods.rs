@@ -4,14 +4,28 @@
 //! kept because they changed, and the event a panel sends when it changed
 //! what another panel shows.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::SharedString;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
+};
 use irori_core::install::ProgressSink;
+use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId};
 use irori_reshade::{GraphicsMod, RemoveReport, ReshadeError, Step};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::{hairline_color, hover_wash};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::widgets::{CAPSULE_RADIUS, info_tip_icon, semantic_pill_tag};
 
 /// A panel changed a graphics mod in a way the other panel shows: RenoDX
 /// installed ReShade's build with add-on support, or removing ReShade took
@@ -112,4 +126,193 @@ pub(crate) fn removed_notification(removed: SharedString, report: &RemoveReport)
         "settings.reshade.kept_other"
     };
     Notification::success(t_args(key, &[("count", &count), ("files", &files)])).title(removed)
+}
+
+/// Circular tinted icon halo used in Shaders & HDR tool headers (`ReShade`,
+/// `RenoDX HDR`, `vkBasalt`).
+pub(crate) fn mod_icon_halo(icon: IconName, accented: bool, cx: &App) -> Div {
+    let (primary, muted_fg, secondary) = {
+        let th = cx.theme();
+        (th.primary, th.muted_foreground, th.secondary)
+    };
+    let border = hairline_color(cx);
+    let mut halo = div()
+        .size(rems(2.25))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .flex()
+        .items_center()
+        .justify_center();
+    if accented {
+        halo = halo
+            .bg(primary.opacity(0.14))
+            .border_color(primary.opacity(0.45))
+            .child(Icon::new(icon).small().text_color(primary));
+    } else {
+        halo = halo
+            .bg(secondary.opacity(0.45))
+            .border_color(border)
+            .child(Icon::new(icon).small().text_color(muted_fg));
+    }
+    halo
+}
+
+/// Shared collapsible 1-click shader packs section rendered inline at the
+/// bottom of `ReshadePanel` or `VkBasaltPanel` (no nested card-in-card boxes).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shader_packs_disclosure(
+    id_prefix: &'static str,
+    title: SharedString,
+    tip_key: &'static str,
+    tip_text: SharedString,
+    installed_packs: &[ShaderPackId],
+    busy_pack: Option<ShaderPackId>,
+    disabled: bool,
+    open: bool,
+    open_shaders_dir: Option<PathBuf>,
+    on_toggle: impl Fn(&mut Window, &mut App) + Clone + 'static,
+    on_install: impl Fn(ShaderPackId, &mut Window, &mut App) + Clone + 'static,
+    cx: &App,
+) -> AnyElement {
+    let (muted_fg, primary, secondary) = {
+        let th = cx.theme();
+        (th.muted_foreground, th.primary, th.secondary)
+    };
+    let border = hairline_color(cx);
+    let hover = hover_wash(cx);
+    let installed_count = installed_packs.len();
+    let count_pill = (installed_count > 0).then(|| {
+        let count_label: SharedString = format!("{installed_count}/{}", SHADER_PACKS.len()).into();
+        semantic_pill_tag(count_label, primary, cx)
+    });
+
+    let on_toggle_chevron = on_toggle.clone();
+    let header = h_flex()
+        .w_full()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_4()
+        .py_2p5()
+        .child(
+            h_flex()
+                .id(ElementId::Name(format!("{id_prefix}-packs-toggle").into()))
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .gap_2()
+                .cursor_pointer()
+                .rounded_md()
+                .hover(move |s| s.bg(hover))
+                .on_click(move |_, window, cx| on_toggle(window, cx))
+                .child(div().text_xs().font_semibold().child(title))
+                .children(count_pill)
+                .child(info_tip_icon(tip_key, tip_text, cx)),
+        )
+        .child(
+            h_flex()
+                .items_center()
+                .gap_1p5()
+                .flex_shrink_0()
+                .when(open, |row| {
+                    row.when_some(open_shaders_dir, |row, dir| {
+                        row.child(
+                            Button::new(ElementId::Name(
+                                format!("{id_prefix}-open-shaders-dir").into(),
+                            ))
+                            .outline()
+                            .xsmall()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::FolderOpen)
+                            .label(t("settings.postfx.open_shaders"))
+                            .on_click(move |_, _, cx| cx.open_with_system(&dir)),
+                        )
+                    })
+                })
+                .child(
+                    Button::new(ElementId::Name(format!("{id_prefix}-packs-chevron").into()))
+                        .ghost()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .icon(if open {
+                            IconName::ChevronUp
+                        } else {
+                            IconName::ChevronDown
+                        })
+                        .on_click(move |_, window, cx| on_toggle_chevron(window, cx)),
+                ),
+        );
+
+    let body = open.then(|| {
+        v_flex()
+            .w_full()
+            .bg(secondary.opacity(0.22))
+            .children(SHADER_PACKS.iter().map(|spec| {
+                let installed = installed_packs.contains(&spec.id);
+                let pack_id = spec.id;
+                let on_install = on_install.clone();
+                h_flex()
+                    .w_full()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_4()
+                    .py_2p5()
+                    .border_t_1()
+                    .border_color(border)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w(rems(12.))
+                            .gap_0p5()
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(div().text_xs().font_semibold().child(spec.name))
+                                    .when(installed, |r| {
+                                        r.child(semantic_pill_tag(
+                                            t("settings.postfx.pack.installed"),
+                                            primary,
+                                            cx,
+                                        ))
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted_fg)
+                                    .child(t(spec.description_key)),
+                            ),
+                    )
+                    .child(
+                        Button::new(ElementId::Name(
+                            format!("{id_prefix}-pack-{}", spec.slug).into(),
+                        ))
+                        .outline()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
+                        .label(if installed {
+                            t("settings.postfx.pack.reinstall")
+                        } else {
+                            t("settings.postfx.pack.install")
+                        })
+                        .loading(busy_pack == Some(pack_id))
+                        .disabled(disabled || busy_pack.is_some())
+                        .on_click(move |_, window, cx| on_install(pack_id, window, cx)),
+                    )
+            }))
+    });
+
+    v_flex()
+        .w_full()
+        .border_t_1()
+        .border_color(border)
+        .child(header)
+        .children(body)
+        .into_any_element()
 }

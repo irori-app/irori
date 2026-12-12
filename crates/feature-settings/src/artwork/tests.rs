@@ -182,3 +182,62 @@ fn icon_slot_reports_program_override_and_store_sources() {
     );
     assert!(with_art(&custom, Some(&g), ArtSlot::Icon, None).is_empty());
 }
+
+#[test]
+fn screenshots_only_apply_to_cover_wide_and_background() {
+    assert!(accepts_screenshot(ArtSlot::Cover));
+    assert!(accepts_screenshot(ArtSlot::Wide));
+    assert!(accepts_screenshot(ArtSlot::Background));
+    assert!(!accepts_screenshot(ArtSlot::Logo));
+    assert!(!accepts_screenshot(ArtSlot::Icon));
+}
+
+#[test]
+fn local_runners_avoid_store_copy() {
+    assert!(is_local_runner(Runner::Sideload));
+    assert!(is_local_runner(Runner::Emulation));
+    assert!(is_local_runner(Runner::Launchers));
+    assert!(!is_local_runner(Runner::Gog));
+    assert!(!is_local_runner(Runner::Steam));
+    assert!(!is_local_runner(Runner::Legendary));
+}
+
+#[test]
+fn clear_all_art_preserves_non_panel_overrides() {
+    let before = GameOverrides {
+        title: Some("Diablo IV".into()),
+        art_cover: Some("https://cdn/cover.png".into()),
+        art_square: Some("/keep-square.png".into()),
+        art_wide: Some("https://cdn/wide.png".into()),
+        art_background: Some("/bg.png".into()),
+        art_logo: Some("https://cdn/logo.png".into()),
+        art_icon: Some("/icon.png".into()),
+        ..Default::default()
+    };
+    let cleared = clear_all_art(&before);
+    assert_eq!(cleared.title.as_deref(), Some("Diablo IV"));
+    assert_eq!(cleared.art_square.as_deref(), Some("/keep-square.png"));
+    assert_eq!(cleared.art_cover, None);
+    assert_eq!(cleared.art_wide, None);
+    assert_eq!(cleared.art_background, None);
+    assert_eq!(cleared.art_logo, None);
+    assert_eq!(cleared.art_icon, None);
+}
+
+#[test]
+fn custom_count_counts_only_file_and_web_overrides() {
+    let g = store();
+    let empty = GameOverrides::default();
+    assert_eq!(custom_count(&empty, Some(&g), true, true), 0);
+
+    let one = with_art(
+        &empty,
+        Some(&g),
+        ArtSlot::Wide,
+        Some("https://cdn2.steamgriddb.com/wide.png".into()),
+    );
+    assert_eq!(custom_count(&one, Some(&g), true, true), 1);
+
+    let two = with_art(&one, Some(&g), ArtSlot::Background, Some("/bg.png".into()));
+    assert_eq!(custom_count(&two, Some(&g), true, true), 2);
+}

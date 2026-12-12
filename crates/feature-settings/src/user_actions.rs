@@ -8,7 +8,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -21,10 +20,13 @@ use gpui_kit::{
 };
 use irori_core::{GameId, HostPlatform, UserAction};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models};
 
 use crate::i18n::LanguageStamp;
-use crate::widgets::{muted, panel};
+use crate::widgets::{
+    CAPSULE_RADIUS, capsule_input_shell, label_with_tooltip, muted, neutral_pill_tag,
+};
 
 /// Settings key of the list.
 pub(crate) const KEY: &str = "iroriActions";
@@ -45,6 +47,9 @@ struct Editor {
     args: Entity<InputState>,
     name: Entity<InputState>,
     in_prefix: bool,
+    /// True once the user has toggled `in_prefix` manually or when editing an existing action,
+    /// so picking a file does not clobber an explicit choice.
+    prefix_chosen: bool,
     counts_as_playing: bool,
     error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
@@ -147,6 +152,7 @@ impl UserActionsPanel {
             args,
             name,
             in_prefix: action.in_prefix && self.prefix_possible,
+            prefix_chosen: index.is_some(),
             counts_as_playing: action.counts_as_playing,
             error: None,
             _subscriptions: subscriptions,
@@ -209,7 +215,7 @@ impl UserActionsPanel {
                     return;
                 };
                 let text = picked.to_string_lossy().into_owned();
-                if prefix_possible {
+                if !editor.prefix_chosen && prefix_possible {
                     editor.in_prefix = irori_core::LaunchProgram {
                         path: text.clone(),
                         ..Default::default()
@@ -228,7 +234,8 @@ impl UserActionsPanel {
 
     fn render_row(&self, ix: usize, action: &UserAction, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let (border, muted_fg) = (theme.border, theme.muted_foreground);
+        let muted_fg = theme.muted_foreground;
+        let border = hairline_color(cx);
         let mono = theme.mono_font_family.clone();
         let label = action.label();
         let mut tags: Vec<SharedString> = Vec::new();
@@ -273,10 +280,7 @@ impl UserActionsPanel {
                                     .font_medium()
                                     .child(label.clone()),
                             )
-                            .children(
-                                tags.into_iter()
-                                    .map(|tag| Tag::secondary().xsmall().outline().child(tag)),
-                            ),
+                            .children(tags.into_iter().map(|tag| neutral_pill_tag(tag, cx))),
                     )
                     .child(
                         div()
@@ -292,6 +296,7 @@ impl UserActionsPanel {
                 Button::new(ElementId::Name(format!("action-run-{ix}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(irori_ui::user_actions::icon(action))
                     .tooltip(t("settings.actions.run"))
                     .accessibility_label(t_args("settings.actions.run_named", &[("name", &label)]))
@@ -303,6 +308,7 @@ impl UserActionsPanel {
                 Button::new(ElementId::Name(format!("action-up-{ix}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::ArrowUp)
                     .disabled(ix == 0)
                     .tooltip(t("settings.actions.move_up"))
@@ -316,6 +322,7 @@ impl UserActionsPanel {
                 Button::new(ElementId::Name(format!("action-edit-{ix}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Pencil)
                     .tooltip(t("settings.common.edit"))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -326,6 +333,7 @@ impl UserActionsPanel {
                 Button::new(ElementId::Name(format!("action-remove-{ix}").into()))
                     .ghost()
                     .xsmall()
+                    .rounded(CAPSULE_RADIUS)
                     .icon(IconName::Trash)
                     .tooltip(t("settings.common.remove"))
                     .accessibility_label(t_args("settings.actions.remove", &[("name", &label)]))
@@ -356,23 +364,32 @@ impl UserActionsPanel {
             ..Default::default()
         }
         .is_link();
+        let border = hairline_color(cx);
         v_flex()
             .id("action-editor")
             .w_full()
             .gap_3()
-            .p_3()
-            .rounded(theme.radius_lg)
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
+            .px_4()
+            .py_3()
+            .bg(theme.muted.opacity(0.45))
+            .border_t_1()
+            .border_color(border)
             .child(field(
                 t("settings.actions.target"),
                 h_flex()
                     .gap_2()
-                    .child(div().flex_1().min_w_0().child(Input::new(&editor.target)))
+                    .items_center()
+                    .child(
+                        capsule_input_shell(cx)
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&editor.target).appearance(false)),
+                    )
                     .child(
                         Button::new("action-pick")
                             .outline()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::FolderOpen)
                             .label(t("settings.programs.choose"))
                             .on_click(
@@ -384,13 +401,21 @@ impl UserActionsPanel {
             .when(!is_link, |col| {
                 col.child(field(
                     t("settings.programs.args"),
-                    Input::new(&editor.args).into_any_element(),
+                    capsule_input_shell(cx)
+                        .w_full()
+                        .child(Input::new(&editor.args).appearance(false))
+                        .into_any_element(),
                 ))
             })
-            .child(div().max_w(rems(28.)).child(field(
-                t("settings.programs.name"),
-                Input::new(&editor.name).into_any_element(),
-            )))
+            .child(
+                div().max_w(rems(28.)).child(field(
+                    t("settings.programs.name"),
+                    capsule_input_shell(cx)
+                        .w_full()
+                        .child(Input::new(&editor.name).appearance(false))
+                        .into_any_element(),
+                )),
+            )
             .when(!is_link && self.prefix_possible, |col| {
                 col.child(
                     Switch::new("action-in-prefix")
@@ -399,6 +424,7 @@ impl UserActionsPanel {
                         .on_change(cx.listener(|this, on: &bool, _, cx| {
                             if let Some(editor) = &mut this.editor {
                                 editor.in_prefix = *on;
+                                editor.prefix_chosen = true;
                                 cx.notify();
                             }
                         })),
@@ -427,6 +453,8 @@ impl UserActionsPanel {
                     .child(
                         Button::new("action-save")
                             .primary()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .icon(IconName::Check)
                             .label(if editor.index.is_some() {
                                 t("settings.common.save")
@@ -438,6 +466,8 @@ impl UserActionsPanel {
                     .child(
                         Button::new("action-cancel")
                             .ghost()
+                            .small()
+                            .rounded(CAPSULE_RADIUS)
                             .label(t("settings.common.cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.editor = None;
@@ -460,37 +490,61 @@ impl Render for UserActionsPanel {
         }
         let muted_fg = cx.theme().muted_foreground;
         let actions = self.actions.clone();
-        let list = panel(cx).when(actions.is_empty(), |p| {
-            p.child(
-                div()
-                    .p_3()
-                    .text_sm()
-                    .text_color(muted_fg)
-                    .child(t("settings.actions.empty")),
-            )
-        });
-        let list = actions
-            .iter()
-            .enumerate()
-            .fold(list, |list, (ix, a)| list.child(self.render_row(ix, a, cx)));
-        let editor = self.editor.as_ref().map(|e| self.render_editor(e, cx));
-        v_flex()
-            .id("user-actions")
+        let count_pill =
+            (!actions.is_empty()).then(|| neutral_pill_tag(actions.len().to_string(), cx));
+        let header = h_flex()
             .w_full()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap_2()
-            .child(list)
-            .children(editor)
-            .when(self.editor.is_none(), |col| {
-                col.child(
+            .px_4()
+            .py_3()
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(label_with_tooltip(
+                        t("settings.group.actions"),
+                        Some((
+                            "user-actions-tip".into(),
+                            t("settings.field.panel_actions.help"),
+                        )),
+                        muted_fg,
+                    ))
+                    .children(count_pill),
+            )
+            .when(self.editor.is_none(), |row| {
+                row.child(
                     Button::new("action-add")
                         .outline()
+                        .xsmall()
+                        .rounded(CAPSULE_RADIUS)
                         .icon(IconName::Plus)
-                        .label(t("settings.actions.add"))
+                        .label(t("settings.common.add"))
+                        .accessibility_label(t("settings.actions.add"))
                         .on_click(
                             cx.listener(|this, _, window, cx| this.open_editor(None, window, cx)),
                         ),
                 )
-            })
+            });
+        let list = (!actions.is_empty()).then(|| {
+            actions
+                .iter()
+                .enumerate()
+                .fold(v_flex().w_full().px_1().pb_2(), |list, (ix, a)| {
+                    list.child(self.render_row(ix, a, cx))
+                })
+        });
+        let editor = self.editor.as_ref().map(|e| self.render_editor(e, cx));
+        v_flex()
+            .id("user-actions")
+            .w_full()
+            .child(header)
+            .children(list)
+            .children(editor)
     }
 }
 

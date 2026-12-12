@@ -1,214 +1,648 @@
-//! Inline overlays inside `Library backup`: on-demand "Save copy to file"
-//! composer and inline "Restore review" panel rendered right above the backups
-//! list.
+//! Modal dialogs for `Saves & backup -> Library backup`:
+//! "Save copy to file" and "Restore backup", sized for Steam Deck (1280x800)
+//! with 2-column checkbox grids and `Dialog::on_close` state cleanup.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::tag::Tag;
+use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, div,
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div,
+    rems,
 };
 use irori_ui::i18n::{t, t_args};
 
-use crate::widgets::muted;
+use crate::restore_paths::RestorePaths;
+use crate::widgets::{CAPSULE_RADIUS, muted, plain_tooltip, semantic_pill_tag};
 
 use super::library_tab::part_checkboxes;
 use super::{BackupPanel, file_name};
 
-impl BackupPanel {
-    /// On-demand standalone file save composer (replaces the duplicated card).
-    pub(super) fn render_manual_save_overlay(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !self.manual_save_open {
-            return None;
-        }
-        let theme = cx.theme();
-        let (primary, radius_lg) = (theme.primary, theme.radius_lg);
-        let parts = self.parts;
-        Some(
-            v_flex()
-                .id("backup-manual-save-panel")
-                .debug_selector(|| "backup-manual-save-panel".to_string())
-                .w_full()
-                .p_4()
-                .gap_3()
-                .rounded(radius_lg)
-                .bg(primary.opacity(0.08))
+fn modal_title(icon: IconName, label: SharedString, cx: &gpui_kit::App) -> impl IntoElement {
+    let primary = cx.theme().primary;
+    h_flex()
+        .items_center()
+        .gap_2p5()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .size(rems(1.9))
+                .rounded_full()
+                .bg(primary.opacity(0.14))
                 .border_1()
-                .border_color(primary.opacity(0.45))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_start()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t("settings.backup.backup_title")),
-                                )
-                                .child(muted(t("settings.backup.backup_description"), cx)),
-                        )
-                        .child(
-                            Button::new("backup-manual-close")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::X)
-                                .accessibility_label(t("settings.backup.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.manual_save_open = false;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(part_checkboxes(
-                    "backup",
-                    parts,
-                    None,
-                    cx,
-                    |this, parts, _| this.parts = parts,
-                ))
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("backup-save")
-                                .primary()
-                                .small()
-                                .icon(IconName::Save)
-                                .label(t("settings.backup.save"))
-                                .disabled(!parts.any())
-                                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
-                        )
-                        .child(
-                            Button::new("backup-save-cancel")
-                                .ghost()
-                                .small()
-                                .label(t("settings.backup.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.manual_save_open = false;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .into_any_element(),
+                .border_color(primary.opacity(0.35))
+                .child(Icon::new(icon).small().text_color(primary)),
         )
+        .child(label)
+}
+
+fn responsive_dialog_width(window: &Window, target_rems: f32) -> gpui_kit::Pixels {
+    let rem = window.rem_size();
+    let max_w = (window.viewport_size().width - rem * 3.0).max(rem * 26.0);
+    (rem * target_rems).min(max_w)
+}
+
+impl BackupPanel {
+    /// Open the "Save copy to file" modal dialog.
+    pub(super) fn open_save_copy_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.manual_save_dialog_open {
+            return;
+        }
+        self.manual_save_dialog_open = true;
+        cx.notify();
+        let panel = cx.entity();
+        let weak = panel.downgrade();
+        let view = cx.new(|cx| SaveCopyDialog::new(panel, cx));
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let weak = weak.clone();
+            let width = responsive_dialog_width(window, 36.0);
+            dialog
+                .title(modal_title(
+                    IconName::Save,
+                    t("settings.backup.backup_title"),
+                    cx,
+                ))
+                .w(width)
+                .overlay(true)
+                .on_ok(|_, _, _| false)
+                .on_close(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.manual_save_dialog_open = false;
+                        cx.notify();
+                    });
+                })
+                .child(view.clone())
+        });
     }
 
-    /// Inline Restore review panel right above the backup list.
-    pub(super) fn render_restore_overlay(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (path, backup) = self.chosen.clone()?;
-        let theme = cx.theme();
-        let (primary, radius_lg) = (theme.primary, theme.radius_lg);
+    /// Open the "Restore backup" modal dialog for `self.chosen`.
+    pub(super) fn open_restore_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.restore_dialog_open || self.chosen.is_none() {
+            return;
+        }
+        self.restore_dialog_open = true;
+        cx.notify();
+        let panel = cx.entity();
+        let weak = panel.downgrade();
+        let state_panel = panel.clone();
+        let view = cx.new(|cx| RestoreDialog::new(panel, cx));
+        window.open_dialog(cx, move |dialog, window, cx| {
+            let weak = weak.clone();
+            let cancel_panel = state_panel.clone();
+            let restoring = state_panel.read(cx).restoring;
+            let width = responsive_dialog_width(window, 38.0);
+            dialog
+                .title(modal_title(
+                    IconName::ArchiveRestore,
+                    t("settings.backup.restore_title"),
+                    cx,
+                ))
+                .w(width)
+                .overlay(true)
+                .overlay_closable(!restoring)
+                .keyboard(!restoring)
+                .close_button(!restoring)
+                .on_ok(|_, _, _| false)
+                .on_cancel(move |_, _, cx| !cancel_panel.read(cx).restoring)
+                .on_close(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.restore_dialog_open = false;
+                        this.chosen = None;
+                        this.paths = RestorePaths::default();
+                        cx.notify();
+                    });
+                })
+                .child(view.clone())
+        });
+    }
+}
+
+struct SaveCopyDialog {
+    panel: Entity<BackupPanel>,
+    _sub: Subscription,
+}
+
+impl SaveCopyDialog {
+    fn new(panel: Entity<BackupPanel>, cx: &mut Context<Self>) -> Self {
+        let _sub = cx.observe(&panel, |_, _, cx| cx.notify());
+        Self { panel, _sub }
+    }
+}
+
+impl Render for SaveCopyDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let parts = self.panel.read(cx).parts;
+        let muted_fg = cx.theme().muted_foreground;
+        let cancel_panel = self.panel.clone();
+        let save_panel = self.panel.clone();
+
+        v_flex()
+            .id("backup-manual-save-panel")
+            .debug_selector(|| "backup-manual-save-panel".to_string())
+            .w_full()
+            .gap_3()
+            .child(muted(t("settings.backup.backup_description"), cx))
+            .child(part_checkboxes(
+                "backup",
+                parts,
+                None,
+                self.panel.clone(),
+                |this, parts, _| this.parts = parts,
+            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_start()
+                    .child(
+                        Icon::new(IconName::Info)
+                            .xsmall()
+                            .text_color(muted_fg)
+                            .mt_0p5()
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(muted_fg)
+                            .child(t("settings.backup.save_file_art_note")),
+                    ),
+            )
+            .child(
+                DialogFooter::new()
+                    .child(
+                        Button::new("backup-save-cancel")
+                            .debug_selector(|| "backup-save-cancel".to_string())
+                            .ghost()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t("settings.backup.cancel"))
+                            .on_click(move |_, window, cx| {
+                                cancel_panel.update(cx, |this, cx| {
+                                    this.close_save_copy_dialog(window, cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("backup-save")
+                            .primary()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::Save)
+                            .label(t("settings.backup.save"))
+                            .disabled(!parts.any())
+                            .on_click(move |_, window, cx| {
+                                save_panel.update(cx, |this, cx| this.save(window, cx));
+                            }),
+                    ),
+            )
+    }
+}
+
+struct RestoreDialog {
+    panel: Entity<BackupPanel>,
+    _sub: Subscription,
+}
+
+impl RestoreDialog {
+    fn new(panel: Entity<BackupPanel>, cx: &mut Context<Self>) -> Self {
+        let _sub = cx.observe(&panel, |_, _, cx| cx.notify());
+        Self { panel, _sub }
+    }
+}
+
+impl Render for RestoreDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.panel.read(cx);
+        let Some((path, backup)) = state.chosen.clone() else {
+            return v_flex().id("backup-restore-preview").into_any_element();
+        };
+        let restore_parts = state.restore_parts;
+        let restoring = state.restoring;
         let available = backup.parts();
         let created = irori_ui::dates::localized_day(&backup.created);
-        Some(
-            v_flex()
-                .id("backup-restore-preview")
-                .debug_selector(|| "backup-restore-preview".to_string())
-                .w_full()
-                .p_4()
-                .gap_3()
-                .rounded(radius_lg)
-                .bg(primary.opacity(0.08))
-                .border_1()
-                .border_color(primary.opacity(0.45))
-                .child(
-                    h_flex()
-                        .w_full()
-                        .items_start()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_0p5()
-                                .child(
-                                    h_flex()
-                                        .gap_2()
-                                        .flex_wrap()
-                                        .items_center()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_semibold()
-                                                .truncate()
-                                                .child(file_name(&path)),
-                                        )
-                                        .child(
-                                            Tag::info()
-                                                .xsmall()
-                                                .child(t("settings.backup.ready_to_restore")),
-                                        ),
-                                )
-                                .child(muted(
-                                    t_args("settings.backup.made_on", &[("date", &created)]),
-                                    cx,
-                                )),
-                        )
-                        .child(
-                            Button::new("backup-restore-close")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::X)
-                                .accessibility_label(t("settings.backup.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.chosen = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .child(part_checkboxes(
-                    "restore",
-                    self.restore_parts,
-                    Some(available),
+        let fname: SharedString = file_name(&path).into();
+        let paths_el = state.paths.render(self.panel.clone(), restoring, cx);
+        let cancel_panel = self.panel.clone();
+        let restore_panel = self.panel.clone();
+
+        v_flex()
+            .id("backup-restore-preview")
+            .debug_selector(|| "backup-restore-preview".to_string())
+            .w_full()
+            .gap_3()
+            .child(
+                h_flex()
+                    .id("backup-restore-meta")
+                    .w_full()
+                    .gap_2()
+                    .flex_wrap()
+                    .items_center()
+                    .tooltip(move |window, cx| plain_tooltip(fname.clone(), window, cx))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_medium()
+                            .child(t_args("settings.backup.made_on", &[("date", &created)])),
+                    )
+                    .child(semantic_pill_tag(
+                        t("settings.backup.ready_to_restore"),
+                        cx.theme().info,
+                        cx,
+                    )),
+            )
+            .child(part_checkboxes(
+                "restore",
+                restore_parts,
+                Some(available),
+                self.panel.clone(),
+                |this, parts, cx| {
+                    if this.restoring {
+                        return;
+                    }
+                    this.restore_parts = parts;
+                    this.plan_paths(cx);
+                },
+            ))
+            .children(paths_el)
+            .child(muted(t("settings.backup.restore_note"), cx))
+            .child(
+                DialogFooter::new()
+                    .child(
+                        Button::new("backup-cancel")
+                            .debug_selector(|| "backup-cancel".to_string())
+                            .ghost()
+                            .rounded(CAPSULE_RADIUS)
+                            .label(t("settings.backup.cancel"))
+                            .disabled(restoring)
+                            .on_click(move |_, window, cx| {
+                                cancel_panel.update(cx, |this, cx| {
+                                    this.close_restore_dialog(window, cx);
+                                });
+                            }),
+                    )
+                    .child(
+                        Button::new("backup-restore")
+                            .debug_selector(|| "backup-restore".to_string())
+                            .primary()
+                            .rounded(CAPSULE_RADIUS)
+                            .icon(IconName::ArchiveRestore)
+                            .label(t("settings.backup.restore"))
+                            .loading(restoring)
+                            .disabled(!restore_parts.any() || restoring)
+                            .on_click(move |_, window, cx| {
+                                restore_panel
+                                    .update(cx, |this, cx| this.request_restore(window, cx));
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    use gpui_kit::{
+        AnyWindowHandle, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext,
+        WindowBounds, WindowOptions, px, size,
+    };
+    use irori_core::{BackupSchedule, Paths};
+    use irori_services::{Backend, Backup, BackupParts, PathCheck, PathKind};
+    use serde_json::json;
+
+    use crate::backup::{BackupPanel, BackupTab};
+
+    fn test_backend() -> Backend {
+        static ROOT: OnceLock<PathBuf> = OnceLock::new();
+        ROOT.get_or_init(|| {
+            let root = tempfile::tempdir().expect("temp dir").keep();
+            Paths::init(Paths::under(&root));
+            root
+        });
+        Backend::start_for_tests(|_, _| Vec::new()).expect("backend")
+    }
+
+    fn open_panel(
+        cx: &mut TestAppContext,
+        width: f32,
+        height: f32,
+    ) -> (AnyWindowHandle, Entity<BackupPanel>) {
+        cx.executor().allow_parking();
+        let backend = test_backend();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            irori_ui::init(backend, cx);
+            crate::init(cx);
+        });
+        let opened = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(gpui_kit::Bounds::centered(
+                    None,
+                    size(px(width), px(height)),
                     cx,
-                    |this, parts, cx| {
-                        this.restore_parts = parts;
-                        this.plan_paths(cx);
-                    },
-                ))
-                .children(self.paths.render(cx))
-                .child(muted(t("settings.backup.restore_note"), cx))
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            Button::new("backup-restore")
-                                .primary()
-                                .small()
-                                .icon(IconName::ArchiveRestore)
-                                .label(t("settings.backup.restore"))
-                                .loading(self.restoring)
-                                .disabled(!self.restore_parts.any() || self.restoring)
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.restore(window, cx)),
-                                ),
-                        )
-                        .child(
-                            Button::new("backup-cancel")
-                                .ghost()
-                                .small()
-                                .label(t("settings.backup.cancel"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.chosen = None;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-                .into_any_element(),
-        )
+                ))),
+                ..WindowOptions::default()
+            };
+            gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| BackupPanel::new(window, cx))
+            })
+            .expect("open window")
+        });
+        cx.run_until_parked();
+        opened
+    }
+
+    #[gpui_kit::test]
+    fn save_copy_dialog_cancel_allows_reopen_and_ignores_enter(cx: &mut TestAppContext) {
+        let (handle, panel) = open_panel(cx, 1280., 800.);
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.set_tab(BackupTab::Library, cx);
+                p.open_save_copy_dialog(window, cx);
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-manual-save-panel").is_some());
+
+        // Pressing Enter must not silently dismiss the modal.
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-manual-save-panel").is_some());
+        assert!(vcx.read(|cx| panel.read(cx).manual_save_dialog_open));
+
+        // Clicking Cancel closes the modal AND clears `manual_save_dialog_open`
+        // so it can be opened again.
+        let cancel = vcx
+            .debug_bounds("backup-save-cancel")
+            .expect("save cancel button");
+        vcx.simulate_click(cancel.center(), Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-manual-save-panel").is_none());
+        assert!(!vcx.read(|cx| panel.read(cx).manual_save_dialog_open));
+
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.open_save_copy_dialog(window, cx));
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-manual-save-panel").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn restore_dialog_handles_stacked_confirm_restoring_lock_cancel_reopen_and_wine_link(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, panel) = open_panel(cx, 1280., 800.);
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+
+        let sample_backup = || Backup {
+            format: "irori-backup".into(),
+            version: 1,
+            created: "2026-12-01T12:00:00Z".into(),
+            irori_version: "1.6.0".into(),
+            settings: Some(json!({})),
+            game_settings: BTreeMap::from([("sideload:hades".into(), json!({}))]),
+            merged_lists: true,
+            library: None,
+            playtime: None,
+            origin: None,
+            installs: Vec::new(),
+        };
+        let make_checks = || {
+            let mut checks: Vec<PathCheck> = (0..10)
+                .map(|i| PathCheck {
+                    kind: PathKind::Install,
+                    game: None,
+                    title: format!("Game {i}"),
+                    original: format!("/old/games/Game{i}"),
+                    path: format!("/old/games/Game{i}"),
+                    found: false,
+                })
+                .collect();
+            checks.push(PathCheck {
+                kind: PathKind::WineBuild,
+                game: None,
+                title: "GE-Proton9-20".into(),
+                original: "GE-Proton9-20".into(),
+                path: "GE-Proton9-20".into(),
+                found: false,
+            });
+            checks
+        };
+
+        let open_restore = |vcx: &mut VisualTestContext,
+                            panel: &Entity<BackupPanel>,
+                            backup: Backup,
+                            checks: Vec<PathCheck>| {
+            vcx.update_window(handle, |_, window, cx| {
+                panel.update(cx, |p, cx| {
+                    p.restore_parts = BackupParts {
+                        settings: true,
+                        game_settings: true,
+                        library: false,
+                        playtime: false,
+                        installs: false,
+                    };
+                    p.chosen = Some((PathBuf::from("/tmp/irori-backup-2026-12-01.json"), backup));
+                    p.paths.checks = Some(checks);
+                    p.open_restore_dialog(window, cx);
+                });
+                window.refresh();
+                let _ = window.draw(cx);
+            })
+            .unwrap();
+        };
+
+        open_restore(&mut vcx, &panel, sample_backup(), make_checks());
+        assert!(vcx.debug_bounds("backup-restore-preview").is_some());
+        assert!(vcx.debug_bounds("dialog-0").is_some());
+        assert!(vcx.debug_bounds("dialog-1").is_none());
+        // All 11 missing paths (no blind 6-item cap) are mounted in the scroll list.
+        assert!(vcx.debug_bounds("restore-locate-9").is_some());
+        assert!(vcx.debug_bounds("restore-wine-10").is_some());
+
+        // Clicking Restore with Settings checked opens the stacked overwrite confirmation dialog.
+        let restore_btn = vcx.debug_bounds("backup-restore").expect("restore button");
+        let dialog_bounds = vcx.debug_bounds("dialog-0").expect("dialog-0");
+        assert!(
+            dialog_bounds.bottom() <= px(800.),
+            "Restore dialog must fit within 1280x800 Steam Deck viewport: {dialog_bounds:?}"
+        );
+        assert!(
+            restore_btn.bottom() <= dialog_bounds.bottom(),
+            "Restore button must stay visible inside dialog bounds: btn={restore_btn:?}, dialog={dialog_bounds:?}"
+        );
+        vcx.simulate_click(restore_btn.center(), Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("dialog-0").is_some());
+        assert!(vcx.debug_bounds("dialog-1").is_some());
+
+        // Dismissing the stacked confirm dialog pops only layer 1, leaving RestoreDialog open.
+        vcx.simulate_keystrokes("escape");
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("dialog-1").is_none());
+        assert!(vcx.debug_bounds("backup-restore-preview").is_some());
+
+        // While restoring, Escape and Enter must not close RestoreDialog or clear state.
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.restoring = true;
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        vcx.simulate_keystrokes("escape");
+        vcx.simulate_keystrokes("enter");
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-restore-preview").is_some());
+        assert!(vcx.read(|cx| panel.read(cx).chosen.is_some()));
+
+        // Clear restoring, click Cancel -> closes modal and clears state so reopen works.
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.restoring = false;
+                cx.notify();
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        let cancel_btn = vcx.debug_bounds("backup-cancel").expect("cancel button");
+        vcx.simulate_click(cancel_btn.center(), Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-restore-preview").is_none());
+        assert!(!vcx.read(|cx| panel.read(cx).restore_dialog_open));
+        assert!(vcx.read(|cx| panel.read(cx).chosen.is_none()));
+
+        // Re-open with a single WineBuild missing row and click "Open Wine manager":
+        // the modal must close cleanly so it does not stay stuck over Wine Manager.
+        open_restore(
+            &mut vcx,
+            &panel,
+            sample_backup(),
+            vec![PathCheck {
+                kind: PathKind::WineBuild,
+                game: None,
+                title: "GE-Proton9-20".into(),
+                original: "GE-Proton9-20".into(),
+                path: "GE-Proton9-20".into(),
+                found: false,
+            }],
+        );
+        let wine_btn = vcx
+            .debug_bounds("restore-wine-0")
+            .expect("open wine manager button");
+        vcx.simulate_click(wine_btn.center(), Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update_window(handle, |_, window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-restore-preview").is_none());
+        assert!(!vcx.read(|cx| panel.read(cx).restore_dialog_open));
+    }
+
+    #[gpui_kit::test]
+    fn library_keep_row_hides_when_automatic_and_before_updates_are_off(cx: &mut TestAppContext) {
+        let (handle, panel) = open_panel(cx, 1280., 800.);
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.set_tab(BackupTab::Library, cx);
+                p.update_prefs(cx, |b| {
+                    b.schedule = BackupSchedule::Off;
+                    b.before_updates = false;
+                });
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-keep-row").is_none());
+
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.update_prefs(cx, |b| b.before_updates = true));
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-keep-row").is_some());
+
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| {
+                p.update_prefs(cx, |b| {
+                    b.schedule = BackupSchedule::Daily;
+                    b.before_updates = false;
+                });
+            });
+            window.refresh();
+            let _ = window.draw(cx);
+        })
+        .unwrap();
+        assert!(vcx.debug_bounds("backup-keep-row").is_some());
+
+        // Refreshing Ludusavi synchronizes the fresh detector handle into SyncPanel.
+        let before = vcx.read(|cx| panel.read(cx).sync.read(cx).ludusavi_for_test());
+        vcx.update_window(handle, |_, window, cx| {
+            panel.update(cx, |p, cx| p.refresh_ludusavi(window, cx));
+        })
+        .unwrap();
+        let (after_backup, after_sync) = vcx.read(|cx| {
+            let p = panel.read(cx);
+            (p.ludusavi.clone(), p.sync.read(cx).ludusavi_for_test())
+        });
+        assert_ne!(before, after_backup);
+        assert_eq!(after_backup, after_sync);
     }
 }

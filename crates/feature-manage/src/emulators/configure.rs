@@ -5,25 +5,32 @@
 //! its own settings.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
-    ActiveTheme as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, rems,
 };
 use irori_engines::{EngineManifest, EngineOption, OptionKind, Os};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use std::sync::Arc;
-
+use irori_ui::surface::{hairline, hairline_color};
 use serde_json::Value;
+
+use super::ui::{dialog_scroll_height, dialog_title, dialog_width, scrollable_viewport};
+use crate::common::PILL;
 
 /// Translation key of an option's label.
 pub(crate) fn label_key(option: &str) -> String {
@@ -68,9 +75,20 @@ pub fn open_engine_settings(engine: &str, window: &mut Window, cx: &mut App) {
         "manage.emulators.configure.title",
         &[("engine", &manifest.name)],
     );
-    let width = window.rem_size() * 36.;
-    window.open_dialog(cx, move |d, _, _| {
-        d.title(title.clone()).width(width).child(dialog.clone())
+    let desc = t_args(
+        "manage.emulators.configure.description",
+        &[("engine", &manifest.name)],
+    );
+    let width = dialog_width(36., window);
+    window.open_dialog(cx, move |d, _, cx| {
+        let header = dialog_title(
+            IconName::Settings,
+            cx.theme().primary,
+            title.clone(),
+            Some(("engine-cfg-tip", desc.clone())),
+            cx,
+        );
+        d.title(header).width(width).child(dialog.clone())
     });
 }
 
@@ -144,6 +162,7 @@ impl EngineSettings {
         &self,
         option: &EngineOption,
         values: &BTreeMap<String, Value>,
+        disabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
@@ -158,6 +177,7 @@ impl EngineSettings {
                     .unwrap_or(false);
                 Switch::new(SharedString::from(format!("opt-{}", option.id)))
                     .checked(checked)
+                    .disabled(disabled)
                     .on_change(move |v: &bool, _, cx| {
                         set_option(&engine, &id, Some(Value::Bool(*v)), cx)
                     })
@@ -165,8 +185,8 @@ impl EngineSettings {
             }
             OptionKind::Choice => match self.selects.get(&option.id) {
                 Some(select) => div()
-                    .w(gpui_kit::rems(14.))
-                    .child(Select::new(select).small())
+                    .w(rems(13.))
+                    .child(Select::new(select).small().disabled(disabled))
                     .into_any_element(),
                 None => div().into_any_element(),
             },
@@ -183,8 +203,10 @@ impl EngineSettings {
                 .into_any_element(),
         };
         h_flex()
+            .px_3p5()
+            .py_2p5()
             .gap_4()
-            .items_start()
+            .items_center()
             .child(
                 v_flex()
                     .flex_1()
@@ -219,10 +241,33 @@ fn set_option(engine: &str, option: &str, value: Option<Value>, cx: &mut App) {
     });
 }
 
+fn options_panel(rows: Vec<AnyElement>, dimmed: bool, cx: &App) -> AnyElement {
+    let theme = cx.theme();
+    let mut panel = v_flex()
+        .w_full()
+        .rounded(theme.radius_lg)
+        .overflow_hidden()
+        .bg(theme.secondary)
+        .border_1()
+        .border_color(hairline_color(cx))
+        .when(dimmed, |d| d.opacity(0.55));
+    for (ix, row) in rows.into_iter().enumerate() {
+        if ix > 0 {
+            panel = panel.child(hairline(cx));
+        }
+        panel = panel.child(row);
+    }
+    panel.into_any_element()
+}
+
 impl Render for EngineSettings {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (muted, radius_lg, secondary) =
+            (theme.muted_foreground, theme.radius_lg, theme.secondary);
+        let hairline_col = hairline_color(cx);
         let os = Os::current();
+        let own = models(cx).settings.read(cx).app.game.engine_own_settings;
         let values = Self::values_of(&self.manifest, cx);
         let (basic, advanced): (Vec<&EngineOption>, Vec<&EngineOption>) = self
             .manifest
@@ -232,50 +277,61 @@ impl Render for EngineSettings {
             .partition(|o| !o.advanced);
         let basic: Vec<AnyElement> = basic
             .into_iter()
-            .map(|o| self.render_option(o, &values, cx))
+            .map(|o| self.render_option(o, &values, own, cx))
             .collect();
         let advanced_rows: Vec<AnyElement> = if self.show_advanced {
             advanced
                 .iter()
-                .map(|o| self.render_option(o, &values, cx))
+                .map(|o| self.render_option(o, &values, own, cx))
                 .collect()
         } else {
             Vec::new()
         };
-        let own = models(cx).settings.read(cx).app.game.engine_own_settings;
-        let name = self.manifest.name.clone();
         let engine = self.manifest.id.clone();
-        v_flex()
-            .gap_4()
-            .child(div().text_sm().text_color(muted).child(t_args(
-                "manage.emulators.configure.description",
-                &[("engine", &name)],
-            )))
-            .children(basic)
-            .when(!advanced.is_empty(), |d| {
-                d.child(
-                    Button::new("toggle-advanced")
-                        .ghost()
-                        .small()
-                        .label(if self.show_advanced {
-                            t("manage.emulators.configure.hide_advanced")
-                        } else {
-                            t("manage.emulators.configure.advanced")
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.show_advanced = !this.show_advanced;
-                            cx.notify();
-                        })),
+
+        let options_body = v_flex()
+            .id("configure-options-scroll")
+            .size_full()
+            .overflow_y_scrollbar()
+            .pr_2()
+            .gap_3()
+            .when(!basic.is_empty(), |col| {
+                col.child(options_panel(basic, own, cx))
+            })
+            .when(!advanced.is_empty(), |col| {
+                col.child(
+                    h_flex().child(
+                        Button::new("toggle-advanced")
+                            .ghost()
+                            .xsmall()
+                            .rounded(PILL)
+                            .icon(if self.show_advanced {
+                                IconName::ChevronUp
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .label(t("manage.emulators.configure.advanced"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_advanced = !this.show_advanced;
+                                cx.notify();
+                            })),
+                    ),
                 )
-                .children(advanced_rows)
+                .when(!advanced_rows.is_empty(), |c| {
+                    c.child(options_panel(advanced_rows, own, cx))
+                })
             })
             .child(
                 h_flex()
+                    .w_full()
+                    .px_3p5()
+                    .py_2p5()
                     .gap_4()
-                    .items_start()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
+                    .items_center()
+                    .rounded(radius_lg)
+                    .bg(secondary)
+                    .border_1()
+                    .border_color(hairline_col)
                     .child(
                         v_flex()
                             .flex_1()
@@ -287,10 +343,12 @@ impl Render for EngineSettings {
                                     .font_medium()
                                     .child(t("manage.emulators.configure.own_settings")),
                             )
-                            .child(div().text_xs().text_color(muted).child(t_args(
-                                "manage.emulators.configure.own_settings_help",
-                                &[("engine", &name)],
-                            ))),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(t("manage.emulators.configure.own_settings_help")),
+                            ),
                     )
                     .child(Switch::new("own-settings").checked(own).on_change(
                         |v: &bool, _, cx| {
@@ -300,23 +358,39 @@ impl Render for EngineSettings {
                             });
                         },
                     )),
-            )
+            );
+
+        v_flex()
+            .gap_3()
+            .child(scrollable_viewport(
+                "configure-options-viewport",
+                dialog_scroll_height(28., 14., window),
+                options_body,
+            ))
             .child(
-                h_flex().justify_end().child(
-                    Button::new("reset-engine")
-                        .ghost()
-                        .small()
-                        .label(t("manage.emulators.configure.reset"))
-                        .on_click(move |_, window, cx| {
-                            let engine = engine.clone();
-                            crate::common::backend_op(cx, move |b| {
-                                b.settings.update_app(|s| {
-                                    s.game.engine_options.remove(&engine);
-                                })
-                            });
-                            window.close_dialog(cx);
-                        }),
-                ),
+                DialogFooter::new()
+                    .child(
+                        Button::new("reset-engine")
+                            .ghost()
+                            .rounded(PILL)
+                            .label(t("manage.emulators.configure.reset"))
+                            .on_click(move |_, window, cx| {
+                                let engine = engine.clone();
+                                crate::common::backend_op(cx, move |b| {
+                                    b.settings.update_app(|s| {
+                                        s.game.engine_options.remove(&engine);
+                                    })
+                                });
+                                window.close_dialog(cx);
+                            }),
+                    )
+                    .child(
+                        Button::new("configure-close")
+                            .outline()
+                            .rounded(PILL)
+                            .label(t("manage.emulators.close"))
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
             )
     }
 }
