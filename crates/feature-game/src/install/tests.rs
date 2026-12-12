@@ -142,6 +142,57 @@ fn protondb_tone_is_case_insensitive() {
     assert_eq!(protondb_tone("Unknown"), CompatBadgeTone::Neutral);
 }
 
+#[test]
+fn romm_install_targets_use_effective_folder_and_dedup_rom_folders() {
+    let mut app = irori_core::AppSettings {
+        romm_download_folder: "/mnt/roms/romm".into(),
+        rom_folders: vec![
+            "/mnt/roms/romm".into(),
+            "  ".into(),
+            "/data/emulation/roms".into(),
+            "/data/emulation/roms/".into(),
+            "/media/sd/Retro".into(),
+        ],
+        ..Default::default()
+    };
+    let (default_path, targets) = romm_install_targets(&app);
+    assert_eq!(default_path, "/mnt/roms/romm");
+    let paths: Vec<&str> = targets.iter().map(|t| t.base_path.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec!["/mnt/roms/romm", "/data/emulation/roms", "/media/sd/Retro"]
+    );
+    assert!(targets[0].is_default);
+    assert!(!targets[1].is_default);
+    assert_eq!(targets[1].label.as_ref(), "roms");
+    assert_eq!(targets[2].label.as_ref(), "Retro");
+
+    // Fallback when romm_download_folder is empty uses first rom_folder.
+    app.romm_download_folder.clear();
+    let (fallback_path, fallback_targets) = romm_install_targets(&app);
+    assert_eq!(fallback_path, "/mnt/roms/romm");
+    assert_eq!(fallback_targets.len(), 3);
+}
+
+#[test]
+fn romm_games_use_single_native_platform_and_are_always_installable() {
+    let romm = GameInfo {
+        runner: Some(Runner::Emulation),
+        app_name: "romm:99".into(),
+        title: "Super Metroid".into(),
+        installable: true,
+        platforms: vec![InstallPlatform::Windows, InstallPlatform::Linux],
+        ..Default::default()
+    };
+    let platforms = installable_platforms(&romm);
+    assert_eq!(
+        platforms,
+        vec![irori_core::HostPlatform::current().native()]
+    );
+    assert!(!platforms[0].needs_wine());
+    assert!(!nothing_to_install(&InstallInfo::default(), &romm));
+}
+
 mod offline_tests {
     use std::path::{Path, PathBuf};
     use std::sync::Arc;

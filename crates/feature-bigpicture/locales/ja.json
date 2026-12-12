@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "インストール先をスキャン中…",
   "bigpicture.exe_picker.empty": "実行ファイルが見つかりませんでした。",
   "bigpicture.exe_picker.saved": "実行ファイルを保存しました",
-  "bigpicture.exe_picker.save_failed": "実行ファイルを保存できませんでした"
+  "bigpicture.exe_picker.save_failed": "実行ファイルを保存できませんでした",
+  "bigpicture.action.sync_romm": "RomM を同期",
+  "bigpicture.menu.sync_romm": "RomM を同期",
+  "bigpicture.romm.sync_done_one": "RomM を同期しました: 1 本",
+  "bigpicture.romm.sync_done_other": "RomM を同期しました: {count} 本",
+  "bigpicture.romm.sync_failed": "RomM を同期できませんでした",
+  "bigpicture.uninstall.romm_description": "このコンピューター上のローカル ROM コピーのみを削除します。ROM は RomM サーバーに残るため、後で再インストールできます。"
 }

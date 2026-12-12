@@ -154,14 +154,54 @@ pub(super) fn group(
 
 /// Whether the game menu offers Irori's Wine entries (prefix folder, run exe,
 /// winecfg, Winetricks). Only managed stores have Irori-managed Wine prefixes;
-/// Steam manages Proton prefixes itself.
+/// Steam manages Proton prefixes itself and emulated ROMs never use Wine.
 pub(crate) fn offers_wine_submenu(
     runner: Runner,
     installed_platform: Option<InstallPlatform>,
     host: irori_core::HostPlatform,
 ) -> bool {
     runner.manages_installs()
+        && runner != Runner::Emulation
         && host.needs_wine(installed_platform.unwrap_or(InstallPlatform::Windows))
+}
+
+/// Whether the actions menu offers `Sync RomM` for `id`.
+pub(crate) fn offers_romm_sync(id: &GameId, viewer: bool, romm_configured: bool) -> bool {
+    !viewer && crate::is_romm_game(id) && romm_configured
+}
+
+/// Whether the actions menu offers `Remove from library…` for a RomM game.
+pub(crate) fn offers_romm_remove(id: &GameId, viewer: bool) -> bool {
+    !viewer && crate::is_romm_game(id)
+}
+
+/// Trigger an on-demand RomM library sync and report the result with a toast.
+pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
+    let Some(task) = irori_ui::hooks::sync_romm(cx) else {
+        return;
+    };
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(summary) => {
+                    let msg = if summary.games == 1 {
+                        t("game.romm.sync_done_one")
+                    } else {
+                        irori_ui::i18n::t_args(
+                            "game.romm.sync_done_other",
+                            &[("count", &summary.games.to_string())],
+                        )
+                    };
+                    crate::ops::notify_success(window, cx, msg);
+                }
+                Err(e) => crate::ops::notify_error(window, cx, t("game.romm.sync_failed"), &e),
+            });
+        })
+        .detach();
 }
 
 /// Vertical clearance between an anchored menu and the bottom of `visible`:

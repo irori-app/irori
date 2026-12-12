@@ -49,6 +49,7 @@ mod detail;
 pub(crate) mod epic_tools;
 mod importers;
 mod model;
+mod romm_detail;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "linux")]
@@ -56,7 +57,7 @@ mod xbox_rows;
 
 use importers::{ExternalLauncher, ImporterProbe};
 pub(crate) use model::{
-    AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card,
+    AccountSection, AccountsHeaderState, SourceSelection, StoreCard, classify_card, classify_romm,
     connect_steam_one_click, connected_summary_text, set_store_enabled, sort_connected_by_priority,
     store_cards, store_icon,
 };
@@ -86,6 +87,7 @@ pub struct AccountsView {
     aurelia_ops: Entity<detail::aurelia::AureliaOps>,
     eos_overlay: Option<Entity<epic_tools::EosOverlayPanel>>,
     egl_sync: Option<Entity<epic_tools::EglSyncPanel>>,
+    romm_detail: Entity<romm_detail::RommDetailPanel>,
     xbox_market: Entity<InputState>,
     #[cfg(target_os = "linux")]
     xbox_live: irori_launchers::XboxAccountStatus,
@@ -128,6 +130,7 @@ impl AccountsView {
             ),
             None => (None, None),
         };
+        let romm_detail = cx.new(|cx| romm_detail::RommDetailPanel::new(window, cx));
         let initial_market = m.settings.read(cx).app.xbox_market.clone();
         let xbox_market = cx.new(|cx| {
             InputState::new(window, cx)
@@ -149,6 +152,7 @@ impl AccountsView {
             }),
             cx.observe(&steam_ops, |_, _, cx| cx.notify()),
             cx.observe(&aurelia_ops, |_, _, cx| cx.notify()),
+            cx.observe(&romm_detail, |_, _, cx| cx.notify()),
             cx.subscribe_in(
                 &xbox_market,
                 window,
@@ -185,6 +189,7 @@ impl AccountsView {
             aurelia_ops,
             eos_overlay,
             egl_sync,
+            romm_detail,
             xbox_market,
             #[cfg(target_os = "linux")]
             xbox_live: irori_launchers::XboxAccountStatus::default(),
@@ -289,7 +294,14 @@ impl Render for AccountsView {
             .map(|l| l.read(cx).statuses().to_vec())
             .unwrap_or_default();
 
-        let hidden_count = inactive_cards.len() + undetected_importers.len();
+        let romm_status = crate::emulation_store(cx)
+            .map(|s| s.romm_status())
+            .unwrap_or_default();
+        let romm_section = classify_romm(app.romm, &romm_status);
+        let romm_inactive = romm_section == AccountSection::Inactive;
+
+        let hidden_count =
+            inactive_cards.len() + usize::from(romm_inactive) + undetected_importers.len();
         let (muted, group_bg, summary_bg, warning, radius_lg) = {
             let theme = cx.theme();
             (
@@ -329,23 +341,29 @@ impl Render for AccountsView {
                     .overflow_y_scrollbar()
                     .p_2()
                     .gap_1()
-                    .when(!connected_cards.is_empty(), |col| {
-                        let total = connected_cards.len();
-                        col.child(self.render_connected_rail_heading(
-                            has_custom_priority,
-                            can_reorder_connected,
-                            cx,
-                        ))
-                        .children(connected_cards.iter().enumerate().map(|(index, c)| {
-                            let reorder =
-                                can_reorder_connected.then_some(rail::ConnectedReorderCtx {
-                                    index,
-                                    total,
-                                    has_custom: has_custom_priority,
-                                });
-                            self.render_store_rail_row(c, reorder, cx)
-                        }))
-                    })
+                    .when(
+                        !connected_cards.is_empty() || romm_section == AccountSection::Connected,
+                        |col| {
+                            let total = connected_cards.len();
+                            col.child(self.render_connected_rail_heading(
+                                has_custom_priority,
+                                can_reorder_connected,
+                                cx,
+                            ))
+                            .children(connected_cards.iter().enumerate().map(|(index, c)| {
+                                let reorder =
+                                    can_reorder_connected.then_some(rail::ConnectedReorderCtx {
+                                        index,
+                                        total,
+                                        has_custom: has_custom_priority,
+                                    });
+                                self.render_store_rail_row(c, reorder, cx)
+                            }))
+                            .when(romm_section == AccountSection::Connected, |col| {
+                                col.child(self.render_romm_rail_row(&romm_status, true, cx))
+                            })
+                        },
+                    )
                     .when(!detected_importers.is_empty(), |col| {
                         col.child(Self::render_rail_heading(
                             t("manage.accounts.section.importers"),
@@ -356,17 +374,23 @@ impl Render for AccountsView {
                             self.render_importer_rail_row(launcher, true, auto_sync, cx)
                         }))
                     })
-                    .when(!available_cards.is_empty(), |col| {
-                        col.child(Self::render_rail_heading(
-                            t("manage.accounts.section.available"),
-                            cx,
-                        ))
-                        .children(
-                            available_cards
-                                .iter()
-                                .map(|c| self.render_store_rail_row(c, None, cx)),
-                        )
-                    })
+                    .when(
+                        !available_cards.is_empty() || romm_section == AccountSection::Available,
+                        |col| {
+                            col.child(Self::render_rail_heading(
+                                t("manage.accounts.section.available"),
+                                cx,
+                            ))
+                            .children(
+                                available_cards
+                                    .iter()
+                                    .map(|c| self.render_store_rail_row(c, None, cx)),
+                            )
+                            .when(romm_section == AccountSection::Available, |col| {
+                                col.child(self.render_romm_rail_row(&romm_status, false, cx))
+                            })
+                        },
+                    )
                     .when(!wine_statuses.is_empty(), |col| {
                         col.child(Self::render_rail_heading(
                             t("manage.accounts.section.wine_launchers"),
@@ -382,6 +406,7 @@ impl Render for AccountsView {
             .when(hidden_count > 0, |rail| {
                 rail.child(self.render_hidden_rail_popover(
                     &inactive_cards,
+                    romm_inactive,
                     &undetected_importers,
                     cx,
                 ))
@@ -399,6 +424,7 @@ impl Render for AccountsView {
                 .clone()
                 .map(IntoElement::into_any_element)
                 .unwrap_or_else(|| div().into_any_element()),
+            Some(SourceSelection::Romm) => self.romm_detail.clone().into_any_element(),
             None => div().into_any_element(),
         };
 

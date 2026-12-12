@@ -410,5 +410,11 @@
   "bigpicture.exe_picker.scanning": "Scanning install folder…",
   "bigpicture.exe_picker.empty": "No runnable executables found.",
   "bigpicture.exe_picker.saved": "Executable saved",
-  "bigpicture.exe_picker.save_failed": "Couldn’t save executable"
+  "bigpicture.exe_picker.save_failed": "Couldn’t save executable",
+  "bigpicture.action.sync_romm": "Sync RomM",
+  "bigpicture.menu.sync_romm": "Sync RomM",
+  "bigpicture.romm.sync_done_one": "RomM synced: 1 game",
+  "bigpicture.romm.sync_done_other": "RomM synced: {count} games",
+  "bigpicture.romm.sync_failed": "Couldn’t sync RomM",
+  "bigpicture.uninstall.romm_description": "Deletes only the local ROM copy on this computer. The ROM stays on your RomM server so you can reinstall it later."
 }

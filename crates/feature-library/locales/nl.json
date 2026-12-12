@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "Lokale eXo-collectie uitsluiten",
   "library.search.op.multi_tip": "Combineer waarden met komma's (bijv. tag:rpg,indie).",
   "library.search.op.collection": "Games in een collectie",
-  "library.search.op.top_tags": "Veelvoorkomende labels in je bibliotheek"
+  "library.search.op.top_tags": "Veelvoorkomende labels in je bibliotheek",
+  "library.menu.sync_romm": "RomM synchroniseren",
+  "library.romm.sync_done_one": "RomM gesynchroniseerd: 1 game",
+  "library.romm.sync_done_other": "RomM gesynchroniseerd: {count} games",
+  "library.romm.sync_failed": "Kan RomM niet synchroniseren",
+  "library.bulk.remove_romm_description": "Verwijdert de geselecteerde RomM-games uit je bibliotheek en sluit ze uit van toekomstige RomM-synchronisaties. Gedownloade ROM-bestanden op deze computer en bestanden op je RomM-server blijven bewaard. Uitgesloten games kun je herstellen bij RomM onder Winkels.",
+  "library.bulk.remove_romm_note": "RomM-games worden ook uitgesloten van toekomstige synchronisaties en kunnen worden hersteld bij RomM onder Winkels."
 }

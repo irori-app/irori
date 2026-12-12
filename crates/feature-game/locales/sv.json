@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Visa färre",
   "game.hero.exe_ambiguous": "Flera körbara filer hittades för det här spelet.",
   "game.hero.choose_exe": "Välj körbar fil",
-  "game.menu.change_executable": "Byt körbar fil…"
+  "game.menu.change_executable": "Byt körbar fil…",
+  "game.menu.sync_romm": "Synka RomM",
+  "game.menu.remove_from_library": "Ta bort från biblioteket…",
+  "game.romm.sync_done_one": "RomM synkat: 1 spel",
+  "game.romm.sync_done_other": "RomM synkat: {count} spel",
+  "game.romm.sync_failed": "Det gick inte att synka RomM",
+  "game.romm.remove_title": "Ta bort ”{title}” från biblioteket?",
+  "game.romm.remove_description": "Tar bort spelet från biblioteket och utesluter det från framtida RomM-synkningar. Nedladdade ROM-filer på datorn och filer på din RomM-server behålls. Uteslutna spel kan återställas under RomM i Butiker.",
+  "game.romm.remove_confirm": "Ta bort",
+  "game.romm.remove_failed": "Det gick inte att ta bort {title}",
+  "game.uninstall.romm_safe_title": "Endast den lokala ROM-kopian tas bort",
+  "game.uninstall.romm_safe_body": "Avinstallation tar bara bort den nedladdade ROM-kopian på den här datorn. ROM-filen finns kvar på din RomM-server så att du kan installera om den senare."
 }

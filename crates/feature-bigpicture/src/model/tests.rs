@@ -628,18 +628,50 @@ fn install_platforms_leave_out_the_browser() {
 #[test]
 fn menu_offers_download_control_only_with_downloads() {
     assert_eq!(
-        menu_items(false, false, 100, HomeLayout::Shelves, NavSounds::Off, &[])[0],
+        menu_items(
+            false,
+            false,
+            false,
+            100,
+            HomeLayout::Shelves,
+            NavSounds::Off,
+            &[]
+        )[0],
         MenuItem::InterfaceSize(100)
     );
     assert_eq!(
-        menu_items(true, false, 100, HomeLayout::Shelves, NavSounds::Off, &[])[0],
+        menu_items(
+            true,
+            false,
+            false,
+            100,
+            HomeLayout::Shelves,
+            NavSounds::Off,
+            &[]
+        )[0],
         MenuItem::PauseDownloads
     );
     assert_eq!(
-        menu_items(true, true, 150, HomeLayout::Shelves, NavSounds::Off, &[])[0],
+        menu_items(
+            true,
+            true,
+            false,
+            150,
+            HomeLayout::Shelves,
+            NavSounds::Off,
+            &[]
+        )[0],
         MenuItem::ResumeDownloads
     );
-    let items = menu_items(true, true, 150, HomeLayout::Wall, NavSounds::Off, &[]);
+    let items = menu_items(
+        true,
+        true,
+        false,
+        150,
+        HomeLayout::Wall,
+        NavSounds::Off,
+        &[],
+    );
     assert_eq!(items[1], MenuItem::InterfaceSize(150));
     assert_eq!(items[2], MenuItem::Layout(HomeLayout::Wall));
     assert_eq!(items[3], MenuItem::Themes);
@@ -651,8 +683,39 @@ fn menu_offers_download_control_only_with_downloads() {
 }
 
 #[test]
+fn menu_offers_sync_romm_only_when_configured() {
+    let without = menu_items(
+        false,
+        false,
+        false,
+        100,
+        HomeLayout::Shelves,
+        NavSounds::Off,
+        &[],
+    );
+    assert!(!without.contains(&MenuItem::SyncRomm));
+
+    let with = menu_items(
+        false,
+        false,
+        true,
+        100,
+        HomeLayout::Shelves,
+        NavSounds::Off,
+        &[],
+    );
+    let emu = with
+        .iter()
+        .position(|i| *i == MenuItem::SetUpEmulation)
+        .unwrap();
+    assert_eq!(with.get(emu + 1), Some(&MenuItem::SyncRomm));
+    assert_eq!(MenuItem::SyncRomm.id(), "bp-menu-sync-romm");
+}
+
+#[test]
 fn menu_offers_the_power_actions_the_system_allows_last() {
     let items = menu_items(
+        false,
         false,
         false,
         100,
@@ -671,7 +734,15 @@ fn menu_offers_the_power_actions_the_system_allows_last() {
             MenuItem::Power(PowerAction::Sleep)
         ]
     );
-    let none = menu_items(false, false, 100, HomeLayout::Shelves, NavSounds::Off, &[]);
+    let none = menu_items(
+        false,
+        false,
+        false,
+        100,
+        HomeLayout::Shelves,
+        NavSounds::Off,
+        &[],
+    );
     assert!(!none.iter().any(|i| matches!(i, MenuItem::Power(_))));
     let ids: std::collections::HashSet<_> = PowerAction::ALL
         .map(|a| MenuItem::Power(a).id())
@@ -765,4 +836,53 @@ fn page_pane_tabs_cycle_both_directions_with_unique_ids() {
     let ids: std::collections::HashSet<_> =
         PagePaneTab::ALL.into_iter().map(PagePaneTab::id).collect();
     assert_eq!(ids.len(), PagePaneTab::ALL.len());
+}
+
+#[test]
+fn romm_games_install_to_romm_folder_and_transition_install_to_play() {
+    let app = irori_core::AppSettings {
+        default_install_path: "/games/pc".into(),
+        romm_download_folder: "/mnt/roms/romm".into(),
+        ..Default::default()
+    };
+
+    let romm_id = GameId::new(Runner::Emulation, "romm:77");
+    let gog_id = GameId::new(Runner::Gog, "12345");
+    let local_rom_id = GameId::new(Runner::Emulation, "snes:mario");
+
+    assert!(is_romm_game(&romm_id));
+    assert!(!is_romm_game(&gog_id));
+    assert!(!is_romm_game(&local_rom_id));
+
+    assert_eq!(
+        install_dir_for(&app, &romm_id),
+        std::path::PathBuf::from("/mnt/roms/romm")
+    );
+    assert_eq!(
+        install_dir_for(&app, &gog_id),
+        std::path::PathBuf::from("/games/pc")
+    );
+
+    let uninstalled = GameState {
+        installed: false,
+        installable: true,
+        sync_romm: true,
+        ..Default::default()
+    };
+    assert_eq!(main_action(uninstalled), GameAction::Install);
+    assert_eq!(cover_action(uninstalled), Some(GameAction::Install));
+    let rows = page_rows(uninstalled, 1, false, 0, false);
+    assert_eq!(rows[0], PageRow::Action(GameAction::Install));
+    assert!(rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+
+    let installed = GameState {
+        installed: true,
+        ..uninstalled
+    };
+    assert_eq!(main_action(installed), GameAction::Play);
+    assert_eq!(cover_action(installed), Some(GameAction::Play));
+    let rows = page_rows(installed, 1, false, 0, false);
+    assert_eq!(rows[0], PageRow::Action(GameAction::Play));
+    assert!(rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+    assert!(rows.contains(&PageRow::Action(GameAction::Uninstall)));
 }

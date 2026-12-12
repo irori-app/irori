@@ -42,6 +42,20 @@ impl RemovalPlan {
     pub fn has_added(&self) -> bool {
         self.remove.iter().any(|g| g.runner() == Runner::Sideload)
     }
+
+    /// Whether any picked game is a RomM catalog entry.
+    pub fn has_romm(&self) -> bool {
+        self.remove.iter().any(|g| is_romm_game(g))
+    }
+
+    /// Whether every picked game to remove is a RomM catalog entry.
+    pub fn only_romm(&self) -> bool {
+        !self.remove.is_empty() && self.remove.iter().all(|g| is_romm_game(g))
+    }
+}
+
+fn is_romm_game(game: &GameInfo) -> bool {
+    game.runner() == Runner::Emulation && game.app_name.starts_with("romm:")
 }
 
 /// Whether removing `game` from the library is Irori's to do.
@@ -179,6 +193,26 @@ impl LibraryView {
         self.confirm_remove(plan, window, cx);
     }
 
+    /// Confirm removing a single game (e.g. a RomM entry) from its card menu.
+    pub(super) fn remove_single_game(
+        &mut self,
+        game: &Arc<GameInfo>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let statuses = models(cx).statuses.read(cx);
+        let plan = plan_removal(std::slice::from_ref(game), |id| {
+            self.launching.contains(id) || statuses.kind(id).is_some_and(|k| k.is_busy())
+        });
+        if plan.remove.is_empty() {
+            if plan.stores + plan.busy > 0 {
+                report_left(&plan, window, cx);
+            }
+            return;
+        }
+        self.confirm_remove(plan, window, cx);
+    }
+
     /// Ask once, naming the count, then remove.
     pub(super) fn confirm_remove(
         &mut self,
@@ -246,9 +280,19 @@ impl Render for RemoveOptions {
             .to_string()
         });
         let left = left_lines(&self.plan);
+        let description = if self.plan.only_romm() {
+            t("library.bulk.remove_romm_description")
+        } else {
+            t("library.bulk.remove_description")
+        };
+        let romm_note = (self.plan.has_romm() && !self.plan.only_romm())
+            .then(|| t("library.bulk.remove_romm_note"));
         v_flex()
             .gap_3()
-            .child(div().text_sm().child(t("library.bulk.remove_description")))
+            .child(div().text_sm().child(description))
+            .when_some(romm_note, |col, note| {
+                col.child(div().text_xs().text_color(muted).child(note))
+            })
             .child(
                 v_flex().gap_1().text_sm().text_color(muted).children(
                     self.plan
@@ -390,6 +434,25 @@ mod tests {
 
         let roms = plan_removal(&[game(Runner::Emulation, "rom")], |_| false);
         assert!(!roms.has_added());
+        assert!(!roms.has_romm());
+        assert!(!roms.only_romm());
+
+        let romm_only = plan_removal(&[game(Runner::Emulation, "romm:42")], |_| false);
+        assert!(!romm_only.has_added());
+        assert!(romm_only.has_romm());
+        assert!(romm_only.only_romm());
+
+        let mixed_romm = plan_removal(
+            &[
+                game(Runner::Emulation, "romm:42"),
+                game(Runner::Sideload, "added"),
+            ],
+            |_| false,
+        );
+        assert!(mixed_romm.has_added());
+        assert!(mixed_romm.has_romm());
+        assert!(!mixed_romm.only_romm());
+
         let none = plan_removal(&[], |_| false);
         assert!(none.remove.is_empty() && none.stores == 0 && none.busy == 0);
     }

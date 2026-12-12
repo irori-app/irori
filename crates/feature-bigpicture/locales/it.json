@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Scansione cartella di installazione…",
   "bigpicture.exe_picker.empty": "Nessun eseguibile trovato.",
   "bigpicture.exe_picker.saved": "Eseguibile salvato",
-  "bigpicture.exe_picker.save_failed": "Impossibile salvare l’eseguibile"
+  "bigpicture.exe_picker.save_failed": "Impossibile salvare l’eseguibile",
+  "bigpicture.action.sync_romm": "Sincronizza RomM",
+  "bigpicture.menu.sync_romm": "Sincronizza RomM",
+  "bigpicture.romm.sync_done_one": "RomM sincronizzato: 1 gioco",
+  "bigpicture.romm.sync_done_other": "RomM sincronizzato: {count} giochi",
+  "bigpicture.romm.sync_failed": "Impossibile sincronizzare RomM",
+  "bigpicture.uninstall.romm_description": "Elimina solo la copia locale della ROM su questo computer. La ROM rimane sul tuo server RomM per poterla reinstallare in seguito."
 }

@@ -71,4 +71,27 @@ fn steam_proton_games_do_not_get_irori_wine_submenu() {
         Some(InstallPlatform::Linux),
         HostPlatform::Linux
     ));
+    assert!(!offers_wine_submenu(
+        Runner::Emulation,
+        Some(InstallPlatform::Windows),
+        HostPlatform::Linux
+    ));
+}
+
+#[test]
+fn romm_menu_actions_depend_on_prefix_viewer_and_config() {
+    let romm = GameId::new(Runner::Emulation, "romm:123");
+    let local_rom = GameId::new(Runner::Emulation, "snes:mario");
+    let gog = GameId::new(Runner::Gog, "romm:123");
+
+    assert!(helpers::offers_romm_sync(&romm, false, true));
+    assert!(!helpers::offers_romm_sync(&romm, false, false));
+    assert!(!helpers::offers_romm_sync(&romm, true, true));
+    assert!(!helpers::offers_romm_sync(&local_rom, false, true));
+    assert!(!helpers::offers_romm_sync(&gog, false, true));
+
+    assert!(helpers::offers_romm_remove(&romm, false));
+    assert!(!helpers::offers_romm_remove(&romm, true));
+    assert!(!helpers::offers_romm_remove(&local_rom, false));
+    assert!(!helpers::offers_romm_remove(&gog, false));
 }

@@ -144,6 +144,13 @@ pub(super) fn build_recent_menu(
                 .on_click(move |_, _, cx| ops::open_settings(&i, section, cx)),
         );
     }
+    if super::helpers::offers_romm_sync(id, viewer, irori_ui::hooks::romm_configured(cx)) {
+        menu = menu.item(
+            PopupMenuItem::new(t("game.menu.sync_romm"))
+                .icon(IconName::RefreshCw)
+                .on_click(|_, window, cx| super::helpers::sync_romm(window, cx)),
+        );
+    }
 
     // 2. Organize: Favorites, Collections >, Play status >.
     menu = menu.separator();

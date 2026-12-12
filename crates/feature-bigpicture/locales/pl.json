@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Skanowanie folderu instalacji…",
   "bigpicture.exe_picker.empty": "Nie znaleziono plików wykonywalnych.",
   "bigpicture.exe_picker.saved": "Zapisano plik wykonywalny",
-  "bigpicture.exe_picker.save_failed": "Nie udało się zapisać pliku wykonywalnego"
+  "bigpicture.exe_picker.save_failed": "Nie udało się zapisać pliku wykonywalnego",
+  "bigpicture.action.sync_romm": "Synchronizuj RomM",
+  "bigpicture.menu.sync_romm": "Synchronizuj RomM",
+  "bigpicture.romm.sync_done_one": "Zsynchronizowano RomM: 1 gra",
+  "bigpicture.romm.sync_done_other": "Zsynchronizowano RomM: {count} gier",
+  "bigpicture.romm.sync_failed": "Nie udało się zsynchronizować RomM",
+  "bigpicture.uninstall.romm_description": "Usuwa tylko lokalną kopię ROM z tego komputera. Plik ROM zostaje na serwerze RomM i można go później zainstalować ponownie."
 }

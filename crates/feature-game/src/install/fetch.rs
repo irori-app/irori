@@ -29,6 +29,7 @@ impl InstallSheet {
         if self.is_modify() {
             return;
         }
+        let is_romm = crate::is_romm_game(&self.id);
         let configured: Vec<PathBuf> = self
             .install_targets
             .iter()
@@ -62,19 +63,24 @@ impl InstallSheet {
                         target.label = format!("{default_name} ({disk_label})").into();
                     }
                 }
-                for drive in probe.extras {
-                    let already = this.install_targets.iter().any(|t| {
-                        let expanded = irori_core::paths::expand_home(t.base_path.trim());
-                        same_dir(&expanded, &drive.mount)
-                            || same_dir(&expanded, PathBuf::from(&drive.suggested_base).as_path())
-                    });
-                    if !already {
-                        this.install_targets.push(InstallTarget {
-                            label: drive.disk_label.into(),
-                            base_path: drive.suggested_base,
-                            free: Some(drive.free),
-                            is_default: false,
+                if !is_romm {
+                    for drive in probe.extras {
+                        let already = this.install_targets.iter().any(|t| {
+                            let expanded = irori_core::paths::expand_home(t.base_path.trim());
+                            same_dir(&expanded, &drive.mount)
+                                || same_dir(
+                                    &expanded,
+                                    PathBuf::from(&drive.suggested_base).as_path(),
+                                )
                         });
+                        if !already {
+                            this.install_targets.push(InstallTarget {
+                                label: drive.disk_label.into(),
+                                base_path: drive.suggested_base,
+                                free: Some(drive.free),
+                                is_default: false,
+                            });
+                        }
                     }
                 }
                 cx.notify();
@@ -276,7 +282,7 @@ impl InstallSheet {
     /// Replace a saved prefix that no longer exists with the one the
     /// defaults give, unless the user already typed another.
     pub(super) fn check_prefix(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modify() {
+        if self.is_modify() || self.id.runner == irori_core::Runner::Emulation {
             return;
         }
         let b = backend(cx);

@@ -1182,5 +1182,16 @@
   "game.news.show_less": "一部を表示",
   "game.hero.exe_ambiguous": "このゲームの実行ファイルが複数見つかりました。",
   "game.hero.choose_exe": "実行ファイルを選択",
-  "game.menu.change_executable": "実行ファイルを変更…"
+  "game.menu.change_executable": "実行ファイルを変更…",
+  "game.menu.sync_romm": "RomM を同期",
+  "game.menu.remove_from_library": "ライブラリから削除…",
+  "game.romm.sync_done_one": "RomM を同期しました: 1 本",
+  "game.romm.sync_done_other": "RomM を同期しました: {count} 本",
+  "game.romm.sync_failed": "RomM を同期できませんでした",
+  "game.romm.remove_title": "「{title}」をライブラリから削除しますか？",
+  "game.romm.remove_description": "このゲームをライブラリから削除し、今後の RomM 同期から除外します。このコンピューター上のダウンロード済み ROM ファイルと RomM サーバー上のファイルは保持されます。除外したゲームは「ストア」の RomM から復元できます。",
+  "game.romm.remove_confirm": "削除",
+  "game.romm.remove_failed": "{title} を削除できませんでした",
+  "game.uninstall.romm_safe_title": "ローカルの ROM コピーのみ削除されます",
+  "game.uninstall.romm_safe_body": "アンインストールしても、このコンピューターにダウンロードされた ROM コピーのみが削除されます。ROM は RomM サーバーに残るため、後で再インストールできます。"
 }

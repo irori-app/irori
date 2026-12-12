@@ -620,6 +620,8 @@ pub struct GameState {
     pub external: bool,
     /// Read-only source (PlayStation Network): no install, launch, or game settings.
     pub read_only: bool,
+    /// RomM entry while RomM is configured: offer on-demand Sync RomM on the game page.
+    pub sync_romm: bool,
 }
 
 /// A command that runs through the backend.
@@ -639,6 +641,7 @@ pub enum GameAction {
     CancelDownload,
     Update,
     Uninstall,
+    SyncRomm,
 }
 
 impl GameAction {
@@ -655,6 +658,7 @@ impl GameAction {
             GameAction::CancelDownload => "bigpicture.action.cancel_download",
             GameAction::Update => "bigpicture.action.update",
             GameAction::Uninstall => "bigpicture.action.uninstall",
+            GameAction::SyncRomm => "bigpicture.action.sync_romm",
         })
     }
 
@@ -670,6 +674,7 @@ impl GameAction {
             GameAction::CancelDownload => IconName::X,
             GameAction::Update => IconName::CircleArrowUp,
             GameAction::Uninstall => IconName::Trash,
+            GameAction::SyncRomm => IconName::RefreshCw,
         }
     }
 }
@@ -736,6 +741,7 @@ impl PageRow {
             }
             PageRow::Action(GameAction::Update) => SharedString::new_static("bp-row-update"),
             PageRow::Action(GameAction::Uninstall) => SharedString::new_static("bp-row-uninstall"),
+            PageRow::Action(GameAction::SyncRomm) => SharedString::new_static("bp-row-sync-romm"),
             PageRow::Platform => SharedString::new_static("bp-row-platform"),
             PageRow::Mods => SharedString::new_static("bp-row-mods"),
             PageRow::ModItem(ix) => SharedString::from(format!("bp-row-mod-{ix}")),
@@ -854,6 +860,9 @@ pub fn page_rows(
     if main == GameAction::Install && platforms > 1 {
         out.push(PageRow::Platform);
     }
+    if state.sync_romm {
+        out.push(PageRow::Action(GameAction::SyncRomm));
+    }
     if mods_count > 0 && state.installed && !state.playing {
         out.push(PageRow::Mods);
         if mods_expanded {
@@ -946,6 +955,8 @@ pub enum MenuItem {
     ToggleFullscreen,
     /// Leave Big Picture and open the "Set up emulation" guide.
     SetUpEmulation,
+    /// Trigger an on-demand RomM library sync without leaving Big Picture.
+    SyncRomm,
     ExitBigPicture,
     QuitIrori,
     /// Powers off, restarts, sleeps or logs out, after asking.
@@ -983,6 +994,7 @@ impl MenuItem {
             MenuItem::ResumeDownloads => "bigpicture.menu.resume_downloads",
             MenuItem::ToggleFullscreen => "bigpicture.menu.toggle_fullscreen",
             MenuItem::SetUpEmulation => "bigpicture.menu.set_up_emulation",
+            MenuItem::SyncRomm => "bigpicture.menu.sync_romm",
             MenuItem::ExitBigPicture => "bigpicture.exit",
             MenuItem::QuitIrori => "bigpicture.menu.quit",
             MenuItem::Power(action) => power_label(action),
@@ -1000,6 +1012,7 @@ impl MenuItem {
             MenuItem::Themes => IconName::Palette,
             MenuItem::ToggleFullscreen => IconName::Maximize,
             MenuItem::SetUpEmulation => IconName::Joystick,
+            MenuItem::SyncRomm => IconName::RefreshCw,
             MenuItem::ExitBigPicture => IconName::LogOut,
             MenuItem::QuitIrori => IconName::Power,
             MenuItem::Power(PowerAction::PowerOff) => IconName::PowerOff,
@@ -1020,6 +1033,7 @@ impl MenuItem {
             MenuItem::Themes => "bp-menu-themes",
             MenuItem::ToggleFullscreen => "bp-menu-fullscreen",
             MenuItem::SetUpEmulation => "bp-menu-emulation",
+            MenuItem::SyncRomm => "bp-menu-sync-romm",
             MenuItem::ExitBigPicture => "bp-menu-exit",
             MenuItem::QuitIrori => "bp-menu-quit",
             MenuItem::Power(PowerAction::PowerOff) => "bp-menu-power-off",
@@ -1059,18 +1073,20 @@ pub fn next_sounds(current: NavSounds) -> NavSounds {
     }
 }
 
-/// Quick menu entries given the download queue state, the interface size
-/// in percent, Home's layout, the navigation sounds and the power actions
-/// the system allows (last, after leaving Big Picture and quitting Irori).
+/// Quick menu entries given the download queue state, whether RomM is
+/// configured, the interface size in percent, Home's layout, the navigation
+/// sounds and the power actions the system allows (last, after leaving Big
+/// Picture and quitting Irori).
 pub fn menu_items(
     has_downloads: bool,
     paused: bool,
+    romm_configured: bool,
     scale: u32,
     layout: HomeLayout,
     sounds: NavSounds,
     power: &[PowerAction],
 ) -> Vec<MenuItem> {
-    let mut out = Vec::with_capacity(9 + power.len());
+    let mut out = Vec::with_capacity(11 + power.len());
     if has_downloads {
         out.push(if paused {
             MenuItem::ResumeDownloads
@@ -1086,9 +1102,11 @@ pub fn menu_items(
         MenuItem::ToggleFullscreen,
         MenuItem::SoundOutput,
         MenuItem::SetUpEmulation,
-        MenuItem::ExitBigPicture,
-        MenuItem::QuitIrori,
     ]);
+    if romm_configured {
+        out.push(MenuItem::SyncRomm);
+    }
+    out.extend([MenuItem::ExitBigPicture, MenuItem::QuitIrori]);
     out.extend(power.iter().copied().map(MenuItem::Power));
     out
 }
@@ -1107,6 +1125,22 @@ pub fn next_scale(current: u32) -> u32 {
 /// [`GameInfo::default_platform`]).
 pub fn default_platform(game: &GameInfo) -> InstallPlatform {
     game.default_platform()
+}
+
+/// Whether `id` identifies a RomM catalog entry (`Runner::Emulation` with the
+/// `romm:` prefix), checked without depending on `store-emulation`.
+pub fn is_romm_game(id: &GameId) -> bool {
+    id.runner == Runner::Emulation && id.app_name.starts_with("romm:")
+}
+
+/// Target install folder for `id` in Big Picture: RomM entries use
+/// `effective_romm_download_folder()`, while PC stores use `install_folder`.
+pub fn install_dir_for(app: &irori_core::AppSettings, id: &GameId) -> std::path::PathBuf {
+    if is_romm_game(id) {
+        app.effective_romm_download_folder()
+    } else {
+        irori_core::paths::expand_home(&app.install_folder(id.runner))
+    }
 }
 
 /// Install request with default options (see

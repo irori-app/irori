@@ -22,6 +22,7 @@ pub mod launchbox;
 mod library_file;
 mod names;
 pub mod retro;
+pub mod romm;
 mod scan;
 
 pub use cover::{CoverSlot, cover_slot_for_dimensions};
@@ -49,8 +50,13 @@ use irori_engines::{
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
+pub use irori_romm_api::RommError;
 pub use launchbox::LaunchBoxStatus;
 pub use names::{RomName, parse as parse_name};
+pub use romm::{
+    ROMM_APP_PREFIX, RommConnectInput, RommMeta, RommPlatformConfig, RommStatusSnapshot,
+    RommSyncReport, is_romm_app_name,
+};
 pub use scan::{FolderScanSummary, RomEntry, UnrecognizedReason, dos_program};
 
 /// How long the watcher waits for a burst of changes to settle.
@@ -106,6 +112,7 @@ pub struct EmulationStore {
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     retro: retro::Retro,
     launchbox: launchbox::Covers,
+    pub(crate) romm: romm::RommState,
 }
 
 impl EmulationStore {
@@ -142,9 +149,11 @@ impl EmulationStore {
     ) -> Arc<Self> {
         let retro = retro::Retro::new(&config_dir, &cache_dir, Default::default());
         let launchbox = launchbox::Covers::new(cache_dir.join("launchbox"), launchbox_url);
+        let romm = romm::RommState::new(&config_dir, &cache_dir);
         Arc::new_cyclic(|me| Self {
             retro,
             launchbox,
+            romm,
             me: me.clone(),
             bus,
             settings,
@@ -200,7 +209,8 @@ impl EmulationStore {
             .exo
             .as_ref()
             .and_then(|x| x.local_cover.as_deref())
-            .map(exo::media::path_to_file_url);
+            .map(exo::media::path_to_file_url)
+            .or_else(|| entry.romm.as_ref().and_then(romm::local_cover_url));
         local.or_else(|| self.launchbox.cover(entry)).or_else(|| {
             systems::get(&entry.system)
                 .filter(|s| !s.libretro.is_empty())
@@ -210,6 +220,12 @@ impl EmulationStore {
 
     /// The library entry of `app_name`.
     pub fn entry(&self, app_name: &str) -> Option<RomEntry> {
+        if romm::is_romm_app_name(app_name) {
+            return (self.settings)()
+                .romm
+                .then(|| self.romm.entry(app_name))
+                .flatten();
+        }
         let s = self.state.read();
         s.entries
             .iter()
@@ -297,6 +313,7 @@ impl EmulationStore {
             stem,
             root: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             exo: None,
+            romm: None,
         };
         let id = irori_core::GameId::new(Runner::Emulation, entry.app_name.as_str());
         let (entries, mut added, mut removed) = {
@@ -358,10 +375,23 @@ impl EmulationStore {
     }
 
     fn publish_file(&self, file: LibraryFile, merge: bool) {
-        library_file::apply(file, &mut self.state.write(), merge, |e| {
+        let romm_entries = if (self.settings)().romm {
+            self.romm.visible_entries()
+        } else {
+            Vec::new()
+        };
+        library_file::apply(file, &romm_entries, &mut self.state.write(), merge, |e| {
             Arc::new(self.launchbox.game_info(e))
         });
         self.bus.emit(Event::LibraryChanged(Runner::Emulation));
+    }
+
+    pub(crate) fn republish(&self) {
+        let (entries, added, removed) = {
+            let s = self.state.read();
+            (s.entries.clone(), s.added.clone(), s.removed.clone())
+        };
+        self.publish(entries, added, removed);
     }
 
     async fn save(&self) -> Result<()> {
@@ -419,13 +449,19 @@ impl EmulationStore {
 
     /// The entries the library shows.
     fn shown_entries(&self) -> Vec<RomEntry> {
-        let s = self.state.read();
-        s.entries
-            .iter()
-            .chain(&s.added)
-            .filter(|e| !s.removed.contains(&e.path))
-            .cloned()
-            .collect()
+        let mut out: Vec<RomEntry> = {
+            let s = self.state.read();
+            s.entries
+                .iter()
+                .chain(&s.added)
+                .filter(|e| !s.removed.contains(&e.path))
+                .cloned()
+                .collect()
+        };
+        if (self.settings)().romm {
+            out.extend(self.romm.visible_entries());
+        }
+        out
     }
 
     /// Look the games up in LaunchBox's index (only those not looked up
@@ -622,10 +658,19 @@ impl EmulationStore {
 fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
     let native = HostPlatform::current().native();
     let exo = e.exo.as_ref();
+    let romm = e.romm.as_ref();
     // ScummVM games are their folder; eXo games live in `exo.game_dir`;
-    // everything else is a file in one.
+    // RomM multi-file games live in `romm.owned_dir`; everything else is a file.
     let install_dir = if let Some(exo) = exo {
         exo.game_dir.clone()
+    } else if let Some(r) = romm {
+        if !r.installed {
+            PathBuf::new()
+        } else if let Some(dir) = &r.owned_dir {
+            dir.clone()
+        } else {
+            e.path.parent().map(Path::to_path_buf).unwrap_or_default()
+        }
     } else if e.system == "scummvm" {
         e.path.clone()
     } else {
@@ -639,9 +684,13 @@ fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
     let system = systems::get(&e.system);
     let local_cover = exo
         .and_then(|x| x.local_cover.as_deref())
-        .map(exo::media::path_to_file_url);
-    let is_installed = exo.is_none_or(|x| x.installed);
-    let installable = exo.is_some_and(|x| x.archive_path.is_some());
+        .map(exo::media::path_to_file_url)
+        .or_else(|| romm.and_then(romm::local_cover_url));
+    let is_installed = match romm {
+        Some(r) => r.installed,
+        None => exo.is_none_or(|x| x.installed),
+    };
+    let installable = romm.is_some() || exo.is_some_and(|x| x.archive_path.is_some());
     let box_art = local_cover.or(cover).or_else(|| {
         system
             .filter(|s| !s.libretro.is_empty())
@@ -660,11 +709,20 @@ fn game_info(e: &RomEntry, cover: Option<String>) -> GameInfo {
         runner: Some(Runner::Emulation),
         app_name: e.app_name.clone(),
         title: e.title.clone(),
-        developer: exo.and_then(|x| x.developer.clone()),
+        developer: exo
+            .and_then(|x| x.developer.clone())
+            .or_else(|| romm.and_then(|r| r.developer.clone())),
         publisher: exo.and_then(|x| x.publisher.clone()),
-        description: exo.and_then(|x| x.notes.clone()),
-        genres: exo.map(|x| x.genres.clone()).unwrap_or_default(),
-        release_date: exo.and_then(|x| x.release_date.clone()),
+        description: exo
+            .and_then(|x| x.notes.clone())
+            .or_else(|| romm.and_then(|r| r.summary.clone())),
+        genres: exo
+            .map(|x| x.genres.clone())
+            .or_else(|| romm.map(|r| r.genres.clone()))
+            .unwrap_or_default(),
+        release_date: exo
+            .and_then(|x| x.release_date.clone())
+            .or_else(|| romm.and_then(|r| r.release_date.clone())),
         art_cover,
         art_square,
         art_wide,
@@ -709,6 +767,7 @@ impl Store for EmulationStore {
             irori_core::task::spawn_blocking(move || json_store::read_or_default(&path))
                 .await
                 .context("loading the ROM library stopped")?;
+        self.romm.load_from_disk().await;
         self.publish_file(file, true);
         self.retro.load().await;
         self.watch();
@@ -750,6 +809,11 @@ impl Store for EmulationStore {
         Ok(())
     }
 
+    async fn set_active(&self, _active: bool) -> Result<()> {
+        self.republish();
+        Ok(())
+    }
+
     /// The RetroAchievements account, when signed in.
     fn accounts(&self) -> Vec<irori_core::StoreAccount> {
         self.retro
@@ -773,6 +837,9 @@ impl Store for EmulationStore {
         let Some(entry) = self.entry(app_name) else {
             return Ok(Vec::new());
         };
+        if entry.romm.as_ref().is_some_and(|r| !r.installed) {
+            return Ok(Vec::new());
+        }
         // Multi-disc games are known by their first disc.
         let file = entry.discs.first().unwrap_or(&entry.path);
         if file.is_dir() {
@@ -822,6 +889,9 @@ impl Store for EmulationStore {
                 ..Default::default()
             });
         }
+        if let Some(romm) = entry.romm {
+            return Ok(romm::extra_info(&romm));
+        }
         Ok(ExtraInfo::default())
     }
 
@@ -834,6 +904,9 @@ impl Store for EmulationStore {
         let entry = self
             .entry(app_name)
             .context("This game is not in the library")?;
+        if entry.romm.is_some() {
+            return romm::install::install_info(&entry, platform);
+        }
         let Some(exo) = entry.exo else {
             bail!(NOT_INSTALLABLE);
         };
@@ -863,12 +936,15 @@ impl Store for EmulationStore {
     async fn install(
         &self,
         app_name: &str,
-        _request: &InstallRequest,
+        request: &InstallRequest,
         ctx: OpContext,
     ) -> Result<Outcome> {
         let Some(entry) = self.entry(app_name) else {
             return Ok(Outcome::Error("This game is not in the library".into()));
         };
+        if entry.romm.is_some() {
+            return romm::install::install(self, &entry, request, ctx).await;
+        }
         let Some(exo) = entry.exo else {
             return Ok(Outcome::Error(NOT_INSTALLABLE.into()));
         };
@@ -919,6 +995,9 @@ impl Store for EmulationStore {
         let entry = self
             .entry(app_name)
             .context("This game is not in the library")?;
+        if entry.romm.is_some() {
+            return romm::install::uninstall(self, &entry, args).await;
+        }
         if args.delete_files
             && let Some(exo) = entry.exo.as_ref()
             && exo.installed
@@ -975,6 +1054,9 @@ impl Store for EmulationStore {
         let Some(entry) = self.entry(app_name) else {
             return false;
         };
+        if entry.romm.as_ref().is_some_and(|r| !r.installed) {
+            return false;
+        }
         let target = match &entry.exo {
             Some(exo) if !exo.installed => return false,
             Some(exo) if exo.collection == exo::ExoCollectionKind::ExoIf => &entry.path,
@@ -996,6 +1078,9 @@ impl Store for EmulationStore {
         let entry = self
             .entry(app_name)
             .context("This game is not in the library")?;
+        if entry.romm.as_ref().is_some_and(|r| !r.installed) {
+            bail!("This RomM game has not been downloaded yet. Choose Install to download it.");
+        }
         let settings = request.settings.clone();
         if let Some(exo) = entry.exo.as_ref() {
             if !exo.installed {

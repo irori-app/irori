@@ -1632,5 +1632,11 @@
   "library.search.op.exclude_exo": "Exclude a local eXo collection",
   "library.search.op.multi_tip": "Combine values with commas (e.g. tag:rpg,indie).",
   "library.search.op.collection": "Games in a collection",
-  "library.search.op.top_tags": "Popular tags in your library"
+  "library.search.op.top_tags": "Popular tags in your library",
+  "library.menu.sync_romm": "Sync RomM",
+  "library.romm.sync_done_one": "RomM synced: 1 game",
+  "library.romm.sync_done_other": "RomM synced: {count} games",
+  "library.romm.sync_failed": "Couldn’t sync RomM",
+  "library.bulk.remove_romm_description": "Removes the selected RomM games from your library and excludes them from future RomM syncs. Downloaded ROM files on this computer and files on your RomM server are kept. You can restore excluded games from RomM in Stores.",
+  "library.bulk.remove_romm_note": "RomM games are also excluded from future syncs and can be restored from RomM in Stores."
 }

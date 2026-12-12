@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "설치 폴더 검색 중…",
   "bigpicture.exe_picker.empty": "실행 가능한 파일을 찾지 못했습니다.",
   "bigpicture.exe_picker.saved": "실행 파일이 저장되었습니다",
-  "bigpicture.exe_picker.save_failed": "실행 파일을 저장하지 못했습니다"
+  "bigpicture.exe_picker.save_failed": "실행 파일을 저장하지 못했습니다",
+  "bigpicture.action.sync_romm": "RomM 동기화",
+  "bigpicture.menu.sync_romm": "RomM 동기화",
+  "bigpicture.romm.sync_done_one": "RomM 동기화 완료: 게임 1개",
+  "bigpicture.romm.sync_done_other": "RomM 동기화 완료: 게임 {count}개",
+  "bigpicture.romm.sync_failed": "RomM을 동기화하지 못했습니다",
+  "bigpicture.uninstall.romm_description": "이 컴퓨터의 로컬 ROM 사본만 삭제합니다. ROM은 RomM 서버에 유지되므로 나중에 다시 설치할 수 있습니다."
 }

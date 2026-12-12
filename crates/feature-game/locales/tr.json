@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Daha az göster",
   "game.hero.exe_ambiguous": "Bu oyun için birden fazla çalıştırılabilir dosya bulundu.",
   "game.hero.choose_exe": "Çalıştırılabilir dosya seç",
-  "game.menu.change_executable": "Çalıştırılabilir dosyayı değiştir…"
+  "game.menu.change_executable": "Çalıştırılabilir dosyayı değiştir…",
+  "game.menu.sync_romm": "RomM’yi eşitle",
+  "game.menu.remove_from_library": "Kitaplıktan kaldır…",
+  "game.romm.sync_done_one": "RomM eşitlendi: 1 oyun",
+  "game.romm.sync_done_other": "RomM eşitlendi: {count} oyun",
+  "game.romm.sync_failed": "RomM eşitlenemedi",
+  "game.romm.remove_title": "“{title}” kitaplıktan kaldırılsın mı?",
+  "game.romm.remove_description": "Bu oyunu kitaplığınızdan kaldırır ve gelecekteki RomM eşitlemelerinden hariç tutar. Bu bilgisayardaki indirilmiş ROM dosyaları ve RomM sunucunuzdaki dosyalar korunur. Hariç tutulan oyunları Mağazalar altındaki RomM bölümünden geri yükleyebilirsiniz.",
+  "game.romm.remove_confirm": "Kaldır",
+  "game.romm.remove_failed": "{title} kaldırılamadı",
+  "game.uninstall.romm_safe_title": "Yalnızca yerel ROM kopyası silinir",
+  "game.uninstall.romm_safe_body": "Kaldırma işlemi yalnızca bu bilgisayardaki indirilmiş ROM kopyasını siler. ROM, RomM sunucunuzda kalır ve daha sonra yeniden yükleyebilirsiniz."
 }

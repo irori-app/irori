@@ -649,7 +649,7 @@ impl InstallSheet {
             }
         }
         if !self.is_modify()
-            && self.platform.needs_wine()
+            && self.uses_wine()
             && let Some(wine) = &self.wine
             && !wine.name.trim().is_empty()
         {
@@ -683,7 +683,7 @@ impl InstallSheet {
             && !has_version
             && self.is_modify()
             && matches!(self.id.runner, Runner::Legendary | Runner::Itch);
-        let has_wine = !self.is_modify() && self.platform.needs_wine();
+        let has_wine = !self.is_modify() && self.uses_wine();
 
         if !(has_language || has_package || has_version || has_skip_updates || has_wine) {
             return None;

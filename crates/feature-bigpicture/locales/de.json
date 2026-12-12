@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Installationsordner wird durchsucht…",
   "bigpicture.exe_picker.empty": "Keine ausführbaren Dateien gefunden.",
   "bigpicture.exe_picker.saved": "Programmdatei gespeichert",
-  "bigpicture.exe_picker.save_failed": "Programmdatei konnte nicht gespeichert werden"
+  "bigpicture.exe_picker.save_failed": "Programmdatei konnte nicht gespeichert werden",
+  "bigpicture.action.sync_romm": "RomM synchronisieren",
+  "bigpicture.menu.sync_romm": "RomM synchronisieren",
+  "bigpicture.romm.sync_done_one": "RomM synchronisiert: 1 Spiel",
+  "bigpicture.romm.sync_done_other": "RomM synchronisiert: {count} Spiele",
+  "bigpicture.romm.sync_failed": "RomM konnte nicht synchronisiert werden",
+  "bigpicture.uninstall.romm_description": "Löscht nur die lokale ROM-Kopie auf diesem Computer. Die ROM bleibt auf deinem RomM-Server erhalten und kann später erneut installiert werden."
 }

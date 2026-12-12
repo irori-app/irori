@@ -1551,3 +1551,218 @@ fn cinema_shelf_rail_navigates_horizontally_across_user_collections(cx: &mut Tes
     cx.dispatch_action(handle, gamepad::Down);
     cx.read(|cx| assert_eq!(view.read(cx).home_focus, HomeFocus::Games));
 }
+
+#[gpui_kit::test]
+fn romm_quick_menu_and_game_page_actions_follow_configuration(cx: &mut TestAppContext) {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct RommCapturingStore {
+        games: parking_lot::RwLock<Vec<Arc<GameInfo>>>,
+        installed_dir: parking_lot::Mutex<Option<std::path::PathBuf>>,
+    }
+
+    #[async_trait]
+    impl Store for RommCapturingStore {
+        fn runner(&self) -> Runner {
+            Runner::Emulation
+        }
+        async fn init(&self) -> Result<()> {
+            Ok(())
+        }
+        fn user(&self) -> Option<UserInfo> {
+            None
+        }
+        fn login_flow(&self) -> LoginFlow {
+            LoginFlow::None
+        }
+        async fn login(&self, _: &str) -> Result<UserInfo> {
+            bail!("unsupported")
+        }
+        async fn logout(&self) -> Result<()> {
+            Ok(())
+        }
+        async fn refresh(&self, _: bool) -> Result<()> {
+            Ok(())
+        }
+        fn games(&self) -> Vec<Arc<GameInfo>> {
+            self.games.read().clone()
+        }
+        fn game(&self, app_name: &str) -> Option<Arc<GameInfo>> {
+            self.games
+                .read()
+                .iter()
+                .find(|g| g.app_name == app_name)
+                .cloned()
+        }
+        async fn extra_info(&self, _: &str) -> Result<ExtraInfo> {
+            Ok(ExtraInfo::default())
+        }
+        async fn install_info(
+            &self,
+            app_name: &str,
+            platform: InstallPlatform,
+            _: &InstallInfoQuery,
+        ) -> Result<InstallInfo> {
+            Ok(InstallInfo {
+                app_name: app_name.into(),
+                platform,
+                download_size: 4096,
+                disk_size: 4096,
+                is_native: true,
+                ..Default::default()
+            })
+        }
+        async fn updatable_games(&self) -> Result<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn install(&self, _: &str, req: &InstallRequest, _: OpContext) -> Result<Outcome> {
+            *self.installed_dir.lock() = Some(req.path.clone());
+            Ok(Outcome::Done)
+        }
+        async fn update(&self, _: &str, _: &UpdateRequest, _: OpContext) -> Result<Outcome> {
+            bail!("unsupported")
+        }
+        async fn repair(&self, _: &str, _: OpContext) -> Result<Outcome> {
+            bail!("unsupported")
+        }
+        async fn uninstall(&self, _: &str, _: RemoveArgs) -> Result<()> {
+            Ok(())
+        }
+        async fn import(&self, _: &str, _: &Path, _: InstallPlatform) -> Result<()> {
+            bail!("unsupported")
+        }
+        async fn set_install_path(&self, _: &str, _: &Path) -> Result<()> {
+            Ok(())
+        }
+        async fn launch(&self, _: &str, _: &LaunchRequest, _: OpContext) -> Result<LaunchPlan> {
+            bail!("unsupported")
+        }
+    }
+
+    init_test_paths();
+    let romm_uninstalled = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "romm:501".into(),
+            title: "Chrono Trigger".into(),
+            is_installed: false,
+            installable: true,
+            system: Some("snes".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let romm_installed = Arc::new(
+        GameInfo {
+            runner: Some(Runner::Emulation),
+            app_name: "romm:502".into(),
+            title: "Super Metroid".into(),
+            is_installed: true,
+            installable: true,
+            system: Some("snes".into()),
+            ..Default::default()
+        }
+        .finalize(),
+    );
+    let store = Arc::new(RommCapturingStore {
+        games: parking_lot::RwLock::new(vec![romm_uninstalled.clone(), romm_installed.clone()]),
+        installed_dir: parking_lot::Mutex::new(None),
+    });
+    let store_ref = store.clone();
+    let backend = Backend::start_for_tests(move |_, _| vec![store.clone() as DynStore])
+        .expect("backend starts");
+    backend.set_power_system(Arc::new(FakePower::default()));
+    let romm_dir = Paths::get().config.join("romm-downloads");
+    backend.settings.update_app(|app| {
+        app.romm_download_folder = romm_dir.display().to_string();
+    });
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while backend.library().len() != 2 {
+        assert!(Instant::now() < deadline, "test library did not load");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let (handle, view) = open_with_backend(cx, backend);
+
+    let configured = Arc::new(AtomicBool::new(false));
+    let sync_calls = Arc::new(AtomicUsize::new(0));
+    let cfg_hook = configured.clone();
+    let sync_hook = sync_calls.clone();
+    cx.update(|cx| {
+        irori_ui::hooks::install(
+            irori_ui::hooks::Hooks {
+                romm_configured: Some(Arc::new(move |_| cfg_hook.load(Ordering::Relaxed))),
+                sync_romm: Some(Arc::new(move |_| {
+                    sync_hook.fetch_add(1, Ordering::Relaxed);
+                    gpui_kit::Task::ready(Ok(irori_ui::hooks::RommSyncSummary {
+                        platforms: 1,
+                        games: 2,
+                        added: 0,
+                        removed: 0,
+                    }))
+                })),
+                ..Default::default()
+            },
+            cx,
+        );
+    });
+
+    // When RomM is not configured, Quick Menu omits SyncRomm and page omits SyncRomm.
+    cx.read(|cx| {
+        assert!(!view.read(cx).menu(cx).contains(&MenuItem::SyncRomm));
+    });
+    let romm_id_uninstalled = GameId::new(Runner::Emulation, "romm:501");
+    view.update(cx, |v, cx| v.open_page(romm_id_uninstalled.clone(), cx));
+    cx.read(|cx| {
+        let v = view.read(cx);
+        let rows = v.current_page_rows(&romm_uninstalled, cx);
+        assert_eq!(rows[0], PageRow::Action(GameAction::Install));
+        assert!(!rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+    });
+
+    // Enable RomM hook: Quick Menu shows SyncRomm and page shows SyncRomm.
+    configured.store(true, Ordering::Relaxed);
+    cx.read(|cx| {
+        let v = view.read(cx);
+        assert!(v.menu(cx).contains(&MenuItem::SyncRomm));
+        let rows = v.current_page_rows(&romm_uninstalled, cx);
+        assert_eq!(rows[0], PageRow::Action(GameAction::Install));
+        assert!(rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+    });
+
+    // Activating MenuItem::SyncRomm invokes the sync_romm hook.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.activate_menu_item(MenuItem::SyncRomm, window, cx);
+        });
+    })
+    .unwrap();
+    wait_for(cx, |_| sync_calls.load(Ordering::Relaxed) == 1);
+
+    // Pressing Confirm (A) on the uninstalled RomM page installs into effective_romm_download_folder.
+    cx.dispatch_action(handle, gamepad::Confirm);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while store_ref.installed_dir.lock().is_none() {
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "RomM install did not reach store"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        store_ref.installed_dir.lock().as_deref(),
+        Some(romm_dir.as_path())
+    );
+
+    // Installed RomM game leads with Play (and still offers SyncRomm + Uninstall).
+    let romm_id_installed = GameId::new(Runner::Emulation, "romm:502");
+    view.update(cx, |v, cx| v.open_page(romm_id_installed, cx));
+    cx.read(|cx| {
+        let v = view.read(cx);
+        let rows = v.current_page_rows(&romm_installed, cx);
+        assert_eq!(rows[0], PageRow::Action(GameAction::Play));
+        assert!(rows.contains(&PageRow::Action(GameAction::SyncRomm)));
+        assert!(rows.contains(&PageRow::Action(GameAction::Uninstall)));
+    });
+}

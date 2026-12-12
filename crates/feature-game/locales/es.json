@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Mostrar menos",
   "game.hero.exe_ambiguous": "Se encontraron varios ejecutables para este juego.",
   "game.hero.choose_exe": "Elegir ejecutable",
-  "game.menu.change_executable": "Cambiar ejecutable…"
+  "game.menu.change_executable": "Cambiar ejecutable…",
+  "game.menu.sync_romm": "Sincronizar RomM",
+  "game.menu.remove_from_library": "Quitar de la biblioteca…",
+  "game.romm.sync_done_one": "RomM sincronizado: 1 juego",
+  "game.romm.sync_done_other": "RomM sincronizado: {count} juegos",
+  "game.romm.sync_failed": "No se pudo sincronizar RomM",
+  "game.romm.remove_title": "¿Quitar «{title}» de la biblioteca?",
+  "game.romm.remove_description": "Quita este juego de tu biblioteca y lo excluye de futuras sincronizaciones de RomM. Los archivos ROM descargados en este equipo y los archivos en tu servidor RomM se conservan. Puedes restaurar los juegos excluidos desde RomM en Tiendas.",
+  "game.romm.remove_confirm": "Quitar",
+  "game.romm.remove_failed": "No se pudo quitar {title}",
+  "game.uninstall.romm_safe_title": "Solo se elimina la copia local de la ROM",
+  "game.uninstall.romm_safe_body": "Desinstalar elimina solo la copia descargada de la ROM en este equipo. La ROM permanece en tu servidor RomM para que puedas reinstalarla después."
 }

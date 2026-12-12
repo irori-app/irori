@@ -205,6 +205,7 @@ pub struct UninstallOptions {
     sideload: bool,
     is_dlc: bool,
     is_recomp: bool,
+    is_romm: bool,
     uses_wine: bool,
     install_path: Option<String>,
     install_size: Option<String>,
@@ -224,7 +225,11 @@ impl UninstallOptions {
     pub fn args(&self) -> RemoveArgs {
         RemoveArgs {
             remove_prefix: self.remove_prefix && self.uses_wine && !self.keeps_prefix(),
-            delete_files: self.delete_files,
+            delete_files: if self.is_romm {
+                true
+            } else {
+                self.delete_files
+            },
             remove_settings: self.remove_settings && !self.is_dlc,
             remove_user_data: self.remove_user_data && self.is_recomp && !self.is_dlc,
         }
@@ -279,27 +284,29 @@ impl Render for UninstallOptions {
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        let (delete_label, delete_help) = if self.is_recomp && !self.is_dlc {
-            (
-                t("game.uninstall.delete_port_files"),
-                t("game.uninstall.delete_port_files_help"),
-            )
-        } else {
-            (
-                t("game.uninstall.delete_files"),
-                t("game.uninstall.delete_files_help"),
-            )
-        };
-        rows.push(option(
-            Checkbox::new("uninstall-delete-files")
-                .label(delete_label)
-                .checked(self.delete_files)
-                .on_change(cx.listener(|this, v: &bool, _, cx| {
-                    this.delete_files = *v;
-                    cx.notify();
-                })),
-            delete_help,
-        ));
+        if !self.is_romm || self.is_dlc {
+            let (delete_label, delete_help) = if self.is_recomp && !self.is_dlc {
+                (
+                    t("game.uninstall.delete_port_files"),
+                    t("game.uninstall.delete_port_files_help"),
+                )
+            } else {
+                (
+                    t("game.uninstall.delete_files"),
+                    t("game.uninstall.delete_files_help"),
+                )
+            };
+            rows.push(option(
+                Checkbox::new("uninstall-delete-files")
+                    .label(delete_label)
+                    .checked(self.delete_files)
+                    .on_change(cx.listener(|this, v: &bool, _, cx| {
+                        this.delete_files = *v;
+                        cx.notify();
+                    })),
+                delete_help,
+            ));
+        }
         if self.uses_wine && !self.is_dlc {
             let path = self
                 .prefix
@@ -402,22 +409,30 @@ impl Render for UninstallOptions {
                     .title(t("game.uninstall.recomp_safe_title")),
                 )
             })
+            .when(self.is_romm && !self.is_dlc, |col| {
+                col.child(
+                    Alert::info("uninstall-romm-safe", t("game.uninstall.romm_safe_body"))
+                        .title(t("game.uninstall.romm_safe_title")),
+                )
+            })
             .children(location_bar)
-            .child(
-                v_flex()
-                    .w_full()
-                    .rounded(radius_lg)
-                    .border_1()
-                    .border_color(border)
-                    .bg(card_bg)
-                    .children(rows.into_iter().enumerate().map(|(ix, row)| {
-                        div()
-                            .px_4()
-                            .py_3()
-                            .when(ix > 0, |d| d.border_t_1().border_color(border))
-                            .child(row)
-                    })),
-            )
+            .when(!rows.is_empty(), |col| {
+                col.child(
+                    v_flex()
+                        .w_full()
+                        .rounded(radius_lg)
+                        .border_1()
+                        .border_color(border)
+                        .bg(card_bg)
+                        .children(rows.into_iter().enumerate().map(|(ix, row)| {
+                            div()
+                                .px_4()
+                                .py_3()
+                                .when(ix > 0, |d| d.border_t_1().border_color(border))
+                                .child(row)
+                        })),
+                )
+            })
             .child(
                 DialogFooter::new()
                     .child(
@@ -462,10 +477,12 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
     }
     let app = b.settings.app();
     let settings = b.settings.game(&id);
-    let uses_wine = game
-        .installed_platform()
-        .unwrap_or(InstallPlatform::Windows)
-        .needs_wine();
+    let is_romm = crate::is_romm_game(&id);
+    let uses_wine = id.runner != Runner::Emulation
+        && game
+            .installed_platform()
+            .unwrap_or(InstallPlatform::Windows)
+            .needs_wine();
     let prefix = uses_wine.then(|| irori_runtime::prefix_path(&app, &settings, &game));
     let prefix_is_shared = prefix
         .as_ref()
@@ -488,6 +505,7 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         sideload,
         is_dlc,
         is_recomp: id.runner == Runner::Recomp,
+        is_romm,
         uses_wine,
         install_path,
         install_size,
@@ -529,6 +547,43 @@ pub fn open_uninstall_dialog(id: GameId, window: &mut Window, cx: &mut App) {
             .title(heading.clone())
             .width(width)
             .child(options.clone())
+    });
+}
+
+/// Confirm removing a RomM game from the library (`delete_files: false` so it
+/// is excluded from future RomM syncs without deleting local or server files).
+pub fn open_remove_romm_dialog(id: GameId, window: &mut Window, cx: &mut App) {
+    let Some(game) = backend(cx).game(&id) else {
+        return;
+    };
+    let title = game.title.clone();
+    let heading = t_args("game.romm.remove_title", &[("title", &title)]);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let id = id.clone();
+        let title = title.clone();
+        alert
+            .title(heading.clone())
+            .description(t("game.romm.remove_description"))
+            .confirm()
+            .ok_text(t("game.romm.remove_confirm"))
+            .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+            .on_ok(move |_, window, cx| {
+                let b = backend(cx);
+                let id = id.clone();
+                let args = RemoveArgs {
+                    delete_files: false,
+                    ..Default::default()
+                };
+                run_reporting(
+                    window,
+                    cx,
+                    t_args("game.romm.remove_failed", &[("title", &title)]),
+                    async move { b.uninstall(&id, args).await },
+                    |_, _, cx| navigate(Route::Library, cx),
+                )
+                .detach();
+                true
+            })
     });
 }
 
@@ -669,6 +724,7 @@ mod tests {
             sideload: false,
             is_dlc: false,
             is_recomp,
+            is_romm: false,
             uses_wine: false,
             install_path: Some("/games/Ship of Harkinian".into()),
             install_size: Some("30.6 MiB".into()),
@@ -687,5 +743,31 @@ mod tests {
         assert!(!recomp_opts(true, false).args().remove_user_data);
         assert!(recomp_opts(true, true).args().remove_user_data);
         assert!(!recomp_opts(false, true).args().remove_user_data);
+    }
+
+    #[test]
+    fn romm_uninstall_never_uses_wine_and_deletes_local_copy() {
+        let opts = UninstallOptions {
+            id: irori_core::GameId::new(irori_core::Runner::Emulation, "romm:42"),
+            title: "Chrono Trigger".into(),
+            sideload: false,
+            is_dlc: false,
+            is_recomp: false,
+            is_romm: true,
+            uses_wine: false,
+            install_path: Some("/roms/snes".into()),
+            install_size: Some("4.0 MiB".into()),
+            prefix: None,
+            prefix_is_shared: false,
+            sharing: Vec::new(),
+            remove_prefix: true,
+            delete_files: false,
+            remove_settings: false,
+            remove_user_data: true,
+        };
+        let args = opts.args();
+        assert!(args.delete_files);
+        assert!(!args.remove_prefix);
+        assert!(!args.remove_user_data);
     }
 }

@@ -14,11 +14,33 @@ use irori_ui::models;
 
 use super::{BigPictureView, Overlay, page};
 use crate::model::{
-    GameAction, MenuItem, default_install_request, default_platform, menu_items, next_scale,
+    GameAction, GameState, MenuItem, default_install_request, default_platform, install_dir_for,
+    is_romm_game, menu_items, next_scale,
 };
 use crate::text::store_name;
 
 impl BigPictureView {
+    pub(super) fn game_state(game: &GameInfo, cx: &App) -> GameState {
+        let m = models(cx);
+        let id = game.id();
+        let lib = m.library.read(cx);
+        let statuses = m.statuses.read(cx);
+        GameState {
+            installed: game.is_installed,
+            installable: game.installable,
+            playing: statuses.is_playing(&id),
+            busy: statuses.kind(&id).filter(|k| k.is_busy()),
+            in_queue: m.downloads.read(cx).queue.active.iter().any(|i| i.id == id),
+            has_update: lib.has_update(&id),
+            favourite: lib.is_favourite(&id),
+            hidden: lib.is_hidden(&id),
+            external: !id.runner.manages_installs(),
+            read_only: id.runner.is_read_only(),
+            needs_prepare: false,
+            sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
+        }
+    }
+
     /// Run `action` for `game`; Install uses `platform` when given, else
     /// the game's default. When `vanilla` is true, Play / PlayWithLog skip
     /// deploying mods for this launch.
@@ -165,7 +187,7 @@ impl BigPictureView {
                     )
                 } else {
                     let app = models(cx).settings.read(cx).app.clone();
-                    let dir = irori_core::paths::expand_home(&app.install_folder(id.runner));
+                    let dir = install_dir_for(&app, &id);
                     let platform = platform.unwrap_or_else(|| default_platform(&game));
                     let id = id.clone();
                     let game = game.clone();
@@ -224,6 +246,10 @@ impl BigPictureView {
             }
             // Asks first; see `Overlay::Uninstall`.
             GameAction::Uninstall => return,
+            GameAction::SyncRomm => {
+                self.sync_romm(window, cx);
+                return;
+            }
         };
         self.track(id, task, error_title, retry, window, cx);
     }
@@ -425,6 +451,7 @@ impl BigPictureView {
         menu_items(
             active,
             paused,
+            irori_ui::hooks::romm_configured(cx),
             app.ui.big_picture_scale,
             self.look.layout(),
             app.big_picture.sounds,
@@ -487,6 +514,7 @@ impl BigPictureView {
                 crate::exit_big_picture(cx);
                 irori_ui::hooks::open_emulation_setup(window, cx);
             }
+            MenuItem::SyncRomm => self.sync_romm(window, cx),
             MenuItem::ExitBigPicture => {
                 self.overlay = None;
                 crate::exit_big_picture(cx);
@@ -496,6 +524,47 @@ impl BigPictureView {
             MenuItem::Power(action) => self.overlay = Some(Overlay::Power { action, choice: 0 }),
         }
         cx.notify();
+    }
+
+    /// Run an on-demand RomM library sync and report completion or error via a
+    /// Big Picture notification without leaving Game Mode.
+    pub(super) fn sync_romm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.syncing_romm {
+            return;
+        }
+        let Some(task) = irori_ui::hooks::sync_romm(cx) else {
+            return;
+        };
+        self.syncing_romm = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.syncing_romm = false;
+                match result {
+                    Ok(summary) => {
+                        let msg = if summary.games == 1 {
+                            t("bigpicture.romm.sync_done_one")
+                        } else {
+                            t_args(
+                                "bigpicture.romm.sync_done_other",
+                                &[("count", &summary.games.to_string())],
+                            )
+                        };
+                        window.push_notification(Notification::success(msg), cx);
+                    }
+                    Err(e) => {
+                        window.push_notification(
+                            Notification::error(format!("{e:#}"))
+                                .title(t("bigpicture.romm.sync_failed")),
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Load locally cached compat, achievements, HLTB, and per-game settings

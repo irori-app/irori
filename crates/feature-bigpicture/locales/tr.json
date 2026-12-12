@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Kurulum klasörü taranıyor…",
   "bigpicture.exe_picker.empty": "Çalıştırılabilir dosya bulunamadı.",
   "bigpicture.exe_picker.saved": "Çalıştırılabilir dosya kaydedildi",
-  "bigpicture.exe_picker.save_failed": "Çalıştırılabilir dosya kaydedilemedi"
+  "bigpicture.exe_picker.save_failed": "Çalıştırılabilir dosya kaydedilemedi",
+  "bigpicture.action.sync_romm": "RomM’yi eşitle",
+  "bigpicture.menu.sync_romm": "RomM’yi eşitle",
+  "bigpicture.romm.sync_done_one": "RomM eşitlendi: 1 oyun",
+  "bigpicture.romm.sync_done_other": "RomM eşitlendi: {count} oyun",
+  "bigpicture.romm.sync_failed": "RomM eşitlenemedi",
+  "bigpicture.uninstall.romm_description": "Yalnızca bu bilgisayardaki yerel ROM kopyasını siler. ROM, RomM sunucunuzda kalır ve daha sonra yeniden yükleyebilirsiniz."
 }

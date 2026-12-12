@@ -27,6 +27,7 @@ pub(crate) enum SourceSelection {
     Store(Runner),
     Importer(ExternalLauncher),
     WineLauncher(irori_launchers::LauncherKind),
+    Romm,
 }
 
 /// Priority rank of `runner` inside `priority` (runners not listed fall back
@@ -152,6 +153,29 @@ pub(crate) fn classify_card(card: &StoreCard) -> AccountSection {
     } else {
         AccountSection::Available
     }
+}
+
+/// Classify the opt-in RomM library source into a Stores Hub rail section.
+pub(crate) fn classify_romm(
+    enabled: bool,
+    status: &irori_emulation::RommStatusSnapshot,
+) -> AccountSection {
+    if !enabled {
+        AccountSection::Inactive
+    } else if status.connected {
+        AccountSection::Connected
+    } else {
+        AccountSection::Available
+    }
+}
+
+/// Whether the last RomM sync error indicates an expired or revoked API token.
+pub(crate) fn romm_token_expired(status: &irori_emulation::RommStatusSnapshot) -> bool {
+    status.connected
+        && status
+            .last_error
+            .as_deref()
+            .is_some_and(|e| e.contains("401") || e.contains("Unauthorized"))
 }
 
 #[derive(Clone, Copy)]

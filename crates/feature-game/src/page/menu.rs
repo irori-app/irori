@@ -115,6 +115,7 @@ pub(crate) fn build_menu(
     let idle = idle(&game, cx);
     let viewer = irori_ui::models::viewer_mode(cx);
     let sideload = id.runner == Runner::Sideload;
+    let is_romm = crate::is_romm_game(id);
     let hidden = models(cx).library.read(cx).is_hidden(id);
     let item = |key: &str, icon: IconName| PopupMenuItem::new(t(key)).icon(icon);
 
@@ -202,7 +203,7 @@ pub(crate) fn build_menu(
                         }),
                 );
             }
-            if id.runner != Runner::Steam {
+            if id.runner != Runner::Steam && !is_romm {
                 has_leading = true;
                 added_top = true;
                 let i = id.clone();
@@ -571,6 +572,13 @@ pub(crate) fn build_menu(
             cx,
         );
     }
+    if helpers::offers_romm_sync(id, viewer, irori_ui::hooks::romm_configured(cx)) {
+        has_leading = true;
+        menu = menu.item(
+            item("game.menu.sync_romm", IconName::RefreshCw)
+                .on_click(|_, window, cx| helpers::sync_romm(window, cx)),
+        );
+    }
 
     let i = id.clone();
     open.push(
@@ -729,20 +737,36 @@ pub(crate) fn build_menu(
     }
     // An added game whose program is gone can still leave the library.
     // Emulated games are kept out of Uninstall unless backed by a local
-    // installable archive (such as eXo `.zip` packs), where Uninstall removes
-    // only the extracted folder and preserves the archive.
+    // installable archive (such as eXo `.zip` packs) or RomM, where Uninstall
+    // removes only the local copy and preserves the archive/server entry.
+    let mut has_danger = false;
     if !viewer
         && (game.is_installed || sideload)
         && manages_installs
         && (id.runner != Runner::Emulation || game.installable)
     {
         menu = menu.separator();
+        has_danger = true;
         let i = id.clone();
         menu = menu.item(
             irori_ui::style::danger_menu_item(t("game.menu.uninstall"), IconName::Trash, !idle)
                 .on_click(move |_, window, cx| {
                     manage::open_uninstall_dialog(i.clone(), window, cx)
                 }),
+        );
+    }
+    if helpers::offers_romm_remove(id, viewer) {
+        if !has_danger {
+            menu = menu.separator();
+        }
+        let i = id.clone();
+        menu = menu.item(
+            irori_ui::style::danger_menu_item(
+                t("game.menu.remove_from_library"),
+                IconName::ListX,
+                !idle,
+            )
+            .on_click(move |_, window, cx| manage::open_remove_romm_dialog(i.clone(), window, cx)),
         );
     }
     menu

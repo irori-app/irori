@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "正在扫描安装文件夹…",
   "bigpicture.exe_picker.empty": "未找到可执行文件。",
   "bigpicture.exe_picker.saved": "已保存可执行文件",
-  "bigpicture.exe_picker.save_failed": "无法保存可执行文件"
+  "bigpicture.exe_picker.save_failed": "无法保存可执行文件",
+  "bigpicture.action.sync_romm": "同步 RomM",
+  "bigpicture.menu.sync_romm": "同步 RomM",
+  "bigpicture.romm.sync_done_one": "已同步 RomM：1 款游戏",
+  "bigpicture.romm.sync_done_other": "已同步 RomM：{count} 款游戏",
+  "bigpicture.romm.sync_failed": "无法同步 RomM",
+  "bigpicture.uninstall.romm_description": "仅删除此电脑上的本地 ROM 副本。ROM 仍保留在你的 RomM 服务器上，日后可重新安装。"
 }

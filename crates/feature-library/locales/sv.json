@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "Utesluter en lokal eXo-samling",
   "library.search.op.multi_tip": "Skilj flera värden med kommatecken (t.ex. tag:rpg,indie).",
   "library.search.op.collection": "Spel i en samling",
-  "library.search.op.top_tags": "Vanliga taggar i ditt bibliotek"
+  "library.search.op.top_tags": "Vanliga taggar i ditt bibliotek",
+  "library.menu.sync_romm": "Synka RomM",
+  "library.romm.sync_done_one": "RomM synkat: 1 spel",
+  "library.romm.sync_done_other": "RomM synkat: {count} spel",
+  "library.romm.sync_failed": "Det gick inte att synka RomM",
+  "library.bulk.remove_romm_description": "Tar bort markerade RomM-spel från biblioteket och utesluter dem från framtida RomM-synkningar. Nedladdade ROM-filer på datorn och filer på din RomM-server behålls. Uteslutna spel kan återställas under RomM i Butiker.",
+  "library.bulk.remove_romm_note": "RomM-spel utesluts även från framtida synkningar och kan återställas under RomM i Butiker."
 }

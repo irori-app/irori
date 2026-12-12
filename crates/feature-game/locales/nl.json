@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Minder tonen",
   "game.hero.exe_ambiguous": "Meerdere uitvoerbare bestanden gevonden voor dit spel.",
   "game.hero.choose_exe": "Uitvoerbaar bestand kiezen",
-  "game.menu.change_executable": "Uitvoerbaar bestand wijzigen…"
+  "game.menu.change_executable": "Uitvoerbaar bestand wijzigen…",
+  "game.menu.sync_romm": "RomM synchroniseren",
+  "game.menu.remove_from_library": "Uit bibliotheek verwijderen…",
+  "game.romm.sync_done_one": "RomM gesynchroniseerd: 1 game",
+  "game.romm.sync_done_other": "RomM gesynchroniseerd: {count} games",
+  "game.romm.sync_failed": "Kan RomM niet synchroniseren",
+  "game.romm.remove_title": "‘{title}’ uit de bibliotheek verwijderen?",
+  "game.romm.remove_description": "Verwijdert deze game uit je bibliotheek en sluit hem uit van toekomstige RomM-synchronisaties. Gedownloade ROM-bestanden op deze computer en bestanden op je RomM-server blijven bewaard. Uitgesloten games kun je herstellen bij RomM onder Winkels.",
+  "game.romm.remove_confirm": "Verwijderen",
+  "game.romm.remove_failed": "Kan {title} niet verwijderen",
+  "game.uninstall.romm_safe_title": "Alleen de lokale ROM-kopie wordt verwijderd",
+  "game.uninstall.romm_safe_body": "Verwijderen wist alleen de gedownloade ROM-kopie op deze computer. De ROM blijft op je RomM-server staan zodat je die later opnieuw kunt installeren."
 }

@@ -544,6 +544,9 @@ impl BigPictureView {
         };
         let trailing: Option<AnyElement> = match row {
             PageRow::Action(_) if pending => Some(Spinner::new().into_any_element()),
+            PageRow::Action(GameAction::SyncRomm) if self.syncing_romm => {
+                Some(Spinner::new().into_any_element())
+            }
             PageRow::Action(GameAction::Play) => game.install.as_ref().map(|install| {
                 div()
                     .flex_shrink_0()

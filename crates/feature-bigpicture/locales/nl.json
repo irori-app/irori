@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Installatiemap scannen…",
   "bigpicture.exe_picker.empty": "Geen uitvoerbare bestanden gevonden.",
   "bigpicture.exe_picker.saved": "Uitvoerbaar bestand opgeslagen",
-  "bigpicture.exe_picker.save_failed": "Kon uitvoerbaar bestand niet opslaan"
+  "bigpicture.exe_picker.save_failed": "Kon uitvoerbaar bestand niet opslaan",
+  "bigpicture.action.sync_romm": "RomM synchroniseren",
+  "bigpicture.menu.sync_romm": "RomM synchroniseren",
+  "bigpicture.romm.sync_done_one": "RomM gesynchroniseerd: 1 game",
+  "bigpicture.romm.sync_done_other": "RomM gesynchroniseerd: {count} games",
+  "bigpicture.romm.sync_failed": "Kan RomM niet synchroniseren",
+  "bigpicture.uninstall.romm_description": "Verwijdert alleen de lokale ROM-kopie op deze computer. De ROM blijft op je RomM-server staan zodat je die later opnieuw kunt installeren."
 }

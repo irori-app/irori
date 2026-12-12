@@ -192,7 +192,7 @@ impl InstallSheet {
         };
         let b = backend(cx);
         let id = self.id.clone();
-        if self.platform.needs_wine() {
+        if self.uses_wine() {
             self.persist_wine(cx);
         }
         let size = self.size();

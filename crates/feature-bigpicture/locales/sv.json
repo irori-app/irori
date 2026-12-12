@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Skannar installationsmappen…",
   "bigpicture.exe_picker.empty": "Inga körbara filer hittades.",
   "bigpicture.exe_picker.saved": "Körbar fil sparad",
-  "bigpicture.exe_picker.save_failed": "Kunde inte spara körbar fil"
+  "bigpicture.exe_picker.save_failed": "Kunde inte spara körbar fil",
+  "bigpicture.action.sync_romm": "Synka RomM",
+  "bigpicture.menu.sync_romm": "Synka RomM",
+  "bigpicture.romm.sync_done_one": "RomM synkat: 1 spel",
+  "bigpicture.romm.sync_done_other": "RomM synkat: {count} spel",
+  "bigpicture.romm.sync_failed": "Det gick inte att synka RomM",
+  "bigpicture.uninstall.romm_description": "Tar bara bort den lokala ROM-kopian på den här datorn. ROM-filen finns kvar på din RomM-server så att du kan installera om den senare."
 }

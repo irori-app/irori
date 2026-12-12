@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Zobrazit méně",
   "game.hero.exe_ambiguous": "Pro tuto hru bylo nalezeno více spustitelných souborů.",
   "game.hero.choose_exe": "Vybrat spustitelný soubor",
-  "game.menu.change_executable": "Změnit spustitelný soubor…"
+  "game.menu.change_executable": "Změnit spustitelný soubor…",
+  "game.menu.sync_romm": "Synchronizovat RomM",
+  "game.menu.remove_from_library": "Odebrat z knihovny…",
+  "game.romm.sync_done_one": "RomM synchronizováno: 1 hra",
+  "game.romm.sync_done_other": "RomM synchronizováno: {count} her",
+  "game.romm.sync_failed": "RomM se nepodařilo synchronizovat",
+  "game.romm.remove_title": "Odebrat „{title}“ z knihovny?",
+  "game.romm.remove_description": "Odebere tuto hru z knihovny a vyloučí ji z budoucích synchronizací RomM. Stažené soubory ROM v tomto počítači i soubory na serveru RomM zůstanou zachovány. Vyloučené hry můžete obnovit v sekci RomM v Obchodech.",
+  "game.romm.remove_confirm": "Odebrat",
+  "game.romm.remove_failed": "Hru {title} nelze odebrat",
+  "game.uninstall.romm_safe_title": "Smaže se jen místní kopie ROM",
+  "game.uninstall.romm_safe_body": "Odinstalování smaže jen staženou kopii ROM v tomto počítači. ROM zůstane na vašem serveru RomM, takže ji můžete později znovu nainstalovat."
 }

@@ -196,6 +196,13 @@ serde_flat::define_app_settings! {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub rom_folder_systems: BTreeMap<String, String>,
+    /// Opt-in RomM self-hosted ROM library source (off until turned on). Irori-only.
+    #[serde(rename = "iroriRomm", default)]
+    pub romm: bool,
+    /// Default folder where ROMs downloaded from RomM are saved ("" = first
+    /// configured ROM folder, else `<defaultInstallPath>/ROMs`). Irori-only.
+    #[serde(rename = "iroriRommDownloadFolder", default)]
+    pub romm_download_folder: String,
     /// Where the user keeps shared BIOS files ("" = not chosen).
     #[serde(rename = "iroriBiosFolder", alias = "emberBiosFolder")]
     pub bios_folder: String,
@@ -443,6 +450,8 @@ impl Default for AppSettings {
             system_engines: BTreeMap::new(),
             rom_folders: Vec::new(),
             rom_folder_systems: BTreeMap::new(),
+            romm: false,
+            romm_download_folder: String::new(),
             bios_folder: String::new(),
             system_bios_folders: BTreeMap::new(),
             third_party_launchers: false,
@@ -665,6 +674,26 @@ impl AppSettings {
     pub fn web_download_folder(&self) -> PathBuf {
         self.web_downloads
             .resolved_default_folder(&self.default_install_path)
+    }
+
+    /// Effective folder where ROMs downloaded from RomM are saved:
+    /// `romm_download_folder` when non-empty, else the first non-empty entry
+    /// in `rom_folders`, else `<default_install_path>/ROMs`, with a leading
+    /// `~` expanded.
+    pub fn effective_romm_download_folder(&self) -> PathBuf {
+        let custom = self.romm_download_folder.trim();
+        if !custom.is_empty() {
+            return crate::paths::expand_home(custom);
+        }
+        if let Some(first) = self
+            .rom_folders
+            .iter()
+            .map(|s| s.trim())
+            .find(|s| !s.is_empty())
+        {
+            return crate::paths::expand_home(first);
+        }
+        crate::paths::expand_home(self.default_install_path.trim()).join("ROMs")
     }
 
     /// Every library folder: the default install folder first (unnamed),
