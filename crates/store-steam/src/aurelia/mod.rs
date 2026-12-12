@@ -8,6 +8,7 @@ pub mod client;
 pub mod download;
 pub mod launch;
 pub mod ops;
+mod parse;
 pub mod types;
 pub mod workshop;
 
