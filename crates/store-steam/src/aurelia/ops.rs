@@ -1,7 +1,7 @@
 //! `SteamStore` operations powered by the optional external Aurelia backend,
 //! plus the automatic 0-click anti-VAC / anti-cheat launch safety guardrail.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
@@ -95,19 +95,34 @@ impl SteamStore {
 
     /// Re-run Aurelia binary discovery off the UI thread and cache the result.
     pub async fn refresh_aurelia_binary(&self) -> Option<super::LocatedAurelia> {
+        self.refresh_aurelia_binary_with(super::download::managed_binary(), |name| {
+            which::which(name).ok()
+        })
+        .await
+    }
+
+    pub(super) async fn refresh_aurelia_binary_with<F>(
+        &self,
+        managed: PathBuf,
+        on_path: F,
+    ) -> Option<super::LocatedAurelia>
+    where
+        F: Fn(&str) -> Option<PathBuf> + Send + 'static,
+    {
         let app = (self.settings)();
-        if !app.steam_use_aurelia && app.aurelia_path.is_none() {
-            // Even when disabled, look for a managed or `PATH` binary without
-            // spawning anything so enabling reuses it instead of downloading.
-            let found = irori_core::task::spawn_blocking(|| super::download::locate_sync(None))
-                .await
-                .ok()
-                .flatten();
-            *self.aurelia_binary.write() = found.clone();
-            return found;
-        }
         let custom = app.aurelia_path.clone();
-        let found = super::download::locate(custom.as_deref()).await;
+        let found = if !app.steam_use_aurelia {
+            // Even when disabled, look for a custom, managed, or `PATH` binary
+            // without spawning anything so enabling reuses it instead of downloading.
+            irori_core::task::spawn_blocking(move || {
+                super::download::locate_from(custom.as_deref(), Some(&managed), &on_path)
+            })
+            .await
+            .ok()
+            .flatten()
+        } else {
+            super::download::locate(custom.as_deref()).await
+        };
         *self.aurelia_binary.write() = found.clone();
         found
     }
