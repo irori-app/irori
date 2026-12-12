@@ -836,3 +836,34 @@ async fn extra_info_returns_cached_entry_without_reading_library_json() {
     assert_eq!(got.description, expected.description);
     assert_eq!(got.short_description, expected.short_description);
 }
+
+#[tokio::test]
+async fn sealed_unreadable_session_still_lists_cached_and_installed_games() {
+    let f = fixture().await;
+    f.store.init().await.unwrap();
+    f.store
+        .login(&format!(r#"{{"authorizationCode":"{CODE}"}}"#))
+        .await
+        .unwrap();
+    f.store.refresh(false).await.unwrap();
+    assert!(f.store.game(APP).is_some());
+
+    // Replace session.json with a sealed envelope unreadable without the keyring.
+    std::fs::write(
+        f.store.layout.session_json(),
+        r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAA"}"#,
+    )
+    .unwrap();
+
+    f.store.init().await.unwrap();
+    assert!(f.store.user().is_none());
+    assert!(
+        f.store.game(APP).is_some(),
+        "cached library must remain visible when session.json exists but cannot be decrypted"
+    );
+
+    // Removing session.json (logged out) clears the library again.
+    std::fs::remove_file(f.store.layout.session_json()).unwrap();
+    f.store.init().await.unwrap();
+    assert!(f.store.games().is_empty());
+}

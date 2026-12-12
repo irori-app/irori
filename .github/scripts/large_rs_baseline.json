@@ -107,7 +107,6 @@
   "crates/store-epic/src/lib.rs": 1424,
   "crates/store-gog/src/install.rs": 2099,
   "crates/store-gog/src/redist.rs": 832,
-  "crates/store-launchers/src/xbox_account.rs": 1120,
   "crates/store-sideload/src/lib.rs": 1248,
   "crates/store-sideload/src/scan.rs": 1884,
   "crates/store-steam/src/lib.rs": 1821,

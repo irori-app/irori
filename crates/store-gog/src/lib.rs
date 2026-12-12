@@ -423,7 +423,9 @@ impl Store for GogStore {
         }
         self.load_state().await;
         self.rebuild_view();
-        if let Some(me) = self.arc() {
+        if !irori_secrets::keyring_skipped()
+            && let Some(me) = self.arc()
+        {
             irori_core::task::spawn(me.startup());
         }
         Ok(())

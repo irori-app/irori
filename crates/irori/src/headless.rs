@@ -83,8 +83,31 @@ fn parse_list_args(args: &[String]) -> std::result::Result<ListArgs, String> {
     Ok(opts)
 }
 
+/// Whether this headless command needs decrypted credentials from the OS
+/// keyring. Read-only commands stay off the keyring so external tools and
+/// scripts never trigger desktop unlock prompts.
+pub fn needs_os_keyring(args: &[String]) -> bool {
+    match args.first().map(String::as_str) {
+        Some("list" | "displays") => false,
+        Some("playtime") => parse_id(args.get(1)).is_ok_and(|id| id.runner == Runner::Gog),
+        _ => true,
+    }
+}
+
 /// Run a headless command. Returns the process exit code.
 pub fn run(args: &[String]) -> Result<i32> {
+    if args.first().map(String::as_str) == Some("displays") {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let report = rt.block_on(irori_services::displays::probe());
+        if args.iter().any(|a| a == "--json") {
+            println!("{}", displays_json(&report)?);
+        } else {
+            print!("{}", irori_services::displays::format(&report));
+        }
+        return Ok(0);
+    }
     let list_args = if args.first().map(String::as_str) == Some("list") {
         match parse_list_args(&args[1..]) {
             Ok(parsed) => Some(parsed),
@@ -161,15 +184,6 @@ pub fn run(args: &[String]) -> Result<i32> {
                 Ok(i32::from(!report.failed.is_empty()))
             }
             "steam-shortcuts" => steam_shortcuts(&backend, &args[1..]).await,
-            "displays" => {
-                let report = backend.displays(true).await;
-                if args.iter().any(|a| a == "--json") {
-                    println!("{}", displays_json(&report)?);
-                } else {
-                    print!("{}", irori_services::displays::format(&report));
-                }
-                Ok(0)
-            }
             "info" => info(&backend, &args[1..]).await,
             "playtime" => playtime(&backend, &args[1..]).await,
             "install" => install(&backend, &args[1..]).await,

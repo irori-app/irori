@@ -525,6 +525,37 @@ fn os_keyring_round_trip() {
 }
 
 #[test]
+fn skipped_keyring_reads_sealed_as_none_keeps_plain_and_refuses_writes() {
+    let (dir, sealed_path) = temp();
+    let plain_path = dir.path().join("stores/plain.json");
+    let new_path = dir.path().join("stores/new.json");
+
+    let key = Memory::default();
+    file::write(Some(&vault(key)), &sealed_path, &json!({"token": "sealed"})).unwrap();
+    let sealed_before = on_disk(&sealed_path);
+    std::fs::write(&plain_path, r#"{"token": "plain"}"#).unwrap();
+
+    let unreadable = AtomicBool::new(false);
+    assert_eq!(
+        file::read::<Value>(file::Storage::Skipped, &sealed_path, &unreadable).unwrap(),
+        None
+    );
+    assert!(!unreadable.load(Ordering::Relaxed));
+    assert_eq!(on_disk(&sealed_path), sealed_before);
+
+    assert_eq!(
+        file::read::<Value>(file::Storage::Skipped, &plain_path, &unreadable).unwrap(),
+        Some(json!({"token": "plain"}))
+    );
+    assert_eq!(on_disk(&plain_path), r#"{"token": "plain"}"#);
+
+    assert!(file::write(file::Storage::Skipped, &new_path, &json!({"a": 1})).is_err());
+    assert!(!new_path.exists());
+    assert!(file::write(file::Storage::Skipped, &sealed_path, &json!({"a": 1})).is_err());
+    assert_eq!(on_disk(&sealed_path), sealed_before);
+}
+
+#[test]
 fn random_bytes_32_produces_distinct_nonzero_entropy() {
     let a = crate::random_bytes_32();
     let b = crate::random_bytes_32();

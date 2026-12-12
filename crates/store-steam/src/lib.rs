@@ -41,7 +41,7 @@ mod watch;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -145,6 +145,13 @@ pub struct SteamStore {
     library: RwLock<Arc<Library>>,
     /// Signed-in Steam accounts (`MAIN_ACCOUNT` first when present).
     account_slots: RwLock<Vec<AccountSlot>>,
+    /// Cached libraries of accounts whose `session.json` exists on disk but
+    /// could not be decrypted (keyring skipped or locked).
+    locked_libraries: RwLock<Vec<Arc<LibraryCache>>>,
+    /// True when at least one `session.json` exists on disk but could not be
+    /// decrypted, keeping local manifest scanning active even if `steam_local`
+    /// is disabled.
+    has_locked_session: AtomicBool,
     /// Store-page remote art shared across accounts and local-only installs.
     remote_art: RwLock<Arc<HashMap<String, RemoteArt>>>,
     /// Cached `config/loginusers.vdf` entries so UI queries stay off disk.
@@ -246,6 +253,8 @@ impl SteamStore {
             client,
             library: RwLock::new(Arc::default()),
             account_slots: RwLock::new(Vec::new()),
+            locked_libraries: RwLock::new(Vec::new()),
+            has_locked_session: AtomicBool::new(false),
             remote_art: RwLock::new(Arc::new(HashMap::new())),
             local_users: RwLock::new(HashMap::new()),
             local_config_cache: Arc::new(Mutex::new(scan::LocalConfigCache::default())),
@@ -282,9 +291,12 @@ impl SteamStore {
     }
 
     /// Whether Irori should scan and watch local Steam library manifests: true
-    /// when local Steam detection is enabled or any Steam account is signed in.
+    /// when local Steam detection is enabled or any Steam account is signed in
+    /// (including when its saved session is currently sealed and unreadable).
     pub(crate) fn scans_local(&self) -> bool {
-        self.local_enabled() || self.has_account()
+        self.local_enabled()
+            || self.has_account()
+            || self.has_locked_session.load(Ordering::Relaxed)
     }
 
     #[cfg(test)]
@@ -493,13 +505,16 @@ impl SteamStore {
         (max_disk.max(max_mem).max(1) + 1).to_string()
     }
 
-    /// Union of games across all signed-in Steam accounts, preferring directly
-    /// owned entries over family-shared entries and keeping the highest playtime.
+    /// Union of games across all signed-in Steam accounts (and cached libraries
+    /// of accounts whose session file is currently locked/skipped), preferring
+    /// directly owned entries over family-shared entries and keeping the
+    /// highest playtime.
     fn merged_account_games(&self) -> Vec<LibraryGame> {
         let slots = self.account_slots.read();
+        let locked = self.locked_libraries.read();
         let mut by_app: HashMap<String, LibraryGame> = HashMap::new();
-        for slot in slots.iter() {
-            for game in &slot.library.games {
+        for library in slots.iter().map(|s| &s.library).chain(locked.iter()) {
+            for game in &library.games {
                 match by_app.get_mut(&game.app_id) {
                     None => {
                         by_app.insert(game.app_id.clone(), game.clone());
@@ -1022,64 +1037,89 @@ impl Store for SteamStore {
         }
         let files = self.files.clone();
         let dir = self.steam_dir();
-        let (slots, art, local_users) = irori_core::task::spawn_blocking(move || {
-            let local_users: HashMap<String, LocalSteamUser> =
-                compat::login_switch::local_users(&dir)
-                    .into_iter()
-                    .map(|u| (u.steamid.clone(), u))
-                    .collect();
-            let mut slots = Vec::new();
-            let main_files = files.for_slot(MAIN_ACCOUNT);
-            let main_session = main_files.read_session();
-            let mut main_cache = main_files.read_library();
-            let art = std::mem::take(&mut main_cache.art);
-            if let Some(session) = main_session {
-                let library = if session.steamid == main_cache.steamid {
-                    main_cache
-                } else {
-                    LibraryCache {
-                        steamid: session.steamid.clone(),
-                        ..Default::default()
+        let (slots, locked_libraries, has_locked_session, art, local_users) =
+            irori_core::task::spawn_blocking(move || {
+                let local_users: HashMap<String, LocalSteamUser> =
+                    compat::login_switch::local_users(&dir)
+                        .into_iter()
+                        .map(|u| (u.steamid.clone(), u))
+                        .collect();
+                let mut slots = Vec::new();
+                let mut locked_libraries = Vec::new();
+                let mut has_locked_session = false;
+                let main_files = files.for_slot(MAIN_ACCOUNT);
+                let main_session = main_files.read_session();
+                let mut main_cache = main_files.read_library();
+                let art = std::mem::take(&mut main_cache.art);
+                if let Some(session) = main_session {
+                    let library = if session.steamid == main_cache.steamid {
+                        main_cache
+                    } else {
+                        LibraryCache {
+                            steamid: session.steamid.clone(),
+                            ..Default::default()
+                        }
+                    };
+                    slots.push(AccountSlot {
+                        id: MAIN_ACCOUNT.to_string(),
+                        session,
+                        library: Arc::new(library),
+                        fetched: None,
+                        expired: None,
+                    });
+                } else if main_files.session.is_file() {
+                    has_locked_session = true;
+                    if !main_cache.games.is_empty() {
+                        locked_libraries.push(Arc::new(main_cache));
                     }
-                };
-                slots.push(AccountSlot {
-                    id: MAIN_ACCOUNT.to_string(),
-                    session,
-                    library: Arc::new(library),
-                    fetched: None,
-                    expired: None,
-                });
-            }
-            for id in files.extra_slot_ids() {
-                let slot_files = files.for_slot(&id);
-                let Some(session) = slot_files.read_session() else {
-                    continue;
-                };
-                let mut cache = slot_files.read_library();
-                cache.art = HashMap::new();
-                let library = if session.steamid == cache.steamid {
-                    cache
-                } else {
-                    LibraryCache {
-                        steamid: session.steamid.clone(),
-                        ..Default::default()
-                    }
-                };
-                slots.push(AccountSlot {
-                    id,
-                    session,
-                    library: Arc::new(library),
-                    fetched: None,
-                    expired: None,
-                });
-            }
-            (slots, art, local_users)
-        })
-        .await?;
+                }
+                for id in files.extra_slot_ids() {
+                    let slot_files = files.for_slot(&id);
+                    let Some(session) = slot_files.read_session() else {
+                        if slot_files.session.is_file() {
+                            has_locked_session = true;
+                            let mut cache = slot_files.read_library();
+                            cache.art = HashMap::new();
+                            if !cache.games.is_empty() {
+                                locked_libraries.push(Arc::new(cache));
+                            }
+                        }
+                        continue;
+                    };
+                    let mut cache = slot_files.read_library();
+                    cache.art = HashMap::new();
+                    let library = if session.steamid == cache.steamid {
+                        cache
+                    } else {
+                        LibraryCache {
+                            steamid: session.steamid.clone(),
+                            ..Default::default()
+                        }
+                    };
+                    slots.push(AccountSlot {
+                        id,
+                        session,
+                        library: Arc::new(library),
+                        fetched: None,
+                        expired: None,
+                    });
+                }
+                (
+                    slots,
+                    locked_libraries,
+                    has_locked_session,
+                    art,
+                    local_users,
+                )
+            })
+            .await?;
         self.load_client_library().await?;
         *self.local_users.write() = local_users;
         *self.remote_art.write() = Arc::new(art);
         *self.account_slots.write() = slots;
+        *self.locked_libraries.write() = locked_libraries;
+        self.has_locked_session
+            .store(has_locked_session, Ordering::Relaxed);
         if self.scans_local() {
             self.scan().await?;
         }

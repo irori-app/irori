@@ -59,17 +59,51 @@ impl Sealed {
     }
 }
 
-pub(crate) fn read<T: DeserializeOwned>(
-    vault: Option<&Vault>,
+/// How `read` and `write` interact with the OS keyring.
+#[derive(Clone, Copy)]
+pub(crate) enum Storage<'a> {
+    /// Plaintext JSON mode (used by tests before the OS keyring is enabled).
+    Plain,
+    /// OS keyring encryption vault enabled.
+    Vault(&'a Vault),
+    /// Keyring intentionally skipped (read-only CLI commands): sealed files
+    /// read as `Ok(None)` without touching the keyring, plain files remain
+    /// readable without modifying them, and writes fail closed.
+    Skipped,
+}
+
+impl<'a> From<Option<&'a Vault>> for Storage<'a> {
+    fn from(vault: Option<&'a Vault>) -> Self {
+        match vault {
+            Some(v) => Self::Vault(v),
+            None => Self::Plain,
+        }
+    }
+}
+
+pub(crate) fn read<'a, T: DeserializeOwned>(
+    storage: impl Into<Storage<'a>>,
     path: &Path,
     unreadable: &AtomicBool,
 ) -> Result<Option<T>> {
+    let storage = storage.into();
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
     if let Ok(sealed) = serde_json::from_slice::<Sealed>(&bytes) {
+        let vault = match storage {
+            Storage::Skipped => {
+                tracing::debug!(
+                    "skipping sealed {}: system keyring disabled for this command",
+                    path.display()
+                );
+                return Ok(None);
+            }
+            Storage::Vault(vault) => Some(vault),
+            Storage::Plain => None,
+        };
         let cipher = vault.and_then(Vault::cipher_for_read);
         let plain = cipher
             .as_ref()
@@ -83,6 +117,13 @@ pub(crate) fn read<T: DeserializeOwned>(
     }
     let value = serde_json::from_slice(&bytes)
         .with_context(|| format!("invalid JSON in {}", path.display()))?;
+    if matches!(storage, Storage::Skipped) {
+        return Ok(Some(value));
+    }
+    let vault = match storage {
+        Storage::Vault(vault) => Some(vault),
+        Storage::Plain | Storage::Skipped => None,
+    };
     // Avoid creating a new keyring key while upgrading a plain file if another
     // sealed file already failed to open in this run.
     let cipher = (!unreadable.load(Ordering::Relaxed))
@@ -103,11 +144,18 @@ pub(crate) fn read<T: DeserializeOwned>(
     Ok(Some(value))
 }
 
-pub(crate) fn write<T: Serialize + ?Sized>(
-    vault: Option<&Vault>,
+pub(crate) fn write<'a, T: Serialize + ?Sized>(
+    storage: impl Into<Storage<'a>>,
     path: &Path,
     value: &T,
 ) -> Result<()> {
+    let vault = match storage.into() {
+        Storage::Skipped => {
+            bail!("Cannot write secrets while the system keyring is skipped");
+        }
+        Storage::Vault(vault) => Some(vault),
+        Storage::Plain => None,
+    };
     let cipher = vault.and_then(Vault::cipher_for_write);
     if vault.is_some() && cipher.is_none() {
         static WARNED: Once = Once::new();

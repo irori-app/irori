@@ -517,4 +517,51 @@ fn details_cache_evicts_least_recently_used_and_clears() {
     assert!(cache.get("3").is_none());
 }
 
+#[tokio::test]
+async fn sealed_unreadable_session_keeps_cached_library_and_local_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    write_manifest(&steam, "620", "Portal 2");
+
+    // Disable steam_local so scanning depends on having a saved Steam account.
+    let settings = AppSettings {
+        steam_local: false,
+        ..Default::default()
+    };
+    let s = store(&steam, settings.clone());
+
+    // Without session.json, steam_local=false lists nothing.
+    s.init().await.unwrap();
+    assert!(!s.scans_local());
+    assert!(s.games().is_empty());
+
+    // Write a sealed session.json (unreadable without keyring) and a cached library.
+    std::fs::create_dir_all(s.files.session.parent().unwrap()).unwrap();
+    std::fs::write(
+        &s.files.session,
+        r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAA"}"#,
+    )
+    .unwrap();
+    s.files
+        .write_library(&account::LibraryCache {
+            steamid: "76561197960265729".into(),
+            games: vec![account::LibraryGame {
+                app_id: "70".into(),
+                name: "Half-Life".into(),
+                ..Default::default()
+            }],
+            art: HashMap::new(),
+        })
+        .unwrap();
+
+    let locked = store(&steam, settings);
+    locked.init().await.unwrap();
+    assert!(locked.user().is_none());
+    assert!(locked.scans_local());
+    let ids: Vec<String> = locked.games().iter().map(|g| g.app_name.clone()).collect();
+    assert_eq!(ids, ["620", "70"]);
+    assert!(locked.game("620").unwrap().is_installed);
+    assert!(!locked.game("70").unwrap().is_installed);
+}
+
 mod extra;

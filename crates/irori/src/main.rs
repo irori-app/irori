@@ -115,7 +115,6 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     helpers::maybe_run(&args);
     allocator::init();
-    irori_secrets::use_os_keyring();
     // A renamed Mac account leaves the old home's paths in saved files.
     irori_core::home_rename::enable();
     let args = match std::env::current_dir() {
@@ -141,6 +140,11 @@ fn main() -> Result<()> {
         .first()
         .is_some_and(|a| headless::COMMANDS.contains(&a.as_str()))
     {
+        if headless::needs_os_keyring(&args) {
+            irori_secrets::use_os_keyring();
+        } else {
+            irori_secrets::skip_os_keyring();
+        }
         init_logging(false);
         let code = headless::run(&args)?;
         std::process::exit(code);
@@ -170,6 +174,7 @@ fn main() -> Result<()> {
     crash::install();
     tracing::info!("Irori {} starting", env!("CARGO_PKG_VERSION"));
     limit_malloc_arenas();
+    irori_secrets::use_os_keyring();
 
     let backend = Backend::start(stores::build)?;
     stores::install_sideload_bridge(&backend);

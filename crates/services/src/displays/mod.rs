@@ -350,7 +350,7 @@ pub fn format(report: &DisplayReport) -> String {
 static CACHE: Mutex<Option<Arc<DisplayReport>>> = Mutex::const_new(None);
 
 /// Ask the system; never fails, an unanswerable system gives no displays.
-async fn probe() -> DisplayReport {
+pub async fn probe() -> DisplayReport {
     #[cfg(target_os = "linux")]
     {
         linux::probe().await

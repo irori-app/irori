@@ -318,9 +318,10 @@ impl EpicStore {
     /// Load the session, library and install state from disk.
     async fn load(&self) -> Result<()> {
         let layout = self.layout.clone();
-        let (session, records, installed) = Self::blocking(move || {
+        let (session, session_on_disk, records, installed) = Self::blocking(move || {
             (
                 state::read_session(&layout),
+                layout.session_json().is_file(),
                 state::read_library(&layout),
                 state::read_installed(&layout),
             )
@@ -331,11 +332,11 @@ impl EpicStore {
             account_id: s.account_id.clone(),
             display_name: s.display_name.clone(),
         });
-        let logged_in = session.is_some();
+        let show_library = session.is_some() || session_on_disk;
         *self.session.lock().await = session;
         let mut state = self.state.write();
         state.installed = installed;
-        if logged_in {
+        if show_library {
             state.recompose_from(records.iter());
         } else {
             state.clear_library();
@@ -346,15 +347,16 @@ impl EpicStore {
     /// Re-read the install records and publish them.
     async fn reload_installed(&self) {
         let layout = self.layout.clone();
-        let logged_in = self.user.read().is_some();
-        let Ok((installed, records)) = Self::blocking(move || {
+        let signed_in = self.user.read().is_some();
+        let Ok((installed, records, show_library)) = Self::blocking(move || {
+            let show_library = signed_in || layout.session_json().is_file();
             let installed = state::read_installed(&layout);
-            let records = if logged_in {
+            let records = if show_library {
                 state::read_library(&layout)
             } else {
                 Vec::new()
             };
-            (installed, records)
+            (installed, records, show_library)
         })
         .await
         else {
@@ -363,7 +365,7 @@ impl EpicStore {
         {
             let mut state = self.state.write();
             state.installed = installed;
-            if logged_in {
+            if show_library {
                 state.recompose_from(records.iter());
             } else {
                 state.clear_library();
@@ -379,20 +381,22 @@ impl EpicStore {
         change(&mut installed);
         let layout = self.layout.clone();
         let snapshot = installed.clone();
-        let logged_in = self.user.read().is_some();
-        let records = Self::blocking(move || -> Result<Vec<GameRecord>> {
+        let signed_in = self.user.read().is_some();
+        let (records, show_library) = Self::blocking(move || -> Result<(Vec<GameRecord>, bool)> {
+            let show_library = signed_in || layout.session_json().is_file();
             state::write_installed(&layout, &snapshot)?;
-            Ok(if logged_in {
+            let records = if show_library {
                 state::read_library(&layout)
             } else {
                 Vec::new()
-            })
+            };
+            Ok((records, show_library))
         })
         .await??;
         {
             let mut state = self.state.write();
             state.installed = installed;
-            if logged_in {
+            if show_library {
                 state.recompose_from(records.iter());
             } else {
                 state.clear_library();

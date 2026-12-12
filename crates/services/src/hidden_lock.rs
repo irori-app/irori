@@ -12,7 +12,7 @@
 //! own data are untouched. The PIN is kept as a salted, stretched SHA-256
 //! hash in `<config>/hidden-lock.json`, written through `irori_secrets`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
@@ -54,21 +54,53 @@ pub fn valid_pin(pin: &str) -> bool {
 
 pub struct HiddenLock {
     stored: RwLock<Option<Stored>>,
+    /// True when `hidden-lock.json` exists on disk even if it could not be
+    /// decrypted (keyring skipped or locked). Keeps hidden games concealed
+    /// fail-closed until the file is readable and the PIN is entered.
+    file_present: AtomicBool,
     unlocked: AtomicBool,
 }
 
 impl HiddenLock {
-    /// Read the PIN file. Hidden games start locked when it holds a PIN.
+    /// Read the PIN file. Hidden games start locked when it holds a PIN or
+    /// when a sealed PIN file is present on disk but cannot be decrypted.
     pub fn load() -> Self {
-        let stored = irori_secrets::load::<Stored>(&file());
+        Self::load_from(&file())
+    }
+
+    fn load_from(path: &Path) -> Self {
+        let file_present = path.is_file();
+        let stored = if file_present && !irori_secrets::keyring_skipped() {
+            irori_secrets::load::<Stored>(path)
+        } else {
+            None
+        };
         Self {
             stored: RwLock::new(stored),
+            file_present: AtomicBool::new(file_present),
             unlocked: AtomicBool::new(false),
         }
     }
 
+    /// Re-read `hidden-lock.json` from disk (e.g. after retrying OS keyring
+    /// unlock in the GUI).
+    pub(crate) fn reload(&self) {
+        self.reload_from(&file());
+    }
+
+    fn reload_from(&self, path: &Path) {
+        let file_present = path.is_file();
+        let stored = if file_present && !irori_secrets::keyring_skipped() {
+            irori_secrets::load::<Stored>(path)
+        } else {
+            None
+        };
+        *self.stored.write() = stored;
+        self.file_present.store(file_present, Ordering::Relaxed);
+    }
+
     pub fn has_pin(&self) -> bool {
-        self.stored.read().is_some()
+        self.stored.read().is_some() || self.file_present.load(Ordering::Relaxed)
     }
 
     /// Whether hidden games must stay out of sight now.
@@ -87,6 +119,7 @@ impl HiddenLock {
     fn in_memory() -> Self {
         Self {
             stored: RwLock::new(None),
+            file_present: AtomicBool::new(false),
             unlocked: AtomicBool::new(false),
         }
     }
@@ -142,6 +175,7 @@ impl Backend {
                 };
                 irori_secrets::write_json(&file(), &stored)?;
                 *lock.stored.write() = Some(stored);
+                lock.file_present.store(true, Ordering::Relaxed);
                 // Whoever just set it knows it.
                 lock.unlocked.store(true, Ordering::Relaxed);
             }
@@ -152,6 +186,7 @@ impl Backend {
                     Err(e) => return Err(anyhow::Error::from(e).context("Couldn't remove the PIN")),
                 }
                 *lock.stored.write() = None;
+                lock.file_present.store(false, Ordering::Relaxed);
                 lock.unlocked.store(false, Ordering::Relaxed);
             }
         }
@@ -211,5 +246,39 @@ mod tests {
         assert!(!lock.matches("1357"));
         lock.unlocked.store(true, Ordering::Relaxed);
         assert!(!lock.locked());
+    }
+
+    #[test]
+    fn unreadable_sealed_pin_file_fails_closed_until_reloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hidden-lock.json");
+
+        // Missing file: no PIN set.
+        let missing = HiddenLock::load_from(&path);
+        assert!(!missing.has_pin());
+        assert!(!missing.locked());
+
+        // Sealed envelope unreadable without keyring: stays locked fail-closed.
+        std::fs::write(
+            &path,
+            r#"{"irori_sealed":1,"nonce":"AAAAAAAAAAAAAAAA","data":"AAAA"}"#,
+        )
+        .unwrap();
+        let sealed = HiddenLock::load_from(&path);
+        assert!(sealed.has_pin());
+        assert!(sealed.locked());
+        assert!(!sealed.matches("2468"));
+
+        // Once readable (e.g. after keyring unlock), reload restores PIN matching.
+        let stored = Stored {
+            salt: "s".into(),
+            hash: hash("2468", "s"),
+        };
+        std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        sealed.reload_from(&path);
+        assert!(sealed.has_pin());
+        assert!(sealed.locked());
+        assert!(sealed.matches("2468"));
+        assert!(!sealed.matches("1357"));
     }
 }
