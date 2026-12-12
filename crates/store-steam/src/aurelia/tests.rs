@@ -301,6 +301,93 @@ fn discovery_prefers_custom_then_managed_then_path() {
 }
 
 #[tokio::test]
+async fn refresh_aurelia_binary_finds_path_and_custom_while_disabled() {
+    let dir = TempDir::new().unwrap();
+    let missing_managed = dir.path().join("missing-managed");
+    let managed = dir.path().join("managed-aurelia");
+    let custom = dir.path().join("custom-aurelia");
+    let path_bin = dir.path().join("path-aurelia");
+    make_executable(&managed);
+    make_executable(&custom);
+    make_executable(&path_bin);
+
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings::default()));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        dir.path().join("steam"),
+        &dir.path().join("data"),
+        Endpoints {
+            api: "http://127.0.0.1:1".into(),
+            store: "http://127.0.0.1:1".into(),
+            login: "http://127.0.0.1:1".into(),
+            assets: "http://127.0.0.1:1".into(),
+        },
+    );
+
+    // Disabled with no managed binary -> discovers `PATH` binary without enabling Aurelia.
+    let path_bin_for_lookup = path_bin.clone();
+    let found = store
+        .refresh_aurelia_binary_with(missing_managed.clone(), move |name| {
+            (name == "aurelia").then(|| path_bin_for_lookup.clone())
+        })
+        .await
+        .expect("should find aurelia on PATH while disabled");
+    assert_eq!(found.source, AureliaSource::Path);
+    assert_eq!(found.path, path_bin);
+    assert!(!found.on_host);
+    assert_eq!(store.located_aurelia(), Some(found));
+    assert!(!store.aurelia_enabled_and_available());
+    assert!(!store.manages_installs());
+    assert!(!store.supports_cloud_saves());
+
+    // Opting in immediately uses the cached `PATH` binary.
+    settings_state.write().steam_use_aurelia = true;
+    assert!(store.aurelia_enabled_and_available());
+    assert!(store.manages_installs());
+    settings_state.write().steam_use_aurelia = false;
+
+    // Managed binary still takes precedence over `PATH` while disabled.
+    let path_bin_for_lookup = path_bin.clone();
+    let found = store
+        .refresh_aurelia_binary_with(managed.clone(), move |name| {
+            (name == "aurelia").then(|| path_bin_for_lookup.clone())
+        })
+        .await
+        .expect("should prefer managed binary over PATH");
+    assert_eq!(found.source, AureliaSource::Managed);
+    assert_eq!(found.path, managed);
+    assert!(!store.aurelia_enabled_and_available());
+
+    // Missing custom path while disabled stays on the non-spawning path and falls back to `PATH`.
+    settings_state.write().aurelia_path = Some(dir.path().join("missing-custom"));
+    let path_bin_for_lookup = path_bin.clone();
+    let found = store
+        .refresh_aurelia_binary_with(missing_managed.clone(), move |name| {
+            (name == "aurelia").then(|| path_bin_for_lookup.clone())
+        })
+        .await
+        .expect("should fall back to PATH when custom path is missing");
+    assert_eq!(found.source, AureliaSource::Path);
+    assert_eq!(found.path, path_bin);
+    assert!(!store.aurelia_enabled_and_available());
+
+    // Valid custom path while disabled is discovered without activating Aurelia.
+    settings_state.write().aurelia_path = Some(custom.clone());
+    let path_bin_for_lookup = path_bin.clone();
+    let found = store
+        .refresh_aurelia_binary_with(managed, move |name| {
+            (name == "aurelia").then(|| path_bin_for_lookup.clone())
+        })
+        .await
+        .expect("should prefer valid custom path");
+    assert_eq!(found.source, AureliaSource::Custom);
+    assert_eq!(found.path, custom);
+    assert!(!store.aurelia_enabled_and_available());
+}
+
+#[tokio::test]
 async fn download_verifies_sha256_and_fails_closed_on_mismatch_or_missing_sums() {
     let dir = TempDir::new().unwrap();
     let payload = b"hello";
