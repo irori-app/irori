@@ -214,6 +214,7 @@ impl Backend {
                 sandbox_job: None,
                 handoff,
                 wine_prefix: None,
+                background: Default::default(),
             },
         );
         self.statuses.set(&id, StatusKind::Playing);

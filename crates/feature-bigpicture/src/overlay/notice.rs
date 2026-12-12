@@ -72,29 +72,10 @@ fn wanted(cx: &App) -> bool {
     allowed(cx) && cx.active_window().is_none()
 }
 
-/// Go on showing the notices left over the game, after the panel closed.
-pub(super) fn resume(cx: &mut App) {
-    // Not after the game: they would show over the desktop.
-    if super::toasts(cx).current().is_none()
-        || super::state(cx).notice.is_some()
-        || super::running_game(cx).is_none()
-        || !allowed(cx)
-    {
-        return;
-    }
-    let lines = lines_shown(&models(cx).settings.read(cx).app.achievement_toast);
-    match open(lines, cx) {
-        Ok(shown) => super::state(cx).notice = Some(shown),
-        Err(e) => tracing::info!("unlocks can't show over the game: {e:#}"),
-    }
-    super::start_toasts(cx);
-}
-
 /// Show `unlocks` of the running game `game` over it. Returns false when
 /// they can't show there (see the module docs), so they become a notice.
 pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bool {
-    let panel = super::is_open(cx);
-    if !panel && !wanted(cx) {
+    if !wanted(cx) {
         return false;
     }
     let backend = irori_ui::backend(cx);
@@ -104,7 +85,7 @@ pub fn show_unlocks(game: GameId, unlocks: Vec<Achievement>, cx: &mut App) -> bo
         .unwrap_or_default();
     let progress = backend.achievement_progress(&game);
     let prefs = models(cx).settings.read(cx).app.achievement_toast.clone();
-    if !panel && super::state(cx).notice.is_none() {
+    if super::state(cx).notice.is_none() {
         match open(lines_shown(&prefs), cx) {
             Ok(shown) => super::state(cx).notice = Some(shown),
             Err(e) => {

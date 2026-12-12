@@ -21,7 +21,8 @@ use gilrs::{Button, GamepadId, Gilrs, GilrsBuilder, MappingSource, PowerInfo};
 use super::capture::CAPTURE_NONE;
 use super::input::{
     Chord, Chords, ControllerKind, Deduper, GamepadInput, GuideTap, HoldTimer, PadButton,
-    PadIdentity, Repeater, SteamIgnoreList, StickAxis, is_ignored_device, is_steam_virtual_gamepad,
+    PadIdentity, Repeater, SelectStartChord, SteamIgnoreList, StickAxis, is_ignored_device,
+    is_steam_virtual_gamepad,
 };
 use super::telemetry::{
     CIRCULARITY_SECTORS, LivePadSnapshot, PollingRateMeter, TelemetryBridge,
@@ -42,6 +43,19 @@ const TRIGGER_PRESS: f32 = 0.5;
 /// Analog trigger release threshold (hysteresis).
 const TRIGGER_RELEASE: f32 = 0.25;
 
+/// One Linux event device held by `grab` while Big Picture sits in front of a
+/// running game, together with the exact per-device `evdev_code -> PadButton`
+/// map resolved by `gilrs` (SDL GameControllerDB + physical calibration) so
+/// grabbed input matches `gilrs` 1:1 on every controller (including Xbox One S
+/// Bluetooth / GuliKit / 8BitDo HID devices).
+#[derive(Debug, Clone)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) struct GrabDevice {
+    pub path: PathBuf,
+    pub kind: ControllerKind,
+    pub key_map: HashMap<u16, PadButton>,
+}
+
 /// Settings shared with the GPUI side, updated live when settings change.
 pub(crate) struct SharedConfig {
     pub disabled: AtomicBool,
@@ -51,7 +65,7 @@ pub(crate) struct SharedConfig {
     chords: AtomicU64,
     /// The event devices of the controllers read (Linux), which the overlay
     /// holds from the game while it is open.
-    pub devices: Mutex<Vec<(PathBuf, ControllerKind)>>,
+    pub devices: Mutex<Vec<GrabDevice>>,
     /// Live telemetry bridge (opt-in 60Hz snapshots + one-shot rumble commands).
     pub telemetry: Arc<TelemetryBridge>,
     /// The button held to open Big Picture: 0 none, 1 Start, 2 Select.
@@ -195,10 +209,8 @@ pub(crate) enum Message {
     Hold(HoldEvent),
     /// Throttled (~60Hz) notification that [`TelemetryBridge::latest`] updated.
     Telemetry,
-    /// Back + Start pressed together while a game has the focus (Windows,
-    /// `gamepad::xinput`): open or close the overlay.
-    // Only the Windows reader sends it.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    /// `Select + Start` (`Back + Start`) pressed together on a controller:
+    /// toggle between a running game and Big Picture (or the overlay if on).
     BackStart,
 }
 
@@ -340,6 +352,8 @@ struct Reader {
     focus_seen: u64,
     /// The button the hold under way is on.
     holding: Option<PadButton>,
+    /// Per-device `Select + Start` (`Back + Start`) chord tracking.
+    select_start: HashMap<GamepadId, SelectStartChord>,
     steam_ignored: SteamIgnoreList,
     controllers: Vec<ControllerInfo>,
     last_battery: Instant,
@@ -386,6 +400,7 @@ pub(crate) fn run(shared: Arc<SharedConfig>, tx: UnboundedSender<Message>) {
         hold: HoldTimer::default(),
         focus_seen: 0,
         holding: None,
+        select_start: HashMap::new(),
         steam_ignored: SteamIgnoreList::from_env(),
         controllers: Vec::new(),
         last_battery: now,
@@ -681,6 +696,8 @@ impl Reader {
             }
         }
         self.devices = devices;
+        self.select_start
+            .retain(|id, _| self.devices.contains_key(id));
         self.publish_paths(gilrs);
         let devices = &self.devices;
         self.held.retain(|(id, ..)| devices.contains_key(id));
@@ -690,7 +707,10 @@ impl Reader {
         self.publish_controllers(gilrs);
     }
 
-    /// Tell the overlay which event devices to hold from the game.
+    /// Tell the overlay which event devices to hold from the game, including
+    /// each pad's exact `gilrs` SDL button-code map so grabbed raw `evdev`
+    /// events match `gilrs` 1:1 even on controllers whose HID codes differ from
+    /// standard `xpad` (e.g. Xbox One S Bluetooth / GuliKit XW `045e:02e0`).
     #[cfg(target_os = "linux")]
     fn publish_paths(&self, gilrs: &Gilrs) {
         let mut paths = Vec::new();
@@ -698,7 +718,38 @@ impl Reader {
             let Some(device) = self.devices.get(&id).filter(|d| !d.ignored) else {
                 continue;
             };
-            paths.push((pad.devpath().to_path_buf(), device.kind));
+            let mut key_map = HashMap::new();
+            for (gilrs_btn, pad_btn) in [
+                (Button::South, PadButton::South),
+                (Button::East, PadButton::East),
+                (Button::North, PadButton::North),
+                (Button::West, PadButton::West),
+                (Button::LeftTrigger, PadButton::LeftShoulder),
+                (Button::RightTrigger, PadButton::RightShoulder),
+                (Button::Select, PadButton::Select),
+                (Button::Start, PadButton::Start),
+                (Button::Mode, PadButton::Guide),
+                (Button::DPadUp, PadButton::DPadUp),
+                (Button::DPadDown, PadButton::DPadDown),
+                (Button::DPadLeft, PadButton::DPadLeft),
+                (Button::DPadRight, PadButton::DPadRight),
+            ] {
+                if let Some(code) = pad.button_code(gilrs_btn) {
+                    let raw = code.into_u32();
+                    let ev_type = (raw >> 16) as u16;
+                    let ev_code = (raw & 0xffff) as u16;
+                    if ev_type == super::evdev::EV_KEY && ev_code != 0 {
+                        let fixed = probe::face_fix(pad_btn, device.swap_north_west);
+                        let physical = super::bindings::translate_physical(fixed, &device.identity);
+                        key_map.insert(ev_code, physical);
+                    }
+                }
+            }
+            paths.push(GrabDevice {
+                path: pad.devpath().to_path_buf(),
+                kind: device.kind,
+                key_map,
+            });
         }
         *self.shared.devices.lock() = paths;
     }

@@ -12,8 +12,11 @@ mod grid;
 mod layout;
 mod model;
 pub mod nav_sound;
+mod nav_sound_synth;
 mod osk;
 pub mod overlay;
+mod quick_access;
+mod session;
 mod text;
 mod theme;
 mod view;
@@ -33,17 +36,11 @@ pub const CONTEXT: &str = "BigPicture";
 /// [`CONTEXT`] so typed letters are not taken for Big Picture's keys.
 pub const SEARCH_CONTEXT: &str = "BigPictureSearch";
 
-/// Key context of a game's settings shown inside Big Picture, which sit
-/// outside [`CONTEXT`] so the keys reach the settings' own controls.
-pub const SETTINGS_CONTEXT: &str = "BigPictureSettings";
-
 actions!(
     irori_bigpicture,
     [
         /// Leave the Library's search field for the results.
-        CloseSearch,
-        /// Close a game's settings and return to its page.
-        CloseSettings
+        CloseSearch
     ]
 );
 
@@ -73,8 +70,7 @@ pub fn init(cx: &mut App) {
 /// move, Enter opens, Space or Ctrl+Enter plays, Escape or Backspace goes back,
 /// M or Shift+F10 opens the menu, Page Up/Down switch tabs (on a game's page,
 /// they page through its log). In the search and log filter fields, Escape,
-/// Enter and Down return to the results; in a game's settings, Escape (a
-/// controller's Back) returns to its page.
+/// Enter and Down return to the results.
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some(CONTEXT);
     cx.bind_keys([
@@ -94,23 +90,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", gamepad::NextPage, ctx),
         KeyBinding::new("escape", CloseSearch, Some(SEARCH_CONTEXT)),
         KeyBinding::new("down", CloseSearch, Some(SEARCH_CONTEXT)),
-        KeyBinding::new("escape", CloseSettings, Some(SETTINGS_CONTEXT)),
-    ]);
-    // The in-game overlay, which takes the keyboard only after a click.
-    let ctx = Some(overlay::OVERLAY_CONTEXT);
-    cx.bind_keys([
-        KeyBinding::new("up", gamepad::Up, ctx),
-        KeyBinding::new("down", gamepad::Down, ctx),
-        KeyBinding::new("left", gamepad::Left, ctx),
-        KeyBinding::new("right", gamepad::Right, ctx),
-        KeyBinding::new("enter", gamepad::Confirm, ctx),
-        KeyBinding::new("space", gamepad::Confirm, ctx),
-        KeyBinding::new("escape", gamepad::Back, ctx),
-        KeyBinding::new("backspace", gamepad::Back, ctx),
-        KeyBinding::new("pageup", gamepad::PrevPage, ctx),
-        KeyBinding::new("pagedown", gamepad::NextPage, ctx),
-        KeyBinding::new("ctrl-shift-tab", gamepad::PrevPage, ctx),
-        KeyBinding::new("ctrl-tab", gamepad::NextPage, ctx),
     ]);
 }
 

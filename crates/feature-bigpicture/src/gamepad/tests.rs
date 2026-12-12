@@ -247,7 +247,10 @@ fn back_and_start_are_read_only_while_a_game_runs_with_the_overlay_on() {
         ..on.clone()
     };
     assert!(!back_start_wanted(&off, true), "chord turned off");
-    let disabled = irori_core::settings::OverlayPrefs::default();
+    let disabled = irori_core::settings::OverlayPrefs {
+        enabled: false,
+        ..Default::default()
+    };
     assert!(!back_start_wanted(&disabled, true), "overlay off");
 }
 

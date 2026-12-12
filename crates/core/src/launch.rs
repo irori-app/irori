@@ -233,6 +233,12 @@ pub trait GameWatch: Send + Sync {
     fn wait_for_exit(&self, _timeout: std::time::Duration) -> bool {
         false
     }
+
+    /// Currently live process IDs belonging to the tracked game, used for
+    /// per-game audio control and window focus/minimization.
+    fn live_pids(&self) -> Vec<u32> {
+        Vec::new()
+    }
 }
 
 /// An installed game's files weren't there when it was started: a drive not

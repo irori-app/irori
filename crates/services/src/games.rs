@@ -100,6 +100,19 @@ pub struct RunningGame {
     /// The Wine build and prefix this process started in when run directly in a
     /// prefix, so Stop finds `wineserver` even for auto-detected Wine builds.
     pub(crate) wine_prefix: Option<(irori_core::WineInstallation, PathBuf)>,
+    /// Safe background minimization state (audio mute, temporary FPS cap,
+    /// paused playtime accounting).
+    pub(crate) background: crate::background_game::BackgroundState,
+}
+
+impl RunningGame {
+    /// Active playtime elapsed so far, excluding durations paused while
+    /// minimized to Big Picture.
+    pub(crate) fn active_elapsed(&self) -> std::time::Duration {
+        let now = Instant::now();
+        let total = now.saturating_duration_since(self.started);
+        total.saturating_sub(self.background.total_paused(now))
+    }
 }
 
 /// What [`Backend::finish_session`] needs of a session that ended.
@@ -296,9 +309,10 @@ impl Backend {
         self.running.lock().keys().cloned().collect()
     }
 
-    /// How long a running game has been running.
+    /// How long a running game has been running (excluding paused background
+    /// minimization time).
     pub fn playing_for(&self, id: &GameId) -> Option<std::time::Duration> {
-        self.running.lock().get(id).map(|r| r.started.elapsed())
+        self.running.lock().get(id).map(RunningGame::active_elapsed)
     }
 
     /// The process (and process group) Irori started for a running game.

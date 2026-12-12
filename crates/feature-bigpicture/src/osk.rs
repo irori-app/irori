@@ -8,13 +8,16 @@ use crate::gamepad::GamepadInput;
 pub enum OskLayer {
     #[default]
     Alpha,
+    Upper,
     Symbols,
+    Accents,
 }
 
 /// One key on the virtual keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OskKey {
     Char(&'static str),
+    Shift,
     Backspace,
     Space,
     Clear,
@@ -49,7 +52,7 @@ const ALPHA_ROW_1: &[OskKey] = &[
 ];
 
 const ALPHA_ROW_2: &[OskKey] = &[
-    OskKey::ToggleLayer,
+    OskKey::Shift,
     OskKey::Char("Z"),
     OskKey::Char("X"),
     OskKey::Char("C"),
@@ -57,6 +60,46 @@ const ALPHA_ROW_2: &[OskKey] = &[
     OskKey::Char("B"),
     OskKey::Char("N"),
     OskKey::Char("M"),
+    OskKey::ToggleLayer,
+    OskKey::Clear,
+];
+
+const ACCENT_ROW_0: &[OskKey] = &[
+    OskKey::Char("á"),
+    OskKey::Char("à"),
+    OskKey::Char("â"),
+    OskKey::Char("ã"),
+    OskKey::Char("é"),
+    OskKey::Char("ê"),
+    OskKey::Char("í"),
+    OskKey::Char("ó"),
+    OskKey::Char("ô"),
+    OskKey::Char("õ"),
+];
+
+const ACCENT_ROW_1: &[OskKey] = &[
+    OskKey::Char("ú"),
+    OskKey::Char("ü"),
+    OskKey::Char("ç"),
+    OskKey::Char("ñ"),
+    OskKey::Char("ä"),
+    OskKey::Char("ö"),
+    OskKey::Char("ß"),
+    OskKey::Char("é"),
+    OskKey::Char("è"),
+    OskKey::Backspace,
+];
+
+const ACCENT_ROW_2: &[OskKey] = &[
+    OskKey::ToggleLayer,
+    OskKey::Char("Á"),
+    OskKey::Char("Ã"),
+    OskKey::Char("É"),
+    OskKey::Char("Í"),
+    OskKey::Char("Ó"),
+    OskKey::Char("Õ"),
+    OskKey::Char("Ú"),
+    OskKey::Char("Ç"),
     OskKey::Clear,
 ];
 
@@ -102,6 +145,7 @@ const ACTION_ROW: &[OskKey] = &[OskKey::Space, OskKey::Done];
 
 const ALPHA_ROWS: &[&[OskKey]] = &[ALPHA_ROW_0, ALPHA_ROW_1, ALPHA_ROW_2, ACTION_ROW];
 const SYMBOL_ROWS: &[&[OskKey]] = &[SYMBOL_ROW_0, SYMBOL_ROW_1, SYMBOL_ROW_2, ACTION_ROW];
+const ACCENT_ROWS: &[&[OskKey]] = &[ACCENT_ROW_0, ACCENT_ROW_1, ACCENT_ROW_2, ACTION_ROW];
 
 /// Result of handling one controller input or key press on the OSK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,8 +169,9 @@ impl OskState {
     /// Rows of the active layer.
     pub fn rows(&self) -> &'static [&'static [OskKey]] {
         match self.layer {
-            OskLayer::Alpha => ALPHA_ROWS,
+            OskLayer::Alpha | OskLayer::Upper => ALPHA_ROWS,
             OskLayer::Symbols => SYMBOL_ROWS,
+            OskLayer::Accents => ACCENT_ROWS,
         }
     }
 
@@ -135,21 +180,38 @@ impl OskState {
         self.rows().get(self.row)?.get(self.col).copied()
     }
 
-    /// Toggle between letters and numbers/symbols, clamping the cursor.
+    /// Cycle between letters, numbers/symbols, and accented letters.
     pub fn toggle_layer(&mut self) {
         self.layer = match self.layer {
-            OskLayer::Alpha => OskLayer::Symbols,
-            OskLayer::Symbols => OskLayer::Alpha,
+            OskLayer::Alpha | OskLayer::Upper => OskLayer::Symbols,
+            OskLayer::Symbols => OskLayer::Accents,
+            OskLayer::Accents => OskLayer::Alpha,
         };
         self.clamp();
+    }
+
+    /// Toggle lowercase/uppercase while on the letter layers.
+    pub fn toggle_shift(&mut self) {
+        self.layer = match self.layer {
+            OskLayer::Alpha => OskLayer::Upper,
+            OskLayer::Upper => OskLayer::Alpha,
+            other => other,
+        };
     }
 
     /// Apply one key press to `query`.
     pub fn activate_key(&mut self, key: OskKey, query: &mut String) -> OskOutcome {
         match key {
             OskKey::Char(ch) => {
-                query.push_str(&ch.to_lowercase());
+                match self.layer {
+                    OskLayer::Alpha => query.push_str(&ch.to_lowercase()),
+                    OskLayer::Upper | OskLayer::Symbols | OskLayer::Accents => query.push_str(ch),
+                }
                 OskOutcome::QueryChanged
+            }
+            OskKey::Shift => {
+                self.toggle_shift();
+                OskOutcome::LayerChanged
             }
             OskKey::Backspace => {
                 if query.pop().is_some() {
@@ -361,5 +423,43 @@ mod tests {
             osk.handle_input(GamepadInput::Confirm, &mut q),
             OskOutcome::CloseToGrid
         );
+    }
+
+    #[test]
+    fn shift_and_accents_layers_type_uppercase_and_diacritics() {
+        let mut osk = OskState::default();
+        let mut q = String::new();
+        assert_eq!(
+            osk.activate_key(OskKey::Shift, &mut q),
+            OskOutcome::LayerChanged
+        );
+        assert_eq!(osk.layer, OskLayer::Upper);
+        assert_eq!(
+            osk.handle_input(GamepadInput::Confirm, &mut q),
+            OskOutcome::QueryChanged
+        );
+        assert_eq!(q, "Q");
+
+        // NextPage goes Symbols, then Accents, then back to Alpha.
+        assert_eq!(
+            osk.handle_input(GamepadInput::NextPage, &mut q),
+            OskOutcome::LayerChanged
+        );
+        assert_eq!(osk.layer, OskLayer::Symbols);
+        assert_eq!(
+            osk.handle_input(GamepadInput::NextPage, &mut q),
+            OskOutcome::LayerChanged
+        );
+        assert_eq!(osk.layer, OskLayer::Accents);
+        assert_eq!(
+            osk.handle_input(GamepadInput::Confirm, &mut q),
+            OskOutcome::QueryChanged
+        );
+        assert_eq!(q, "Qá");
+        assert_eq!(
+            osk.handle_input(GamepadInput::NextPage, &mut q),
+            OskOutcome::LayerChanged
+        );
+        assert_eq!(osk.layer, OskLayer::Alpha);
     }
 }

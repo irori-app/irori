@@ -19,31 +19,76 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{App, Global};
-use irori_core::big_picture_prefs::{BigPicturePrefs, NavSounds};
+use irori_core::big_picture_prefs::{BigPicturePrefs, NavSounds, StartupIntroMode};
 use irori_core::{Paths, json_store};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 
-/// What a tone stands for.
+const INTRO_VOICE_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/intro/voice.irw.zst"));
+const INTRO_CHIME_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/intro/chime.irw.zst"));
+const INTRO_WAV_MAGIC: &[u8; 4] = b"IRW1";
+const INTRO_CACHE_TAG: &str = "intro-v4";
+
+/// What a tactile console cue stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Cue {
-    /// The focus moved.
+    /// The focus moved between items or keys.
     Move,
-    /// Something opened or was chosen.
+    /// Directional input hit the boundary of a shelf, list, or grid.
+    Bump,
+    /// Something opened or was confirmed.
     Confirm,
-    /// Something closed.
+    /// Something closed or stepped back.
     Back,
-    /// The tab changed.
+    /// A tab or pane switched.
     Tab,
+    /// Sidebar, Power Menu, Performance Studio, or Mod Store opened.
+    MenuOpen,
+    /// Sidebar, modal, or OSK closed.
+    MenuClose,
+    /// Virtual keyboard (OSK) or search bar opened.
+    KeyboardOpen,
+    /// A character, space, or shift key was pressed in the OSK.
+    KeyboardKey,
+    /// Backspace / delete inside the OSK.
+    KeyboardBackspace,
+    /// A setting toggle, stepper, slider, favorite, or filter changed value.
+    Toggle,
+    /// Launching a game.
+    Launch,
 }
 
 impl Cue {
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 12] = [
+        Self::Move,
+        Self::Bump,
+        Self::Confirm,
+        Self::Back,
+        Self::Tab,
+        Self::MenuOpen,
+        Self::MenuClose,
+        Self::KeyboardOpen,
+        Self::KeyboardKey,
+        Self::KeyboardBackspace,
+        Self::Toggle,
+        Self::Launch,
+    ];
+
     fn id(self) -> &'static str {
         match self {
             Cue::Move => "move",
+            Cue::Bump => "bump",
             Cue::Confirm => "confirm",
             Cue::Back => "back",
             Cue::Tab => "tab",
+            Cue::MenuOpen => "menu-open",
+            Cue::MenuClose => "menu-close",
+            Cue::KeyboardOpen => "kb-open",
+            Cue::KeyboardKey => "kb-key",
+            Cue::KeyboardBackspace => "kb-back",
+            Cue::Toggle => "toggle",
+            Cue::Launch => "launch",
         }
     }
 }
@@ -51,55 +96,10 @@ impl Cue {
 /// Samples per second of the tones.
 pub const RATE: u32 = 44_100;
 
-/// One note of a tone: frequency in Hz and length in milliseconds.
-type Note = (f32, u32);
-
-fn notes(style: NavSounds, cue: Cue) -> &'static [Note] {
-    match (style, cue) {
-        (NavSounds::Classic, Cue::Move) => &[(1318.5, 22)],
-        (NavSounds::Classic, Cue::Confirm) => &[(987.8, 30), (1318.5, 45)],
-        (NavSounds::Classic, Cue::Back) => &[(1318.5, 30), (987.8, 45)],
-        (NavSounds::Classic, Cue::Tab) => &[(1174.7, 35)],
-        (_, Cue::Move) => &[(880.0, 45)],
-        (_, Cue::Confirm) => &[(659.3, 55), (987.8, 80)],
-        (_, Cue::Back) => &[(987.8, 55), (659.3, 80)],
-        (_, Cue::Tab) => &[(739.9, 70)],
-    }
-}
-
-/// The tone for `cue` in `style` at `gain` (0…1), as 16-bit mono samples
-/// at [`RATE`]. Each note rises in 3 ms and fades out, so no note clicks.
-/// Soft tones are sines; classic ones add odd harmonics for a square-ish
-/// blip. Empty for [`NavSounds::Off`].
+/// Tactile console cues for `cue` in `style` at `gain` (`0.0..=1.0`), as 16-bit
+/// mono samples at [`RATE`]. Empty for [`NavSounds::Off`].
 pub fn samples(style: NavSounds, cue: Cue, gain: f32) -> Vec<i16> {
-    if style == NavSounds::Off {
-        return Vec::new();
-    }
-    // Navigation sounds sit well under other sound even at full volume.
-    let peak = 0.35 * gain.clamp(0.0, 1.0) * f32::from(i16::MAX);
-    let attack = (RATE as f32 * 0.003) as usize;
-    let mut out = Vec::new();
-    for &(freq, ms) in notes(style, cue) {
-        let len = (RATE as usize * ms as usize) / 1000;
-        for i in 0..len {
-            let t = i as f32 / RATE as f32;
-            let phase = std::f32::consts::TAU * freq * t;
-            let wave = match style {
-                NavSounds::Classic => {
-                    phase.sin() + (3.0 * phase).sin() / 3.0 + (5.0 * phase).sin() / 5.0
-                }
-                _ => phase.sin(),
-            } / if style == NavSounds::Classic {
-                1.4
-            } else {
-                1.0
-            };
-            let rise = (i as f32 / attack as f32).min(1.0);
-            let fall = (1.0 - i as f32 / len as f32).powi(2);
-            out.push((wave * peak * rise * fall) as i16);
-        }
-    }
-    out
+    crate::nav_sound_synth::synth_samples(style, cue, gain)
 }
 
 /// `samples` as a WAV file (PCM, mono, 16-bit, [`RATE`]).
@@ -124,16 +124,19 @@ pub fn wav(samples: &[i16]) -> Vec<u8> {
     out
 }
 
-/// Whether a cue at `now` plays, given the last one and whether a player
-/// is still sounding: moves wait for the last tone and a short gap, so a
-/// held direction doesn't stack tones; other cues always play.
+/// Whether a cue at `now` plays, given the last one and whether a player is
+/// still sounding: rapid repeatable cues (`Move`, `Bump`, `KeyboardKey`,
+/// `KeyboardBackspace`, `Toggle`) enforce a short cooldown so held directions
+/// or fast typing never stack audio processes; major cues always play.
 pub fn should_play(cue: Cue, now: Instant, last: Option<Instant>, sounding: bool) -> bool {
-    /// The least time between two moves' tones.
-    const MOVE_GAP: Duration = Duration::from_millis(70);
-    if cue != Cue::Move {
-        return true;
-    }
-    !sounding && last.is_none_or(|at| now.saturating_duration_since(at) >= MOVE_GAP)
+    let gap = match cue {
+        Cue::Move => Duration::from_millis(70),
+        Cue::Bump => Duration::from_millis(145),
+        Cue::KeyboardKey | Cue::KeyboardBackspace => Duration::from_millis(40),
+        Cue::Toggle => Duration::from_millis(45),
+        _ => return true,
+    };
+    !sounding && last.is_none_or(|at| now.saturating_duration_since(at) >= gap)
 }
 
 /// The cache file of a tone.
@@ -145,7 +148,7 @@ fn file(style: NavSounds, cue: Cue, volume: u32) -> PathBuf {
     Paths::get()
         .cache
         .join("bigpicture-sounds")
-        .join(format!("{style}-{}-{volume}.wav", cue.id()))
+        .join(format!("nav5-{style}-{}-{volume}.wav", cue.id()))
 }
 
 /// Write the tone's file unless it is there.
@@ -207,7 +210,7 @@ pub fn play(cue: Cue, cx: &App) {
 }
 
 fn play_with(prefs: &BigPicturePrefs, cue: Cue, cx: &App) {
-    if prefs.sounds == NavSounds::Off {
+    if cfg!(test) || prefs.sounds == NavSounds::Off {
         return;
     }
     let now = Instant::now();
@@ -291,6 +294,217 @@ async fn sound(path: &Path) {
     }
 }
 
+/// Handle to a playing startup boot jingle; dropping or calling [`Self::stop`]
+/// terminates playback immediately so skipping the splash cuts the audio.
+pub(crate) struct IntroAudioHandle {
+    cancel: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl IntroAudioHandle {
+    pub(crate) fn stop(&mut self) {
+        if let Some(tx) = self.cancel.take() {
+            let _ = tx.send(());
+        }
+        #[cfg(windows)]
+        stop_windows_sound();
+    }
+}
+
+impl Drop for IntroAudioHandle {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Perceptual volume curve for the startup jingle so default `sound_volume = 40`
+/// plays at a comfortable level while still honoring quiet and full-volume prefs.
+pub(crate) fn intro_gain(sound_volume: u32) -> f32 {
+    let linear = sound_volume.clamp(1, 100) as f32 / 100.0;
+    linear.sqrt().clamp(0.10, 1.0)
+}
+
+/// Decompress the bundled delta-plane startup audio for `mode`, scale its
+/// 16-bit PCM samples by `gain` (`0.0..=1.0`), and emit a standard RIFF WAVE.
+/// Returns `None` for silent modes.
+pub(crate) fn intro_wav_bytes(
+    mode: StartupIntroMode,
+    gain: f32,
+) -> anyhow::Result<Option<Vec<u8>>> {
+    let compressed = match mode {
+        StartupIntroMode::VoiceAndChime => INTRO_VOICE_ZST,
+        StartupIntroMode::ChimeOnly => INTRO_CHIME_ZST,
+        StartupIntroMode::VisualOnly | StartupIntroMode::Off => return Ok(None),
+    };
+    let encoded = zstd::stream::decode_all(compressed)?;
+    decode_delta_planes_to_wav(&encoded, gain).map(Some)
+}
+
+/// Reconstruct a mono 16-bit RIFF WAVE from an `IRW1` delta-plane buffer while
+/// applying `gain` (`0.0..=1.0`) in a single pass.
+pub(crate) fn decode_delta_planes_to_wav(encoded: &[u8], gain: f32) -> anyhow::Result<Vec<u8>> {
+    anyhow::ensure!(
+        encoded.len() >= 12 && &encoded[0..4] == INTRO_WAV_MAGIC,
+        "invalid intro audio header"
+    );
+    let rate = u32::from_le_bytes([encoded[4], encoded[5], encoded[6], encoded[7]]);
+    let n = u32::from_le_bytes([encoded[8], encoded[9], encoded[10], encoded[11]]) as usize;
+    anyhow::ensure!(encoded.len() >= 12 + n * 2, "truncated intro audio payload");
+
+    let g = gain.clamp(0.0, 1.0);
+    let hi = &encoded[12..12 + n];
+    let lo = &encoded[12 + n..12 + n * 2];
+
+    let data_len = (n * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_len).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+
+    let mut prev: i16 = 0;
+    for i in 0..n {
+        let zz = (u16::from(hi[i]) << 8) | u16::from(lo[i]);
+        let delta = ((zz >> 1) as i16) ^ -((zz & 1) as i16);
+        prev = prev.wrapping_add(delta);
+        let scaled = if (g - 1.0).abs() < f32::EPSILON {
+            prev
+        } else {
+            (f32::from(prev) * g)
+                .round()
+                .clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
+        };
+        out.extend_from_slice(&scaled.to_le_bytes());
+    }
+    Ok(out)
+}
+
+fn intro_override_path() -> PathBuf {
+    Paths::get().config.join("bigpicture").join("intro.wav")
+}
+
+fn intro_cache_path(mode: StartupIntroMode, volume: u32) -> PathBuf {
+    let tag = match mode {
+        StartupIntroMode::ChimeOnly => "chime",
+        _ => "voice",
+    };
+    Paths::get()
+        .cache
+        .join("bigpicture-sounds")
+        .join(format!("{INTRO_CACHE_TAG}-{tag}-{volume}.wav"))
+}
+
+/// Resolve or materialize the startup intro WAV on disk so playback starts with
+/// zero decode/write delay once the fullscreen lead-in ends. Warm launches
+/// return immediately without `spawn_blocking`.
+pub(crate) async fn prepare_intro_path(
+    mode: StartupIntroMode,
+    volume: u32,
+    backend: irori_services::Backend,
+) -> Option<PathBuf> {
+    if cfg!(test) || matches!(mode, StartupIntroMode::VisualOnly | StartupIntroMode::Off) {
+        return None;
+    }
+    let custom = intro_override_path();
+    if custom.is_file() {
+        return Some(custom);
+    }
+    let volume = volume.clamp(1, 100);
+    let cached = intro_cache_path(mode, volume);
+    if cached.is_file() {
+        return Some(cached);
+    }
+    let gain = intro_gain(volume);
+    let path_for_write = cached.clone();
+    match backend
+        .spawn_blocking(move || -> anyhow::Result<Option<PathBuf>> {
+            let Some(bytes) = intro_wav_bytes(mode, gain)? else {
+                return Ok(None);
+            };
+            json_store::write_bytes(&path_for_write, &bytes)?;
+            Ok(Some(path_for_write))
+        })
+        .await
+    {
+        Ok(Ok(path)) => path,
+        Ok(Err(e)) => {
+            tracing::debug!("startup intro prepare: {e:#}");
+            None
+        }
+        Err(e) => {
+            tracing::debug!("startup intro prepare: {e}");
+            None
+        }
+    }
+}
+
+/// Spawn the OS player immediately on an already-prepared WAV path, returning
+/// a handle that stops playback when dropped or cancelled.
+pub(crate) fn play_prepared_intro(path: PathBuf, cx: &App) -> Option<IntroAudioHandle> {
+    if cfg!(test) {
+        return None;
+    }
+    let backend = irori_ui::backend(cx);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    backend.spawn(async move {
+        play_intro_cancellable(&path, rx).await;
+    });
+    Some(IntroAudioHandle { cancel: Some(tx) })
+}
+
+#[cfg(not(windows))]
+async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Receiver<()>) {
+    let Some(program) = player() else {
+        return;
+    };
+    let mut cmd = tokio::process::Command::new(program);
+    if program.file_name().is_some_and(|name| name == "aplay") {
+        cmd.arg("-q");
+    }
+    cmd.arg(path)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            tracing::debug!("startup intro audio spawn: {e:#}");
+            return;
+        }
+    };
+    tokio::select! {
+        _ = child.wait() => {}
+        _ = cancel => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+        }
+    }
+}
+
+#[cfg(windows)]
+async fn play_intro_cancellable(path: &Path, cancel: tokio::sync::oneshot::Receiver<()>) {
+    sound(path).await;
+    let _ = cancel.await;
+    stop_windows_sound();
+}
+
+#[cfg(windows)]
+fn stop_windows_sound() {
+    use windows_sys::Win32::Media::Audio::PlaySoundW;
+    // SAFETY: Passing NULL stops any currently playing asynchronous waveform sound.
+    unsafe {
+        PlaySoundW(std::ptr::null(), std::ptr::null_mut(), 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,10 +512,19 @@ mod tests {
     #[test]
     fn tones_are_short_quiet_and_start_and_end_softly() {
         for style in [NavSounds::Soft, NavSounds::Classic] {
-            for cue in [Cue::Move, Cue::Confirm, Cue::Back, Cue::Tab] {
+            for cue in Cue::ALL {
                 let s = samples(style, cue, 1.0);
                 assert!(!s.is_empty());
-                assert!(s.len() < RATE as usize / 5, "under 200 ms");
+                let max_samples = if cue == Cue::Launch {
+                    (RATE as usize * 45) / 100
+                } else {
+                    RATE as usize / 5
+                };
+                assert!(
+                    s.len() < max_samples,
+                    "{style:?} {cue:?}: {} samples",
+                    s.len()
+                );
                 let peak = s.iter().map(|v| v.unsigned_abs()).max().unwrap();
                 assert!(peak < i16::MAX as u16 / 2, "{style:?} {cue:?}: {peak}");
                 assert!(s[0].unsigned_abs() < 200 && s[s.len() - 1].unsigned_abs() < 200);
@@ -340,5 +563,53 @@ mod tests {
             should_play(Cue::Confirm, ms(1), Some(t0), true),
             "opening always plays"
         );
+    }
+
+    #[test]
+    fn bundled_intro_audio_decompresses_and_scales_cleanly() {
+        assert!(
+            intro_wav_bytes(StartupIntroMode::VisualOnly, 0.8)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            intro_wav_bytes(StartupIntroMode::Off, 0.8)
+                .unwrap()
+                .is_none()
+        );
+
+        let full = intro_wav_bytes(StartupIntroMode::VoiceAndChime, 1.0)
+            .unwrap()
+            .expect("voice wav");
+        let half = intro_wav_bytes(StartupIntroMode::VoiceAndChime, 0.5)
+            .unwrap()
+            .expect("scaled voice wav");
+        let chime = intro_wav_bytes(StartupIntroMode::ChimeOnly, 0.7)
+            .unwrap()
+            .expect("chime wav");
+
+        for buf in [&full, &half, &chime] {
+            assert_eq!(&buf[0..4], b"RIFF");
+            assert_eq!(&buf[8..12], b"WAVE");
+            assert!(buf.len() > 10_000);
+        }
+
+        let peak = |buf: &[u8]| -> u16 {
+            buf[44..]
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]).unsigned_abs())
+                .max()
+                .unwrap_or(0)
+        };
+        let p_full = peak(&full);
+        let p_half = peak(&half);
+        assert!(p_full > 15_000, "full intro should be clearly audible");
+        assert!(
+            (p_half as i32 - (p_full / 2) as i32).abs() <= 4,
+            "half gain should halve peak: full={p_full}, half={p_half}"
+        );
+
+        // Malformed or short buffers must return an error cleanly without panicking.
+        assert!(decode_delta_planes_to_wav(b"not a wav", 0.5).is_err());
     }
 }

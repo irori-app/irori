@@ -164,6 +164,7 @@ impl Backend {
                         sandbox_job: None,
                         handoff: handoff.clone(),
                         wine_prefix: Some((prepared.wine.clone(), prepared.prefix.clone())),
+                        background: Default::default(),
                     },
                 );
                 (true, handoff)

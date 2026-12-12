@@ -366,9 +366,20 @@ pub struct GameSettings {
     /// `PROTON_FSR4_UPGRADE`. Irori-only.
     #[serde(rename = "iroriFsr4Upgrade")]
     pub fsr4_upgrade: bool,
+    /// `PROTON_FSR4_RDNA3_UPGRADE` (INT8 FSR 4 path for RDNA 2 / RDNA 3). Irori-only.
+    #[serde(rename = "iroriFsr4Rdna3Upgrade")]
+    pub fsr4_rdna3_upgrade: bool,
     /// `PROTON_XESS_UPGRADE`. Irori-only.
     #[serde(rename = "iroriXessUpgrade")]
     pub xess_upgrade: bool,
+    /// Mesa Vulkan Anti-Lag implicit layer (`ENABLE_LAYER_MESA_ANTI_LAG=1`).
+    /// Linux only; Irori-only.
+    #[serde(rename = "iroriAmdAntiLag")]
+    pub amd_anti_lag: bool,
+    /// Force Mesa threaded OpenGL (`mesa_glthread=true`) for older OpenGL games.
+    /// Per game recommended; Linux only; Irori-only.
+    #[serde(rename = "iroriMesaGlthread")]
+    pub mesa_glthread: bool,
     /// PCI address of the graphics card the game renders on
     /// (`0000:03:00.0`); empty leaves the choice to the system. Takes
     /// precedence over `nvidiaPrime`. Linux only; Irori-only.
@@ -691,7 +702,10 @@ impl Default for GameSettings {
             dlss_upgrade: false,
             dlss_indicator: false,
             fsr4_upgrade: false,
+            fsr4_rdna3_upgrade: false,
             xess_upgrade: false,
+            amd_anti_lag: false,
+            mesa_glthread: false,
             gpu: String::new(),
             windows_gpu: String::new(),
             hide_gpu: String::new(),

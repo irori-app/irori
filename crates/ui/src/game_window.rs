@@ -15,7 +15,7 @@ use crate::i18n::t;
 /// `window` when that can't be done.
 pub fn back_to_game(id: GameId, window: &mut Window, cx: &mut App) {
     let b = crate::backend(cx);
-    let task = crate::run(cx, async move { b.focus_game_window(&id).await });
+    let task = crate::run(cx, async move { b.resume_game_from_background(&id).await });
     window
         .spawn(cx, async move |cx| {
             let note = match task.await {

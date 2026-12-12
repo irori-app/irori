@@ -38,6 +38,7 @@ mod sidebar;
 mod stores;
 mod strings;
 mod title_bar;
+mod title_bar_media;
 #[cfg(target_os = "linux")]
 mod tray;
 #[cfg(not(target_os = "linux"))]

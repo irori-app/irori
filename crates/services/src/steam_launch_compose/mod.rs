@@ -338,6 +338,23 @@ pub fn compose_steam_launch_for_settings_with_extras(
             features.push(SteamLaunchFeature::GpuOffload);
         }
 
+        let mut has_mesa_graphics = false;
+        if effective_game.amd_anti_lag {
+            push_unique_env(
+                &mut env_pairs,
+                "ENABLE_LAYER_MESA_ANTI_LAG".into(),
+                "1".into(),
+            );
+            has_mesa_graphics = true;
+        }
+        if effective_game.mesa_glthread {
+            push_unique_env(&mut env_pairs, "mesa_glthread".into(), "true".into());
+            has_mesa_graphics = true;
+        }
+        if has_mesa_graphics && !features.contains(&SteamLaunchFeature::GpuOffload) {
+            features.push(SteamLaunchFeature::GpuOffload);
+        }
+
         if extras.is_proton_build {
             let proton_env =
                 irori_runtime::env::proton_display_and_upscaler_env(&effective_game, gamescope_on);
@@ -347,6 +364,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
                 || proton_env.contains_key("DXVK_NVAPI_VKREFLEX");
             let has_upscalers = proton_env.contains_key("PROTON_DLSS_UPGRADE")
                 || proton_env.contains_key("PROTON_DLSS_INDICATOR")
+                || proton_env.contains_key("PROTON_FSR4_RDNA3_UPGRADE")
                 || proton_env.contains_key("PROTON_FSR4_UPGRADE")
                 || proton_env.contains_key("PROTON_XESS_UPGRADE");
             for (k, v) in proton_env {

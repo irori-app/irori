@@ -412,6 +412,7 @@ pub(crate) fn content(
     rail: RailConfig,
     on_toggle_sidebar: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     open_palette: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    media: Option<AnyElement>,
     downloads: AnyElement,
 ) -> AnyElement {
     let nav = navigator(cx).read(cx);
@@ -548,6 +549,7 @@ pub(crate) fn content(
                                             }),
                                     )
                                 })
+                                .when_some(media, |this, pill| this.child(pill))
                                 .child(
                                     div()
                                         .debug_selector(|| "title-downloads".into())

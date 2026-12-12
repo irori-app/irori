@@ -266,7 +266,7 @@ impl Default for OverlayPrefs {
     fn default() -> Self {
         Self {
             enabled: false,
-            side: OverlaySide::Center,
+            side: OverlaySide::Right,
             screenshot_chord: true,
             screenshot_key: true,
             volume_chords: true,
@@ -526,6 +526,10 @@ pub struct OptiscalerDefaults {
     pub low_latency_output: String,
     /// `[FSR] Fsr4GpuSupport` mode (`0` = Auto, `1` = FP8, `2` = INT8, `4` = INT8 Lite).
     pub fsr4_gpu_mode: u8,
+    /// Preferred DirectX 12 upscaler (`"auto"`, `"xess"`, `"fsr21"`, `"fsr22"`, `"fsr31"`, `"dlss"`).
+    pub dx12_upscaler: String,
+    /// Preferred DirectX 11 / Vulkan upscaler (`"auto"`, `"xess"`, `"fsr22"`, `"fsr31"`, `"dlss"`).
+    pub dx11_upscaler: String,
 }
 
 impl Default for OptiscalerDefaults {
@@ -543,6 +547,8 @@ impl Default for OptiscalerDefaults {
             force_mlfg_rdna3: false,
             low_latency_output: String::new(),
             fsr4_gpu_mode: 0,
+            dx12_upscaler: "auto".into(),
+            dx11_upscaler: "auto".into(),
         }
     }
 }

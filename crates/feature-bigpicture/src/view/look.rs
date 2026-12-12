@@ -16,7 +16,7 @@ use crate::theme::{Corners, Palette, Theme, gallery};
 /// Theme colours Big Picture paints with, read once per frame: the
 /// interface theme's, with the Big Picture theme's laid over them.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Colors {
+pub(crate) struct Colors {
     pub background: Hsla,
     pub foreground: Hsla,
     pub muted: Hsla,
@@ -156,7 +156,7 @@ impl Colors {
 }
 
 /// The theme and layout in use, the user's own themes, and the editor.
-pub(super) struct Look {
+pub(crate) struct Look {
     /// The layout setting.
     pub layout: HomeLayout,
     /// The theme setting.
@@ -166,7 +166,7 @@ pub(super) struct Look {
     /// The user's themes, once read from disk.
     pub user: Vec<UserTheme>,
     pub loaded: bool,
-    pub editor: Option<Editor>,
+    pub(super) editor: Option<Editor>,
 }
 
 impl Look {

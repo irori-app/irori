@@ -17,13 +17,11 @@
 //! drivers inside some games) is not held by this: the overlay then works,
 //! but the game sees the presses too.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures::channel::mpsc::UnboundedSender;
 
-use super::input::ControllerKind;
-use super::reader::{Message, SharedConfig};
+use super::reader::{GrabDevice, Message, SharedConfig};
 
 /// The longest the grab is kept after the overlay closed, waiting for the
 /// buttons to be let go. Only the Linux grab waits.
@@ -41,7 +39,7 @@ impl Grab {
     /// Grab `devices` (event device and family) on a thread of their own.
     /// `None` when there is nothing to grab or the thread couldn't start.
     pub(crate) fn start(
-        devices: Vec<(PathBuf, ControllerKind)>,
+        devices: Vec<GrabDevice>,
         shared: Arc<SharedConfig>,
         tx: UnboundedSender<Message>,
     ) -> Option<Self> {
@@ -67,7 +65,7 @@ impl Grab {
     /// Windows and macOS offer no grab a program may use (see
     /// `overlay::support`): the game sees the overlay's presses too.
     pub(crate) fn start(
-        _devices: Vec<(PathBuf, ControllerKind)>,
+        _devices: Vec<GrabDevice>,
         _shared: Arc<SharedConfig>,
         _tx: UnboundedSender<Message>,
     ) -> Option<Self> {
@@ -88,15 +86,18 @@ mod linux {
     use std::ffi::CString;
     use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
     use std::os::unix::ffi::OsStrExt as _;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use futures::channel::mpsc::UnboundedSender;
 
-    use super::super::evdev::{ABS_X, ABS_Y, RawPad};
-    use super::super::input::{ControllerKind, GamepadInput, GuideTap, Repeater};
-    use super::super::reader::{Message, SharedConfig};
+    use super::super::evdev::{ABS_X, ABS_Y, EV_KEY, RawPad};
+    use super::super::input::{
+        ControllerKind, GamepadInput, GuideTap, PadButton, Repeater, SelectStartChord,
+        SelectStartEvent,
+    };
+    use super::super::reader::{GrabDevice, Message, SharedConfig};
     use super::RELEASE_WAIT;
 
     /// `EVIOCGRAB`, `_IOW('E', 0x90, int)`, in the generic ioctl encoding
@@ -182,25 +183,31 @@ mod linux {
         fd: OwnedFd,
         pad: RawPad,
         kind: ControllerKind,
+        select_start: SelectStartChord,
     }
 
     pub(super) fn run(
-        devices: Vec<(PathBuf, ControllerKind)>,
+        devices: Vec<GrabDevice>,
         stop: OwnedFd,
         shared: Arc<SharedConfig>,
         tx: UnboundedSender<Message>,
     ) {
         let mut held: Vec<Held> = devices
             .into_iter()
-            .filter_map(|(path, kind)| {
-                let fd = open_grabbed(&path)?;
-                let mut pad = RawPad::new(kind);
+            .filter_map(|dev| {
+                let fd = open_grabbed(&dev.path)?;
+                let mut pad = RawPad::with_key_map(dev.kind, dev.key_map);
                 for axis in [ABS_X, ABS_Y] {
                     if let Some((min, max)) = axis_range(&fd, axis) {
                         pad.set_range(axis, min, max);
                     }
                 }
-                Some(Held { fd, pad, kind })
+                Some(Held {
+                    fd,
+                    pad,
+                    kind: dev.kind,
+                    select_start: SelectStartChord::default(),
+                })
             })
             .collect();
         if held.is_empty() {
@@ -278,10 +285,34 @@ mod linux {
                 }
                 let count = read as usize / std::mem::size_of::<libc::input_event>();
                 for event in &events[..count] {
-                    for (input, pressed) in device.pad.event(event.type_, event.code, event.value) {
-                        if stopping.is_some() {
-                            continue;
+                    let transitions = device.pad.event(event.type_, event.code, event.value);
+                    if stopping.is_some() {
+                        continue;
+                    }
+                    if event.type_ == EV_KEY
+                        && (event.value == 0 || event.value == 1)
+                        && let Some(btn @ (PadButton::Select | PadButton::Start)) =
+                            device.pad.resolve_button(event.code)
+                    {
+                        match device.select_start.update(btn, event.value == 1) {
+                            SelectStartEvent::Triggered => {
+                                let _ = tx.unbounded_send(Message::BackStart);
+                            }
+                            SelectStartEvent::SingleTap(tap_btn) => {
+                                if let Some(input) =
+                                    super::super::bindings::input(tap_btn, device.kind)
+                                {
+                                    let _ = tx.unbounded_send(Message::Input {
+                                        input,
+                                        kind: device.kind,
+                                    });
+                                }
+                            }
+                            SelectStartEvent::None | SelectStartEvent::SwallowRelease => {}
                         }
+                        continue;
+                    }
+                    for (input, pressed) in transitions {
                         let send = |input| {
                             let _ = tx.unbounded_send(Message::Input {
                                 input,

@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Task, Window};
-use irori_core::{GameId, GameInfo, InstallInfoQuery, InstallPlatform, RemoveArgs, UpdateRequest};
+use irori_core::{GameId, GameInfo, InstallInfoQuery, InstallPlatform, UpdateRequest};
 use irori_services::LaunchParams;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
@@ -34,7 +34,7 @@ impl BigPictureView {
             has_update: lib.has_update(&id),
             favourite: lib.is_favourite(&id),
             hidden: lib.is_hidden(&id),
-            external: !id.runner.manages_installs(),
+            external: !irori_ui::backend(cx).store_manages_installs(id.runner),
             read_only: id.runner.is_read_only(),
             needs_prepare: false,
             sync_romm: is_romm_game(&id) && irori_ui::hooks::romm_configured(cx),
@@ -44,7 +44,7 @@ impl BigPictureView {
     /// Run `action` for `game`; Install uses `platform` when given, else
     /// the game's default. When `vanilla` is true, Play / PlayWithLog skip
     /// deploying mods for this launch.
-    pub(super) fn run_game_action(
+    pub(crate) fn run_game_action(
         &mut self,
         action: GameAction,
         game: Arc<GameInfo>,
@@ -72,6 +72,7 @@ impl BigPictureView {
                 if irori_ui::hooks::before_launch(&id, &retry, window, cx) {
                     return;
                 }
+                self.emit_cue(crate::nav_sound::Cue::Launch, cx);
                 let id = id.clone();
                 (
                     irori_ui::run(cx, async move {
@@ -164,11 +165,14 @@ impl BigPictureView {
             }
             // The desktop answers at once; failures are told there.
             GameAction::BackToGame => {
+                self.emit_cue(crate::nav_sound::Cue::Launch, cx);
+                self.bg_grab = None;
                 irori_ui::game_window::back_to_game(id, window, cx);
                 return;
             }
             // The launch itself ends quietly; nothing to track here.
             GameAction::CancelLaunch => {
+                self.emit_cue(crate::nav_sound::Cue::Back, cx);
                 b.cancel_launch(&id);
                 return;
             }
@@ -260,18 +264,88 @@ impl BigPictureView {
             .map(|g| g.title.clone())
             .unwrap_or_else(|| id.app_name.to_string());
         let b = irori_ui::backend(cx);
+        let managed = b.store_manages_installs(id.runner);
+        let args = self.uninstall_opts;
         let task_id = id.clone();
         let task = irori_ui::run(cx, async move {
-            b.uninstall(
-                &task_id,
-                RemoveArgs {
-                    delete_files: true,
-                    ..Default::default()
-                },
-            )
-            .await
+            if managed {
+                b.uninstall(&task_id, args).await
+            } else {
+                b.client_action(&task_id, irori_core::ClientAction::Uninstall)
+                    .await
+            }
         });
         let error_title = t_args("bigpicture.error.uninstall", &[("title", title.as_str())]);
+        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+    }
+
+    pub(crate) fn repair_game(&mut self, id: GameId, window: &mut Window, cx: &mut Context<Self>) {
+        let title = self
+            .find_game(&id)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| id.app_name.to_string());
+        let b = irori_ui::backend(cx);
+        let task_id = id.clone();
+        let task = irori_ui::run(cx, async move { b.repair(&task_id).await });
+        let error_title = t_args("bigpicture.error.repair", &[("title", title.as_str())]);
+        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+    }
+
+    pub(crate) fn move_game_install(
+        &mut self,
+        id: GameId,
+        dest: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self
+            .find_game(&id)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| id.app_name.to_string());
+        let b = irori_ui::backend(cx);
+        let task_id = id.clone();
+        let task = irori_ui::run(cx, async move { b.move_install(&task_id, dest).await });
+        let error_title = t_args("bigpicture.error.move", &[("title", title.as_str())]);
+        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+    }
+
+    pub(crate) fn import_game_folder(
+        &mut self,
+        id: GameId,
+        folder: std::path::PathBuf,
+        platform: InstallPlatform,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self
+            .find_game(&id)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| id.app_name.to_string());
+        let b = irori_ui::backend(cx);
+        let task_id = id.clone();
+        let task = irori_ui::run(
+            cx,
+            async move { b.import(&task_id, &folder, platform).await },
+        );
+        let error_title = t_args("bigpicture.error.import", &[("title", title.as_str())]);
+        self.track(id, task, error_title, LaunchParams::default(), window, cx);
+    }
+
+    pub(crate) fn run_client_action(
+        &mut self,
+        id: GameId,
+        action: irori_core::ClientAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self
+            .find_game(&id)
+            .map(|g| g.title.clone())
+            .unwrap_or_else(|| id.app_name.to_string());
+        let b = irori_ui::backend(cx);
+        let task_id = id.clone();
+        let task = irori_ui::run(cx, async move { b.client_action(&task_id, action).await });
+        let error_title = t_args("bigpicture.error.launch", &[("title", title.as_str())]);
         self.track(id, task, error_title, LaunchParams::default(), window, cx);
     }
 
@@ -300,8 +374,14 @@ impl BigPictureView {
                     // Only Play can hit saves that changed in both places.
                     Err(e)
                         if irori_ui::save_conflict::resolve_launch_error(
-                            &id, retry, &e, window, cx,
+                            &id,
+                            retry.clone(),
+                            &e,
+                            window,
+                            cx,
                         ) => {}
+                    Err(e) if irori_ui::hooks::resolve_launch_error(&id, retry, &e, window, cx) => {
+                    }
                     Err(e) => window.push_notification(
                         Notification::error(format!("{e:#}")).title(error_title),
                         cx,
@@ -429,7 +509,7 @@ impl BigPictureView {
         irori_ui::state::run_infallible(cx, async move { b.userdata.set_hidden(&id, on) }).detach();
     }
 
-    pub(super) fn menu(&self, cx: &App) -> Vec<MenuItem> {
+    pub(crate) fn menu(&self, cx: &App) -> Vec<MenuItem> {
         let m = models(cx);
         let dl = m.downloads.read(cx);
         let queue = &dl.queue;
@@ -459,7 +539,7 @@ impl BigPictureView {
         )
     }
 
-    pub(super) fn activate_menu_item(
+    pub(crate) fn activate_menu_item(
         &mut self,
         item: MenuItem,
         window: &mut Window,
@@ -567,22 +647,28 @@ impl BigPictureView {
         .detach();
     }
 
-    /// Load locally cached compat, achievements, HLTB, and per-game settings
-    /// overrides off the UI thread (zero network calls).
+    /// Load locally cached compat, HLTB milestones, achievements, mods, and
+    /// first-launch prep state off the UI thread (zero blocking on UI).
     pub(super) fn load_page_extras(
         id: GameId,
         game: Option<Arc<GameInfo>>,
+        related: Vec<irori_services::related::Related>,
         cx: &mut Context<Self>,
     ) -> Task<()> {
         let b = irori_ui::backend(cx);
-        let defaults = models(cx).settings.read(cx).app.game.clone();
+        let lang = irori_ui::i18n::language().to_string();
         let (key, read_id) = (id.key(), id.clone());
         let read_task = irori_ui::run(cx, async move {
+            let wiki = match game.as_ref() {
+                Some(g) => b.cached_wiki_info(g).await,
+                None => None,
+            };
             let compat = match game.as_ref() {
                 Some(g) => b
                     .cached_compat(g)
                     .await
                     .flatten()
+                    .or_else(|| wiki.as_ref().and_then(|w| w.steam.clone()))
                     .map(|c| page::CachedCompat {
                         protondb: c
                             .protondb
@@ -593,14 +679,9 @@ impl BigPictureView {
                 None => None,
             };
             let achievements = b.achievement_index().await.games.get(&key).cloned();
-            let b_set = b.clone();
+            let achievement_list = b.achievements(&read_id, &lang).await.ok();
             let mods_id = read_id.clone();
-            let prep_id = read_id.clone();
-            let overrides_count = b
-                .spawn_blocking(move || b_set.settings.overrides(&read_id))
-                .await
-                .ok()
-                .map(|o| page::count_effective_overrides(&defaults, &o));
+            let prep_id = read_id;
             let b_mods = b.clone();
             let mods = b
                 .spawn_blocking(move || b_mods.game_mods_summary(&mods_id))
@@ -613,12 +694,24 @@ impl BigPictureView {
                 .into_iter()
                 .map(|r| r.rel_path)
                 .collect();
-            let hltb_main_hours = b.hltb_times().hours.get(&key).copied();
+            let hltb_fallback = b.hltb_times().hours.get(&key).copied();
+            let hltb = wiki
+                .as_ref()
+                .and_then(|w| w.howlongtobeat.as_ref())
+                .and_then(|h| {
+                    page::HltbSummary::from_hours(h.main_story, h.main_extra, h.completionist)
+                })
+                .or_else(|| {
+                    hltb_fallback
+                        .filter(|&h| h > 0)
+                        .and_then(|h| page::HltbSummary::from_hours(h, 0, 0))
+                });
             Ok(page::PageExtras {
                 compat,
                 achievements,
-                hltb_main_hours,
-                overrides_count,
+                achievement_list,
+                hltb,
+                related,
                 mods,
                 needs_prepare,
                 matched_bundled,

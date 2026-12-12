@@ -28,6 +28,7 @@ use tao::window::WindowBuilder;
 use wry::{PageLoadEvent, WebViewBuilder};
 
 pub mod microsoft;
+mod pointer;
 pub mod steam;
 pub mod store;
 

@@ -17,6 +17,9 @@ use gpui_kit::{App, Global, WeakEntity, Window};
 use irori_core::GameId;
 use irori_core::paths::Paths;
 use irori_services::{ModProgress, StoreInstallOutcome};
+use irori_ui::hooks::{
+    NexusEventCallback, NexusModJob, NexusWindowEvent, WebViewPointerCmd, WebViewPointerSink,
+};
 use irori_ui::i18n::{t, t_args};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -54,6 +57,7 @@ enum WindowCommand {
         url: String,
         capture_nexus_key: bool,
     },
+    Pointer(WebViewPointerCmd),
     Close,
 }
 
@@ -84,7 +88,7 @@ pub(super) fn open_nexus_mod_window(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    open_window_inner(Some(job), url, false, section, window, cx)
+    open_window_inner(Some(job), url, false, Some(section), None, window, cx).is_some()
 }
 
 /// Open (or reuse) Irori's in-app Nexus Mods companion window at a Nexus web
@@ -95,7 +99,7 @@ pub(super) fn open_nexus_page(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    open_window_inner(None, url, false, section, window, cx)
+    open_window_inner(None, url, false, Some(section), None, window, cx).is_some()
 }
 
 /// Open (or reuse) Irori's in-app Nexus Mods window on the API keys settings
@@ -106,20 +110,46 @@ pub(super) fn open_nexus_key_capture(
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    open_window_inner(None, url, true, section, window, cx)
+    open_window_inner(None, url, true, Some(section), None, window, cx).is_some()
+}
+
+/// Open (or reuse) Irori's in-app Nexus Mods companion window from Big Picture
+/// or any non-`ModStoreSection` caller, returning a controller pointer sink.
+pub fn open_nexus_companion(
+    url: String,
+    job: Option<NexusModJob>,
+    on_event: Option<NexusEventCallback>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<WebViewPointerSink> {
+    let job = job.map(|j| PendingNexusJob {
+        game_id: j.game_id,
+        domain: j.domain,
+        mod_id: j.mod_id,
+        mod_name: j.mod_name,
+        version: j.version,
+        author: j.author,
+        summary: j.summary,
+    });
+    open_window_inner(job, url, false, None, on_event, window, cx)
+}
+
+fn make_pointer_sink(tx: mpsc::UnboundedSender<WindowCommand>) -> WebViewPointerSink {
+    Arc::new(move |cmd| {
+        let _ = tx.unbounded_send(WindowCommand::Pointer(cmd));
+    })
 }
 
 fn open_window_inner(
     job: Option<PendingNexusJob>,
     url: String,
     capture_nexus_key: bool,
-    section: WeakEntity<ModStoreSection>,
+    section: Option<WeakEntity<ModStoreSection>>,
+    on_event: Option<NexusEventCallback>,
     window: &mut Window,
     cx: &mut App,
-) -> bool {
-    let Some(url) = irori_ui::web_url(&url) else {
-        return false;
-    };
+) -> Option<WebViewPointerSink> {
+    let url = irori_ui::web_url(&url)?;
     let active_job = {
         let state = cx.default_global::<NexusModWindowState>();
         if let Some(job) = job
@@ -135,18 +165,17 @@ fn open_window_inner(
                 })
                 .is_ok()
             {
-                return true;
+                return Some(make_pointer_sink(tx.clone()));
             }
             state.commands = None;
         }
         Arc::clone(&state.active_job)
     };
 
-    let Some(helper) = helper() else {
-        return false;
-    };
+    let helper = helper()?;
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded();
+    let pointer_sink = make_pointer_sink(cmd_tx.clone());
     let cmd_tx_close = cmd_tx.clone();
     cx.global_mut::<NexusModWindowState>().commands = Some(cmd_tx);
     let (evt_tx, mut evt_rx) = mpsc::unbounded();
@@ -166,15 +195,27 @@ fn open_window_inner(
                     }
                     HelperEvent::DownloadStarted(file_name) => {
                         let _ = cx.update(|window, cx| {
-                            let _ = section.update(cx, |s, cx| {
-                                s.nexus_download_progress = Some(NexusDownloadStatus {
-                                    name: file_name.clone(),
-                                    received: 0,
-                                    total: 0,
-                                    percent: 0,
+                            if let Some(sec) = &section {
+                                let _ = sec.update(cx, |s, cx| {
+                                    s.nexus_download_progress = Some(NexusDownloadStatus {
+                                        name: file_name.clone(),
+                                        received: 0,
+                                        total: 0,
+                                        percent: 0,
+                                    });
+                                    cx.notify();
                                 });
-                                cx.notify();
-                            });
+                            }
+                            if let Some(cb) = &on_event {
+                                cb(
+                                    NexusWindowEvent::Downloading {
+                                        name: file_name.clone(),
+                                        percent: 0,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }
                             notify_info(
                                 t_args(
                                     "manage.mod_store.nexus.downloading_in_app",
@@ -186,11 +227,23 @@ fn open_window_inner(
                         });
                     }
                     HelperEvent::DownloadProgress(progress) => {
-                        let _ = cx.update(|_, cx| {
-                            let _ = section.update(cx, |s, cx| {
-                                s.nexus_download_progress = Some(progress);
-                                cx.notify();
-                            });
+                        let _ = cx.update(|window, cx| {
+                            if let Some(cb) = &on_event {
+                                cb(
+                                    NexusWindowEvent::Downloading {
+                                        name: progress.name.clone(),
+                                        percent: progress.percent,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }
+                            if let Some(sec) = &section {
+                                let _ = sec.update(cx, |s, cx| {
+                                    s.nexus_download_progress = Some(progress);
+                                    cx.notify();
+                                });
+                            }
                         });
                     }
                     HelperEvent::NexusApiKey(key) => {
@@ -216,11 +269,13 @@ fn open_window_inner(
                                     window,
                                     cx,
                                 );
-                                let _ = section.update(cx, |s, cx| {
-                                    s.nexus_user = Some(user);
-                                    s.load_catalog(1, false, window, cx);
-                                    cx.notify();
-                                });
+                                if let Some(sec) = &section {
+                                    let _ = sec.update(cx, |s, cx| {
+                                        s.nexus_user = Some(user);
+                                        s.load_catalog(1, false, window, cx);
+                                        cx.notify();
+                                    });
+                                }
                             }
                             Err(e) => {
                                 ui::push_error_toast(&e, window, cx);
@@ -229,10 +284,12 @@ fn open_window_inner(
                     }
                     HelperEvent::Downloaded { path, ok } => {
                         let _ = cx.update(|_, cx| {
-                            let _ = section.update(cx, |s, cx| {
-                                s.nexus_download_progress = None;
-                                cx.notify();
-                            });
+                            if let Some(sec) = &section {
+                                let _ = sec.update(cx, |s, cx| {
+                                    s.nexus_download_progress = None;
+                                    cx.notify();
+                                });
+                            }
                         });
                         if !ok {
                             let _ = cx.update(|window, cx| {
@@ -286,7 +343,8 @@ fn open_window_inner(
                                 res,
                                 &job_name,
                                 &cmd_tx_close,
-                                &section,
+                                section.as_ref(),
+                                on_event.as_ref(),
                                 window,
                                 cx,
                             );
@@ -346,7 +404,8 @@ fn open_window_inner(
                                 res,
                                 &job_name,
                                 &cmd_tx_close,
-                                &section,
+                                section.as_ref(),
+                                on_event.as_ref(),
                                 window,
                                 cx,
                             );
@@ -358,11 +417,16 @@ fn open_window_inner(
             let _ = cx.update(|window, cx| {
                 let state = cx.global_mut::<NexusModWindowState>();
                 state.commands = None;
-                let _ = section.update(cx, |s, cx| {
-                    s.waiting_nxm = None;
-                    s.nexus_download_progress = None;
-                    cx.notify();
-                });
+                if let Some(sec) = &section {
+                    let _ = sec.update(cx, |s, cx| {
+                        s.waiting_nxm = None;
+                        s.nexus_download_progress = None;
+                        cx.notify();
+                    });
+                }
+                if let Some(cb) = &on_event {
+                    cb(NexusWindowEvent::Closed, window, cx);
+                }
                 if let Err(e) = result {
                     notify_error(
                         t_args("manage.store_window.failed", &[("store", "Nexus Mods")]),
@@ -375,27 +439,30 @@ fn open_window_inner(
         })
         .detach();
 
-    true
+    Some(pointer_sink)
 }
 
 fn handle_install_result(
     res: Result<StoreInstallOutcome>,
     mod_name: &str,
     cmd_tx: &mpsc::UnboundedSender<WindowCommand>,
-    section: &WeakEntity<ModStoreSection>,
+    section: Option<&WeakEntity<ModStoreSection>>,
+    on_event: Option<&NexusEventCallback>,
     window: &mut Window,
     cx: &mut App,
 ) {
     match res {
         Ok(StoreInstallOutcome::Installed { names }) => {
             let _ = cmd_tx.unbounded_send(WindowCommand::Close);
+            let installed_name = names
+                .first()
+                .map(String::as_str)
+                .unwrap_or(mod_name)
+                .to_string();
             let summary = if names.len() <= 1 {
                 t_args(
                     "manage.mod_store.installed_one",
-                    &[(
-                        "name",
-                        names.first().map(String::as_str).unwrap_or(mod_name),
-                    )],
+                    &[("name", installed_name.as_str())],
                 )
             } else {
                 t_args(
@@ -407,20 +474,33 @@ fn handle_install_result(
                 )
             };
             notify_success(summary, window, cx);
-            let _ = section.update(cx, |s, cx| {
-                s.waiting_nxm = None;
-                s.load_installed(window, cx);
-                s.load_configs(window, cx);
-                cx.notify();
-            });
+            if let Some(cb) = on_event {
+                cb(
+                    NexusWindowEvent::Installed {
+                        name: installed_name,
+                    },
+                    window,
+                    cx,
+                );
+            }
+            if let Some(sec) = section {
+                let _ = sec.update(cx, |s, cx| {
+                    s.waiting_nxm = None;
+                    s.load_installed(window, cx);
+                    s.load_configs(window, cx);
+                    cx.notify();
+                });
+            }
         }
         Ok(StoreInstallOutcome::NeedsFomod(prompt)) => {
             let _ = cmd_tx.unbounded_send(WindowCommand::Close);
-            super::fomod::open_fomod_dialog(prompt, section.clone(), window, cx);
-            let _ = section.update(cx, |s, cx| {
-                s.waiting_nxm = None;
-                cx.notify();
-            });
+            if let Some(sec) = section {
+                super::fomod::open_fomod_dialog(prompt, sec.clone(), window, cx);
+                let _ = sec.update(cx, |s, cx| {
+                    s.waiting_nxm = None;
+                    cx.notify();
+                });
+            }
         }
         Ok(StoreInstallOutcome::WaitingForNxm { .. }) => {}
         Err(e) => {
@@ -534,6 +614,23 @@ async fn run_helper(
                         "{}\n",
                         serde_json::json!({ "open": url, "captureNexusKey": capture_nexus_key })
                     );
+                    let _ = stdin.write_all(line.as_bytes()).await;
+                    let _ = stdin.flush().await;
+                }
+                Some(WindowCommand::Pointer(ptr)) => {
+                    let payload = match ptr {
+                        WebViewPointerCmd::Move { dx, dy } => {
+                            serde_json::json!({ "pointer": { "dx": dx, "dy": dy } })
+                        }
+                        WebViewPointerCmd::Scroll { dy } => {
+                            serde_json::json!({ "scroll": { "dy": dy } })
+                        }
+                        WebViewPointerCmd::Click => serde_json::json!({ "click": true }),
+                        WebViewPointerCmd::Back => serde_json::json!({ "back": true }),
+                        WebViewPointerCmd::Forward => serde_json::json!({ "forward": true }),
+                        WebViewPointerCmd::Close => serde_json::json!({ "close": true }),
+                    };
+                    let line = format!("{payload}\n");
                     let _ = stdin.write_all(line.as_bytes()).await;
                     let _ = stdin.flush().await;
                 }

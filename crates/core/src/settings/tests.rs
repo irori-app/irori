@@ -470,7 +470,8 @@ fn overlay_options_default_on_and_read_leniently() {
     assert_eq!(newer.side, OverlaySide::Center, "unknown side");
     assert_eq!(newer.volume_step(), 25);
     let json = serde_json::to_value(OverlayPrefs::default()).unwrap();
-    assert_eq!(json["side"], "center");
+    assert_eq!(json["enabled"], false);
+    assert_eq!(json["side"], "right");
     assert_eq!(json["volumeStep"], 5);
     assert_eq!(json["backStart"], true);
 }

@@ -50,7 +50,7 @@ impl BigPictureView {
         let info = game.as_ref().map(|game| {
             let style = InfoStyle {
                 title: if m.compact || osk_h > 0.0 { 2.0 } else { 3.25 },
-                logo: if m.compact || osk_h > 0.0 { 0.0 } else { 5.0 },
+                logo: if m.compact || osk_h > 0.0 { 0.0 } else { 6.4 },
                 lines: if m.compact || osk_h > 0.0 { 0 } else { 2 },
                 centered: false,
                 max_w: m.width * 0.6,

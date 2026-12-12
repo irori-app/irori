@@ -687,6 +687,76 @@ impl BackStart {
     }
 }
 
+/// Result of feeding a `Select` or `Start` press/release into [`SelectStartChord`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectStartEvent {
+    /// Not a `Select` or `Start` transition, or first button went down (waiting).
+    None,
+    /// Both `Select` and `Start` are now held simultaneously (rising edge).
+    Triggered,
+    /// One of the two buttons was released after a triggered chord; swallow it
+    /// so releasing the chord never fires a stray `Menu` tap.
+    SwallowRelease,
+    /// A single `Select` or `Start` button was tapped and released without the
+    /// other button ever joining it.
+    SingleTap(PadButton),
+}
+
+/// Per-controller `Select + Start` (`Back + Start` / `View + Menu`) chord state
+/// machine shared by both the gilrs reader and the Linux `evdev` grab thread.
+#[derive(Debug, Default, Clone)]
+pub struct SelectStartChord {
+    select_down: bool,
+    start_down: bool,
+    latched: bool,
+    suppress_release: bool,
+}
+
+impl SelectStartChord {
+    /// Feed a `Select` or `Start` button transition (`pressed = true` on down).
+    pub fn update(&mut self, button: PadButton, pressed: bool) -> SelectStartEvent {
+        let is_select = match button {
+            PadButton::Select => true,
+            PadButton::Start => false,
+            _ => return SelectStartEvent::None,
+        };
+        if pressed {
+            if is_select {
+                self.select_down = true;
+            } else {
+                self.start_down = true;
+            }
+            if self.select_down && self.start_down && !self.latched {
+                self.latched = true;
+                self.suppress_release = true;
+                return SelectStartEvent::Triggered;
+            }
+            return SelectStartEvent::None;
+        }
+        let was_down = if is_select {
+            std::mem::replace(&mut self.select_down, false)
+        } else {
+            std::mem::replace(&mut self.start_down, false)
+        };
+        if self.suppress_release {
+            if !self.select_down && !self.start_down {
+                self.latched = false;
+                self.suppress_release = false;
+            }
+            return SelectStartEvent::SwallowRelease;
+        }
+        if was_down {
+            SelectStartEvent::SingleTap(button)
+        } else {
+            SelectStartEvent::None
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 /// What a button pressed with Guide held does without opening anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chord {
@@ -729,12 +799,12 @@ impl Default for Chords {
 }
 
 impl Chords {
-    /// Resolve the active Guide chords from `prefs`. Overlay-only chords
-    /// (screenshot, moment, volume) are active only while the overlay is
-    /// enabled and supported on this system (`available`).
+    /// Resolve the active Guide chords from `prefs`. In-game shortcuts
+    /// (screenshot, moment, volume) are active whenever enabled individually
+    /// and supported on this system (`available`).
     pub fn from_prefs(prefs: &irori_core::settings::OverlayPrefs, available: bool) -> Self {
         use irori_core::settings::{OverlayChordAction, VolumeChordMode};
-        let on = available && prefs.enabled;
+        let on = available;
         let button_for = |action: OverlayChordAction| -> Option<PadButton> {
             prefs.chord_button(action).and_then(PadButton::from_any_id)
         };

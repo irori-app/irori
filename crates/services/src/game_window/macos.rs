@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use anyhow::{Result, bail};
 use irori_core::process::{self, CommandSpec, RunOptions};
 
-use super::Raised;
+use super::{Minimized, Raised};
 use crate::audio::{GameProcess, session_pids};
 use crate::follow::Proc;
 
@@ -27,6 +27,7 @@ fn game_pids(game: &GameProcess) -> Vec<u32> {
         .collect();
     let mut pids: HashSet<u32> = session_pids(&table, game.pid, game.since);
     pids.insert(game.pid);
+    pids.extend(game.extra_pids.iter().copied());
     let mut pids: Vec<u32> = pids.into_iter().collect();
     pids.sort_unstable();
     pids
@@ -71,6 +72,46 @@ pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
         Raised::Raised
     } else {
         Raised::NoWindow
+    })
+}
+
+pub(super) fn hide_script(pids: &[u32]) -> String {
+    let list = pids
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "tell application \"System Events\"\n\
+         repeat with p in {{{list}}}\n\
+         try\n\
+         set visible of (first process whose unix id is (p as integer)) to false\n\
+         return \"minimized\"\n\
+         end try\n\
+         end repeat\n\
+         end tell\n\
+         return \"none\""
+    )
+}
+
+pub(super) async fn minimize(game: GameProcess) -> Result<Minimized> {
+    let pids = irori_core::task::spawn_blocking(move || game_pids(&game))
+        .await
+        .unwrap_or_default();
+    if pids.is_empty() {
+        return Ok(Minimized::NoWindow);
+    }
+    let spec = CommandSpec::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(hide_script(&pids));
+    let out = process::run(&spec, RunOptions::default()).await?;
+    if !out.success() {
+        bail!("osascript: {}", out.error_summary());
+    }
+    Ok(if out.stdout.trim() == "minimized" {
+        Minimized::Minimized
+    } else {
+        Minimized::NoWindow
     })
 }
 

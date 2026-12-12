@@ -46,15 +46,24 @@ fn process_table() -> HashMap<u32, (u32, u32)> {
         .collect()
 }
 
-async fn streams_of(game: u32) -> Result<Vec<SinkInput>> {
+async fn streams_of(game: &GameProcess) -> Result<Vec<SinkInput>> {
     let inputs = sink_inputs().await?;
     let procs = irori_core::task::spawn_blocking(process_table)
         .await
         .unwrap_or_default();
-    Ok(game_streams(&inputs, game, &procs)
-        .into_iter()
-        .cloned()
-        .collect())
+    let mut roots = Vec::with_capacity(1 + game.extra_pids.len());
+    roots.push(game.pid);
+    roots.extend_from_slice(&game.extra_pids);
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for root in roots {
+        for s in game_streams(&inputs, root, &procs) {
+            if seen.insert(s.index) {
+                out.push(s.clone());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The default output (`sink`) or microphone (`source`).
@@ -115,11 +124,10 @@ async fn change_level(device: Device, change: Change) -> Result<()> {
 }
 
 pub(super) async fn audio(game: Option<GameProcess>) -> Result<GameAudio> {
-    let game = game.map(|g| g.pid);
     let system = system().await;
     // No microphone is no error: many computers have none.
     let microphone = level(Device::Source).await.ok();
-    let streams = match game {
+    let streams = match game.as_ref() {
         Some(game) => streams_of(game).await.unwrap_or_default(),
         None => Vec::new(),
     };
@@ -139,12 +147,11 @@ pub(super) async fn change(
     target: VolumeTarget,
     change: Change,
 ) -> Result<()> {
-    let game = game.map(|g| g.pid);
     match target {
         VolumeTarget::System => change_level(Device::Sink, change).await?,
         VolumeTarget::Microphone => change_level(Device::Source, change).await?,
         VolumeTarget::Game => {
-            let game = game.context("The game isn't running")?;
+            let game = game.as_ref().context("The game isn't running")?;
             let streams = streams_of(game).await?;
             let refs: Vec<&SinkInput> = streams.iter().collect();
             let Some(now) = combined(&refs) else {
@@ -188,8 +195,8 @@ pub(super) async fn set_output(game: Option<GameProcess>, id: String) -> Result<
     pactl(&["set-default-sink", &id]).await?;
     // Streams PipeWire placed on an output of their own stay there; move
     // the game's along.
-    if let Some(game) = game {
-        for stream in streams_of(game.pid).await.unwrap_or_default() {
+    if let Some(game) = game.as_ref() {
+        for stream in streams_of(game).await.unwrap_or_default() {
             let index = stream.index.to_string();
             if let Err(e) = pactl(&["move-sink-input", &index, &id]).await {
                 tracing::info!("moving the game's sound to {id}: {e:#}");

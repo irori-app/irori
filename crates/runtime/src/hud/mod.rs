@@ -6,22 +6,27 @@ pub mod hardware_linux;
 pub mod keysym;
 pub mod launch_env;
 pub mod mangohud_conf;
+pub mod plan;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
-/// Atomically write `content` to `path` by writing `<path>.tmp` and renaming it
-/// asynchronously. Never touches `~/.config/MangoHud/MangoHud.conf`.
+/// Atomically write `content` to `path` by writing a unique sibling temp file
+/// and renaming it asynchronously. Never touches `~/.config/MangoHud/MangoHud.conf`.
 pub async fn write_config_atomic(path: &Path, content: &str) -> Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         tokio::fs::create_dir_all(parent)
             .await
             .with_context(|| format!("creating HUD config directory {}", parent.display()))?;
     }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut tmp_os = OsString::from(path.as_os_str());
-    tmp_os.push(".tmp");
+    tmp_os.push(format!(".{}-{seq}.tmp", std::process::id()));
     let tmp_path = PathBuf::from(tmp_os);
 
     tokio::fs::write(&tmp_path, content.as_bytes())

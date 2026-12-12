@@ -115,7 +115,7 @@ fn rows_skip_hidden_and_empty_shelves() {
         &lib,
         &user,
         8,
-        &ShelfKind::DEFAULT,
+        &[ShelfKind::ContinuePlaying, ShelfKind::Installed],
         &CategoryIndex::default(),
     );
     assert_eq!(
@@ -124,6 +124,17 @@ fn rows_skip_hidden_and_empty_shelves() {
     );
     assert_eq!(titles(&rows[0].games), vec!["B"]);
     assert_eq!(titles(&rows[1].games), vec!["A"]);
+
+    // Default shelves omit Continue Playing and show Installed (+ user collections).
+    let default_rows = build_rows(
+        &lib,
+        &user,
+        8,
+        &ShelfKind::DEFAULT,
+        &CategoryIndex::default(),
+    );
+    assert_eq!(kinds(&default_rows), vec![RowKind::Installed]);
+    assert_eq!(titles(&default_rows[0].games), vec!["A"]);
 }
 
 #[test]
@@ -273,11 +284,26 @@ fn all_games_stand_in_for_an_empty_home() {
             &lib,
             &user,
             8,
-            &ShelfKind::DEFAULT,
+            &[ShelfKind::Favourites, ShelfKind::Installed],
             &CategoryIndex::default()
         )),
         vec![RowKind::Favourites]
     );
+    // With default shelves (Installed + user collections), a populated collection
+    // prevents the `All` fallback from appearing.
+    user.categories.insert(
+        "RPG".into(),
+        std::collections::BTreeSet::from(["legendary:b".into()]),
+    );
+    let with_col = build_rows(
+        &lib,
+        &user,
+        8,
+        &ShelfKind::DEFAULT,
+        &CategoryIndex::default(),
+    );
+    assert_eq!(with_col.len(), 1);
+    assert!(matches!(with_col[0].kind, RowKind::Category(_, _)));
     assert!(
         build_rows(
             &LibrarySnapshot::default(),
@@ -409,8 +435,9 @@ fn page_rows_follow_state() {
             PageRow::Action(GameAction::Play),
             PageRow::Action(GameAction::PlayWithLog),
             PageRow::Action(GameAction::Update),
+            PageRow::PlayStatus,
+            PageRow::Performance,
             PageRow::Favourite,
-            PageRow::Settings,
             PageRow::Log,
             PageRow::Action(GameAction::Uninstall),
             PageRow::Hidden,
@@ -425,9 +452,10 @@ fn page_rows_follow_state() {
             PageRow::Action(GameAction::Play),
             PageRow::Action(GameAction::PlayWithLog),
             PageRow::Action(GameAction::Update),
+            PageRow::PlayStatus,
+            PageRow::Performance,
             PageRow::Mods,
             PageRow::Favourite,
-            PageRow::Settings,
             PageRow::Log,
             PageRow::Action(GameAction::Uninstall),
             PageRow::Hidden,
@@ -439,16 +467,19 @@ fn page_rows_follow_state() {
             PageRow::Action(GameAction::Play),
             PageRow::Action(GameAction::PlayWithLog),
             PageRow::Action(GameAction::Update),
+            PageRow::PlayStatus,
+            PageRow::Performance,
             PageRow::Mods,
             PageRow::ModItem(0),
             PageRow::ModItem(1),
             PageRow::Favourite,
-            PageRow::Settings,
             PageRow::Log,
             PageRow::Action(GameAction::Uninstall),
             PageRow::Hidden,
         ]
     );
+    assert!(PageRow::PlayStatus.has_value());
+    assert!(!PageRow::Performance.has_value());
     assert!(PageRow::Mods.has_value());
     assert!(PageRow::ModItem(0).has_value());
     let playing = GameState {
@@ -503,9 +534,10 @@ fn page_rows_follow_state() {
         ..Default::default()
     };
     assert_eq!(
-        &page_rows(queued, 2, false, 0, false)[..2],
+        &page_rows(queued, 2, false, 0, false)[..3],
         &[
             PageRow::Action(GameAction::CancelDownload),
+            PageRow::PlayStatus,
             PageRow::Favourite
         ]
     );
@@ -787,6 +819,12 @@ fn interface_size_cycles_through_the_offered_scales() {
     assert_eq!(next_scale(200), 100);
     assert_eq!(next_scale(130), 150);
     assert_eq!(next_scale(0), 100);
+    assert_eq!(step_scale(100, -1), 100);
+    assert_eq!(step_scale(100, 1), 125);
+    assert_eq!(step_scale(150, -1), 125);
+    assert_eq!(step_scale(150, 1), 175);
+    assert_eq!(step_scale(200, 1), 200);
+    assert_eq!(step_scale(200, -1), 175);
 }
 
 #[test]

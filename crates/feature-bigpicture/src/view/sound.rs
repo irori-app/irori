@@ -45,8 +45,13 @@ pub(super) fn output_name(outputs: &Outputs) -> SharedString {
 }
 
 impl BigPictureView {
+    /// Name of the active audio output (or loading/unavailable placeholder).
+    pub(crate) fn current_output_name(&self) -> SharedString {
+        output_name(&self.outputs)
+    }
+
     /// Read the sound outputs again.
-    pub(super) fn refresh_outputs(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_outputs(&mut self, cx: &mut Context<Self>) {
         if !SWITCHES_OUTPUT {
             self.outputs = Outputs::Failed(t("bigpicture.sound.unsupported"));
             return;
@@ -75,7 +80,7 @@ impl BigPictureView {
 
     /// The quick menu's label for `item`: the sound output names the one in
     /// use.
-    pub(super) fn menu_label(&self, item: MenuItem) -> SharedString {
+    pub(crate) fn menu_label(&self, item: MenuItem) -> SharedString {
         match item {
             MenuItem::SoundOutput => t_args(
                 "bigpicture.menu.sound_output",
@@ -87,7 +92,7 @@ impl BigPictureView {
 
     /// Send sound to the output `step` places from the one in use, then read
     /// the outputs again. Says why when there is nothing to switch to.
-    pub(super) fn switch_output(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn switch_output(&mut self, step: i32, window: &mut Window, cx: &mut Context<Self>) {
         if self.switching_output {
             return;
         }

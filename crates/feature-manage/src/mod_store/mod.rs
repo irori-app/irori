@@ -9,6 +9,7 @@ mod game_rail;
 mod installed;
 mod nexus_connect;
 mod nexus_window;
+pub use nexus_window::open_nexus_companion;
 mod scope;
 mod ui;
 mod workshop;

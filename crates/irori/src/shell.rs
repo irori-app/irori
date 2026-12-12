@@ -143,6 +143,7 @@ pub struct AppShell {
     narrow_expanded: bool,
     recent: Entity<sidebar::RecentGames>,
     saved_views: Entity<sidebar::SavedViewsNav>,
+    media_pill: Entity<crate::title_bar_media::TitleBarMediaPill>,
     /// The title bar's downloads pill and the sidebar's Downloads badge,
     /// each redrawn on its own as progress arrives.
     downloads_pill: Entity<irori_manage::DownloadsPill>,
@@ -337,6 +338,7 @@ impl AppShell {
             narrow_expanded: false,
             recent: cx.new(sidebar::RecentGames::new),
             saved_views: cx.new(sidebar::SavedViewsNav::new),
+            media_pill: cx.new(crate::title_bar_media::TitleBarMediaPill::new),
             downloads_pill: cx.new(irori_manage::DownloadsPill::new),
             downloads_badge: cx.new(irori_manage::DownloadsBadge::new),
             getting_started_badge: cx.new(irori_manage::GettingStartedBadge::new),
@@ -647,6 +649,7 @@ impl AppShell {
             rail,
             on_toggle_sidebar,
             open_palette,
+            Some(self.media_pill.clone().into_any_element()),
             self.downloads_pill.clone().into_any_element(),
         );
         if let Some(layout) = desktop {
@@ -790,20 +793,7 @@ impl AppShell {
                 None,
                 cx,
             ))
-            .child(
-                div()
-                    .mt_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(irori_ui::surface::hairline_color(cx))
-                    .child(
-                        h_flex()
-                            .relative()
-                            .w_full()
-                            .child(sidebar::big_picture_button(collapsed, cx))
-                            .child(irori_ui::tour::mark(irori_ui::tour::anchors::BIG_PICTURE)),
-                    ),
-            )
+            .child(sidebar::footer(collapsed, cx))
             .child(irori_ui::tour::mark(irori_ui::tour::anchors::SIDEBAR))
     }
 }
@@ -1205,6 +1195,7 @@ pub(crate) mod title_bar_tests {
                 self.rail,
                 |_, _, _| {},
                 |_, _, _| {},
+                None,
                 self.downloads.clone().into_any_element(),
             ))
         }
@@ -1488,6 +1479,7 @@ pub(crate) mod title_bar_tests {
                 rail,
                 on_toggle,
                 |_, _, _| {},
+                None,
                 self.downloads.clone().into_any_element(),
             );
             let theme = cx.theme();
@@ -1740,6 +1732,7 @@ pub(crate) mod title_bar_tests {
                         self.rail,
                         |_, _, _| {},
                         |_, _, _| {},
+                        None,
                         self.downloads.clone().into_any_element(),
                     ))
             }
@@ -2103,6 +2096,7 @@ pub(crate) mod title_bar_tests {
                     rail,
                     |_, _, _| {},
                     |_, _, _| {},
+                    None,
                     self.downloads.clone().into_any_element(),
                 );
                 v_flex()

@@ -29,7 +29,11 @@ pub fn proton_display_and_upscaler_env(gs: &GameSettings, gamescope_active: bool
     for (on, key) in [
         (gs.dlss_upgrade, "PROTON_DLSS_UPGRADE"),
         (gs.dlss_indicator, "PROTON_DLSS_INDICATOR"),
-        (gs.fsr4_upgrade, "PROTON_FSR4_UPGRADE"),
+        (gs.fsr4_rdna3_upgrade, "PROTON_FSR4_RDNA3_UPGRADE"),
+        (
+            gs.fsr4_upgrade && !gs.fsr4_rdna3_upgrade,
+            "PROTON_FSR4_UPGRADE",
+        ),
         (gs.xess_upgrade, "PROTON_XESS_UPGRADE"),
     ] {
         if on {

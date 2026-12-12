@@ -10,7 +10,8 @@ use irori_core::install::ProgressSink;
 use irori_core::process::CancellationToken;
 use irori_core::{GameId, Paths, VkBasaltSettings};
 use irori_reshade::GraphicsMod;
-use irori_reshade::shader_packs::{self, ShaderPackId};
+use irori_reshade::shader_packs;
+pub use irori_reshade::shader_packs::{SHADER_PACKS, ShaderPackId, ShaderPackSpec};
 use irori_runtime::env::HostEnv;
 use irori_runtime::graphics::implicit_layer_dirs;
 

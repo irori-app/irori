@@ -1,0 +1,249 @@
+//! Safe background minimization of running games without process freezing.
+//!
+//! Instead of sending `SIGSTOP` / `NtSuspendProcess` (which breaks anti-cheat,
+//! online sessions, and GPU drivers), minimizing a game to Big Picture:
+//! - asks the window manager/compositor to minimize or move the game window
+//!   (best-effort; Wayland compositors without programmatic minimize still let
+//!   Irori come to the front);
+//! - optionally mutes the game's own audio stream and restores it on resume;
+//! - optionally applies a low temporary MangoHud FPS cap (when MangoHud owns
+//!   the frame limiter, never fighting Gamescope or DXVK);
+//! - optionally pauses Irori's session playtime accounting while minimized.
+
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use irori_core::GameId;
+
+use crate::Backend;
+use crate::audio::VolumeTarget;
+use crate::game_window::{Minimized, Raised};
+
+/// Per-running-game background minimization state.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct BackgroundState {
+    /// Whether the user minimized this game to Big Picture.
+    pub minimized: bool,
+    /// When playtime pausing started (only set when `pause_playtime_when_minimized` is enabled).
+    pub paused_since: Option<Instant>,
+    /// Total duration already paused across prior minimize/resume cycles.
+    pub paused_total: Duration,
+    /// True if Irori muted the game on minimize (so resume restores unmuted).
+    pub muted_by_background: bool,
+    /// Previous MangoHud `fps_limit` before applying the background cap.
+    pub saved_fps_limit: Option<Option<u32>>,
+}
+
+impl BackgroundState {
+    /// Total duration excluded from playtime so far (completed pauses plus any
+    /// active pause right now).
+    pub fn total_paused(&self, now: Instant) -> Duration {
+        self.paused_total
+            + self
+                .paused_since
+                .map(|since| now.saturating_duration_since(since))
+                .unwrap_or_default()
+    }
+
+    /// Record entering the minimized state; returns true if newly minimized.
+    pub fn enter_minimized(&mut self, pause_playtime: bool, now: Instant) -> bool {
+        if self.minimized {
+            return false;
+        }
+        self.minimized = true;
+        if pause_playtime {
+            self.paused_since = Some(now);
+        }
+        true
+    }
+
+    /// Record leaving the minimized state; returns `(was_muted, saved_fps_limit)`.
+    pub fn leave_minimized(&mut self, now: Instant) -> (bool, Option<Option<u32>>) {
+        self.minimized = false;
+        if let Some(since) = self.paused_since.take() {
+            self.paused_total += now.saturating_duration_since(since);
+        }
+        let unmute = std::mem::take(&mut self.muted_by_background);
+        let restore_fps = self.saved_fps_limit.take();
+        (unmute, restore_fps)
+    }
+
+    /// While minimized with a temporary background FPS cap active, store the
+    /// user's newly edited FPS limit so resuming applies it instead of the old
+    /// pre-minimize limit. Returns `true` when the temporary cap should remain
+    /// active until resume.
+    pub fn update_saved_fps_limit(&mut self, new_limit: Option<u32>) -> bool {
+        if self.minimized && self.saved_fps_limit.is_some() {
+            self.saved_fps_limit = Some(new_limit.filter(|&v| v > 0));
+            true
+        } else {
+            false
+        }
+    }
+}
+
+impl Backend {
+    /// Whether `id` is currently minimized to the background by Big Picture.
+    pub fn is_game_minimized(&self, id: &GameId) -> bool {
+        self.running
+            .lock()
+            .get(id)
+            .is_some_and(|r| r.background.minimized)
+    }
+
+    /// When `id` is minimized under a temporary background FPS cap, record the
+    /// user's newly configured FPS limit to apply on resume and return `true`.
+    pub(crate) fn defer_fps_limit_while_minimized(
+        &self,
+        id: &GameId,
+        new_limit: Option<u32>,
+    ) -> bool {
+        self.running
+            .lock()
+            .get_mut(id)
+            .is_some_and(|r| r.background.update_saved_fps_limit(new_limit))
+    }
+
+    /// Safely minimize a running game to Big Picture without freezing its
+    /// processes. Applies configured background mute, temporary MangoHud FPS
+    /// cap, and playtime pause.
+    pub async fn minimize_game_to_background(&self, id: &GameId) -> Result<Minimized> {
+        let prefs = self.settings.app().big_picture.clone();
+        let now = Instant::now();
+        let entered = {
+            let mut running = self.running.lock();
+            let Some(game) = running.get_mut(id) else {
+                anyhow::bail!("The game isn't running");
+            };
+            game.background
+                .enter_minimized(prefs.pause_playtime_when_minimized, now)
+        };
+
+        let minimized = self
+            .minimize_game_window(id)
+            .await
+            .unwrap_or(Minimized::Unsupported);
+
+        if entered
+            && prefs.mute_background_game
+            && let Ok(audio) = self.audio(id).await
+            && audio.game.is_some_and(|v| !v.muted)
+            && self.toggle_mute(id, VolumeTarget::Game).await.is_ok()
+            && let Some(game) = self.running.lock().get_mut(id)
+        {
+            game.background.muted_by_background = true;
+        }
+
+        if entered
+            && prefs.background_fps_cap > 0
+            && let Some(mut state) = self.mangohud(id).await
+            && state.limits
+        {
+            let prev = state.fps_limit;
+            let cap = prefs.background_fps_cap.clamp(5, 60);
+            if prev.is_none_or(|p| p > cap) {
+                state.fps_limit = Some(cap);
+                if self.set_mangohud(id, state).await.is_ok()
+                    && let Some(game) = self.running.lock().get_mut(id)
+                {
+                    game.background.saved_fps_limit = Some(prev);
+                }
+            }
+        }
+
+        Ok(minimized)
+    }
+
+    /// Resume a running game from the background: restore audio mute, MangoHud
+    /// FPS cap, playtime tracking, and bring its window back to front.
+    pub async fn resume_game_from_background(&self, id: &GameId) -> Result<Raised> {
+        let now = Instant::now();
+        let (should_unmute, restore_fps) = {
+            let mut running = self.running.lock();
+            let Some(game) = running.get_mut(id) else {
+                anyhow::bail!("The game isn't running");
+            };
+            game.background.leave_minimized(now)
+        };
+
+        if should_unmute
+            && let Ok(audio) = self.audio(id).await
+            && audio.game.is_some_and(|v| v.muted)
+        {
+            let _ = self.toggle_mute(id, VolumeTarget::Game).await;
+        }
+
+        if let Some(prev_fps) = restore_fps
+            && let Some(mut state) = self.mangohud(id).await
+            && state.limits
+        {
+            state.fps_limit = prev_fps;
+            let _ = self.set_mangohud(id, state).await;
+        }
+
+        self.focus_game_window(id).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_state_tracks_paused_playtime_across_cycles() {
+        let t0 = Instant::now();
+        let mut bg = BackgroundState::default();
+        assert!(bg.enter_minimized(true, t0));
+        assert!(!bg.enter_minimized(true, t0 + Duration::from_secs(1)));
+        assert_eq!(
+            bg.total_paused(t0 + Duration::from_secs(10)),
+            Duration::from_secs(10)
+        );
+
+        bg.muted_by_background = true;
+        bg.saved_fps_limit = Some(Some(120));
+        let (unmute, fps) = bg.leave_minimized(t0 + Duration::from_secs(15));
+        assert!(unmute);
+        assert_eq!(fps, Some(Some(120)));
+        assert!(!bg.minimized);
+        assert_eq!(
+            bg.total_paused(t0 + Duration::from_secs(20)),
+            Duration::from_secs(15)
+        );
+
+        // Second cycle without playtime pause keeps prior total only.
+        assert!(bg.enter_minimized(false, t0 + Duration::from_secs(25)));
+        let (unmute2, fps2) = bg.leave_minimized(t0 + Duration::from_secs(35));
+        assert!(!unmute2);
+        assert_eq!(fps2, None);
+        assert_eq!(
+            bg.total_paused(t0 + Duration::from_secs(40)),
+            Duration::from_secs(15)
+        );
+    }
+
+    #[test]
+    fn background_fps_limit_edit_while_minimized_survives_resume() {
+        let t0 = Instant::now();
+        let mut bg = BackgroundState::default();
+        assert!(!bg.update_saved_fps_limit(Some(90)), "not minimized yet");
+
+        assert!(bg.enter_minimized(true, t0));
+        bg.saved_fps_limit = Some(Some(60));
+        // User raises FPS limit to 120 in Big Picture while game is minimized.
+        assert!(bg.update_saved_fps_limit(Some(120)));
+        let (_, restored) = bg.leave_minimized(t0 + Duration::from_secs(5));
+        assert_eq!(
+            restored,
+            Some(Some(120)),
+            "resuming must apply the newly configured FPS limit, not the stale 60"
+        );
+
+        // User clears FPS limit to Unlimited (0 / None) while minimized.
+        assert!(bg.enter_minimized(false, t0 + Duration::from_secs(10)));
+        bg.saved_fps_limit = Some(Some(120));
+        assert!(bg.update_saved_fps_limit(Some(0)));
+        let (_, restored_unlimited) = bg.leave_minimized(t0 + Duration::from_secs(15));
+        assert_eq!(restored_unlimited, Some(None));
+    }
+}

@@ -93,6 +93,10 @@ impl OptiscalerConfig {
             GpuDriverMode::MesaAuto
         };
         let proxy_dll = ProxyDll::from_file_name(defaults.proxy_dll.trim()).unwrap_or_default();
+        let dx12_upscaler =
+            UpscalerChoice::from_ini_value(&defaults.dx12_upscaler).unwrap_or(UpscalerChoice::Auto);
+        let dx11_upscaler =
+            UpscalerChoice::from_ini_value(&defaults.dx11_upscaler).unwrap_or(UpscalerChoice::Auto);
         let low_latency_output = LowLatencyOutput::from_pref(&defaults.low_latency_output);
         let fsr4_gpu_mode = Fsr4GpuMode::from_u8(defaults.fsr4_gpu_mode);
         Self {
@@ -100,6 +104,8 @@ impl OptiscalerConfig {
             gpu_driver,
             proxy_dll,
             enable_optipatcher: defaults.enable_optipatcher,
+            dx12_upscaler,
+            dx11_upscaler,
             force_reflex: defaults.force_reflex.min(2),
             force_latency_flex: defaults.force_latency_flex
                 || low_latency_output == LowLatencyOutput::LatencyFlex,

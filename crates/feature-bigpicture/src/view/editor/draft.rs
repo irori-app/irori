@@ -267,14 +267,7 @@ mod tests {
 
         // Shelves toggle and come back in the editor's order.
         let shelf = |k| EditorRow::Shelf(k);
-        change_draft(
-            &mut theme,
-            &mut layout,
-            None,
-            shelf(ShelfKind::Favourites),
-            true,
-        );
-        assert!(!theme.shelves.contains(&ShelfKind::Favourites));
+        assert_eq!(theme.shelves, vec![ShelfKind::Installed]);
         change_draft(
             &mut theme,
             &mut layout,
@@ -292,13 +285,19 @@ mod tests {
         assert_eq!(
             theme.shelves,
             vec![
-                ShelfKind::ContinuePlaying,
                 ShelfKind::Favourites,
                 ShelfKind::Installed,
                 ShelfKind::PlanToPlay,
-                ShelfKind::Systems
             ]
         );
+        change_draft(
+            &mut theme,
+            &mut layout,
+            None,
+            shelf(ShelfKind::Favourites),
+            true,
+        );
+        assert!(!theme.shelves.contains(&ShelfKind::Favourites));
 
         // The backdrop offers the picture only when there is one.
         let kinds = |picture: Option<&Picture>| {

@@ -1,0 +1,668 @@
+//! Gamepad, keyboard and scroll-wheel input routing for Big Picture.
+
+use gpui_kit::{Context, ScrollWheelEvent, Window};
+use irori_ui::models;
+
+use super::{
+    BigPictureView, HomeFocus, LibraryFocus, NavKey, NavSnap, Overlay, Tab, resolve_nav_cue,
+    uses_shelf_rail,
+};
+use crate::gamepad::{self, GamepadInput};
+use crate::layout::home::{Dir, grid_move, wall_step};
+use crate::layout::wheel::WheelView;
+use crate::layout::{GridStep, HomeLayout, grid_step};
+use crate::model::{Chip, StatusFilter, cycle, main_action};
+
+impl BigPictureView {
+    /// What a navigation sound follows: where the focus is and what is
+    /// open.
+    pub(super) fn nav_key(&self) -> NavKey {
+        (
+            self.tab,
+            self.quick_tab,
+            self.page.as_ref().map(|p| (p.id.clone(), p.ix, p.pane_tab)),
+            (
+                self.show_log,
+                self.look.editor.is_some(),
+                self.active_osk().is_some(),
+            ),
+            self.overlay.clone(),
+            self.welcome,
+            self.empty_ix,
+            self.grid.clone(),
+            self.home_focus,
+            self.library.focus,
+            self.library.ix,
+        )
+    }
+
+    /// Emit a semantic tactile cue: inside gamepad/keyboard `on_input` it
+    /// overrides the generic transition cue so only one sound plays; on mouse
+    /// clicks it plays immediately.
+    pub(crate) fn emit_cue(&mut self, cue: crate::nav_sound::Cue, cx: &gpui_kit::App) {
+        if self.in_gamepad_input {
+            self.explicit_cue = Some(cue);
+        } else {
+            crate::nav_sound::play(cue, cx);
+        }
+    }
+
+    fn nav_snap(&self) -> NavSnap {
+        let overlay_is_modal =
+            self.overlay.is_some() && !matches!(self.overlay, Some(Overlay::Menu { .. }));
+        NavSnap {
+            osk_or_search: self.active_osk().is_some()
+                || self.home_search.searching
+                || self.library.searching
+                || self.log_filter.editing,
+            has_overlay: self.overlay.is_some(),
+            overlay_is_modal,
+            perf_tab: self.perf_studio.as_ref().map(|p| p.tab),
+        }
+    }
+
+    pub(super) fn on_input(
+        &mut self,
+        input: GamepadInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // While the startup splash is active, swallow all controller inputs so
+        // nothing leaks to Home; only deliberate action buttons after the
+        // anti-bounce grace period dismiss the splash (Guide/stick never do).
+        if self.intro.is_some() {
+            if super::intro::is_skip_gamepad_input(input) {
+                self.try_skip_intro(cx);
+            }
+            return;
+        }
+        // An input that wakes Big Picture from the idle screen does nothing
+        // else.
+        if self.note_input(cx) {
+            return;
+        }
+        self.last_input_source = gamepad::last_input_source();
+        let before = self.nav_key();
+        let snap_before = self.nav_snap();
+        let editing = self.look.editor.is_some() || self.active_osk().is_some();
+        self.in_gamepad_input = true;
+        self.explicit_cue = None;
+        self.route_input(input, window, cx);
+        self.in_gamepad_input = false;
+        let explicit = self.explicit_cue.take();
+        let snap_after = self.nav_snap();
+        let cue = explicit.or_else(|| {
+            resolve_nav_cue(
+                input,
+                &snap_before,
+                &snap_after,
+                before != self.nav_key(),
+                editing,
+            )
+        });
+        if let Some(cue) = cue {
+            crate::nav_sound::play(cue, cx);
+        }
+    }
+
+    pub(super) fn route_input(
+        &mut self,
+        input: GamepadInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if input == GamepadInput::Guide {
+            if self.overlay.is_some() {
+                self.overlay = None;
+                cx.notify();
+            } else if self.welcome.is_some() {
+                crate::exit_big_picture(cx);
+            } else {
+                self.open_menu(cx);
+            }
+            return;
+        }
+        if self.welcome.is_some() {
+            self.welcome_input(input, window, cx);
+        } else if let Some(overlay) = self.overlay.clone() {
+            self.overlay_input(overlay, input, window, cx);
+        } else if self.look.editor.is_some() {
+            self.editor_input(input, window, cx);
+        } else if self.active_osk().is_some() {
+            self.osk_input(input, window, cx);
+        } else if input == GamepadInput::Menu {
+            self.open_menu(cx);
+        } else if models(cx).library.read(cx).snapshot.games.is_empty() {
+            self.empty_input(input, window, cx);
+        } else if self.page.is_some() {
+            self.page_input(input, window, cx);
+        } else if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
+            let ix = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
+            let len = Tab::ALL.len();
+            let next = if input == GamepadInput::NextPage {
+                (ix + 1) % len
+            } else {
+                (ix + len - 1) % len
+            };
+            self.set_tab(Tab::ALL[next], cx);
+        } else {
+            match self.tab {
+                Tab::Home => self.home_input(input, window, cx),
+                Tab::Library => self.library_input(input, window, cx),
+            }
+        }
+    }
+
+    /// Open the unified left Irori sidebar on its Menu tab.
+    pub(super) fn open_menu(&mut self, cx: &mut Context<Self>) {
+        self.open_quick_access(crate::quick_access::QuickTab::Menu, cx);
+    }
+
+    pub(crate) fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.home_focus = HomeFocus::Games;
+            self.library.osk = None;
+            self.reset_home_search_state();
+            self.emit_cue(crate::nav_sound::Cue::Tab, cx);
+            self.after_focus_change(cx);
+        }
+    }
+
+    fn home_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
+        if input == GamepadInput::Search {
+            self.open_home_search(window, cx);
+            return;
+        }
+        let layout = self.look.layout();
+        if uses_shelf_rail(layout) {
+            match self.home_focus {
+                HomeFocus::ShelfBar => {
+                    match input {
+                        GamepadInput::Left => {
+                            self.clear_home_search(window, cx);
+                            let lens = self.lens();
+                            if self.grid.apply(crate::grid::GridMove::Up, &lens) {
+                                self.after_focus_change(cx);
+                            }
+                        }
+                        GamepadInput::Right => {
+                            self.clear_home_search(window, cx);
+                            let lens = self.lens();
+                            if self.grid.apply(crate::grid::GridMove::Down, &lens) {
+                                self.after_focus_change(cx);
+                            }
+                        }
+                        GamepadInput::Down | GamepadInput::Confirm | GamepadInput::Back => {
+                            self.home_focus = HomeFocus::Games;
+                            cx.notify();
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+                HomeFocus::Games => match input {
+                    GamepadInput::Up => {
+                        if self.rows.len() > 1 {
+                            self.home_focus = HomeFocus::ShelfBar;
+                            cx.notify();
+                        }
+                        return;
+                    }
+                    GamepadInput::Down => return,
+                    _ => {}
+                },
+            }
+        }
+
+        let dir = match input {
+            GamepadInput::Up => Dir::Up,
+            GamepadInput::Down => Dir::Down,
+            GamepadInput::Left => Dir::Left,
+            GamepadInput::Right => Dir::Right,
+            GamepadInput::Confirm => {
+                if let Some(id) = self.tab_game().map(|g| g.id()) {
+                    self.open_page(id, cx);
+                }
+                return;
+            }
+            GamepadInput::Alt => {
+                self.quick_action(window, cx);
+                return;
+            }
+            GamepadInput::Back => {
+                if !self.home_search.query.is_empty() || self.home_search.row_id.is_some() {
+                    self.clear_home_search(window, cx);
+                } else {
+                    crate::exit_big_picture(cx);
+                }
+                return;
+            }
+            _ => return,
+        };
+        let prev_row = self.home_focused().map(|(r, _)| r);
+        let lens = self.lens();
+        let moved = if layout == HomeLayout::Wall {
+            let cols = self.metrics(window).wall().cols;
+            match self
+                .grid
+                .focused(&lens)
+                .and_then(|focus| wall_step(&lens, cols, focus, dir))
+            {
+                Some((row, col)) => {
+                    self.grid.set(row, col, &lens);
+                    true
+                }
+                None => false,
+            }
+        } else {
+            self.grid.apply(grid_move(layout, dir), &lens)
+        };
+        if moved {
+            if self.grid.focused(&lens).map(|(r, _)| r) != prev_row {
+                self.clear_home_search(window, cx);
+            }
+            self.after_focus_change(cx);
+        }
+    }
+
+    fn library_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
+        if input == GamepadInput::Search {
+            let from_controller = self.last_input_source == gamepad::InputSource::Controller;
+            self.activate_chip(Chip::Search, from_controller, window, cx);
+            return;
+        }
+        let len = self.library.games.len();
+        match self.library.focus {
+            LibraryFocus::Chips(chip) => match input {
+                GamepadInput::Left => {
+                    self.set_library_focus(LibraryFocus::Chips(chip.saturating_sub(1)), cx)
+                }
+                GamepadInput::Right => self.set_library_focus(
+                    LibraryFocus::Chips((chip + 1).min(Chip::ALL.len() - 1)),
+                    cx,
+                ),
+                GamepadInput::Down if len > 0 => self.set_library_focus(LibraryFocus::Grid, cx),
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    let from_controller =
+                        self.last_input_source == gamepad::InputSource::Controller;
+                    self.activate_chip(
+                        Chip::ALL[chip.min(Chip::ALL.len() - 1)],
+                        from_controller,
+                        window,
+                        cx,
+                    )
+                }
+                GamepadInput::Back if len > 0 => self.set_library_focus(LibraryFocus::Grid, cx),
+                GamepadInput::Back => self.set_tab(Tab::Home, cx),
+                _ => {}
+            },
+            LibraryFocus::Grid => {
+                let cols = self.metrics(window).grid_cols;
+                let step = match input {
+                    GamepadInput::Up => GridStep::Up,
+                    GamepadInput::Down => GridStep::Down,
+                    GamepadInput::Left => GridStep::Left,
+                    GamepadInput::Right => GridStep::Right,
+                    GamepadInput::Confirm => {
+                        if let Some(id) = self.tab_game().map(|g| g.id()) {
+                            self.open_page(id, cx);
+                        }
+                        return;
+                    }
+                    GamepadInput::Alt => {
+                        self.quick_action(window, cx);
+                        return;
+                    }
+                    GamepadInput::Back => {
+                        self.set_tab(Tab::Home, cx);
+                        return;
+                    }
+                    _ => return,
+                };
+                match grid_step(self.library.ix, len, cols, step) {
+                    Some(ix) => {
+                        self.library.ix = ix;
+                        self.after_focus_change(cx);
+                    }
+                    None if step == GridStep::Up || len == 0 => {
+                        self.set_library_focus(LibraryFocus::Chips(0), cx)
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    pub(super) fn set_library_focus(&mut self, focus: LibraryFocus, cx: &mut Context<Self>) {
+        if self.library.games.is_empty() && focus == LibraryFocus::Grid {
+            return;
+        }
+        self.library.focus = focus;
+        cx.notify();
+    }
+
+    /// Confirm on a chip: the next value of Show, Sort or Install, or search
+    /// (on-screen virtual keyboard when activated from a controller, else the
+    /// native keyboard search field).
+    pub(super) fn activate_chip(
+        &mut self,
+        chip: Chip,
+        from_controller: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.library.focus =
+            LibraryFocus::Chips(Chip::ALL.iter().position(|c| *c == chip).unwrap_or(0));
+        match chip {
+            Chip::Show => {
+                let (snapshot, user) = {
+                    let lib = models(cx).library.read(cx);
+                    (lib.snapshot.clone(), lib.user.clone())
+                };
+                let options = self.show_options(&snapshot, &user);
+                let filter = &mut self.library.filter;
+                filter.show = cycle(&options, filter.show);
+            }
+            Chip::Sort => {
+                let filter = &mut self.library.filter;
+                filter.sort = cycle(&crate::model::Sort::ALL, filter.sort)
+            }
+            Chip::Status => {
+                let filter = &mut self.library.filter;
+                filter.status = cycle(&StatusFilter::ALL, filter.status)
+            }
+            Chip::Search => {
+                if from_controller {
+                    self.open_osk(cx);
+                } else {
+                    self.library.osk = None;
+                    self.library.searching = true;
+                    self.library.search.update(cx, |s, cx| s.focus(window, cx));
+                }
+            }
+        }
+        // `refresh` keeps the focused game when the new list still has it.
+        self.refresh(cx);
+        self.after_focus_change(cx);
+    }
+
+    /// Leave the search field for the grid (or the chips when nothing
+    /// matches).
+    pub(super) fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.library.searching {
+            return;
+        }
+        self.library.searching = false;
+        self.focus.focus(window, cx);
+        self.library.focus = if self.library.games.is_empty() {
+            LibraryFocus::Chips(Chip::ALL.len() - 1)
+        } else {
+            LibraryFocus::Grid
+        };
+        cx.notify();
+    }
+
+    fn page_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(game) = self.page_game(cx) else {
+            self.page = None;
+            cx.notify();
+            return;
+        };
+        // Full-screen screenshot lightbox intercepts navigation before anything else.
+        if let Some(lb_ix) = self.page.as_ref().and_then(|p| p.screenshot_lightbox) {
+            let total = super::page::overview_screenshots(&game).len();
+            match input {
+                GamepadInput::Left if total > 0 => {
+                    if let Some(page) = &mut self.page {
+                        let next = (lb_ix + total - 1) % total;
+                        page.screenshot_lightbox = Some(next);
+                        page.screenshot_ix = next;
+                    }
+                }
+                GamepadInput::Right if total > 0 => {
+                    if let Some(page) = &mut self.page {
+                        let next = (lb_ix + 1) % total;
+                        page.screenshot_lightbox = Some(next);
+                        page.screenshot_ix = next;
+                    }
+                }
+                GamepadInput::Back | GamepadInput::Confirm | GamepadInput::Menu => {
+                    if let Some(page) = &mut self.page {
+                        page.screenshot_lightbox = None;
+                    }
+                }
+                _ => {}
+            }
+            cx.notify();
+            return;
+        }
+        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
+            if self.log.is_some() {
+                // The shoulders (Page Up and Down) page through the log.
+                self.scroll_log_page(input == GamepadInput::NextPage, cx);
+            } else if let Some(page) = &mut self.page {
+                let step = if input == GamepadInput::NextPage {
+                    1
+                } else {
+                    -1
+                };
+                page.pane_tab = page.pane_tab.step(step);
+                page.ach_ix = 0;
+                page.ach_scroll.scroll_to_item(0);
+                cx.notify();
+            }
+            return;
+        }
+        let in_pane = self
+            .page
+            .as_ref()
+            .is_some_and(|p| p.focus == super::PageFocus::Pane && !self.show_log);
+        if in_pane {
+            self.page_pane_input(input, &game, cx);
+            return;
+        }
+        let state = self.page_state(&game, cx);
+        let rows = self.current_page_rows(&game, cx);
+        let Some(page) = &mut self.page else {
+            return;
+        };
+        let ix = page.ix.min(rows.len().saturating_sub(1));
+        match input {
+            GamepadInput::Up => page.ix = ix.saturating_sub(1),
+            GamepadInput::Down => page.ix = (ix + 1).min(rows.len().saturating_sub(1)),
+            GamepadInput::Left | GamepadInput::Right => {
+                let forward = input == GamepadInput::Right;
+                if let Some(row) = rows.get(ix).copied().filter(|r| r.has_value()) {
+                    self.change_value(row, &game, forward, cx);
+                } else if forward && !self.show_log {
+                    self.enter_page_pane(&game, cx);
+                }
+            }
+            GamepadInput::Confirm => {
+                if let Some(row) = rows.get(ix).copied() {
+                    self.activate_row(row, game, window, cx);
+                }
+            }
+            GamepadInput::Alt => {
+                let main = main_action(state);
+                self.activate_action(main, game, window, cx);
+            }
+            GamepadInput::Back => self.page = None,
+            _ => {}
+        }
+        self.after_focus_change(cx);
+    }
+
+    fn overlay_input(
+        &mut self,
+        overlay: Overlay,
+        input: GamepadInput,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match overlay {
+            Overlay::PowerMenu { ix } => self.power_menu_input(ix, input, window, cx),
+            Overlay::Power { action, choice } => match input {
+                GamepadInput::Up
+                | GamepadInput::Down
+                | GamepadInput::Left
+                | GamepadInput::Right => {
+                    self.overlay = Some(Overlay::Power {
+                        action,
+                        choice: 1 - choice.min(1),
+                    });
+                }
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    if choice == 1 {
+                        // The question stays, busy, until the games stopped.
+                        self.power(action, window, cx);
+                    } else {
+                        self.overlay = None;
+                    }
+                }
+                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+                _ => {}
+            },
+            Overlay::DeleteTheme { id, choice } => match input {
+                GamepadInput::Up
+                | GamepadInput::Down
+                | GamepadInput::Left
+                | GamepadInput::Right => {
+                    self.overlay = Some(Overlay::DeleteTheme {
+                        id,
+                        choice: 1 - choice.min(1),
+                    });
+                }
+                GamepadInput::Confirm | GamepadInput::Alt => {
+                    self.overlay = None;
+                    if choice == 1 {
+                        self.delete_theme(id, window, cx);
+                    }
+                }
+                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+                _ => {}
+            },
+            Overlay::Uninstall { id, choice } => {
+                self.uninstall_sheet_input(id, choice, input, window, cx);
+            }
+            Overlay::ChooseExecutable {
+                id,
+                title,
+                candidates,
+                loading,
+                ix,
+                retry_verbose,
+            } => self.handle_exe_picker_input(
+                input,
+                id,
+                title,
+                candidates,
+                loading,
+                ix,
+                retry_verbose,
+                window,
+                cx,
+            ),
+            Overlay::InstallSheet { ix } => {
+                self.install_sheet_input(ix, input, window, cx);
+            }
+            Overlay::ManageGame { id, ix } => {
+                self.manage_sheet_input(id, ix, input, window, cx);
+            }
+            Overlay::FilePicker => {
+                self.file_picker_input(input, window, cx);
+            }
+            Overlay::ModStore => {
+                self.mod_store_input(input, window, cx);
+            }
+            Overlay::MediaActivity => {
+                self.media_activity_input(input, window, cx);
+            }
+            Overlay::PerfStudio => {
+                self.perf_studio_input(input, window, cx);
+            }
+            Overlay::Menu { ix } => {
+                let rows = self.quick_rows(cx);
+                let last = rows.len().saturating_sub(1);
+                match input {
+                    GamepadInput::PrevPage | GamepadInput::NextPage => {
+                        let step = if input == GamepadInput::NextPage {
+                            1
+                        } else {
+                            -1
+                        };
+                        self.quick_tab = self.quick_tab.step(step);
+                        self.overlay = Some(Overlay::Menu { ix: 0 });
+                    }
+                    GamepadInput::Up => {
+                        self.overlay = Some(Overlay::Menu {
+                            ix: ix.saturating_sub(1),
+                        });
+                    }
+                    GamepadInput::Down => {
+                        self.overlay = Some(Overlay::Menu {
+                            ix: (ix + 1).min(last),
+                        });
+                    }
+                    GamepadInput::Confirm | GamepadInput::Alt => {
+                        if let Some(row) = rows.get(ix).cloned() {
+                            self.activate_quick_row(row, window, cx);
+                        }
+                    }
+                    GamepadInput::Left | GamepadInput::Right => {
+                        if let Some(row) = rows.get(ix).cloned()
+                            && row.has_value()
+                        {
+                            let step = if input == GamepadInput::Right { 1 } else { -1 };
+                            self.change_quick_row(row, step, window, cx);
+                        }
+                    }
+                    GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
+                    _ => {}
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Wheel or touchpad travel, turned into the moves the controller
+    /// makes (see [`crate::layout::wheel`]), so the view scrolls by the
+    /// spring that follows the focus and never past an end. On a game's
+    /// page and in the quick menu it moves through their rows (vertical
+    /// only: sideways there would change a row's value).
+    pub(super) fn on_wheel(
+        &mut self,
+        event: &ScrollWheelEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.look.editor.is_some() {
+            return;
+        }
+        let view = if self.page.is_some() || self.overlay.is_some() {
+            WheelView::Rows
+        } else {
+            match self.tab {
+                Tab::Home => WheelView::Home(self.look.layout()),
+                Tab::Library => WheelView::Grid,
+            }
+        };
+        let delta = event.delta.pixel_delta(window.line_height());
+        for dir in self
+            .wheel
+            .feed(view, f32::from(delta.x), f32::from(delta.y))
+        {
+            if view == WheelView::Grid && self.library.focus != LibraryFocus::Grid {
+                break;
+            }
+            let input = match dir {
+                Dir::Up => GamepadInput::Up,
+                Dir::Down => GamepadInput::Down,
+                Dir::Left => GamepadInput::Left,
+                Dir::Right => GamepadInput::Right,
+            };
+            self.on_input(input, window, cx);
+        }
+    }
+}

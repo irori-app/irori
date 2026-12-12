@@ -1522,3 +1522,17 @@ fn patch_optiscaler_ini_writes_fakenvapi_latency_and_fsr4_support() {
     assert!(fake_out.contains("latencyflex_mode=1"), "{fake_out}");
     assert!(fake_out.contains("force_reflex=2"), "{fake_out}");
 }
+
+#[test]
+fn optiscaler_from_defaults_maps_dx12_and_dx11_upscalers() {
+    let defaults = irori_core::OptiscalerDefaults {
+        dx12_upscaler: "xess".into(),
+        dx11_upscaler: "dlss".into(),
+        force_fsr4_i8: true,
+        ..Default::default()
+    };
+    let cfg = OptiscalerConfig::from_defaults(&defaults);
+    assert_eq!(cfg.dx12_upscaler, UpscalerChoice::Xess);
+    assert_eq!(cfg.dx11_upscaler, UpscalerChoice::Dlss);
+    assert!(cfg.force_fsr4_i8);
+}

@@ -8,7 +8,7 @@
 //! right face buttons, the shoulders, Guide, the D-pad (as buttons or as a
 //! hat) and the left stick. Pure logic, tested without hardware.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::input::{AxisChange, ControllerKind, GamepadInput, PadButton, StickAxis};
 
@@ -22,6 +22,8 @@ pub const ABS_HAT0Y: u16 = 0x11;
 
 const BTN_SOUTH: u16 = 0x130;
 const BTN_EAST: u16 = 0x131;
+const BTN_NORTH: u16 = 0x133;
+const BTN_WEST: u16 = 0x134;
 const BTN_TL: u16 = 0x136;
 const BTN_TR: u16 = 0x137;
 const BTN_SELECT: u16 = 0x13a;
@@ -32,11 +34,29 @@ const BTN_DPAD_DOWN: u16 = 0x221;
 const BTN_DPAD_LEFT: u16 = 0x222;
 const BTN_DPAD_RIGHT: u16 = 0x223;
 
-/// The button a key code is, of those the overlay reads.
-fn button(code: u16) -> Option<PadButton> {
+/// The button a key code is, of those the overlay and grabbed Big Picture read.
+/// On raw Linux `evdev` (bypassing SDL/gilrs), Xbox-family pads report their
+/// left button (`X`) as `BTN_NORTH` (`0x133` / `BTN_X`) and top button (`Y`)
+/// as `BTN_WEST` (`0x134` / `BTN_Y`).
+fn button(code: u16, kind: ControllerKind) -> Option<PadButton> {
+    let xbox_raw = matches!(kind, ControllerKind::Xbox | ControllerKind::Generic);
     Some(match code {
         BTN_SOUTH => PadButton::South,
         BTN_EAST => PadButton::East,
+        BTN_NORTH => {
+            if xbox_raw {
+                PadButton::West
+            } else {
+                PadButton::North
+            }
+        }
+        BTN_WEST => {
+            if xbox_raw {
+                PadButton::North
+            } else {
+                PadButton::West
+            }
+        }
         BTN_TL => PadButton::LeftShoulder,
         BTN_TR => PadButton::RightShoulder,
         BTN_SELECT => PadButton::Select,
@@ -57,6 +77,9 @@ pub type Transition = (GamepadInput, bool);
 #[derive(Debug, Clone)]
 pub struct RawPad {
     kind: ControllerKind,
+    /// Exact per-device `evdev` keycode -> [`PadButton`] map exported by `gilrs`.
+    /// When empty (unit tests or unmapped pads), falls back to [`button`].
+    key_map: HashMap<u16, PadButton>,
     /// The left stick's range on each axis, from the device.
     x_range: Option<(i32, i32)>,
     y_range: Option<(i32, i32)>,
@@ -68,9 +91,15 @@ pub struct RawPad {
 }
 
 impl RawPad {
+    #[cfg(test)]
     pub fn new(kind: ControllerKind) -> Self {
+        Self::with_key_map(kind, HashMap::new())
+    }
+
+    pub fn with_key_map(kind: ControllerKind, key_map: HashMap<u16, PadButton>) -> Self {
         Self {
             kind,
+            key_map,
             x_range: None,
             y_range: None,
             stick_x: StickAxis::default(),
@@ -78,6 +107,16 @@ impl RawPad {
             stick_held: [false; 2],
             hat: (0, 0),
             keys: BTreeSet::new(),
+        }
+    }
+
+    /// Resolve a raw Linux `EV_KEY` code to a logical [`PadButton`], preferring
+    /// the exact per-device `gilrs` SDL mapping when present.
+    pub fn resolve_button(&self, code: u16) -> Option<PadButton> {
+        if !self.key_map.is_empty() {
+            self.key_map.get(&code).copied()
+        } else {
+            button(code, self.kind)
         }
     }
 
@@ -109,7 +148,7 @@ impl RawPad {
     }
 
     fn key(&mut self, code: u16, value: i32) -> Vec<Transition> {
-        let Some(button) = button(code) else {
+        let Some(button) = self.resolve_button(code) else {
             return Vec::new();
         };
         let Some(input) = super::bindings::input(button, self.kind) else {
@@ -242,6 +281,34 @@ mod tests {
 
         let mut nintendo = RawPad::new(ControllerKind::Nintendo);
         assert_eq!(nintendo.event(EV_KEY, BTN_EAST, 1), [(Confirm, true)]);
+
+        // Xbox raw evdev maps 0x133 (BTN_X) -> West (Alt) and 0x134 (BTN_Y) -> North (Search).
+        let mut xbox = RawPad::new(ControllerKind::Xbox);
+        assert_eq!(xbox.event(EV_KEY, BTN_NORTH, 1), [(Alt, true)]);
+        assert_eq!(xbox.event(EV_KEY, BTN_WEST, 1), [(Search, true)]);
+        let mut ps = RawPad::new(ControllerKind::PlayStation5);
+        assert_eq!(ps.event(EV_KEY, BTN_NORTH, 1), [(Search, true)]);
+        assert_eq!(ps.event(EV_KEY, BTN_WEST, 1), [(Alt, true)]);
+    }
+
+    #[test]
+    fn per_device_key_map_fixes_bluetooth_hid_controllers() {
+        // Xbox One S Bluetooth / GuliKit XW (045e:02e0) emits sequential HID codes
+        // where 0x134 = LB, 0x135 = RB, 0x136 = Select, 0x137 = Start.
+        let mut map = HashMap::new();
+        map.insert(0x134, PadButton::LeftShoulder);
+        map.insert(0x135, PadButton::RightShoulder);
+        map.insert(0x136, PadButton::Select);
+        map.insert(0x137, PadButton::Start);
+        map.insert(0x133, PadButton::North);
+        let mut pad = RawPad::with_key_map(ControllerKind::Xbox, map);
+        assert_eq!(pad.resolve_button(0x134), Some(PadButton::LeftShoulder));
+        assert_eq!(pad.resolve_button(0x136), Some(PadButton::Select));
+        assert_eq!(pad.resolve_button(0x137), Some(PadButton::Start));
+        assert_eq!(pad.event(EV_KEY, 0x134, 1), [(PrevPage, true)]);
+        assert_eq!(pad.event(EV_KEY, 0x135, 1), [(NextPage, true)]);
+        assert_eq!(pad.event(EV_KEY, 0x137, 1), [(Menu, true)]);
+        assert_eq!(pad.event(EV_KEY, 0x133, 1), [(Search, true)]);
     }
 
     #[test]

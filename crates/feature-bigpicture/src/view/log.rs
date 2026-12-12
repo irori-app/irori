@@ -73,6 +73,8 @@ pub(super) struct LogFilter {
     pub(super) input: Entity<InputState>,
     /// The text field has the keyboard.
     pub(super) editing: bool,
+    /// Controller virtual keyboard open for log filtering.
+    pub(super) osk: Option<crate::osk::OskState>,
 }
 
 impl LogFilter {
@@ -99,6 +101,7 @@ impl LogFilter {
             errors_only: false,
             input,
             editing: false,
+            osk: None,
         };
         (filter, subscription)
     }
@@ -185,12 +188,18 @@ impl BigPictureView {
         cx.notify();
     }
 
-    /// Give the keyboard to the log's filter field.
+    /// Give the keyboard (or controller OSK) to the log's filter field.
     pub(super) fn open_log_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.log_filter.editing = true;
-        self.log_filter
-            .input
-            .update(cx, |s, cx| s.focus(window, cx));
+        if self.last_input_source == crate::gamepad::InputSource::Controller {
+            self.log_filter.editing = false;
+            self.log_filter.osk = Some(crate::osk::OskState::default());
+        } else {
+            self.log_filter.osk = None;
+            self.log_filter.editing = true;
+            self.log_filter
+                .input
+                .update(cx, |s, cx| s.focus(window, cx));
+        }
         cx.notify();
     }
 
@@ -225,11 +234,22 @@ impl BigPictureView {
             .items_center()
             .bg(c.background.opacity(0.9))
             .child(
-                div()
+                h_flex()
                     .w_full()
                     .max_w(rems(40.))
-                    .text_xl()
-                    .child(Input::new(&self.log_filter.input).large().cleanable(true)),
+                    .h(rems(2.6))
+                    .px_3p5()
+                    .items_center()
+                    .rounded_full()
+                    .bg(c.foreground.opacity(0.08))
+                    .border_1()
+                    .border_color(c.border)
+                    .child(
+                        Input::new(&self.log_filter.input)
+                            .appearance(false)
+                            .large()
+                            .cleanable(true),
+                    ),
             )
             .into_any_element()
     }

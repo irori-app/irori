@@ -20,24 +20,44 @@ use crate::layout::{CHIPS, Metrics};
 use crate::model::Chip;
 use crate::osk::{OskKey, OskLayer, OskOutcome, OskState};
 
-/// Which tab owns the currently open virtual keyboard.
+/// Which input owns the currently open virtual keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OskTarget {
     Home,
     Library,
+    LogFilter,
+    ModStoreGames,
+    ModStoreMods,
+    MediaActivityGames,
 }
 
 /// Height reserved at the bottom of Home layouts while the OSK is open so the
-/// active shelf/collection stays visible directly above the keyboard.
+/// active shelf/collection stays visible directly above the floating keyboard deck.
 pub(super) fn dock_height(m: Metrics) -> f32 {
-    if m.compact { 14.5 } else { 16.75 }
+    if m.compact { 15.8 } else { 18.4 }
 }
 
 impl BigPictureView {
-    /// Currently active OSK (if any) for the visible tab.
+    /// Currently active OSK (if any) for the visible screen.
     pub(super) fn active_osk(&self) -> Option<(OskTarget, OskState)> {
+        if self.overlay == Some(super::Overlay::MediaActivity)
+            && let Some(osk) = self.media_activity.as_ref().and_then(|st| st.osk)
+        {
+            return Some((OskTarget::MediaActivityGames, osk));
+        }
+        if self.overlay == Some(super::Overlay::ModStore)
+            && let Some(ms) = self.mod_store.as_ref()
+            && let Some(osk) = ms.osk
+        {
+            let target = if ms.osk_for_games {
+                OskTarget::ModStoreGames
+            } else {
+                OskTarget::ModStoreMods
+            };
+            return Some((target, osk));
+        }
         if self.page.is_some() {
-            return None;
+            return self.log_filter.osk.map(|o| (OskTarget::LogFilter, o));
         }
         match self.tab {
             Tab::Home => self.home_search.osk.map(|o| (OskTarget::Home, o)),
@@ -49,6 +69,7 @@ impl BigPictureView {
     pub(super) fn open_osk(&mut self, cx: &mut Context<Self>) {
         self.library.searching = false;
         self.library.osk = Some(OskState::default());
+        self.emit_cue(crate::nav_sound::Cue::KeyboardOpen, cx);
         cx.notify();
     }
 
@@ -74,6 +95,30 @@ impl BigPictureView {
                     LibraryFocus::Grid
                 };
             }
+            OskTarget::LogFilter => {
+                self.log_filter.osk = None;
+            }
+            OskTarget::ModStoreGames => {
+                if let Some(ms) = &mut self.mod_store {
+                    ms.osk = None;
+                    let visible = ms.filtered_game_indices().len();
+                    ms.game_ix = ms.game_ix.min(visible.saturating_sub(1));
+                }
+                self.reload_mod_store(cx);
+            }
+            OskTarget::ModStoreMods => {
+                if let Some(ms) = &mut self.mod_store {
+                    ms.osk = None;
+                }
+                self.reload_mod_store(cx);
+            }
+            OskTarget::MediaActivityGames => {
+                if let Some(st) = &mut self.media_activity {
+                    st.osk = None;
+                    st.ix = 0;
+                    st.scroll.scroll_to_item(0);
+                }
+            }
         }
         self.after_focus_change(cx);
     }
@@ -89,9 +134,10 @@ impl BigPictureView {
             return;
         };
         let mut query = self.osk_query(target, cx);
+        let prev_len = query.chars().count();
         let outcome = osk.handle_input(input, &mut query);
         self.set_osk_state(target, osk);
-        self.apply_osk_outcome(target, outcome, query, window, cx);
+        self.apply_osk_outcome(target, outcome, query, prev_len, window, cx);
     }
 
     fn click_osk_key(
@@ -108,9 +154,10 @@ impl BigPictureView {
         osk.row = row;
         osk.col = col;
         let mut query = self.osk_query(target, cx);
+        let prev_len = query.chars().count();
         let outcome = osk.activate_key(key, &mut query);
         self.set_osk_state(target, osk);
-        self.apply_osk_outcome(target, outcome, query, window, cx);
+        self.apply_osk_outcome(target, outcome, query, prev_len, window, cx);
         self.focus.focus(window, cx);
     }
 
@@ -118,6 +165,22 @@ impl BigPictureView {
         match target {
             OskTarget::Home => self.home_search.input.read(cx).value().to_string(),
             OskTarget::Library => self.library.search.read(cx).value().to_string(),
+            OskTarget::LogFilter => self.log_filter.input.read(cx).value().to_string(),
+            OskTarget::ModStoreGames => self
+                .mod_store
+                .as_ref()
+                .map(|ms| ms.game_query.clone())
+                .unwrap_or_default(),
+            OskTarget::ModStoreMods => self
+                .mod_store
+                .as_ref()
+                .map(|ms| ms.query.clone())
+                .unwrap_or_default(),
+            OskTarget::MediaActivityGames => self
+                .media_activity
+                .as_ref()
+                .map(|st| st.media_query.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -125,6 +188,17 @@ impl BigPictureView {
         match target {
             OskTarget::Home => self.home_search.osk = Some(osk),
             OskTarget::Library => self.library.osk = Some(osk),
+            OskTarget::LogFilter => self.log_filter.osk = Some(osk),
+            OskTarget::ModStoreGames | OskTarget::ModStoreMods => {
+                if let Some(ms) = &mut self.mod_store {
+                    ms.osk = Some(osk);
+                }
+            }
+            OskTarget::MediaActivityGames => {
+                if let Some(st) = &mut self.media_activity {
+                    st.osk = Some(osk);
+                }
+            }
         }
     }
 
@@ -133,11 +207,18 @@ impl BigPictureView {
         target: OskTarget,
         outcome: OskOutcome,
         query: String,
+        prev_len: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match outcome {
             OskOutcome::QueryChanged => {
+                let cue = if query.chars().count() < prev_len {
+                    crate::nav_sound::Cue::KeyboardBackspace
+                } else {
+                    crate::nav_sound::Cue::KeyboardKey
+                };
+                self.emit_cue(cue, cx);
                 match target {
                     OskTarget::Home => {
                         self.home_search
@@ -151,11 +232,42 @@ impl BigPictureView {
                             .update(cx, |s, cx| s.set_value(query, window, cx));
                         self.refresh(cx);
                     }
+                    OskTarget::LogFilter => {
+                        self.log_filter
+                            .input
+                            .update(cx, |s, cx| s.set_value(query, window, cx));
+                    }
+                    OskTarget::ModStoreGames => {
+                        if let Some(ms) = &mut self.mod_store {
+                            ms.game_query = query;
+                            ms.game_ix = 0;
+                            ms.games_scroll.scroll_to_item(0);
+                        }
+                    }
+                    OskTarget::ModStoreMods => {
+                        if let Some(ms) = &mut self.mod_store {
+                            ms.query = query;
+                        }
+                    }
+                    OskTarget::MediaActivityGames => {
+                        if let Some(st) = &mut self.media_activity {
+                            st.media_query = query;
+                            st.ix = 0;
+                            st.scroll.scroll_to_item(0);
+                        }
+                    }
                 }
                 self.after_focus_change(cx);
             }
-            OskOutcome::CloseToGrid => self.close_osk(cx),
-            OskOutcome::LayerChanged | OskOutcome::Moved => cx.notify(),
+            OskOutcome::CloseToGrid => {
+                self.emit_cue(crate::nav_sound::Cue::MenuClose, cx);
+                self.close_osk(cx);
+            }
+            OskOutcome::LayerChanged => {
+                self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+                cx.notify();
+            }
+            OskOutcome::Moved => cx.notify(),
             OskOutcome::None => {}
         }
     }
@@ -169,8 +281,15 @@ impl BigPictureView {
         let (target, osk) = self.active_osk()?;
         let query = self.osk_query(target, cx);
         let matches = match target {
-            OskTarget::Home => self.home_search.games.len(),
-            OskTarget::Library => self.library.games.len(),
+            OskTarget::Home => Some(self.home_search.games.len()),
+            OskTarget::Library => Some(self.library.games.len()),
+            OskTarget::LogFilter => None,
+            OskTarget::ModStoreGames => self
+                .mod_store
+                .as_ref()
+                .map(|ms| ms.filtered_game_indices().len()),
+            OskTarget::ModStoreMods => None,
+            OskTarget::MediaActivityGames => Some(self.media_activity_item_count(cx)),
         };
         let placeholder = match target {
             OskTarget::Home => self
@@ -183,58 +302,115 @@ impl BigPictureView {
                 })
                 .unwrap_or_else(|| t("bigpicture.search.placeholder")),
             OskTarget::Library => t("bigpicture.search.placeholder"),
+            OskTarget::LogFilter => t("bigpicture.log.filter_placeholder"),
+            OskTarget::ModStoreGames | OskTarget::MediaActivityGames => {
+                t("bigpicture.mods.filter_games")
+            }
+            OskTarget::ModStoreMods => t("bigpicture.mods.search_placeholder"),
         };
-        let match_label = if matches == 1 {
-            t("bigpicture.search.matches_one")
-        } else {
-            t_args(
-                "bigpicture.search.matches_other",
-                &[("count", matches.to_string().as_str())],
-            )
-        };
-        let key_h = if m.compact { 2.35 } else { 2.75 };
+        let match_label = matches.map(|m| {
+            if m == 1 {
+                t("bigpicture.search.matches_one")
+            } else {
+                t_args(
+                    "bigpicture.search.matches_other",
+                    &[("count", m.to_string().as_str())],
+                )
+            }
+        });
+        let key_h = if m.compact { 2.45 } else { 2.9 };
+        let kind = super::glyphs::active_kind(cx);
         let rows = osk.rows();
         let mut row_els = Vec::with_capacity(rows.len());
         for (ri, row) in rows.iter().enumerate() {
             let mut key_els = Vec::with_capacity(row.len());
             for (ci, &key) in row.iter().enumerate() {
                 let focused = ri == osk.row && ci == osk.col;
-                let (label, icon, weight_wide, is_done) = match key {
-                    OskKey::Char(ch) => (SharedString::new_static(ch), None, 1u8, false),
-                    OskKey::Backspace => {
-                        (SharedString::default(), Some(IconName::ArrowLeft), 2, false)
+                let (label, icon, is_char, is_shift_on, is_done, shortcut) = match key {
+                    OskKey::Char(ch) => {
+                        let shown = if osk.layer == OskLayer::Alpha {
+                            SharedString::from(ch.to_lowercase())
+                        } else {
+                            SharedString::new_static(ch)
+                        };
+                        (shown, None, true, false, false, None)
                     }
-                    OskKey::Space => (t("bigpicture.osk.space"), None, 4, false),
-                    OskKey::Clear => (t("bigpicture.osk.clear"), None, 2, false),
+                    OskKey::Shift => (
+                        t("bigpicture.osk.shift"),
+                        Some(IconName::ArrowUp),
+                        false,
+                        osk.layer == OskLayer::Upper,
+                        false,
+                        None,
+                    ),
+                    OskKey::Backspace => (
+                        SharedString::default(),
+                        Some(IconName::ArrowLeft),
+                        false,
+                        false,
+                        false,
+                        kind.map(|k| k.glyph(GamepadInput::Alt)),
+                    ),
+                    OskKey::Space => (
+                        t("bigpicture.osk.space"),
+                        None,
+                        false,
+                        false,
+                        false,
+                        kind.map(|k| k.glyph(GamepadInput::Search)),
+                    ),
+                    OskKey::Clear => (t("bigpicture.osk.clear"), None, false, false, false, None),
                     OskKey::ToggleLayer => (
                         t(match osk.layer {
-                            OskLayer::Alpha => "bigpicture.osk.symbols",
-                            OskLayer::Symbols => "bigpicture.osk.letters",
+                            OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
+                            OskLayer::Symbols => "bigpicture.osk.accents",
+                            OskLayer::Accents => "bigpicture.osk.letters",
                         }),
                         None,
-                        2,
                         false,
+                        false,
+                        false,
+                        kind.map(|k| k.glyph(GamepadInput::NextPage)),
                     ),
                     OskKey::Done => (
-                        t_args(
-                            "bigpicture.osk.done",
-                            &[("count", matches.to_string().as_str())],
-                        ),
+                        match matches {
+                            Some(count) => t_args(
+                                "bigpicture.osk.done",
+                                &[("count", count.to_string().as_str())],
+                            ),
+                            None => t("bigpicture.hint.done"),
+                        },
                         Some(IconName::Check),
-                        3,
+                        false,
+                        false,
                         true,
+                        None,
                     ),
-                };
-                let max_w = match weight_wide {
-                    4 => 22.0,
-                    3 => 13.0,
-                    2 => 8.5,
-                    _ => 4.75,
                 };
                 let aria = if label.is_empty() {
                     t("bigpicture.osk.backspace")
                 } else {
                     label.clone()
+                };
+                // Edge-to-edge console keyboard geometry: letter keys share equal
+                // flex columns while utility/action keys hold crisp fixed proportions.
+                let fixed_w: Option<f32> = match key {
+                    OskKey::Backspace => Some(if m.compact { 5.4 } else { 7.4 }),
+                    OskKey::Shift => Some(if m.compact { 5.4 } else { 6.8 }),
+                    OskKey::ToggleLayer => Some(if m.compact { 5.2 } else { 6.6 }),
+                    OskKey::Clear => Some(if m.compact { 4.8 } else { 5.8 }),
+                    OskKey::Done => Some(if m.compact { 10.5 } else { 14.0 }),
+                    OskKey::Char(_) | OskKey::Space => None,
+                };
+                let badge_bg = if focused {
+                    c.primary_foreground.opacity(0.18)
+                } else {
+                    c.foreground.opacity(0.10)
+                };
+                let badge_fg = if focused {
+                    c.primary_foreground.opacity(0.92)
+                } else {
+                    c.muted_foreground.opacity(0.92)
                 };
                 key_els.push(
                     h_flex()
@@ -243,133 +419,196 @@ impl BigPictureView {
                         .aria_label(aria)
                         .aria_selected(focused)
                         .when(focused, |d| d.aria_active_descendant())
-                        .flex_1()
-                        .max_w(rems(max_w))
+                        .map(|d| match fixed_w {
+                            Some(w) => d.flex_shrink_0().w(rems(w)),
+                            None => d.flex_1().min_w_0(),
+                        })
                         .h(rems(key_h))
                         .px_2()
                         .gap_1p5()
                         .items_center()
                         .justify_center()
-                        .rounded(c.radius)
+                        .rounded(rems(0.55))
                         .border_1()
+                        .border_b_2()
                         .cursor_pointer()
-                        .text_base()
-                        .font_bold()
+                        .map(|d| {
+                            if is_char {
+                                d.text_lg().font_semibold()
+                            } else {
+                                d.text_sm().font_semibold()
+                            }
+                        })
                         .map(|d| {
                             if focused {
-                                d.bg(c.foreground)
-                                    .border_color(c.foreground)
-                                    .text_color(c.background)
+                                d.bg(c.primary)
+                                    .border_color(c.ring)
+                                    .text_color(c.primary_foreground)
+                                    .shadow_md()
                             } else if is_done {
-                                d.bg(c.primary.opacity(0.2))
+                                d.bg(c.primary.opacity(0.18))
                                     .border_color(c.primary.opacity(0.55))
                                     .text_color(c.foreground)
-                                    .hover(|s| s.bg(c.primary.opacity(0.3)))
-                            } else {
-                                d.bg(c.foreground.opacity(0.08))
-                                    .border_color(c.border.opacity(0.6))
+                                    .hover(|s| s.bg(c.primary.opacity(0.28)))
+                            } else if is_shift_on {
+                                d.bg(c.primary.opacity(0.22))
+                                    .border_color(c.primary.opacity(0.68))
                                     .text_color(c.foreground)
-                                    .hover(|s| s.bg(c.foreground.opacity(0.16)))
+                                    .hover(|s| s.bg(c.primary.opacity(0.30)))
+                            } else if is_char {
+                                d.bg(c.foreground.opacity(0.095))
+                                    .border_color(c.foreground.opacity(0.13))
+                                    .text_color(c.foreground)
+                                    .hover(|s| s.bg(c.foreground.opacity(0.18)))
+                            } else {
+                                d.bg(c.foreground.opacity(0.045))
+                                    .border_color(c.foreground.opacity(0.10))
+                                    .text_color(c.foreground.opacity(0.86))
+                                    .hover(|s| s.bg(c.foreground.opacity(0.12)))
                             }
                         })
                         .when_some(icon, |d, ic| d.child(Icon::new(ic).small()))
                         .when(!label.is_empty(), |d| d.child(label))
+                        .when_some(shortcut, |d, glyph| {
+                            d.child(
+                                div()
+                                    .px_1p5()
+                                    .py_0p5()
+                                    .rounded(rems(0.3))
+                                    .bg(badge_bg)
+                                    .text_xs()
+                                    .font_bold()
+                                    .text_color(badge_fg)
+                                    .child(glyph),
+                            )
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.click_osk_key(ri, ci, key, window, cx);
                         }))
                         .into_any_element(),
                 );
             }
-            row_els.push(
-                h_flex()
-                    .w_full()
-                    .justify_center()
-                    .gap_1p5()
-                    .children(key_els),
-            );
+            row_els.push(h_flex().w_full().gap(rems(0.42)).children(key_els));
         }
 
-        let header = h_flex()
-            .w_full()
-            .gap_3()
-            .items_center()
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h(rems(2.6))
-                    .px_3p5()
-                    .gap_2p5()
-                    .items_center()
-                    .rounded(c.radius)
-                    .bg(c.background.opacity(0.75))
-                    .border_1()
-                    .border_color(c.ring.opacity(0.65))
-                    .child(
-                        Icon::new(IconName::Search)
-                            .small()
-                            .text_color(c.muted_foreground),
-                    )
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
+        let layer_tag = match osk.layer {
+            OskLayer::Alpha => "abc",
+            OskLayer::Upper => "ABC",
+            OskLayer::Symbols => "123",
+            OskLayer::Accents => "áéç",
+        };
+        let header =
+            h_flex()
+                .w_full()
+                .gap_2p5()
+                .items_center()
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .h(rems(2.9))
+                        .px_3p5()
+                        .gap_2p5()
+                        .items_center()
+                        .rounded(rems(0.65))
+                        .bg(c.background.opacity(0.72))
+                        .border_1()
+                        .border_color(if query.is_empty() {
+                            c.border.opacity(0.8)
+                        } else {
+                            c.primary.opacity(0.65)
+                        })
+                        .child(Icon::new(IconName::Search).small().text_color(
+                            if query.is_empty() {
+                                c.muted_foreground
+                            } else {
+                                c.primary
+                            },
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .items_center()
+                                .gap_0p5()
+                                .text_lg()
+                                .map(|d| {
+                                    if query.is_empty() {
+                                        d.text_base()
+                                            .text_color(c.muted_foreground)
+                                            .child(placeholder)
+                                    } else {
+                                        d.font_semibold()
+                                            .text_color(c.foreground)
+                                            .child(div().min_w_0().truncate().child(query))
+                                            .child(
+                                                div()
+                                                    .w(px(2.5))
+                                                    .h(rems(1.25))
+                                                    .rounded_full()
+                                                    .bg(c.primary),
+                                            )
+                                    }
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .px_2()
+                                .py_0p5()
+                                .rounded(rems(0.35))
+                                .bg(c.foreground.opacity(0.08))
+                                .text_xs()
+                                .font_bold()
+                                .text_color(c.muted_foreground)
+                                .child(layer_tag),
+                        ),
+                )
+                .when_some(match_label, |d, label| {
+                    d.child(
+                        div()
+                            .flex_shrink_0()
+                            .h(rems(2.9))
+                            .px_3p5()
+                            .flex()
                             .items_center()
-                            .gap_0p5()
-                            .text_base()
-                            .map(|d| {
-                                if query.is_empty() {
-                                    d.text_color(c.muted_foreground).child(placeholder)
-                                } else {
-                                    d.font_bold()
-                                        .text_color(c.foreground)
-                                        .child(div().min_w_0().truncate().child(query))
-                                        .child(
-                                            div()
-                                                .w(px(2.))
-                                                .h(rems(1.1))
-                                                .rounded_full()
-                                                .bg(c.primary),
-                                        )
-                                }
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .bg(c.foreground.opacity(0.1))
-                    .text_sm()
-                    .font_semibold()
-                    .text_color(c.foreground.opacity(0.85))
-                    .child(match_label),
-            );
+                            .rounded(rems(0.65))
+                            .bg(c.foreground.opacity(0.08))
+                            .border_1()
+                            .border_color(c.border.opacity(0.5))
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(c.foreground.opacity(0.88))
+                            .child(label),
+                    )
+                });
 
-        let dock = v_flex()
+        let deck = v_flex()
             .id("bp-osk")
             .role(Role::Dialog)
             .aria_label(t("bigpicture.chip.search"))
             .w_full()
-            .px(rems(m.gutter))
-            .py_3()
-            .gap_2p5()
-            .bg(c.popover.opacity(0.96))
-            .border_t_1()
-            .border_color(c.border)
-            .shadow_lg()
+            .max_w(rems(if m.compact { 46.0 } else { 54.0 }))
+            .px(rems(if m.compact { 1.0 } else { 1.4 }))
+            .py(rems(if m.compact { 0.85 } else { 1.05 }))
+            .gap(rems(0.75))
+            .rounded(rems(1.05))
+            .bg(c.popover.opacity(0.92))
+            .border_1()
+            .border_color(c.foreground.opacity(0.14))
+            .shadow_2xl()
             .child(header)
-            .child(v_flex().w_full().gap_1p5().children(row_els));
+            .child(v_flex().w_full().gap(rems(0.42)).children(row_els));
 
         Some(
-            div()
+            h_flex()
                 .absolute()
                 .left_0()
                 .right_0()
-                .bottom(rems(m.hints))
-                .child(rise_in(SharedString::new_static("bp-osk-dock"), dock, 16.))
+                .bottom(rems(m.hints + 0.65))
+                .px(rems(m.gutter))
+                .justify_center()
+                .child(rise_in(SharedString::new_static("bp-osk-dock"), deck, 16.))
                 .into_any_element(),
         )
     }
@@ -408,11 +647,23 @@ impl BigPictureView {
             .border_b_1()
             .border_color(c.border.opacity(0.75))
             .child(
-                div()
+                h_flex()
                     .flex_1()
                     .min_w_0()
                     .max_w(rems(36.))
-                    .child(Input::new(&self.home_search.input).large().cleanable(true)),
+                    .h(rems(2.6))
+                    .px_3p5()
+                    .items_center()
+                    .rounded_full()
+                    .bg(c.foreground.opacity(0.08))
+                    .border_1()
+                    .border_color(c.border)
+                    .child(
+                        Input::new(&self.home_search.input)
+                            .appearance(false)
+                            .large()
+                            .cleanable(true),
+                    ),
             )
             .child(
                 div()

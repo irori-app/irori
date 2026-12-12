@@ -359,6 +359,45 @@ pub fn sync_session_base(
     fps_limit_update: Option<Option<u32>>,
     no_display_update: Option<bool>,
 ) -> anyhow::Result<bool> {
+    sync_session_inner(
+        id,
+        source_name,
+        base_config,
+        fps_limit_update,
+        no_display_update,
+        true,
+    )
+}
+
+/// Update the base configuration of a specifically targeted running game
+/// session in place (even if it originally inherited `global`), promoting its
+/// `# irori-source:` to `source_name` while preserving its inode so MangoHud
+/// hot-reloads via `IN_MODIFY`.
+pub fn sync_session_for_game(
+    id: &GameId,
+    source_name: &str,
+    base_config: &str,
+    fps_limit_update: Option<Option<u32>>,
+    no_display_update: Option<bool>,
+) -> anyhow::Result<bool> {
+    sync_session_inner(
+        id,
+        source_name,
+        base_config,
+        fps_limit_update,
+        no_display_update,
+        false,
+    )
+}
+
+fn sync_session_inner(
+    id: &GameId,
+    source_name: &str,
+    base_config: &str,
+    fps_limit_update: Option<Option<u32>>,
+    no_display_update: Option<bool>,
+    require_matching_source: bool,
+) -> anyhow::Result<bool> {
     use anyhow::Context as _;
     let path = session_path(id);
     let existing = match std::fs::read_to_string(&path) {
@@ -369,7 +408,7 @@ pub fn sync_session_base(
                 .with_context(|| format!("reading MangoHud session file {}", path.display()));
         }
     };
-    if parse_source(&existing) != Some(source_name) {
+    if require_matching_source && parse_source(&existing) != Some(source_name) {
         return Ok(false);
     }
     let Some(mut state) = parse_state(&existing) else {
@@ -465,6 +504,38 @@ pub fn apply_timing_overrides(
         }
     }
     out
+}
+
+/// Read live visibility and FPS limit state from an Irori-managed MangoHud
+/// config file (`<data>/mangohud/global.conf` or `<runner>_<app>.conf`), used
+/// as fallback for externally launched Steam sessions.
+pub fn read_managed_file(path: &Path) -> Option<MangoState> {
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(initial_state(&text, false, None, true))
+}
+
+/// Update `no_display` and `fps_limit` inside an Irori-managed MangoHud config
+/// file in place (preserving inode so MangoHud's `IN_MODIFY` watch reloads).
+pub fn write_managed_file_state(path: &Path, state: MangoState) -> anyhow::Result<()> {
+    use anyhow::Context as _;
+    let existing = std::fs::read_to_string(path)
+        .with_context(|| format!("reading MangoHud config {}", path.display()))?;
+    let mut out = String::with_capacity(existing.len() + 32);
+    for line in existing.lines() {
+        if key_of(line).is_some_and(|k| KEYS.contains(&k)) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if let Some(fps) = state.fps_limit.filter(|&v| v > 0) {
+        out.push_str(&format!("fps_limit={fps}\n"));
+    }
+    if !state.visible {
+        out.push_str("no_display\n");
+    }
+    std::fs::write(path, out)
+        .with_context(|| format!("updating MangoHud config {}", path.display()))
 }
 
 /// Forget the session's file once the game exited.
@@ -604,5 +675,30 @@ mod tests {
                 method == irori_core::FpsLimitMethod::Early
             );
         }
+    }
+
+    #[test]
+    fn managed_file_state_round_trips_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("global.conf");
+        std::fs::write(&file, "legacy_layout=false\npreset=1\n").unwrap();
+        assert_eq!(
+            read_managed_file(&file),
+            Some(MangoState {
+                visible: true,
+                fps_limit: None,
+                limits: true,
+            })
+        );
+        let updated = MangoState {
+            visible: false,
+            fps_limit: Some(60),
+            limits: true,
+        };
+        write_managed_file_state(&file, updated).unwrap();
+        let body = std::fs::read_to_string(&file).unwrap();
+        assert!(body.contains("fps_limit=60"));
+        assert!(body.contains("no_display"));
+        assert_eq!(read_managed_file(&file), Some(updated));
     }
 }
