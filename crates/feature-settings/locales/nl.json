@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine-prefix is al klaar",
   "settings.exe_menu.store_default": "{path} (standaard)",
   "settings.exe_menu.tooltip": "Gedetecteerd uitvoerbaar bestand kiezen",
-  "settings.exe_menu.use_default": "Winkelstandaard gebruiken"
+  "settings.exe_menu.use_default": "Winkelstandaard gebruiken",
+  "settings.nav.highlight_changed": "Gewijzigde markeren",
+  "settings.nav.highlight_changed_tip": "Markeert instellingen die afwijken van de standaardwaarden van Irori",
+  "settings.nav.highlight_changed_none": "Alle instellingen staan op de standaardwaarde",
+  "settings.nav.highlight_changed_count": "{count} instellingen die afwijken van de standaardwaarde worden gemarkeerd"
 }

@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine プレフィックスはすでに準備完了です",
   "settings.exe_menu.store_default": "{path}（既定）",
   "settings.exe_menu.tooltip": "検出された実行ファイルを選択",
-  "settings.exe_menu.use_default": "ストアの既定を使用"
+  "settings.exe_menu.use_default": "ストアの既定を使用",
+  "settings.nav.highlight_changed": "変更済みを強調表示",
+  "settings.nav.highlight_changed_tip": "Irori の既定値から変更された設定を強調表示します",
+  "settings.nav.highlight_changed_none": "すべての設定が既定値です",
+  "settings.nav.highlight_changed_count": "既定値から変更された {count} 件の設定を強調表示しています"
 }

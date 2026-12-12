@@ -69,6 +69,12 @@ impl SettingsView {
             ),
             None => ("basics", "overview", default_defaults_tab, "artwork"),
         };
+        let initial_changed_index = {
+            let app = settings_model.read(cx).app.clone();
+            app.ui
+                .highlight_changed_settings
+                .then(|| crate::changed_defaults::ChangedSettingsIndex::compute(&app))
+        };
         let mut this = Self {
             section: memory.map_or(SettingsSection::General, |m| m.section),
             general_tab,
@@ -91,10 +97,17 @@ impl SettingsView {
             nav_focus: cx.focus_handle(),
             content_focus: cx.focus_handle(),
             images: irori_ui::art::LruImageCache::new(24, cx),
+            changed_index: initial_changed_index,
             language: LanguageStamp::new(),
             // The header's Rescan button shows the measuring; settings keeps
             // the Advanced summary strip and sub-tab count pills live.
-            _subscriptions: vec![sub, cx.observe(&settings_model, |_, _, cx| cx.notify())],
+            _subscriptions: vec![
+                sub,
+                cx.observe(&settings_model, |this, _, cx| {
+                    this.refresh_changed_index(cx);
+                    cx.notify();
+                }),
+            ],
         };
         this.open_route_id(&section, true, window, cx);
         this

@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Il prefisso Wine è già pronto",
   "settings.exe_menu.store_default": "{path} (predefinito)",
   "settings.exe_menu.tooltip": "Scegli eseguibile rilevato",
-  "settings.exe_menu.use_default": "Usa predefinito dello store"
+  "settings.exe_menu.use_default": "Usa predefinito dello store",
+  "settings.nav.highlight_changed": "Evidenzia modificate",
+  "settings.nav.highlight_changed_tip": "Evidenzia le impostazioni diverse dai valori predefiniti di Irori",
+  "settings.nav.highlight_changed_none": "Tutte le impostazioni sono sui valori predefiniti",
+  "settings.nav.highlight_changed_count": "Evidenziazione di {count} impostazioni modificate rispetto ai valori predefiniti"
 }

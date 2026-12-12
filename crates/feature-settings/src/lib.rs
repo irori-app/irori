@@ -26,6 +26,7 @@ pub mod app_update;
 mod appearance;
 mod artwork;
 mod backup;
+mod changed_defaults;
 mod controller_map;
 mod controllers;
 mod crash_report;

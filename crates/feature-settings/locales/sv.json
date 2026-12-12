@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine-prefixet är redan klart",
   "settings.exe_menu.store_default": "{path} (standard)",
   "settings.exe_menu.tooltip": "Välj upptäckt körbar fil",
-  "settings.exe_menu.use_default": "Använd butikens standard"
+  "settings.exe_menu.use_default": "Använd butikens standard",
+  "settings.nav.highlight_changed": "Markera ändrade",
+  "settings.nav.highlight_changed_tip": "Markerar inställningar som skiljer sig från Iroris standardvärden",
+  "settings.nav.highlight_changed_none": "Alla inställningar har sina standardvärden",
+  "settings.nav.highlight_changed_count": "Markerar {count} inställningar ändrade från standard"
 }

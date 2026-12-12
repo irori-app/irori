@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Префікс Wine уже готовий",
   "settings.exe_menu.store_default": "{path} (типово)",
   "settings.exe_menu.tooltip": "Вибрати знайдений виконуваний файл",
-  "settings.exe_menu.use_default": "Використати типовий з крамниці"
+  "settings.exe_menu.use_default": "Використати типовий з крамниці",
+  "settings.nav.highlight_changed": "Підсвітити змінені",
+  "settings.nav.highlight_changed_tip": "Підсвічує налаштування, що відрізняються від типових значень Irori",
+  "settings.nav.highlight_changed_none": "Усі налаштування мають типові значення",
+  "settings.nav.highlight_changed_count": "Підсвічено {count} налаштувань, змінених від типових"
 }

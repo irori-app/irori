@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Le préfixe Wine est déjà prêt",
   "settings.exe_menu.store_default": "{path} (par défaut)",
   "settings.exe_menu.tooltip": "Choisir un exécutable détecté",
-  "settings.exe_menu.use_default": "Utiliser la valeur par défaut du magasin"
+  "settings.exe_menu.use_default": "Utiliser la valeur par défaut du magasin",
+  "settings.nav.highlight_changed": "Surligner les modifiés",
+  "settings.nav.highlight_changed_tip": "Met en évidence les paramètres différents des valeurs par défaut d’Irori",
+  "settings.nav.highlight_changed_none": "Tous les paramètres sont par défaut",
+  "settings.nav.highlight_changed_count": "Mise en évidence de {count} paramètres modifiés par rapport aux valeurs par défaut"
 }

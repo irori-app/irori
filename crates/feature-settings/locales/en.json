@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine prefix is already ready",
   "settings.exe_menu.store_default": "{path} (default)",
   "settings.exe_menu.tooltip": "Choose detected executable",
-  "settings.exe_menu.use_default": "Use store default"
+  "settings.exe_menu.use_default": "Use store default",
+  "settings.nav.highlight_changed": "Highlight changed",
+  "settings.nav.highlight_changed_tip": "Highlight settings that differ from Irori’s defaults",
+  "settings.nav.highlight_changed_none": "All settings are at their defaults",
+  "settings.nav.highlight_changed_count": "Highlighting {count} settings changed from defaults"
 }

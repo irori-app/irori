@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Префикс Wine уже готов",
   "settings.exe_menu.store_default": "{path} (по умолчанию)",
   "settings.exe_menu.tooltip": "Выбрать найденный исполняемый файл",
-  "settings.exe_menu.use_default": "Использовать значение магазина"
+  "settings.exe_menu.use_default": "Использовать значение магазина",
+  "settings.nav.highlight_changed": "Подсветить изменённые",
+  "settings.nav.highlight_changed_tip": "Подсвечивает параметры, отличающиеся от значений Irori по умолчанию",
+  "settings.nav.highlight_changed_none": "Все параметры имеют значения по умолчанию",
+  "settings.nav.highlight_changed_count": "Подсвечено {count} параметров, изменённых относительно стандартных"
 }

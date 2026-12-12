@@ -74,9 +74,14 @@ fn available_in_app(spec: &FieldSpec) -> bool {
     spec.supported_on_host() && spec.scope != Scope::GameOnly
 }
 
+/// Synthetic setting path for the Settings sidebar "Highlight changed
+/// settings" toggle (`UiPrefs::highlight_changed_settings`), exposed in global
+/// search and the command palette without adding a redundant form row.
+pub const HIGHLIGHT_CHANGED_PATH: &str = "iroriUi.highlightChangedSettings";
+
 /// Every App and Shared setting available on the current host and environment.
 pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
-    FIELDS
+    let mut entries: Vec<SettingSearchEntry> = FIELDS
         .iter()
         .filter(|spec| available_in_app(spec))
         .map(|spec| {
@@ -100,7 +105,31 @@ pub fn searchable_settings(_cx: &App) -> Vec<SettingSearchEntry> {
                 icon: section.icon(),
             }
         })
-        .collect()
+        .collect();
+    entries.push(SettingSearchEntry {
+        path: HIGHLIGHT_CHANGED_PATH,
+        label: t("settings.nav.highlight_changed"),
+        english_label: english("settings.nav.highlight_changed"),
+        section: SettingsSection::General,
+        breadcrumb: SettingsSection::General.label(),
+        group: SharedString::default(),
+        english_group: "",
+        help: t("settings.nav.highlight_changed_tip"),
+        english_help: english("settings.nav.highlight_changed_tip"),
+        keywords: &[
+            "highlight",
+            "changed",
+            "modified",
+            "non-default",
+            "default",
+            "defaults",
+            "diff",
+            "reset",
+            "kde",
+        ],
+        icon: IconName::Settings,
+    });
+    entries
 }
 
 /// Notable settings sub-tabs indexed as direct navigation destinations.
@@ -267,6 +296,19 @@ pub fn searchable_subtabs() -> Vec<SubtabSearchEntry> {
 /// Short read-only preview of a setting's current value for the palette preview
 /// pane. Secrets are never revealed.
 pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
+    if path == HIGHLIGHT_CHANGED_PATH {
+        let on = models(cx)
+            .settings
+            .read(cx)
+            .app
+            .ui
+            .highlight_changed_settings;
+        return Some(if on {
+            t("settings.preview.on")
+        } else {
+            t("settings.preview.off")
+        });
+    }
     let spec = find(path)?;
     let app = models(cx).settings.read(cx).app.clone();
     let snapshot = serde_json::to_value(&app).ok()?;
@@ -358,6 +400,16 @@ pub fn current_value_preview(path: &str, cx: &App) -> Option<SharedString> {
 /// Current boolean state of an editable app toggle setting, or `None` when
 /// `path` is not a host-supported toggle field.
 pub fn toggle_state(path: &str, cx: &App) -> Option<bool> {
+    if path == HIGHLIGHT_CHANGED_PATH {
+        return Some(
+            models(cx)
+                .settings
+                .read(cx)
+                .app
+                .ui
+                .highlight_changed_settings,
+        );
+    }
     let spec = find(path)?;
     if !available_in_app(spec) || !matches!(spec.kind, FieldKind::Toggle) {
         return None;
@@ -370,6 +422,13 @@ pub fn toggle_state(path: &str, cx: &App) -> Option<bool> {
 /// Flip an editable app toggle setting in place (used by the command palette
 /// preview pane) and return the new state.
 pub fn toggle_app_setting(path: &str, window: &mut Window, cx: &mut App) -> Option<bool> {
+    if path == HIGHLIGHT_CHANGED_PATH {
+        let next = !toggle_state(path, cx)?;
+        backend(cx)
+            .settings
+            .update_app(|s| s.ui.highlight_changed_settings = next);
+        return Some(next);
+    }
     let current = toggle_state(path, cx)?;
     let next = !current;
     let b = backend(cx);

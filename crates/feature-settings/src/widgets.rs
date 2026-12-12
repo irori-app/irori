@@ -32,6 +32,9 @@ pub(crate) struct RowState {
     pub status: Option<AnyElement>,
     /// Shown as "Overridden" with this reset button next to the control.
     pub reset: Option<AnyElement>,
+    /// True when the global "Highlight changed settings" mode is on and this
+    /// row differs from Irori's default.
+    pub changed_from_default: bool,
     pub disabled_reason: Option<SharedString>,
     pub error: Option<SharedString>,
     /// Lay the control out under the label (lists, wide editors).
@@ -83,6 +86,8 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let danger = theme.danger;
+    let warning = theme.warning;
+    let radius = theme.radius;
     let label = h_flex()
         .gap_2()
         .items_center()
@@ -92,9 +97,10 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
             this.child(Tag::secondary().xsmall().outline().child(tag))
         })
         .when_some(state.status, |this, status| this.child(status))
-        .when(state.reset.is_some(), |this| {
-            this.child(Tag::info().xsmall().child(t("settings.field.overridden")))
-        });
+        .when(
+            state.reset.is_some() && !state.changed_from_default,
+            |this| this.child(Tag::info().xsmall().child(t("settings.field.overridden"))),
+        );
     let text = v_flex()
         .gap_0p5()
         .min_w_0()
@@ -136,7 +142,7 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
         .gap_2()
         .flex_shrink_0()
         .when_some(state.reset, |this, reset| this.child(reset));
-    if state.stacked {
+    let row = if state.stacked {
         v_flex()
             .w_full()
             .gap_2()
@@ -160,7 +166,13 @@ pub(crate) fn field_row(state: RowState, control: AnyElement, cx: &App) -> Div {
                     .child(trailing.child(div().flex_shrink_0().child(control))),
             )
             .children(error)
-    }
+    };
+    row.when(state.changed_from_default, |d| {
+        d.rounded(radius)
+            .bg(warning.opacity(0.08))
+            .border_1()
+            .border_color(warning.opacity(0.55))
+    })
 }
 
 /// Two closely related controls laid out side by side on a single row.
@@ -174,6 +186,8 @@ pub(crate) struct PairedRow {
     pub separator: Option<&'static str>,
     pub second_sublabel: SharedString,
     pub second_ctrl: AnyElement,
+    pub reset: Option<AnyElement>,
+    pub changed_from_default: bool,
     pub error: Option<SharedString>,
 }
 
@@ -183,6 +197,8 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
     let theme = cx.theme();
     let muted_fg = theme.muted_foreground;
     let danger = theme.danger;
+    let warning = theme.warning;
+    let radius = theme.radius;
     let text = v_flex()
         .gap_0p5()
         .min_w_0()
@@ -202,6 +218,7 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
         .items_end()
         .flex_shrink_0()
         .flex_wrap()
+        .when_some(pair.reset, |row, reset| row.child(reset))
         .child(labeled(pair.first_sublabel, pair.first_ctrl))
         .when_some(pair.separator, |row, sep| {
             row.child(div().pb_1p5().text_sm().text_color(muted_fg).child(sep))
@@ -220,6 +237,12 @@ pub(crate) fn paired_field_row(pair: PairedRow, cx: &App) -> Div {
         .gap_1()
         .px_4()
         .py_2()
+        .when(pair.changed_from_default, |d| {
+            d.rounded(radius)
+                .bg(warning.opacity(0.08))
+                .border_1()
+                .border_color(warning.opacity(0.55))
+        })
         .child(
             h_flex()
                 .w_full()

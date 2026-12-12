@@ -421,6 +421,9 @@ pub struct UiPrefs {
     pub viewer_mode: bool,
     /// Persisted layout, sort, and quick-filter preferences for `Stores -> Recomp`.
     pub recomps: RecompStorePrefs,
+    /// Highlight settings that differ from Irori's defaults in `Route::Settings`
+    /// (`highlightChangedSettings`, off by default).
+    pub highlight_changed_settings: bool,
 }
 
 /// Card layout mode for `Stores -> Recomp`.
@@ -676,6 +679,7 @@ impl Default for UiPrefs {
             library_list_row_size: ListRowSize::Medium,
             viewer_mode: false,
             recomps: RecompStorePrefs::default(),
+            highlight_changed_settings: false,
         }
     }
 }
@@ -720,5 +724,24 @@ mod tests {
 
         let back: UiPrefs = serde_json::from_value(json).unwrap();
         assert!(!back.shuffle_sounds);
+    }
+
+    #[test]
+    fn highlight_changed_settings_defaults_off_and_round_trips() {
+        let ui: UiPrefs = serde_json::from_str("{}").unwrap();
+        assert!(
+            !ui.highlight_changed_settings,
+            "highlightChangedSettings defaults to false"
+        );
+
+        let on = UiPrefs {
+            highlight_changed_settings: true,
+            ..UiPrefs::default()
+        };
+        let json = serde_json::to_value(&on).unwrap();
+        assert_eq!(json["highlightChangedSettings"], Value::Bool(true));
+
+        let back: UiPrefs = serde_json::from_value(json).unwrap();
+        assert!(back.highlight_changed_settings);
     }
 }

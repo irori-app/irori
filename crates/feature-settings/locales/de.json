@@ -3498,5 +3498,9 @@
   "settings.tools.create_prefix.ready": "Wine-Prefix ist bereits bereit",
   "settings.exe_menu.store_default": "{path} (Standard)",
   "settings.exe_menu.tooltip": "Erkannte ausführbare Datei wählen",
-  "settings.exe_menu.use_default": "Store-Standard verwenden"
+  "settings.exe_menu.use_default": "Store-Standard verwenden",
+  "settings.nav.highlight_changed": "Geänderte hervorheben",
+  "settings.nav.highlight_changed_tip": "Hebt Einstellungen hervor, die von Iroris Standardwerten abweichen",
+  "settings.nav.highlight_changed_none": "Alle Einstellungen entsprechen den Standardwerten",
+  "settings.nav.highlight_changed_count": "{count} von den Standardwerten abweichende Einstellungen werden hervorgehoben"
 }

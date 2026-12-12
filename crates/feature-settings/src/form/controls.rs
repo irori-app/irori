@@ -114,6 +114,15 @@ impl SettingsForm {
         match &self.target {
             FormTarget::App | FormTarget::Defaults => {
                 self.snapshot = serde_json::to_value(&*app).unwrap_or_default();
+                self.highlight_changed = app.ui.highlight_changed_settings;
+                self.changed_app_fields.clear();
+                if self.highlight_changed {
+                    for &spec in &self.fields {
+                        if crate::changed_defaults::is_field_changed(spec, &app, &self.snapshot) {
+                            self.changed_app_fields.insert(spec.path);
+                        }
+                    }
+                }
             }
             FormTarget::Game(id) => {
                 let game = b.game(id);
@@ -146,6 +155,14 @@ impl SettingsForm {
         matches!(self.target, FormTarget::Game(_))
             && self.overridden.contains(spec.override_key())
             && get_path(&self.defaults_json, spec.path) != self.value(spec.path)
+    }
+
+    /// Whether this field should be highlighted as differing from Irori's
+    /// default (App/Defaults target while "Highlight changed settings" is on).
+    pub(super) fn is_changed_from_default(&self, spec: &FieldSpec) -> bool {
+        self.highlight_changed
+            && matches!(self.target, FormTarget::App | FormTarget::Defaults)
+            && self.changed_app_fields.contains(spec.path)
     }
 
     pub(super) fn disabled_reason(&self, spec: &FieldSpec) -> Option<SharedString> {
