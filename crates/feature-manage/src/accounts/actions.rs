@@ -74,7 +74,7 @@ impl AccountsView {
     pub(super) fn ensure_valid_selection(&mut self, cx: &mut Context<Self>) {
         let valid = match self.selected {
             Some(SourceSelection::Store(r)) => self.cards.iter().any(|c| c.runner == r),
-            Some(SourceSelection::Importer(_)) => true,
+            Some(SourceSelection::Importer(_) | SourceSelection::Romm) => true,
             Some(SourceSelection::WineLauncher(_)) => self.launchers.is_some(),
             None => false,
         };

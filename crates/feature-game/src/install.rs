@@ -50,12 +50,12 @@ pub enum InstallMode {
 }
 
 /// A selectable destination chip (configured library folder or auto-detected drive).
-#[derive(Debug, Clone)]
-struct InstallTarget {
-    label: SharedString,
-    base_path: String,
-    free: Option<u64>,
-    is_default: bool,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstallTarget {
+    pub(crate) label: SharedString,
+    pub(crate) base_path: String,
+    pub(crate) free: Option<u64>,
+    pub(crate) is_default: bool,
 }
 
 /// State of the install / modify modal. Owns its inputs and selects; the hero
@@ -174,6 +174,9 @@ fn open_sheet(id: GameId, mode: InstallMode, window: &mut Window, cx: &mut App) 
 /// has no sizes either, yet Irori installs it by starting that launcher, so
 /// it never counts (#167).
 pub(crate) fn nothing_to_install(info: &InstallInfo, game: &GameInfo) -> bool {
+    if game.runner() == Runner::Emulation && game.app_name.starts_with("romm:") {
+        return false;
+    }
     let launcher = info
         .third_party_managed_app
         .as_ref()
@@ -225,6 +228,9 @@ fn should_auto_expand_options(
 
 /// Platforms the user can install on this host, native Linux first.
 pub fn installable_platforms(game: &GameInfo) -> Vec<InstallPlatform> {
+    if game.runner() == Runner::Emulation {
+        return vec![irori_core::HostPlatform::current().native()];
+    }
     let mut out = Vec::new();
     let native = irori_core::HostPlatform::current().native();
     if native != InstallPlatform::Windows
@@ -244,6 +250,45 @@ pub fn installable_platforms(game: &GameInfo) -> Vec<InstallPlatform> {
         out.push(InstallPlatform::Windows);
     }
     out
+}
+
+/// Default download folder and quick-pick destination chips for a RomM game:
+/// the effective RomM download folder (default) followed by configured ROM
+/// folders, deduplicated.
+pub(crate) fn romm_install_targets(app: &irori_core::AppSettings) -> (String, Vec<InstallTarget>) {
+    let default_dir = app.effective_romm_download_folder();
+    let default_path = default_dir.display().to_string();
+    let base_label =
+        irori_ui::library_folders::label(&irori_core::settings::LibraryFolder::default());
+    let drive = drive_label(&default_dir);
+    let default_label: SharedString = if drive.is_empty() {
+        base_label
+    } else {
+        format!("{base_label} ({drive})").into()
+    };
+    let mut targets = vec![InstallTarget {
+        label: default_label,
+        base_path: default_path.clone(),
+        free: None,
+        is_default: true,
+    }];
+    for folder in &app.rom_folders {
+        let trimmed = folder.trim();
+        if trimmed.is_empty()
+            || targets
+                .iter()
+                .any(|existing| irori_core::settings::same_folder(&existing.base_path, trimmed))
+        {
+            continue;
+        }
+        targets.push(InstallTarget {
+            label: irori_core::settings::folder_name(trimmed).into(),
+            base_path: trimmed.to_string(),
+            free: None,
+            is_default: false,
+        });
+    }
+    (default_path, targets)
 }
 
 impl InstallSheet {
@@ -285,41 +330,55 @@ impl InstallSheet {
         let owners = if owners.len() > 1 { owners } else { Vec::new() };
         let account = owners.first().map(|(id, _)| id.clone());
 
-        let default_path = app.install_folder(id.runner);
+        let is_romm = crate::is_romm_game(&id);
+        let (default_path, install_targets) = if is_romm {
+            let (default_path, targets) = romm_install_targets(&app);
+            (
+                default_path,
+                if mode == InstallMode::Install {
+                    targets
+                } else {
+                    Vec::new()
+                },
+            )
+        } else {
+            let default_path = app.install_folder(id.runner);
+            let targets: Vec<InstallTarget> = if mode == InstallMode::Install {
+                app.library_folders()
+                    .into_iter()
+                    .filter(|f| !f.path.trim().is_empty())
+                    .map(|f| {
+                        let expanded = irori_core::paths::expand_home(f.path.trim());
+                        let base_label = irori_ui::library_folders::label(&f);
+                        let is_default = f.is_default();
+                        let label: SharedString = if is_default {
+                            let drive = drive_label(&expanded);
+                            if drive.is_empty() {
+                                base_label
+                            } else {
+                                format!("{base_label} ({drive})").into()
+                            }
+                        } else {
+                            base_label
+                        };
+                        InstallTarget {
+                            label,
+                            base_path: f.path,
+                            free: None,
+                            is_default,
+                        }
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            (default_path, targets)
+        };
         let path = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("game.install.path_placeholder"))
                 .default_value(default_path)
         });
-        let install_targets: Vec<InstallTarget> = if mode == InstallMode::Install {
-            app.library_folders()
-                .into_iter()
-                .filter(|f| !f.path.trim().is_empty())
-                .map(|f| {
-                    let expanded = irori_core::paths::expand_home(f.path.trim());
-                    let base_label = irori_ui::library_folders::label(&f);
-                    let is_default = f.is_default();
-                    let label: SharedString = if is_default {
-                        let drive = drive_label(&expanded);
-                        if drive.is_empty() {
-                            base_label
-                        } else {
-                            format!("{base_label} ({drive})").into()
-                        }
-                    } else {
-                        base_label
-                    };
-                    InstallTarget {
-                        label,
-                        base_path: f.path,
-                        free: None,
-                        is_default,
-                    }
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
         let password = cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(t("game.install.password_placeholder"))
@@ -393,12 +452,9 @@ impl InstallSheet {
             ),
         ];
 
-        let options_expanded = should_auto_expand_options(
-            mode,
-            platform.needs_wine(),
-            false,
-            &ProtonDownload::Offered,
-        );
+        let needs_wine = id.runner != Runner::Emulation && platform.needs_wine();
+        let options_expanded =
+            should_auto_expand_options(mode, needs_wine, false, &ProtonDownload::Offered);
 
         let mut this = Self {
             id,
@@ -461,14 +517,13 @@ impl InstallSheet {
         self.mode == InstallMode::Modify
     }
 
+    pub(super) fn uses_wine(&self) -> bool {
+        self.id.runner != Runner::Emulation && self.platform.needs_wine()
+    }
+
     fn sync_auto_expand(&mut self) {
         let wines_empty = self.wines.ready().is_some_and(|w| w.is_empty());
-        if should_auto_expand_options(
-            self.mode,
-            self.platform.needs_wine(),
-            wines_empty,
-            &self.proton,
-        ) {
+        if should_auto_expand_options(self.mode, self.uses_wine(), wines_empty, &self.proton) {
             self.options_expanded = true;
         }
     }

@@ -532,6 +532,7 @@ impl Render for InstallFooter {
         let has_changes = state.has_changes();
         let submitting = state.submitting;
         let can_offline = state.can_run_offline_installer();
+        let can_import = !crate::is_romm_game(&state.id);
         let offline_busy = state.offline.is_busy();
         let id = state.id.clone();
         let sheet = self.sheet.clone();
@@ -560,19 +561,21 @@ impl Render for InstallFooter {
                     .flex_wrap()
                     .items_center()
                     .when(!modify, |row| {
-                        row.child(
-                            Button::new("import-instead")
-                                .debug_selector(|| "import-instead".into())
-                                .ghost()
-                                .rounded_full()
-                                .icon(IconName::FolderInput)
-                                .label(t("game.install.import_existing"))
-                                .disabled(offline_busy || submitting)
-                                .on_click(move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    crate::manage::open_import_dialog(id.clone(), window, cx);
-                                }),
-                        )
+                        row.when(can_import, |row| {
+                            row.child(
+                                Button::new("import-instead")
+                                    .debug_selector(|| "import-instead".into())
+                                    .ghost()
+                                    .rounded_full()
+                                    .icon(IconName::FolderInput)
+                                    .label(t("game.install.import_existing"))
+                                    .disabled(offline_busy || submitting)
+                                    .on_click(move |_, window, cx| {
+                                        window.close_dialog(cx);
+                                        crate::manage::open_import_dialog(id.clone(), window, cx);
+                                    }),
+                            )
+                        })
                         .when(can_offline, |row| {
                             row.child(
                                 Button::new("run-offline-installer")

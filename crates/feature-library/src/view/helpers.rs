@@ -207,6 +207,37 @@ pub(super) fn add_game_menu_row(
         .child(div().text_sm().child(label))
 }
 
+/// Trigger an on-demand RomM library sync and report the outcome via toast.
+pub(super) fn sync_romm(window: &mut Window, cx: &mut App) {
+    if irori_ui::models::viewer_mode(cx) {
+        return;
+    }
+    let Some(task) = irori_ui::hooks::sync_romm(cx) else {
+        return;
+    };
+    window
+        .spawn(cx, async move |cx| {
+            let result = task.await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(summary) => {
+                    use gpui_kit::component::WindowExt as _;
+                    use gpui_kit::component::notification::Notification;
+                    let msg = if summary.games == 1 {
+                        t("library.romm.sync_done_one")
+                    } else {
+                        t_args(
+                            "library.romm.sync_done_other",
+                            &[("count", &summary.games.to_string())],
+                        )
+                    };
+                    window.push_notification(Notification::success(msg), cx);
+                }
+                Err(e) => crate::notify_error(t("library.romm.sync_failed"), &e, window, cx),
+            });
+        })
+        .detach();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -96,7 +96,7 @@ Store sessions, API keys, and sensitive local state are managed by [`crates/secr
 | What is sealed | How it is protected |
 | --- | --- |
 | Store logins and private branch passwords (Steam, Epic, GOG, Amazon, itch.io, ZOOM, Xbox/MS Store, PlayStation Network) | Encrypted with `AES-256-GCM` (`aes_gcm::Aes256Gcm`) inside a versioned JSON envelope (`irori_sealed`, `nonce`, `data`). |
-| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/ggdeals.json`, Nexus Mods, RetroAchievements, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
+| Third-party API keys and sync logins (`<config>/steamgriddb.json`, `<config>/github.json`, `<config>/igdb.json`, `<config>/ggdeals.json`, Nexus Mods, RetroAchievements, RomM API tokens, Sunshine, WebDAV) | Sealed with `AES-256-GCM`. Legacy SteamGridDB keys from older `settings.json` files migrate automatically into `irori-secrets` on first read and are cleared from `settings.json`. |
 | Hidden-library lock (`crates/services/src/hidden_lock.rs`) and Windows sandbox credentials (`<config>/windows-sandbox.json`) | Sealed through `irori-secrets` using the same envelope and OS keyring master key. |
 | Interactive web logins (`crates/sign-in`) | Run in the separate `irori-sign-in` helper process. OAuth codes, passwords, cookies, tokens, and authorization headers are kept out of logs and crash dumps. |
 
@@ -143,6 +143,7 @@ The list below is verified continuously against `Cargo.toml` by [`.github/script
 - `crates/recomp` (`crates/recomp/src/lib.rs`)
 - `crates/reshade` (`crates/reshade/src/lib.rs`)
 - `crates/retroachievements` (`crates/retroachievements/src/lib.rs`)
+- `crates/romm` (`crates/romm/src/lib.rs`)
 - `crates/runtime` (`crates/runtime/src/lib.rs`)
 - `crates/scripts` (`crates/scripts/src/lib.rs`)
 - `crates/secrets` (`crates/secrets/src/lib.rs`)
@@ -268,6 +269,7 @@ These stay completely idle until you enable them or click the feature:
 | Steam announcements and inline video (on click) | `steamstatic.com`, `steamcdn-a.akamaihd.net`, publisher HTTPS image hosts, `i.ytimg.com`, `www.youtube.com` (direct videos play through system `ffmpeg`; YouTube resolves via `yt-dlp` with an optional SHA-256 verified download from `github.com`, or opens in your browser) |
 | Gaming news RSS/Atom feeds (when opening Gaming news) | `rockpapershotgun.com`, `eurogamer.net`, `gamingonlinux.com`, `pcgamesn.com`, `polygon.com`, plus any custom feeds you add |
 | Recompilations catalog (when opening Stores Recomp) | `recomplauncher.com`, `recompstore.com`, `github.com`, `gitlab.com` |
+| RomM self-hosted ROM library (opt-in, manual sync and downloads only) | User-configured RomM server URL (`https://` with OS trust store or opt-in TOFU certificate pinning for self-signed LAN servers; `http://` restricted to loopback and private LAN by default; Bearer token sent only to the configured server origin) |
 | Mods, runtimes, emulators, scripts, and tools | `nexusmods.com`, `thunderstore.io`, `gamebanana.com`, `lutris.net`, `reshade.me`, `github.com`, `githubusercontent.com`, `dawn.wine`, `umu.openwinecomponents.org`, `aarongiles.com` (DREAMM releases), `aka.ms` (Windows runtime help links), `flathub.org`, `dl.flathub.org`, `lizardbyte.dev`, `rclone.org` |
 | Voluntary log upload (explicit button click, paths redacted) | `dpaste.com` |
 

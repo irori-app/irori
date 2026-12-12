@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Prohledávám instalační složku…",
   "bigpicture.exe_picker.empty": "Nebyly nalezeny žádné spustitelné soubory.",
   "bigpicture.exe_picker.saved": "Spustitelný soubor uložen",
-  "bigpicture.exe_picker.save_failed": "Spustitelný soubor se nepodařilo uložit"
+  "bigpicture.exe_picker.save_failed": "Spustitelný soubor se nepodařilo uložit",
+  "bigpicture.action.sync_romm": "Synchronizovat RomM",
+  "bigpicture.menu.sync_romm": "Synchronizovat RomM",
+  "bigpicture.romm.sync_done_one": "RomM synchronizováno: 1 hra",
+  "bigpicture.romm.sync_done_other": "RomM synchronizováno: {count} her",
+  "bigpicture.romm.sync_failed": "RomM se nepodařilo synchronizovat",
+  "bigpicture.uninstall.romm_description": "Smaže jen místní kopii ROM v tomto počítači. ROM zůstane na vašem serveru RomM, takže ji můžete kdykoli znovu nainstalovat."
 }

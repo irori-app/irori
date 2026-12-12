@@ -39,7 +39,8 @@ pub(crate) fn layout_commands(state: &GameState) -> MenuLayout {
     let mut out = MenuLayout::default();
     for cmd in commands::menu(state).into_iter().flatten() {
         match cmd {
-            Play | Stop | BackToGame | Install | Update | RemoveFromQueue | OpenPage | Settings => {
+            Play | Stop | BackToGame | Install | Update | RemoveFromQueue | OpenPage | Settings
+            | SyncRomm => {
                 out.primary.push(cmd);
             }
             ToggleFavourite => out.favourite = Some(cmd),
@@ -50,7 +51,7 @@ pub(crate) fn layout_commands(state: &GameState) -> MenuLayout {
                 out.manage_shortcuts.push(cmd);
             }
             OpenFolder | Verify | Logs => out.manage_files.push(cmd),
-            Uninstall => out.danger.push(cmd),
+            Uninstall | RemoveFromLibrary => out.danger.push(cmd),
             ToggleCategory(_) | NewCategory | Locate => {}
         }
     }
@@ -366,6 +367,9 @@ pub(super) fn game_menu(
         );
     }
     for cmd in plan.danger {
+        if cmd == GameCommand::RemoveFromLibrary && picked_removable.is_some() {
+            continue;
+        }
         menu = menu.item(command_item(view, &id, cmd, &state, cx));
     }
     menu
@@ -627,7 +631,10 @@ fn command_item(
         GameCommand::Play | GameCommand::BackToGame | GameCommand::Install | GameCommand::Update
     ) {
         irori_ui::style::MenuItemTone::Primary
-    } else if matches!(command, GameCommand::Uninstall | GameCommand::Stop) {
+    } else if matches!(
+        command,
+        GameCommand::Uninstall | GameCommand::RemoveFromLibrary | GameCommand::Stop
+    ) {
         irori_ui::style::MenuItemTone::Danger
     } else {
         irori_ui::style::MenuItemTone::Default

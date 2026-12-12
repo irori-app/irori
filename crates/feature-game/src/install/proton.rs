@@ -39,7 +39,7 @@ pub(super) enum ProtonDownload {
 
 impl InstallSheet {
     pub(super) fn fetch_wines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_modify() {
+        if self.is_modify() || self.id.runner == irori_core::Runner::Emulation {
             return;
         }
         self.wines = Load::Loading;

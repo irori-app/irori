@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Arată mai puține",
   "game.hero.exe_ambiguous": "S-au găsit mai multe executabile pentru acest joc.",
   "game.hero.choose_exe": "Alege executabilul",
-  "game.menu.change_executable": "Schimbă executabilul…"
+  "game.menu.change_executable": "Schimbă executabilul…",
+  "game.menu.sync_romm": "Sincronizează RomM",
+  "game.menu.remove_from_library": "Elimină din bibliotecă…",
+  "game.romm.sync_done_one": "RomM sincronizat: 1 joc",
+  "game.romm.sync_done_other": "RomM sincronizat: {count} jocuri",
+  "game.romm.sync_failed": "Nu s-a putut sincroniza RomM",
+  "game.romm.remove_title": "Elimini „{title}” din bibliotecă?",
+  "game.romm.remove_description": "Elimină acest joc din bibliotecă și îl exclude din sincronizările RomM viitoare. Fișierele ROM descărcate pe acest computer și fișierele de pe serverul RomM sunt păstrate. Poți restaura jocurile excluse din RomM în Magazine.",
+  "game.romm.remove_confirm": "Elimină",
+  "game.romm.remove_failed": "Nu s-a putut elimina {title}",
+  "game.uninstall.romm_safe_title": "Se șterge doar copia locală a ROM-ului",
+  "game.uninstall.romm_safe_body": "Dezinstalarea șterge doar copia ROM descărcată pe acest computer. ROM-ul rămâne pe serverul tău RomM pentru a-l putea reinstala mai târziu."
 }

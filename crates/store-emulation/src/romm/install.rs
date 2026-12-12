@@ -1,0 +1,461 @@
+//! RomM ROM installation (single-file streaming with resume, multi-file, and
+//! ZIP fallback) and uninstall lifecycle.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use irori_core::{
+    InstallInfo, InstallPlatform, InstallRequest, OpContext, Outcome, RemoveArgs, archive_guard,
+    fs_guard,
+};
+use irori_romm_api::{Client, DownloadProgress, Rom, RomFile, RommError};
+
+use crate::romm::RommMeta;
+use crate::romm::fs::{
+    InstalledLayout, detect_multi_file_layout, emit_progress, extract_zip_into_staging,
+    safe_component, uninstall_local, validate_rom_file_rel_path,
+};
+use crate::romm::sync::map_authenticated_error;
+use crate::{EmulationStore, RomEntry};
+
+/// Build [`InstallInfo`] for a RomM entry before starting a download.
+pub(crate) fn install_info(entry: &RomEntry, platform: InstallPlatform) -> Result<InstallInfo> {
+    let romm = entry
+        .romm
+        .as_ref()
+        .context("Entry is not managed by RomM")?;
+    Ok(InstallInfo {
+        app_name: entry.app_name.clone(),
+        title: entry.title.clone(),
+        platform,
+        download_size: romm.remote_size_bytes,
+        disk_size: romm.remote_size_bytes,
+        is_native: true,
+        ..Default::default()
+    })
+}
+
+/// Download and install a RomM entry into `<dest>/<system_id>/`.
+pub(crate) async fn install(
+    store: &EmulationStore,
+    entry: &RomEntry,
+    request: &InstallRequest,
+    ctx: OpContext,
+) -> Result<Outcome> {
+    if ctx.cancel.is_cancelled() {
+        return Ok(Outcome::Abort);
+    }
+    let romm = entry
+        .romm
+        .as_ref()
+        .context("Entry is not managed by RomM")?;
+    let client = store.romm.build_client()?;
+
+    let base_dir = if request.path.as_os_str().is_empty() {
+        (store.settings)().effective_romm_download_folder()
+    } else {
+        request.path.clone()
+    };
+    let sys_folder = safe_component(&entry.system, "rom");
+    let dest_dir = base_dir.join(sys_folder);
+    tokio::fs::create_dir_all(&dest_dir)
+        .await
+        .with_context(|| format!("creating {}", dest_dir.display()))?;
+
+    let installed = if romm.multi {
+        install_multi_file(store, &client, entry, romm, &dest_dir, &ctx).await?
+    } else {
+        install_single_file(&client, entry, romm, &dest_dir, &ctx).await?
+    };
+
+    let Some(installed) = installed else {
+        return Ok(Outcome::Abort);
+    };
+
+    {
+        let mut catalog = store.romm.catalog.write();
+        if let Some(target) = catalog
+            .entries
+            .iter_mut()
+            .find(|e| e.app_name == entry.app_name)
+        {
+            target.path = installed.primary_path;
+            target.discs = installed.discs;
+            target.size = installed.total_size;
+            target.root = base_dir;
+            if let Some(meta) = target.romm.as_mut() {
+                meta.installed = true;
+                meta.installed_files = installed.installed_files;
+                meta.owned_dir = installed.owned_dir;
+            }
+        }
+    }
+    store.romm.save_catalog().await?;
+    store.republish();
+    Ok(Outcome::Done)
+}
+
+/// Uninstall a RomM entry:
+/// - `args.delete_files && romm.installed`: delete only the local downloaded
+///   copy, keeping the entry in the library as reinstallable.
+/// - `!args.delete_files`: remove the entry from the RomM catalog and record
+///   its `rom_id` in `excluded_ids` so future syncs keep it excluded.
+pub(crate) async fn uninstall(
+    store: &EmulationStore,
+    entry: &RomEntry,
+    args: RemoveArgs,
+) -> Result<()> {
+    let romm = entry
+        .romm
+        .as_ref()
+        .context("Entry is not managed by RomM")?;
+
+    if args.delete_files {
+        if !romm.installed {
+            return Ok(());
+        }
+        let entry_clone = entry.clone();
+        let app = (store.settings)();
+        irori_core::task::spawn_blocking(move || uninstall_local(&entry_clone, &app))
+            .await
+            .context("removing downloaded RomM files stopped")??;
+        {
+            let mut catalog = store.romm.catalog.write();
+            if let Some(target) = catalog
+                .entries
+                .iter_mut()
+                .find(|e| e.app_name == entry.app_name)
+            {
+                target.path = PathBuf::new();
+                target.discs.clear();
+                target.size = 0;
+                if let Some(meta) = target.romm.as_mut() {
+                    meta.installed = false;
+                    meta.installed_files.clear();
+                    meta.owned_dir = None;
+                }
+            }
+        }
+        store.romm.save_catalog().await?;
+        store.republish();
+        return Ok(());
+    }
+
+    let rom_id = romm.rom_id;
+    {
+        let mut catalog = store.romm.catalog.write();
+        catalog.entries.retain(|e| e.app_name != entry.app_name);
+        catalog.excluded_ids.insert(rom_id);
+    }
+    store.romm.save_catalog().await?;
+    store.republish();
+    Ok(())
+}
+
+async fn install_single_file(
+    client: &Client,
+    entry: &RomEntry,
+    romm: &RommMeta,
+    dest_dir: &Path,
+    ctx: &OpContext,
+) -> Result<Option<InstalledLayout>> {
+    let raw_name = if !romm.fs_name.trim().is_empty() {
+        romm.fs_name.as_str()
+    } else {
+        entry.title.as_str()
+    };
+    let safe_name = safe_component(raw_name, &format!("rom-{}.bin", romm.rom_id));
+    let final_path = dest_dir.join(&safe_name);
+    let part_path = dest_dir.join(format!(".{safe_name}.part"));
+
+    let rom_stub = Rom {
+        id: romm.rom_id,
+        fs_name: romm.fs_name.clone(),
+        ..Default::default()
+    };
+    let api_path = rom_stub.content_api_path();
+
+    (ctx.step)("Downloading ROM from RomM");
+    let progress_cb = ctx.progress.clone();
+    let cancel_token = ctx.cancel.clone();
+    let download = client
+        .download_file(
+            &api_path,
+            &part_path,
+            romm.remote_size_bytes,
+            true,
+            move |p: DownloadProgress| {
+                emit_progress(&progress_cb, p.downloaded_bytes, p.total_bytes);
+            },
+            move || cancel_token.is_cancelled(),
+        )
+        .await;
+
+    match download {
+        Ok(_) => {}
+        Err(RommError::Cancelled) => return Ok(None),
+        Err(err) => return Err(map_authenticated_error(err)).context("Downloading ROM from RomM"),
+    }
+
+    tokio::fs::rename(&part_path, &final_path)
+        .await
+        .with_context(|| format!("moving downloaded ROM into {}", final_path.display()))?;
+
+    let size = tokio::fs::metadata(&final_path)
+        .await
+        .map(|m| m.len())
+        .unwrap_or(romm.remote_size_bytes);
+
+    Ok(Some(InstalledLayout {
+        primary_path: final_path.clone(),
+        discs: Vec::new(),
+        total_size: size,
+        installed_files: vec![final_path],
+        owned_dir: None,
+    }))
+}
+
+async fn install_multi_file(
+    store: &EmulationStore,
+    client: &Client,
+    entry: &RomEntry,
+    romm: &RommMeta,
+    dest_dir: &Path,
+    ctx: &OpContext,
+) -> Result<Option<InstalledLayout>> {
+    (ctx.step)("Fetching ROM file list from RomM");
+    let detail = client
+        .rom_detail(romm.rom_id)
+        .await
+        .map_err(map_authenticated_error)
+        .context("Fetching multi-file ROM details from RomM")?;
+
+    let folder_seed = if !entry.stem.trim().is_empty() {
+        entry.stem.as_str()
+    } else if !romm.fs_name.trim().is_empty() {
+        romm.fs_name.as_str()
+    } else {
+        entry.title.as_str()
+    };
+    let safe_folder = safe_component(folder_seed, &format!("romm-{}", romm.rom_id));
+    let owned_dir = dest_dir.join(&safe_folder);
+    let staging_dir = dest_dir.join(format!(".irori-romm-staging-{}", romm.rom_id));
+
+    if !detail.files.is_empty() {
+        tokio::fs::create_dir_all(&staging_dir)
+            .await
+            .with_context(|| format!("creating {}", staging_dir.display()))?;
+        let outcome = download_multi_files(
+            client,
+            &detail.files,
+            romm.remote_size_bytes,
+            &staging_dir,
+            ctx,
+        )
+        .await;
+        match outcome {
+            Ok(true) => {}
+            Ok(false) => return Ok(None),
+            Err(err) => {
+                cleanup_dir_best_effort(&staging_dir).await;
+                return Err(err);
+            }
+        }
+    } else {
+        let zip_part = dest_dir.join(format!(".irori-romm-{}.zip.part", romm.rom_id));
+        let api_path = if !detail.fs_name.trim().is_empty() {
+            detail.content_api_path()
+        } else {
+            let stub = Rom {
+                id: romm.rom_id,
+                fs_name: romm.fs_name.clone(),
+                ..Default::default()
+            };
+            stub.content_api_path()
+        };
+
+        (ctx.step)("Downloading ROM archive from RomM");
+        let progress_cb = ctx.progress.clone();
+        let cancel_token = ctx.cancel.clone();
+        let dl = client
+            .download_file(
+                &api_path,
+                &zip_part,
+                romm.remote_size_bytes,
+                true,
+                move |p: DownloadProgress| {
+                    emit_progress(&progress_cb, p.downloaded_bytes, p.total_bytes);
+                },
+                move || cancel_token.is_cancelled(),
+            )
+            .await;
+        match dl {
+            Ok(_) => {}
+            Err(RommError::Cancelled) => return Ok(None),
+            Err(err) => {
+                return Err(map_authenticated_error(err))
+                    .context("Downloading ROM archive from RomM");
+            }
+        }
+
+        let zip_for_extract = zip_part.clone();
+        let staging_for_extract = staging_dir.clone();
+        let ctx_for_extract = ctx.clone();
+        let extracted = irori_core::task::spawn_blocking(move || {
+            extract_zip_into_staging(&zip_for_extract, &staging_for_extract, &ctx_for_extract)
+        })
+        .await
+        .context("extracting RomM archive stopped")?;
+
+        match extracted {
+            Ok(Outcome::Done) => {
+                remove_file_best_effort(&zip_part).await;
+            }
+            Ok(Outcome::Abort) => {
+                cleanup_dir_best_effort(&staging_dir).await;
+                return Ok(None);
+            }
+            Ok(Outcome::Error(msg)) => {
+                cleanup_dir_best_effort(&staging_dir).await;
+                remove_file_best_effort(&zip_part).await;
+                bail!("{msg}");
+            }
+            Err(err) => {
+                cleanup_dir_best_effort(&staging_dir).await;
+                remove_file_best_effort(&zip_part).await;
+                return Err(err);
+            }
+        }
+    }
+
+    if tokio::fs::try_exists(&owned_dir).await.unwrap_or(false) {
+        let app = (store.settings)();
+        let old = owned_dir.clone();
+        irori_core::task::spawn_blocking(move || {
+            fs_guard::ensure_deletable(&old, &app)?;
+            std::fs::remove_dir_all(&old)
+                .with_context(|| format!("replacing existing {}", old.display()))
+        })
+        .await
+        .context("replacing existing ROM folder stopped")??;
+    }
+
+    if let Err(err) = tokio::fs::rename(&staging_dir, &owned_dir).await {
+        cleanup_dir_best_effort(&staging_dir).await;
+        return Err(err).with_context(|| format!("moving ROM folder to {}", owned_dir.display()));
+    }
+
+    let owned_for_scan = owned_dir.clone();
+    let system_id = entry.system.clone();
+    let folder_label = safe_folder.clone();
+    let layout = irori_core::task::spawn_blocking(move || {
+        detect_multi_file_layout(&owned_for_scan, &system_id, &folder_label)
+    })
+    .await
+    .context("inspecting downloaded ROM folder stopped")??;
+
+    Ok(Some(layout))
+}
+
+async fn download_multi_files(
+    client: &Client,
+    files: &[RomFile],
+    fallback_total: u64,
+    staging_dir: &Path,
+    ctx: &OpContext,
+) -> Result<bool> {
+    let mut planned: Vec<(&RomFile, PathBuf)> = Vec::with_capacity(files.len());
+    for file in files {
+        let rel = validate_rom_file_rel_path(file)?;
+        planned.push((file, rel));
+    }
+
+    let declared_total: u64 = files.iter().map(|f| f.file_size_bytes).sum();
+    let total_bytes = if declared_total > 0 {
+        Some(declared_total)
+    } else if fallback_total > 0 {
+        Some(fallback_total)
+    } else {
+        None
+    };
+
+    (ctx.step)("Downloading ROM files from RomM");
+    let mut completed_before = 0u64;
+    for (file, rel) in planned {
+        if ctx.cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let staging_check = staging_dir.to_path_buf();
+        let rel_check = rel.clone();
+        irori_core::task::spawn_blocking(move || {
+            archive_guard::ensure_no_symlinks(&staging_check, &rel_check)
+        })
+        .await
+        .context("checking archive path stopped")??;
+
+        let target = staging_dir.join(&rel);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .with_context(|| format!("creating {}", parent.display()))?;
+        }
+        let file_name = target
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("file-{}", file.id));
+        let part_path = target
+            .parent()
+            .unwrap_or(staging_dir)
+            .join(format!(".{file_name}.part"));
+
+        let api_path = file.content_api_path();
+        let progress_cb = ctx.progress.clone();
+        let cancel_token = ctx.cancel.clone();
+        let base_done = completed_before;
+        let dl = client
+            .download_file(
+                &api_path,
+                &part_path,
+                file.file_size_bytes,
+                true,
+                move |p: DownloadProgress| {
+                    let done = base_done.saturating_add(p.downloaded_bytes);
+                    emit_progress(&progress_cb, done, total_bytes);
+                },
+                move || cancel_token.is_cancelled(),
+            )
+            .await;
+
+        let outcome = match dl {
+            Ok(outcome) => outcome,
+            Err(RommError::Cancelled) => return Ok(false),
+            Err(err) => {
+                return Err(map_authenticated_error(err))
+                    .with_context(|| format!("Downloading {} from RomM", file.file_name));
+            }
+        };
+
+        tokio::fs::rename(&part_path, &target)
+            .await
+            .with_context(|| format!("moving downloaded file to {}", target.display()))?;
+        completed_before = completed_before.saturating_add(outcome.bytes_written);
+    }
+
+    Ok(true)
+}
+
+async fn cleanup_dir_best_effort(dir: &Path) {
+    if let Err(err) = tokio::fs::remove_dir_all(dir).await
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("cleaning temporary directory {}: {err}", dir.display());
+    }
+}
+
+async fn remove_file_best_effort(path: &Path) {
+    if let Err(err) = tokio::fs::remove_file(path).await
+        && err.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("removing temporary file {}: {err}", path.display());
+    }
+}

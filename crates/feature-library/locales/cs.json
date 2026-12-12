@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "Vynechá místní kolekci eXo",
   "library.search.op.multi_tip": "Více hodnot oddělte čárkou (např. tag:rpg,indie).",
   "library.search.op.collection": "Hry v kolekci",
-  "library.search.op.top_tags": "Časté štítky ve vaší knihovně"
+  "library.search.op.top_tags": "Časté štítky ve vaší knihovně",
+  "library.menu.sync_romm": "Synchronizovat RomM",
+  "library.romm.sync_done_one": "RomM synchronizováno: 1 hra",
+  "library.romm.sync_done_other": "RomM synchronizováno: {count} her",
+  "library.romm.sync_failed": "RomM se nepodařilo synchronizovat",
+  "library.bulk.remove_romm_description": "Odebere vybrané hry RomM z knihovny a vyloučí je z budoucích synchronizací RomM. Stažené soubory ROM v tomto počítači i soubory na serveru RomM zůstanou zachovány. Vyloučené hry můžete obnovit v sekci RomM v Obchodech.",
+  "library.bulk.remove_romm_note": "Hry RomM jsou také vyloučeny z budoucích synchronizací a lze je obnovit v sekci RomM v Obchodech."
 }

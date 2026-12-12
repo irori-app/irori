@@ -43,7 +43,7 @@ impl Render for DraggedStore {
 }
 
 /// Circular icon medallion used in left rail rows.
-fn rail_icon_halo(
+pub(super) fn rail_icon_halo(
     icon: Icon,
     active_tone: Option<gpui_kit::Hsla>,
     cx: &gpui_kit::App,
@@ -529,10 +529,13 @@ impl AccountsView {
     pub(super) fn render_hidden_rail_popover(
         &self,
         inactive_cards: &[StoreCard],
+        romm_inactive: bool,
         undetected_importers: &[ExternalLauncher],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let hidden_count = inactive_cards.len() + undetected_importers.len();
+        let hidden_count =
+            inactive_cards.len() + usize::from(romm_inactive) + undetected_importers.len();
+        let romm_selected = self.selected == Some(SourceSelection::Romm);
         let open = self.hidden_open;
         let muted = cx.theme().muted_foreground;
         let hairline = hairline_color(cx);
@@ -623,7 +626,8 @@ impl AccountsView {
                         let max_h = (irori_ui::style::visible_size(window).height - rem * 8.)
                             .min(rem * 24.)
                             .max(rem * 10.);
-                        let has_both = !pop_inactive.is_empty() && !pop_importers.is_empty();
+                        let has_inactive = !pop_inactive.is_empty() || romm_inactive;
+                        let has_both = has_inactive && !pop_importers.is_empty();
                         let build_row =
                             |id: String,
                              icon: Icon,
@@ -696,7 +700,7 @@ impl AccountsView {
                                             .child(label),
                                     )
                             };
-                        let store_rows: Vec<_> = pop_inactive
+                        let mut store_rows: Vec<_> = pop_inactive
                             .iter()
                             .map(|(runner, name, selected)| {
                                 build_row(
@@ -708,6 +712,15 @@ impl AccountsView {
                                 )
                             })
                             .collect();
+                        if romm_inactive {
+                            store_rows.push(build_row(
+                                "account-romm".to_string(),
+                                Icon::new(IconName::Server),
+                                t("manage.romm.name"),
+                                romm_selected,
+                                SourceSelection::Romm,
+                            ));
+                        }
                         let importer_rows: Vec<_> = pop_importers
                             .iter()
                             .map(|(launcher, selected)| {
@@ -727,7 +740,7 @@ impl AccountsView {
                                 .max_h(max_h)
                                 .overflow_y_scrollbar()
                                 .gap_1()
-                                .when(!pop_inactive.is_empty(), |col| {
+                                .when(has_inactive, |col| {
                                     col.child(
                                         div()
                                             .px_2()

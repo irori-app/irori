@@ -1185,3 +1185,72 @@ fn notification_time_defaults_to_ten_seconds_and_reads_leniently() {
         Some(Duration::ZERO)
     );
 }
+
+#[test]
+fn romm_settings_default_round_trip_and_resolve_download_folder() {
+    let default_app = AppSettings::default();
+    assert!(!default_app.romm, "RomM must be opt-in");
+    assert!(default_app.romm_download_folder.is_empty());
+
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!from_empty.romm);
+    assert!(from_empty.romm_download_folder.is_empty());
+
+    let configured: AppSettings =
+        serde_json::from_str(r#"{"iroriRomm": true, "iroriRommDownloadFolder": "/srv/roms/romm"}"#)
+            .unwrap();
+    assert!(configured.romm);
+    assert_eq!(configured.romm_download_folder, "/srv/roms/romm");
+    let json = serde_json::to_value(&configured).unwrap();
+    assert_eq!(json["iroriRomm"], Value::Bool(true));
+    assert_eq!(
+        json["iroriRommDownloadFolder"],
+        Value::String("/srv/roms/romm".into())
+    );
+    let back: AppSettings = serde_json::from_value(json).unwrap();
+    assert_eq!(back.romm, configured.romm);
+    assert_eq!(back.romm_download_folder, configured.romm_download_folder);
+
+    // Resolution order: romm_download_folder -> first non-empty rom_folders -> <default_install_path>/ROMs.
+    let mut app = AppSettings {
+        default_install_path: "/games/irori".into(),
+        rom_folders: vec!["   ".into(), "/mnt/sd/ROMs".into(), "/mnt/hdd/ROMs".into()],
+        romm_download_folder: " /custom/romm ".into(),
+        ..AppSettings::default()
+    };
+    assert_eq!(
+        app.effective_romm_download_folder(),
+        PathBuf::from("/custom/romm")
+    );
+
+    app.romm_download_folder = "   ".into();
+    assert_eq!(
+        app.effective_romm_download_folder(),
+        PathBuf::from("/mnt/sd/ROMs")
+    );
+
+    app.rom_folders = vec!["".into(), "  ".into()];
+    assert_eq!(
+        app.effective_romm_download_folder(),
+        PathBuf::from("/games/irori/ROMs")
+    );
+
+    // Leading `~` expands through `crate::paths::expand_home`.
+    app.romm_download_folder = "~/ROMs/RomM".into();
+    assert_eq!(
+        app.effective_romm_download_folder(),
+        crate::paths::expand_home("~/ROMs/RomM")
+    );
+    app.romm_download_folder.clear();
+    app.rom_folders = vec!["~/Emulation/roms".into()];
+    assert_eq!(
+        app.effective_romm_download_folder(),
+        crate::paths::expand_home("~/Emulation/roms")
+    );
+    app.rom_folders.clear();
+    app.default_install_path = "~/Games/Irori".into();
+    assert_eq!(
+        app.effective_romm_download_folder(),
+        crate::paths::expand_home("~/Games/Irori").join("ROMs")
+    );
+}

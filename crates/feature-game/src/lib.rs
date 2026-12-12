@@ -117,6 +117,12 @@ gpui_kit::actions!(
     ]
 );
 
+/// Whether `id` identifies a RomM catalog entry (`Runner::Emulation` with the
+/// `romm:` prefix).
+pub(crate) fn is_romm_game(id: &irori_core::GameId) -> bool {
+    id.runner == irori_core::Runner::Emulation && id.app_name.starts_with("romm:")
+}
+
 /// Register the game page's translations and key bindings. Call once after
 /// `gpui_kit::init`.
 pub fn init(cx: &mut App) {

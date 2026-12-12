@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "로컬 eXo 컬렉션 제외",
   "library.search.op.multi_tip": "여러 값은 쉼표로 구분하세요 (예: tag:rpg,indie).",
   "library.search.op.collection": "컬렉션에 속한 게임",
-  "library.search.op.top_tags": "라이브러리의 인기 태그"
+  "library.search.op.top_tags": "라이브러리의 인기 태그",
+  "library.menu.sync_romm": "RomM 동기화",
+  "library.romm.sync_done_one": "RomM 동기화 완료: 게임 1개",
+  "library.romm.sync_done_other": "RomM 동기화 완료: 게임 {count}개",
+  "library.romm.sync_failed": "RomM을 동기화하지 못했습니다",
+  "library.bulk.remove_romm_description": "선택한 RomM 게임을 라이브러리에서 제거하고 앞으로의 RomM 동기화에서 제외합니다. 이 컴퓨터에 다운로드된 ROM 파일과 RomM 서버의 파일은 유지됩니다. 제외된 게임은 스토어의 RomM에서 복원할 수 있습니다.",
+  "library.bulk.remove_romm_note": "RomM 게임은 앞으로의 동기화에서도 제외되며 스토어의 RomM에서 복원할 수 있습니다."
 }

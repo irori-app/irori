@@ -1182,5 +1182,16 @@
   "game.news.show_less": "收合",
   "game.hero.exe_ambiguous": "找到此遊戲的多個執行檔。",
   "game.hero.choose_exe": "選擇執行檔",
-  "game.menu.change_executable": "變更執行檔…"
+  "game.menu.change_executable": "變更執行檔…",
+  "game.menu.sync_romm": "同步 RomM",
+  "game.menu.remove_from_library": "從遊戲庫移除…",
+  "game.romm.sync_done_one": "已同步 RomM：1 款遊戲",
+  "game.romm.sync_done_other": "已同步 RomM：{count} 款遊戲",
+  "game.romm.sync_failed": "無法同步 RomM",
+  "game.romm.remove_title": "要從遊戲庫移除「{title}」嗎？",
+  "game.romm.remove_description": "將此遊戲從遊戲庫中移除，並排除於日後的 RomM 同步之外。此電腦上已下載的 ROM 檔案與 RomM 伺服器上的檔案均會保留。您可以在「商店」的 RomM 中復原已排除的遊戲。",
+  "game.romm.remove_confirm": "移除",
+  "game.romm.remove_failed": "無法移除 {title}",
+  "game.uninstall.romm_safe_title": "僅刪除本機 ROM 複本",
+  "game.uninstall.romm_safe_body": "解除安裝只會刪除此電腦上下載的 ROM 複本。ROM 仍保留在您的 RomM 伺服器上，之後可重新安裝。"
 }

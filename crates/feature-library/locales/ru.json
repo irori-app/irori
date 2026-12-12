@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "Исключить локальную коллекцию eXo",
   "library.search.op.multi_tip": "Разделяйте значения запятой (например, tag:rpg,indie).",
   "library.search.op.collection": "Игры в коллекции",
-  "library.search.op.top_tags": "Частые метки в вашей библиотеке"
+  "library.search.op.top_tags": "Частые метки в вашей библиотеке",
+  "library.menu.sync_romm": "Синхронизировать RomM",
+  "library.romm.sync_done_one": "RomM синхронизирован: 1 игра",
+  "library.romm.sync_done_other": "RomM синхронизирован: {count} игр",
+  "library.romm.sync_failed": "Не удалось синхронизировать RomM",
+  "library.bulk.remove_romm_description": "Убирает выбранные игры RomM из библиотеки и исключает их из будущих синхронизаций RomM. Загруженные файлы ROM на этом компьютере и файлы на вашем сервере RomM сохранятся. Исключённые игры можно восстановить в разделе RomM в Магазинах.",
+  "library.bulk.remove_romm_note": "Игры RomM также исключаются из будущих синхронизаций и могут быть восстановлены в разделе RomM в Магазинах."
 }

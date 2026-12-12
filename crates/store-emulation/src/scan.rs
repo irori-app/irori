@@ -56,6 +56,9 @@ pub struct RomEntry {
     /// Metadata for entries discovered inside a local eXo collection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exo: Option<crate::exo::ExoEntryMeta>,
+    /// Metadata for entries synced from a self-hosted RomM server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub romm: Option<crate::romm::RommMeta>,
 }
 
 /// The version of the detection rules. A file detected under older rules is
@@ -322,6 +325,7 @@ fn scan_dir(
                         stem,
                         root: root.to_path_buf(),
                         exo: None,
+                        romm: None,
                     });
                 }
             }
@@ -526,6 +530,7 @@ fn scan_files(
             stem: first.stem.clone(),
             root: root.to_path_buf(),
             exo: None,
+            romm: None,
         });
     }
 }
@@ -671,6 +676,7 @@ fn folder_games(
             stem,
             root: root.to_path_buf(),
             exo: None,
+            romm: None,
         });
     }
     for sub in subs {
@@ -744,6 +750,7 @@ fn folder_game(system: &System, folder: &Path, top: &Path, root: &Path) -> Optio
         stem,
         root: root.to_path_buf(),
         exo: None,
+        romm: None,
     })
 }
 

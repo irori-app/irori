@@ -219,6 +219,8 @@ impl LibraryView {
             GameCommand::PlayAsPcGame => {
                 dialogs::sideload::open_play_as_pc_game_dialog(&id, window, cx)
             }
+            GameCommand::SyncRomm => super::helpers::sync_romm(window, cx),
+            GameCommand::RemoveFromLibrary => self.remove_single_game(&game, window, cx),
         }
     }
 

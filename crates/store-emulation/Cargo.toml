@@ -11,6 +11,7 @@ publish.workspace = true
 irori-core.workspace = true
 irori-engines.workspace = true
 irori-retroachievements-api.workspace = true
+irori-romm-api.workspace = true
 irori-secrets.workspace = true
 irori-extras.workspace = true
 anyhow.workspace = true

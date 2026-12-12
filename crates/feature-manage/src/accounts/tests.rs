@@ -166,3 +166,151 @@ fn psn_is_opt_in_and_read_only() {
     psn_connected.user = Some("KratosPSN".into());
     assert_eq!(classify_card(&psn_connected), AccountSection::Connected);
 }
+
+#[test]
+fn classifies_romm_by_enabled_and_connection_state() {
+    let mut status = irori_emulation::RommStatusSnapshot::default();
+    assert_eq!(classify_romm(false, &status), AccountSection::Inactive);
+    assert_eq!(classify_romm(true, &status), AccountSection::Available);
+
+    status.connected = true;
+    // Turning RomM off hides it in Inactive even when credentials exist.
+    assert_eq!(classify_romm(false, &status), AccountSection::Inactive);
+    assert_eq!(classify_romm(true, &status), AccountSection::Connected);
+}
+
+#[test]
+fn detects_romm_expired_token_only_when_connected_with_401() {
+    let mut status = irori_emulation::RommStatusSnapshot::default();
+    assert!(!model::romm_token_expired(&status));
+
+    status.last_error = Some("RomM rejected the saved API token (HTTP 401 Unauthorized)".into());
+    assert!(!model::romm_token_expired(&status));
+
+    status.connected = true;
+    assert!(model::romm_token_expired(&status));
+
+    status.last_error = Some("RomM network error: timed out".into());
+    assert!(!model::romm_token_expired(&status));
+}
+
+#[test]
+fn source_selection_romm_is_distinct_and_hashable() {
+    let mut set = std::collections::HashSet::new();
+    set.insert(SourceSelection::Romm);
+    set.insert(SourceSelection::Store(Runner::Steam));
+    assert!(set.contains(&SourceSelection::Romm));
+    assert_eq!(set.len(), 2);
+}
+
+#[test]
+fn romm_english_catalog_has_expected_keys() {
+    let en = crate::i18n::CATALOGS
+        .decode("en")
+        .expect("en catalog decodes");
+    let romm_keys: Vec<&String> = en
+        .keys()
+        .filter(|k| k.starts_with("manage.romm."))
+        .collect();
+    assert!(
+        romm_keys.len() >= 40,
+        "expected manage.romm.* keys in en.json, got {}",
+        romm_keys.len()
+    );
+    for key in [
+        "manage.romm.name",
+        "manage.romm.turned_off",
+        "manage.romm.state.connected",
+        "manage.romm.state.expired",
+        "manage.romm.tls.trust_action",
+        "manage.romm.insecure.action",
+        "manage.romm.platforms.unmapped",
+        "manage.romm.disconnect_confirm.description",
+    ] {
+        assert!(
+            en.get(key).is_some_and(|v| !v.trim().is_empty()),
+            "missing or empty en.json key: {key}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn accounts_view_renders_romm_in_hidden_drawer_and_detail_panel(cx: &mut gpui_kit::TestAppContext) {
+    crate::ui_tests::setup(cx);
+    let _settings_lock = crate::ui_tests::write_settings_lock();
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.romm = false);
+    });
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.)),
+            gpui_kit::size(gpui_kit::px(1280.), gpui_kit::px(800.)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    // When turned off, RomM starts collapsed in the hidden footer drawer.
+    assert!(
+        vcx.debug_bounds("account-romm").is_none(),
+        "disabled RomM should start hidden in footer drawer"
+    );
+
+    // Selecting RomM shows the turned-off detail panel with the Turn on CTA.
+    vcx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.select_source(SourceSelection::Romm, cx);
+        });
+    });
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("romm-detail-panel").is_some(),
+        "selecting SourceSelection::Romm renders RommDetailPanel"
+    );
+    assert!(
+        vcx.debug_bounds("romm-turn-on").is_some(),
+        "disabled RomM detail panel exposes Turn on CTA"
+    );
+
+    // Turning RomM on moves it into the main rail (Available) and reveals Connect.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx).settings.update_app(|s| s.romm = true);
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.debug_bounds("account-romm").is_some(),
+        "enabled RomM appears in the left rail"
+    );
+    assert!(
+        vcx.debug_bounds("romm-connect-hero").is_some(),
+        "enabled disconnected RomM shows Connect CTA"
+    );
+
+    // Restore default opt-in state for subsequent tests.
+    vcx.update(|_, cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.romm = false);
+    });
+    vcx.run_until_parked();
+}

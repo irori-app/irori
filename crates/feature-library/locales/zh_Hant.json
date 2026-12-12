@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "排除本機 eXo 合集",
   "library.search.op.multi_tip": "以逗號分隔多個值（例如 tag:rpg,indie）。",
   "library.search.op.collection": "合集中的遊戲",
-  "library.search.op.top_tags": "收藏庫中常見標籤"
+  "library.search.op.top_tags": "收藏庫中常見標籤",
+  "library.menu.sync_romm": "同步 RomM",
+  "library.romm.sync_done_one": "已同步 RomM：1 款遊戲",
+  "library.romm.sync_done_other": "已同步 RomM：{count} 款遊戲",
+  "library.romm.sync_failed": "無法同步 RomM",
+  "library.bulk.remove_romm_description": "將所選的 RomM 遊戲從遊戲庫中移除，並排除於日後的 RomM 同步之外。此電腦上已下載的 ROM 檔案與 RomM 伺服器上的檔案均會保留。您可以在「商店」的 RomM 中復原已排除的遊戲。",
+  "library.bulk.remove_romm_note": "RomM 遊戲也會排除於日後的同步之外，可在「商店」的 RomM 中復原。"
 }

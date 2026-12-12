@@ -173,7 +173,8 @@ impl BigPictureView {
                             self.menu_label(item),
                             i == ix,
                             false,
-                            item == crate::model::MenuItem::SoundOutput && self.switching_output,
+                            (item == crate::model::MenuItem::SoundOutput && self.switching_output)
+                                || (item == crate::model::MenuItem::SyncRomm && self.syncing_romm),
                             c,
                             move |this, window, cx| {
                                 this.overlay = Some(Overlay::Menu { ix: i });
@@ -230,10 +231,15 @@ impl BigPictureView {
                     .map(|g| g.title.clone())
                     .unwrap_or_else(|| id.app_name.to_string());
                 let loading = self.pending.contains(&id);
+                let description = if crate::model::is_romm_game(&id) {
+                    t("bigpicture.uninstall.romm_description")
+                } else {
+                    t("bigpicture.uninstall.description")
+                };
                 Self::confirm_dialog(
                     "bp-uninstall",
                     t_args("bigpicture.uninstall.title", &[("title", title.as_str())]),
-                    t("bigpicture.uninstall.description"),
+                    description,
                     (t("bigpicture.uninstall.confirm"), IconName::Trash, loading),
                     choice,
                     c,

@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Сканирование папки установки…",
   "bigpicture.exe_picker.empty": "Исполняемые файлы не найдены.",
   "bigpicture.exe_picker.saved": "Исполняемый файл сохранён",
-  "bigpicture.exe_picker.save_failed": "Не удалось сохранить исполняемый файл"
+  "bigpicture.exe_picker.save_failed": "Не удалось сохранить исполняемый файл",
+  "bigpicture.action.sync_romm": "Синхронизировать RomM",
+  "bigpicture.menu.sync_romm": "Синхронизировать RomM",
+  "bigpicture.romm.sync_done_one": "RomM синхронизирован: 1 игра",
+  "bigpicture.romm.sync_done_other": "RomM синхронизирован: {count} игр",
+  "bigpicture.romm.sync_failed": "Не удалось синхронизировать RomM",
+  "bigpicture.uninstall.romm_description": "Удаляет только локальную копию ROM на этом компьютере. ROM остаётся на вашем сервере RomM, поэтому его можно установить снова позже."
 }

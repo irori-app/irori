@@ -251,6 +251,8 @@ pub struct BigPictureView {
     outputs: sound::Outputs,
     /// A switch of the sound output is under way.
     switching_output: bool,
+    /// An on-demand RomM sync is running.
+    syncing_romm: bool,
     image_cache: Entity<LruImageCache>,
     /// Last `Background::Picture` rendered as `ImageSource::Image`; removed
     /// from GPUI's global asset table when replaced or when Big Picture closes.
@@ -475,6 +477,7 @@ impl BigPictureView {
             power_pending: None,
             outputs: Default::default(),
             switching_output: false,
+            syncing_romm: false,
             image_cache: LruImageCache::new(IMAGE_CACHE, cx),
             active_picture: None,
             hero: None,
@@ -809,26 +812,6 @@ impl BigPictureView {
     #[cfg(test)]
     pub(crate) fn show_option_computes(&self) -> usize {
         self.show_option_computes
-    }
-
-    fn game_state(game: &GameInfo, cx: &App) -> GameState {
-        let m = models(cx);
-        let id = game.id();
-        let lib = m.library.read(cx);
-        let statuses = m.statuses.read(cx);
-        GameState {
-            installed: game.is_installed,
-            installable: game.installable,
-            playing: statuses.is_playing(&id),
-            busy: statuses.kind(&id).filter(|k| k.is_busy()),
-            in_queue: m.downloads.read(cx).queue.active.iter().any(|i| i.id == id),
-            has_update: lib.has_update(&id),
-            favourite: lib.is_favourite(&id),
-            hidden: lib.is_hidden(&id),
-            external: !id.runner.manages_installs(),
-            read_only: id.runner.is_read_only(),
-            needs_prepare: false,
-        }
     }
 
     pub(super) fn page_state(&self, game: &GameInfo, cx: &App) -> GameState {

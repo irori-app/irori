@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui_kit::{App, AppContext as _};
 use irori_core::{DynStore, EventBus, SettingsFn, Store};
 use irori_services::{MultiAccountStore, SlotDirs};
-use irori_ui::hooks::{Hooks, ImportSummary};
+use irori_ui::hooks::{Hooks, ImportSummary, RommSyncSummary};
 
 /// A store crate's constructor for one more account (`for_account`).
 type ForAccount<S> = fn(EventBus, SettingsFn, PathBuf, PathBuf) -> Arc<S>;
@@ -266,6 +266,25 @@ pub fn hooks() -> Hooks {
         add_to_library: Some(Arc::new(irori_library::open_sideload_dialog_for_path)),
         open_emulated_library: Some(Arc::new(irori_library::open_emulated)),
         open_add_emulated_game: Some(Arc::new(irori_library::open_add_emulated_game_dialog)),
+        romm_configured: Some(Arc::new(|_cx| {
+            SETTINGS.get().is_some_and(|s| s().romm)
+                && EMULATION.get().is_some_and(|e| e.romm_is_connected())
+        })),
+        sync_romm: Some(Arc::new(|cx| {
+            irori_ui::run(cx, async move {
+                let store = EMULATION
+                    .get()
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("Emulation store is not available"))?;
+                let report = store.sync_romm().await?;
+                Ok(RommSyncSummary {
+                    platforms: report.platforms,
+                    games: report.games,
+                    added: report.added,
+                    removed: report.removed,
+                })
+            })
+        })),
     }
 }
 

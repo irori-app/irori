@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "ローカルの eXo コレクションを除外",
   "library.search.op.multi_tip": "複数の値はカンマで区切ります (例: tag:rpg,indie)。",
   "library.search.op.collection": "コレクション内のゲーム",
-  "library.search.op.top_tags": "ライブラリでよく使われるタグ"
+  "library.search.op.top_tags": "ライブラリでよく使われるタグ",
+  "library.menu.sync_romm": "RomM を同期",
+  "library.romm.sync_done_one": "RomM を同期しました: 1 本",
+  "library.romm.sync_done_other": "RomM を同期しました: {count} 本",
+  "library.romm.sync_failed": "RomM を同期できませんでした",
+  "library.bulk.remove_romm_description": "選択した RomM ゲームをライブラリから削除し、今後の RomM 同期から除外します。このコンピューター上のダウンロード済み ROM ファイルと RomM サーバー上のファイルは保持されます。除外したゲームは「ストア」の RomM から復元できます。",
+  "library.bulk.remove_romm_note": "RomM のゲームは今後の同期からも除外され、「ストア」の RomM から復元できます。"
 }

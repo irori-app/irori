@@ -74,6 +74,7 @@ irori-recomp-api = { path = "crates/recomp" }
 irori-recomp = { path = "crates/store-recomp" }
 irori-psn-api = { path = "crates/psn" }
 irori-psn = { path = "crates/store-psn" }
+irori-romm-api = { path = "crates/romm" }
 
 gpui-kit = "0.8.0"
 anyhow = "1"

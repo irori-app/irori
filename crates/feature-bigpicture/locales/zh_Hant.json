@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "正在掃描安裝資料夾…",
   "bigpicture.exe_picker.empty": "找不到執行檔。",
   "bigpicture.exe_picker.saved": "已儲存執行檔",
-  "bigpicture.exe_picker.save_failed": "無法儲存執行檔"
+  "bigpicture.exe_picker.save_failed": "無法儲存執行檔",
+  "bigpicture.action.sync_romm": "同步 RomM",
+  "bigpicture.menu.sync_romm": "同步 RomM",
+  "bigpicture.romm.sync_done_one": "已同步 RomM：1 款遊戲",
+  "bigpicture.romm.sync_done_other": "已同步 RomM：{count} 款遊戲",
+  "bigpicture.romm.sync_failed": "無法同步 RomM",
+  "bigpicture.uninstall.romm_description": "僅刪除此電腦上的本機 ROM 複本。ROM 會保留在您的 RomM 伺服器上，日後可重新安裝。"
 }

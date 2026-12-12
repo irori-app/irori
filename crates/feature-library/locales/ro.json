@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "Exclude o colecție eXo locală",
   "library.search.op.multi_tip": "Separă mai multe valori prin virgulă (ex. tag:rpg,indie).",
   "library.search.op.collection": "Jocuri dintr-o colecție",
-  "library.search.op.top_tags": "Etichete frecvente în biblioteca ta"
+  "library.search.op.top_tags": "Etichete frecvente în biblioteca ta",
+  "library.menu.sync_romm": "Sincronizează RomM",
+  "library.romm.sync_done_one": "RomM sincronizat: 1 joc",
+  "library.romm.sync_done_other": "RomM sincronizat: {count} jocuri",
+  "library.romm.sync_failed": "Nu s-a putut sincroniza RomM",
+  "library.bulk.remove_romm_description": "Elimină jocurile RomM selectate din bibliotecă și le exclude din sincronizările RomM viitoare. Fișierele ROM descărcate pe acest computer și fișierele de pe serverul RomM sunt păstrate. Poți restaura jocurile excluse din RomM în Magazine.",
+  "library.bulk.remove_romm_note": "Jocurile RomM sunt, de asemenea, excluse din sincronizările viitoare și pot fi restaurate din RomM în Magazine."
 }

@@ -1182,5 +1182,16 @@
   "game.news.show_less": "Показать меньше",
   "game.hero.exe_ambiguous": "Для этой игры найдено несколько исполняемых файлов.",
   "game.hero.choose_exe": "Выбрать файл",
-  "game.menu.change_executable": "Сменить исполняемый файл…"
+  "game.menu.change_executable": "Сменить исполняемый файл…",
+  "game.menu.sync_romm": "Синхронизировать RomM",
+  "game.menu.remove_from_library": "Убрать из библиотеки…",
+  "game.romm.sync_done_one": "RomM синхронизирован: 1 игра",
+  "game.romm.sync_done_other": "RomM синхронизирован: {count} игр",
+  "game.romm.sync_failed": "Не удалось синхронизировать RomM",
+  "game.romm.remove_title": "Убрать «{title}» из библиотеки?",
+  "game.romm.remove_description": "Убирает эту игру из библиотеки и исключает её из будущих синхронизаций RomM. Загруженные файлы ROM на этом компьютере и файлы на вашем сервере RomM сохранятся. Исключённые игры можно восстановить в разделе RomM в Магазинах.",
+  "game.romm.remove_confirm": "Убрать",
+  "game.romm.remove_failed": "Не удалось убрать {title}",
+  "game.uninstall.romm_safe_title": "Удаляется только локальная копия ROM",
+  "game.uninstall.romm_safe_body": "Удаление стирает только загруженную копию ROM на этом компьютере. ROM остаётся на вашем сервере RomM, и вы сможете установить его снова позже."
 }

@@ -44,6 +44,11 @@ pub enum GameCommand {
     /// Turn a ROM library entry into an added PC game, keeping what the
     /// user keeps about it.
     PlayAsPcGame,
+    /// Trigger an on-demand RomM library sync.
+    SyncRomm,
+    /// Remove a RomM entry from the library (`delete_files: false` -> excluded
+    /// from future RomM syncs without deleting local or server files).
+    RemoveFromLibrary,
 }
 
 /// Facts about a game that decide which commands apply.
@@ -77,6 +82,10 @@ pub struct GameState {
     pub unavailable: bool,
     /// An entry of the ROM library.
     pub rom: bool,
+    /// A RomM-backed ROM entry (`Runner::Emulation` + `romm:` prefix).
+    pub romm: bool,
+    /// Whether RomM is enabled and connected.
+    pub romm_configured: bool,
     /// Viewer mode is active: launch, install, update, verify, uninstall, and
     /// shortcut commands are hidden.
     pub viewer_mode: bool,
@@ -157,6 +166,9 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
             main.push(Logs);
         }
     }
+    if !state.viewer_mode && state.romm && state.romm_configured {
+        main.push(SyncRomm);
+    }
 
     let mut library = vec![ToggleFavourite, ToggleHidden, Edit];
     if !state.viewer_mode && state.rom && !busy && !playing {
@@ -192,6 +204,9 @@ pub fn menu(state: &GameState) -> Vec<Vec<GameCommand>> {
     // An added game whose program is gone can still be removed.
     if !state.viewer_mode && (state.installed || state.sideload) && managed && !busy && !playing {
         danger.push(Uninstall);
+    }
+    if !state.viewer_mode && state.romm && !busy && !playing {
+        danger.push(RemoveFromLibrary);
     }
 
     [main, library, files, danger]
@@ -234,6 +249,8 @@ impl GameCommand {
             Uninstall => "library.command.uninstall",
             Locate => "library.command.locate_program",
             PlayAsPcGame => "library.command.play_as_pc_game",
+            SyncRomm => "library.menu.sync_romm",
+            RemoveFromLibrary => "library.command.remove_app",
         };
         t(key).to_string()
     }
@@ -267,6 +284,8 @@ impl GameCommand {
             Uninstall => IconName::Trash,
             Locate => IconName::FolderSearch,
             PlayAsPcGame => IconName::Monitor,
+            SyncRomm => IconName::RefreshCw,
+            RemoveFromLibrary => IconName::ListX,
         }
     }
 }
@@ -539,5 +558,46 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(primary(&playing), Some(Stop));
+    }
+
+    #[test]
+    fn romm_card_menu_offers_sync_when_configured_and_remove_from_library() {
+        crate::i18n::register();
+        let configured = GameState {
+            installable: true,
+            rom: true,
+            romm: true,
+            romm_configured: true,
+            ..Default::default()
+        };
+        let cmds = flat(&configured);
+        assert!(cmds.contains(&SyncRomm));
+        assert!(cmds.contains(&RemoveFromLibrary));
+        assert_eq!(SyncRomm.label(&configured), "Sync RomM");
+        assert_eq!(RemoveFromLibrary.label(&configured), "Remove from library…");
+
+        let unconfigured = GameState {
+            romm_configured: false,
+            ..configured.clone()
+        };
+        assert!(!flat(&unconfigured).contains(&SyncRomm));
+        assert!(flat(&unconfigured).contains(&RemoveFromLibrary));
+
+        let viewer = GameState {
+            viewer_mode: true,
+            ..configured.clone()
+        };
+        assert!(!flat(&viewer).contains(&SyncRomm));
+        assert!(!flat(&viewer).contains(&RemoveFromLibrary));
+
+        let local_rom = GameState {
+            installed: true,
+            rom: true,
+            romm: false,
+            romm_configured: true,
+            ..Default::default()
+        };
+        assert!(!flat(&local_rom).contains(&SyncRomm));
+        assert!(!flat(&local_rom).contains(&RemoveFromLibrary));
     }
 }

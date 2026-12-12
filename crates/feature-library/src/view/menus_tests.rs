@@ -46,4 +46,15 @@ fn steam_style_menu_layout_keeps_top_level_concise_and_preserves_every_command()
         ]
     );
     assert_eq!(layout.danger, vec![GameCommand::Uninstall]);
+
+    let romm = GameState {
+        installable: true,
+        rom: true,
+        romm: true,
+        romm_configured: true,
+        ..Default::default()
+    };
+    let layout = layout_commands(&romm);
+    assert!(layout.primary.contains(&GameCommand::SyncRomm));
+    assert_eq!(layout.danger, vec![GameCommand::RemoveFromLibrary]);
 }

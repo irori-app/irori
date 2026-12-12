@@ -1550,5 +1550,11 @@
   "library.search.op.exclude_exo": "Yerel bir eXo koleksiyonunu dışlar",
   "library.search.op.multi_tip": "Birden çok değeri virgülle ayırın (ör. tag:rpg,indie).",
   "library.search.op.collection": "Bir koleksiyondaki oyunlar",
-  "library.search.op.top_tags": "Kütüphanendeki yaygın etiketler"
+  "library.search.op.top_tags": "Kütüphanendeki yaygın etiketler",
+  "library.menu.sync_romm": "RomM’yi eşitle",
+  "library.romm.sync_done_one": "RomM eşitlendi: 1 oyun",
+  "library.romm.sync_done_other": "RomM eşitlendi: {count} oyun",
+  "library.romm.sync_failed": "RomM eşitlenemedi",
+  "library.bulk.remove_romm_description": "Seçili RomM oyunlarını kitaplığınızdan kaldırır ve gelecekteki RomM eşitlemelerinden hariç tutar. Bu bilgisayardaki indirilmiş ROM dosyaları ve RomM sunucunuzdaki dosyalar korunur. Hariç tutulan oyunları Mağazalar altındaki RomM bölümünden geri yükleyebilirsiniz.",
+  "library.bulk.remove_romm_note": "RomM oyunları gelecekteki eşitlemelerden de hariç tutulur ve Mağazalar altındaki RomM bölümünden geri yüklenebilir."
 }

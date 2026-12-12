@@ -394,5 +394,11 @@
   "bigpicture.exe_picker.scanning": "Se scanează dosarul de instalare…",
   "bigpicture.exe_picker.empty": "Nu s-au găsit executabile.",
   "bigpicture.exe_picker.saved": "Executabil salvat",
-  "bigpicture.exe_picker.save_failed": "Nu s-a putut salva executabilul"
+  "bigpicture.exe_picker.save_failed": "Nu s-a putut salva executabilul",
+  "bigpicture.action.sync_romm": "Sincronizează RomM",
+  "bigpicture.menu.sync_romm": "Sincronizează RomM",
+  "bigpicture.romm.sync_done_one": "RomM sincronizat: 1 joc",
+  "bigpicture.romm.sync_done_other": "RomM sincronizat: {count} jocuri",
+  "bigpicture.romm.sync_failed": "Nu s-a putut sincroniza RomM",
+  "bigpicture.uninstall.romm_description": "Șterge doar copia locală a ROM-ului de pe acest computer. ROM-ul rămâne pe serverul tău RomM, astfel încât să îl poți reinstala mai târziu."
 }

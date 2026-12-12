@@ -542,6 +542,7 @@ pub fn scan_root(exo_root: &Path, rom_root: &Path) -> Vec<RomEntry> {
                     local_background: local_media.background,
                     local_screenshots: local_media.screenshots,
                 }),
+                romm: None,
             });
         }
     }

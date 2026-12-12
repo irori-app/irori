@@ -5278,6 +5278,7 @@ dependencies = [
  "irori-engines",
  "irori-extras",
  "irori-retroachievements-api",
+ "irori-romm-api",
  "irori-secrets",
  "notify",
  "once_cell",
@@ -5896,6 +5897,26 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "irori-romm-api"
+version = "1.6.0"
+dependencies = [
+ "futures",
+ "irori-depot",
+ "parking_lot",
+ "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

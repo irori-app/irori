@@ -22,6 +22,7 @@ Directory names under `crates/` and Cargo package names in `Cargo.toml` differ; 
 | `crates/msixvc` | `irori-msixvc` | MSIXVC container reader (XVD/NTFS parsing, AES-XTS decryption, hash tree verification, resumable range streaming) |
 | `crates/recomp` | `irori-recomp-api` | PC recompilations catalog protocol (`pc-catalog.json` parser, competing-port grouping, `recomplauncher.json` schema, asset matcher) |
 | `crates/psn` | `irori-psn-api` | PlayStation Network unofficial API client (NPSSO OAuth exchange, token refresh, played titles, playtime, play counts) |
+| `crates/romm` | `irori-romm-api` | RomM self-hosted ROM manager protocol client (Bearer token auth, paginated platform/ROM sync, resumable downloads, optional TOFU TLS pinning) |
 | `crates/comet` | `comet` | Vendored GOG Galaxy communication daemon library (Apache-2.0; upstream delta in `crates/comet/README.md`) |
 | `crates/gog-galaxy` | `irori-gog-galaxy` | Loopback `127.0.0.1:9977` host wrapper around `comet` for active GOG sessions |
 | `crates/launchers` | `irori-launchers-data` | Local state readers for Battle.net (`product.db`), Ubisoft Connect, EA app, Rockstar, and Windows Xbox packages (`.GamingRoot`) |
@@ -102,6 +103,7 @@ flowchart TD
         Msixvc["irori-msixvc (crates/msixvc)"]
         RecompApi["irori-recomp-api (crates/recomp)"]
         PsnApi["irori-psn-api (crates/psn)"]
+        RommApi["irori-romm-api (crates/romm)"]
         Comet["comet (crates/comet)"]
         GogGalaxy["irori-gog-galaxy (crates/gog-galaxy)"]
         LaunchersData["irori-launchers-data (crates/launchers)"]

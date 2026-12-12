@@ -57,6 +57,15 @@ pub struct LutrisSummary {
     pub warnings: Vec<String>,
 }
 
+/// Summary of an on-demand RomM library sync, for notices and status updates.
+#[derive(Debug, Clone, Default)]
+pub struct RommSyncSummary {
+    pub platforms: usize,
+    pub games: usize,
+    pub added: usize,
+    pub removed: usize,
+}
+
 /// How the library shows a game without leaving the library.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GamePanel {
@@ -86,6 +95,8 @@ type PathFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 type ViewFn = Arc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 type EmulatedLibraryFn = Arc<dyn Fn(Option<String>, &mut App)>;
 type AddEmulatedGameFn = Arc<dyn Fn(String, &mut Window, &mut App)>;
+type RommConfiguredFn = Arc<dyn Fn(&App) -> bool>;
+type SyncRommFn = Arc<dyn Fn(&mut App) -> Task<Result<RommSyncSummary>>>;
 
 /// The library's suggestion to read the Steam library from the Steam client
 /// (the Steam store and its dialog live outside the UI layer).
@@ -173,6 +184,10 @@ pub struct Hooks {
     /// Open the "Add game" dialog directly on the `Emulator` tab with
     /// `system_id` pre-selected.
     pub open_add_emulated_game: Option<AddEmulatedGameFn>,
+    /// Whether RomM is enabled and connected. Reads memory only.
+    pub romm_configured: Option<RommConfiguredFn>,
+    /// Trigger an on-demand RomM library sync.
+    pub sync_romm: Option<SyncRommFn>,
 }
 
 impl Global for Hooks {}
@@ -552,4 +567,17 @@ pub fn resolve_launch_error(
     cx.try_global::<Hooks>()
         .and_then(|h| h.resolve_launch_error.clone())
         .is_some_and(|f| f(id, params, error, window, cx))
+}
+
+/// Whether RomM is enabled and connected; false without the hook.
+pub fn romm_configured(cx: &App) -> bool {
+    cx.try_global::<Hooks>()
+        .and_then(|h| h.romm_configured.as_ref())
+        .is_some_and(|check| check(cx))
+}
+
+/// Trigger an on-demand RomM library sync; `None` without the hook (tests).
+pub fn sync_romm(cx: &mut App) -> Option<Task<Result<RommSyncSummary>>> {
+    let hook = cx.try_global::<Hooks>().and_then(|h| h.sync_romm.clone())?;
+    Some(hook(cx))
 }

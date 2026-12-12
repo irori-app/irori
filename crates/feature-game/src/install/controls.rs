@@ -45,7 +45,10 @@ impl InstallSheet {
     }
 
     pub(super) fn render_platform(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.platforms.len() < 2 || self.is_modify() {
+        if self.id.runner == irori_core::Runner::Emulation
+            || self.platforms.len() < 2
+            || self.is_modify()
+        {
             return None;
         }
         let theme = cx.theme();
