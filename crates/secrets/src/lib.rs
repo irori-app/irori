@@ -37,18 +37,48 @@ use crate::vault::Vault;
 /// user an unlock prompt, and logins read at start hold the first render.
 const KEYRING_WAIT: Duration = Duration::from_secs(30);
 
-static VAULT: OnceLock<Vault> = OnceLock::new();
+enum Mode {
+    OsKeyring(Vault),
+    Skipped,
+}
+
+static MODE: OnceLock<Mode> = OnceLock::new();
 static UNREADABLE: AtomicBool = AtomicBool::new(false);
+
+fn storage() -> file::Storage<'static> {
+    match MODE.get() {
+        Some(Mode::OsKeyring(vault)) => file::Storage::Vault(vault),
+        Some(Mode::Skipped) => file::Storage::Skipped,
+        None => file::Storage::Plain,
+    }
+}
 
 /// Encrypt secrets with a key from the system keyring from now on. Nothing
 /// touches the keyring until the first secret is read or written.
 pub fn use_os_keyring() {
-    let _ = VAULT.set(Vault::new(Box::new(os_keyring::OsKeyring), KEYRING_WAIT));
+    let _ = MODE.set(Mode::OsKeyring(Vault::new(
+        Box::new(os_keyring::OsKeyring),
+        KEYRING_WAIT,
+    )));
 }
 
-/// Read and decode a secret file; `Ok(None)` when it does not exist.
+/// Skip the system keyring for read-only command-line runs. Sealed files read
+/// as `Ok(None)` without touching the keyring, plain files remain readable
+/// without rewriting them, and writes fail closed instead of downgrading
+/// secrets to plaintext.
+pub fn skip_os_keyring() {
+    let _ = MODE.set(Mode::Skipped);
+}
+
+/// Whether the system keyring was intentionally skipped for this run.
+pub fn keyring_skipped() -> bool {
+    matches!(MODE.get(), Some(Mode::Skipped))
+}
+
+/// Read and decode a secret file; `Ok(None)` when it does not exist (or when
+/// it is sealed and [`skip_os_keyring`] is active).
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    file::read(VAULT.get(), path, &UNREADABLE)
+    file::read(storage(), path, &UNREADABLE)
 }
 
 /// [`read_json`] for callers that treat an unreadable file as a missing one.
@@ -62,7 +92,7 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// Encode and atomically replace a secret file, readable by the user only.
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<()> {
-    file::write(VAULT.get(), path, value)
+    file::write(storage(), path, value)
 }
 
 /// Whether a saved secret could not be opened in this run, so the user looks
@@ -76,11 +106,12 @@ pub fn unreadable_logins() -> bool {
 ///
 /// Returns `true` when the key is available (or when the OS keyring is not
 /// enabled) and clears [`unreadable_logins`] so callers can reload saved files
-/// without restarting Irori. Returns `false` if the keyring is still locked or
-/// missing its key.
+/// without restarting Irori. Returns `false` if the keyring is skipped, still
+/// locked, or missing its key.
 pub fn retry_unlock() -> bool {
-    let unlocked = match VAULT.get() {
-        Some(vault) => vault.retry_for_read().is_some(),
+    let unlocked = match MODE.get() {
+        Some(Mode::OsKeyring(vault)) => vault.retry_for_read().is_some(),
+        Some(Mode::Skipped) => false,
         None => true,
     };
     if unlocked {

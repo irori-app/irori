@@ -155,3 +155,45 @@ fn progress_label_shows_downloading_when_bytes_arrive() {
         "Installing"
     );
 }
+
+#[test]
+fn skips_os_keyring_for_read_only_headless_commands() {
+    let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+
+    assert!(!needs_os_keyring(&args(&["list"])));
+    assert!(!needs_os_keyring(&args(&["list", "--installed"])));
+    assert!(!needs_os_keyring(&args(&["list", "--json"])));
+    assert!(!needs_os_keyring(&args(&[
+        "list",
+        "--json",
+        "--include-clients"
+    ])));
+    assert!(!needs_os_keyring(&args(&["displays"])));
+    assert!(!needs_os_keyring(&args(&["displays", "--json"])));
+    assert!(!needs_os_keyring(&args(&["playtime", "epic/Sugar"])));
+    assert!(!needs_os_keyring(&args(&["playtime", "steam/620"])));
+    assert!(!needs_os_keyring(&args(&["playtime"])));
+
+    // GOG playtime fetches the server total, so it keeps the keyring enabled.
+    assert!(needs_os_keyring(&args(&["playtime", "gog/12345"])));
+
+    for cmd in [
+        "accounts",
+        "refresh",
+        "info",
+        "install",
+        "uninstall",
+        "sunshine-sync",
+        "steam-shortcuts",
+        "import-heroic",
+        "import-lutris",
+        "import-bottles",
+        "import-faugus",
+        "import-playnite",
+    ] {
+        assert!(
+            needs_os_keyring(&args(&[cmd])),
+            "{cmd} should keep OS keyring enabled"
+        );
+    }
+}
