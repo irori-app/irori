@@ -175,6 +175,9 @@ pub struct Hooks {
     /// Navigate directly to `Stores > Steam` (for example from a Windows-only
     /// Steam game's macOS bottle setup CTA).
     pub open_steam_store: Option<OpenFn>,
+    /// Open the Aurelia QR login dialog directly (lives in `irori-manage`,
+    /// which `irori-game` and `irori-ui` do not depend on).
+    pub open_aurelia_login: Option<OpenFn>,
     /// Open the "Add game" dialog pre-filled for a local file or folder
     /// (lives in the library feature, which the manage feature doesn't depend on).
     pub add_to_library: Option<PathFn>,
@@ -521,6 +524,19 @@ pub fn open_steam_store(window: &mut Window, cx: &mut App) {
         open(window, cx);
     } else {
         crate::navigate(crate::Route::Stores, cx);
+    }
+}
+
+/// Open the Aurelia QR login dialog when installed, falling back to
+/// `Stores > Steam`.
+pub fn open_aurelia_login(window: &mut Window, cx: &mut App) {
+    if let Some(open) = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_aurelia_login.clone())
+    {
+        open(window, cx);
+    } else {
+        open_steam_store(window, cx);
     }
 }
 

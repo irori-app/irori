@@ -8,6 +8,7 @@ pub mod app_update;
 pub mod appearance;
 pub mod art;
 pub mod art_picker;
+pub mod aurelia_auth_problem;
 pub mod categories;
 pub mod components;
 pub mod controller_hint;

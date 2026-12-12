@@ -663,6 +663,8 @@ impl AccountsView {
 }
 
 pub(super) mod aurelia;
+pub(crate) mod aurelia_login;
+pub(super) mod aurelia_session;
 mod extras;
 mod hero;
 mod importer;

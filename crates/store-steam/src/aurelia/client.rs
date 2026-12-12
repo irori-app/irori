@@ -6,26 +6,43 @@
 //! - Never passes Steam tokens, passwords, or cookies in CLI arguments or env.
 //! - Streams intermediate stderr NDJSON `progress` events into `ProgressSink`.
 
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use irori_core::install::{InstallProgress, ProgressSink, SyncDirection};
 use irori_core::process::{self, CancellationToken, CommandSpec, RunOptions, Stream};
-use irori_core::{OpContext, host};
-use serde::Deserialize;
+use irori_core::{AureliaAuthRequired, OpContext, host};
 use serde_json::Value;
 
 use super::download::LocatedAurelia;
+pub use super::types::{
+    AureliaCapabilities, AureliaCloudConflict, AureliaCloudSyncResult, AureliaGame,
+    AureliaGameInfo, AureliaInstallEstimate, AureliaLoginHealth, AureliaQrEvent,
+    AureliaQrLoginResult, AureliaUpdateEntry, AureliaWorkshopBrowsePage, AureliaWorkshopItem,
+    AureliaWorkshopStatusItem,
+};
+use super::types::{
+    AureliaUpdateCheckResponse, WorkshopStatusResponse, WorkshopSubscribedResponse,
+    WorkshopUninstalledResponse, WorkshopUnsubscribedResponse,
+};
 
 /// Timeout for fast metadata and query commands (`capabilities`, `list`, `info`,
 /// `workshop browse/info/list/status/unsubscribe`).
 const QUERY_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// Timeout for session health checks (`login --health`).
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Timeout for interactive QR login (`login --qr`), matching Aurelia's default.
+const QR_LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
 /// Timeout for heavier non-streaming commands (`uninstall`, `cloud sync`).
 const OP_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// Aurelia exit code for `ErrorKind::AuthRequired`.
+const AUTH_REQUIRED_EXIT_CODE: i32 = 77;
 
 /// Cap per-stream output captured in memory (4 MiB for large `list` JSON).
 const CAPTURE_LIMIT_BYTES: usize = 4 * 1024 * 1024;
@@ -95,6 +112,17 @@ impl AureliaClient {
         cancel: Option<CancellationToken>,
         what: &str,
     ) -> Result<T> {
+        self.run_json_query_with_timeout(args, cancel, QUERY_TIMEOUT, what)
+            .await
+    }
+
+    async fn run_json_query_with_timeout<T: serde::de::DeserializeOwned>(
+        &self,
+        args: Vec<OsString>,
+        cancel: Option<CancellationToken>,
+        timeout: Duration,
+        what: &str,
+    ) -> Result<T> {
         let spec = self.base_spec(args);
         let mut opts = RunOptions {
             capture_limit: Some(CAPTURE_LIMIT_BYTES),
@@ -103,7 +131,7 @@ impl AureliaClient {
         if let Some(token) = cancel {
             opts = opts.cancel(token);
         }
-        let (output, timed_out) = process::run_with_timeout(&spec, opts, QUERY_TIMEOUT)
+        let (output, timed_out) = process::run_with_timeout(&spec, opts, timeout)
             .await
             .with_context(|| format!("Running Aurelia ({what}) failed"))?;
         if timed_out {
@@ -143,8 +171,7 @@ impl AureliaClient {
             bail!("Operation cancelled");
         }
         if output.code != Some(0) {
-            let msg = extract_error_message(&output.stdout, &output.stderr, output.code);
-            bail!("{msg}");
+            return Err(parse_error(&output.stdout, &output.stderr, output.code));
         }
         Ok(output.stdout)
     }
@@ -153,6 +180,70 @@ impl AureliaClient {
     pub async fn capabilities(&self) -> Result<AureliaCapabilities> {
         self.run_json_query(vec![OsString::from("capabilities")], None, "capabilities")
             .await
+    }
+
+    /// `aurelia --json login --health`
+    pub async fn login_health(&self) -> Result<AureliaLoginHealth> {
+        self.run_json_query_with_timeout(
+            vec![OsString::from("login"), OsString::from("--health")],
+            None,
+            HEALTH_TIMEOUT,
+            "login --health",
+        )
+        .await
+    }
+
+    /// `aurelia --json login --qr`
+    ///
+    /// Keeps stdin open (Aurelia treats stdin EOF as driver disconnect),
+    /// streams stderr `qr_challenge` and `qr_scanned` events to `on_event`,
+    /// and sends `cancel\n` on stdin when `cancel` is triggered.
+    pub async fn login_qr(
+        &self,
+        mut on_event: impl FnMut(AureliaQrEvent) + Send + 'static,
+        cancel: CancellationToken,
+    ) -> Result<AureliaQrLoginResult> {
+        let spec = self.base_spec(vec![OsString::from("login"), OsString::from("--qr")]);
+        let opts = RunOptions {
+            capture_limit: Some(CAPTURE_LIMIT_BYTES),
+            ..Default::default()
+        }
+        .cancel(cancel)
+        .cancel_stdin_line(b"cancel\n")
+        .on_line(move |stream, line| {
+            if stream == Stream::Stderr {
+                handle_qr_event_line(line, &mut on_event);
+            }
+        });
+        let (output, timed_out) = process::run_with_timeout(&spec, opts, QR_LOGIN_TIMEOUT)
+            .await
+            .context("Running Aurelia (login --qr) failed")?;
+        if timed_out {
+            bail!("Aurelia QR login timed out");
+        }
+        if output.aborted {
+            bail!("Aurelia QR login cancelled");
+        }
+        parse_qr_login_output(&output.stdout, &output.stderr, output.code)
+    }
+
+    /// `aurelia --json logout`
+    pub async fn logout(&self) -> Result<()> {
+        let spec = self.base_spec(vec![OsString::from("logout")]);
+        let opts = RunOptions {
+            capture_limit: Some(CAPTURE_LIMIT_BYTES),
+            ..Default::default()
+        };
+        let (output, timed_out) = process::run_with_timeout(&spec, opts, QUERY_TIMEOUT)
+            .await
+            .context("Running Aurelia (logout) failed")?;
+        if timed_out {
+            bail!("Aurelia (logout) timed out");
+        }
+        if output.code != Some(0) {
+            return Err(parse_error(&output.stdout, &output.stderr, output.code));
+        }
+        Ok(())
     }
 
     /// `aurelia --json list [--installed] [--check-updates]`
@@ -268,11 +359,7 @@ impl AureliaClient {
             bail!("Aurelia (uninstall) timed out");
         }
         if output.code != Some(0) {
-            bail!(extract_error_message(
-                &output.stdout,
-                &output.stderr,
-                output.code
-            ));
+            return Err(parse_error(&output.stdout, &output.stderr, output.code));
         }
         Ok(())
     }
@@ -510,6 +597,87 @@ fn handle_progress_line(line: &str, progress: &ProgressSink, step: &(dyn Fn(&str
     });
 }
 
+fn handle_qr_event_line(line: &str, on_event: &mut impl FnMut(AureliaQrEvent)) {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('{') {
+        return;
+    }
+    let Ok(val) = irori_core::json_store::from_str::<Value>(trimmed) else {
+        return;
+    };
+    match val.get("event").and_then(Value::as_str) {
+        Some("qr_challenge") => {
+            if let Some(url) = val
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+            {
+                on_event(AureliaQrEvent::Challenge(url.to_string()));
+            }
+        }
+        Some("qr_scanned") => on_event(AureliaQrEvent::Scanned),
+        _ => {}
+    }
+}
+
+fn parse_qr_login_output(
+    stdout: &str,
+    stderr: &str,
+    code: Option<i32>,
+) -> Result<AureliaQrLoginResult> {
+    // On approval Aurelia prints `{"logged_in":true,"account":...}` followed by
+    // a single NDJSON `{"event":"result","ok":true,"type":"approved",...}` line.
+    for line in stdout.lines().rev() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('{') {
+            continue;
+        }
+        let Ok(v) = irori_core::json_store::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        if v.get("event").and_then(Value::as_str) == Some("result") {
+            if v.get("ok").and_then(Value::as_bool) == Some(true) {
+                let account = v
+                    .get("account")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                let steam_id = v.get("steam_id").and_then(Value::as_u64);
+                return Ok(AureliaQrLoginResult { account, steam_id });
+            }
+            let msg = v
+                .get("error")
+                .or_else(|| v.get("message"))
+                .and_then(Value::as_str)
+                .unwrap_or("QR login failed");
+            let error_type = v.get("type").and_then(Value::as_str);
+            let hint = v.get("hint").and_then(Value::as_str).map(str::to_string);
+            if error_type == Some("auth_required") || code == Some(AUTH_REQUIRED_EXIT_CODE) {
+                return Err(AureliaAuthRequired::new(format!("Aurelia: {msg}"), hint).into());
+            }
+            return Err(anyhow!("Aurelia: {msg}"));
+        }
+    }
+    if code == Some(0) {
+        if let Ok(v) = irori_core::json_store::from_str::<Value>(stdout.trim())
+            && v.get("logged_in").and_then(Value::as_bool) == Some(true)
+        {
+            let account = v
+                .get("account")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let steam_id = v.get("steam_id").and_then(Value::as_u64);
+            return Ok(AureliaQrLoginResult { account, steam_id });
+        }
+        return Ok(AureliaQrLoginResult::default());
+    }
+    Err(parse_error(stdout, stderr, code))
+}
+
 fn parse_command_json<T: serde::de::DeserializeOwned>(
     stdout: &str,
     stderr: &str,
@@ -517,7 +685,7 @@ fn parse_command_json<T: serde::de::DeserializeOwned>(
     what: &str,
 ) -> Result<T> {
     if code != Some(0) {
-        bail!(extract_error_message(stdout, stderr, code));
+        return Err(parse_error(stdout, stderr, code));
     }
     let trimmed = stdout.trim();
     if trimmed.is_empty() {
@@ -527,7 +695,7 @@ fn parse_command_json<T: serde::de::DeserializeOwned>(
         .with_context(|| format!("Couldn't parse Aurelia JSON output for {what}"))
 }
 
-fn extract_error_message(stdout: &str, stderr: &str, code: Option<i32>) -> String {
+fn parse_error(stdout: &str, stderr: &str, code: Option<i32>) -> anyhow::Error {
     for stream in [stderr, stdout] {
         for line in stream.lines().rev() {
             let trimmed = line.trim();
@@ -538,183 +706,28 @@ fn extract_error_message(stdout: &str, stderr: &str, code: Option<i32>) -> Strin
                     .or_else(|| v.get("message"))
                     .and_then(Value::as_str)
             {
-                return format!("Aurelia: {msg}");
+                let error_type = v.get("type").and_then(Value::as_str);
+                let hint = v.get("hint").and_then(Value::as_str).map(str::to_string);
+                if error_type == Some("auth_required") || code == Some(AUTH_REQUIRED_EXIT_CODE) {
+                    return AureliaAuthRequired::new(format!("Aurelia: {msg}"), hint).into();
+                }
+                return anyhow!("Aurelia: {msg}");
             }
         }
+    }
+    if code == Some(AUTH_REQUIRED_EXIT_CODE) {
+        let plain = stderr.trim();
+        let msg = if plain.is_empty() {
+            "Aurelia: not logged in".to_string()
+        } else {
+            format!("Aurelia: {plain}")
+        };
+        return AureliaAuthRequired::new(msg, Some("run `aurelia login`".into())).into();
     }
     let code_label = code.map_or_else(|| "signal".to_string(), |c| c.to_string());
     let plain = stderr.trim();
     if !plain.is_empty() {
-        return format!("Aurelia failed (exit {code_label}): {plain}");
+        return anyhow!("Aurelia failed (exit {code_label}): {plain}");
     }
-    format!("Aurelia exited with status {code_label}")
-}
-
-/// Output of `aurelia --json capabilities`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaCapabilities {
-    pub version: String,
-    pub schema: u32,
-    pub features: Vec<String>,
-    pub events: Vec<String>,
-}
-
-/// Entry returned by `aurelia --json list`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaGame {
-    pub app_id: u32,
-    pub name: String,
-    pub playtime_forever_minutes: Option<u32>,
-    pub is_installed: bool,
-    pub install_path: Option<String>,
-    pub update_available: bool,
-    pub active_branch: String,
-    pub is_owned: bool,
-    pub is_family_shared: bool,
-    pub platform: Option<String>,
-}
-
-/// Output of `aurelia --json info <app_id> [--extended]`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaGameInfo {
-    pub app_id: u32,
-    pub name: String,
-    pub categories: Vec<String>,
-    pub genres: Vec<String>,
-    pub drm_notice: Option<String>,
-    #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
-}
-
-/// Output of `aurelia --json install --dry-run <app_id>`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaInstallEstimate {
-    pub app_id: u32,
-    pub platform: String,
-    pub download_size: u64,
-    pub disk_size: u64,
-    pub depot_count: usize,
-    pub languages: Vec<String>,
-    pub default_language: Option<String>,
-    pub installed_language: Option<String>,
-}
-
-/// Entry inside `aurelia --json update` response.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaUpdateEntry {
-    pub app_id: u32,
-    pub name: String,
-    pub active_branch: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct AureliaUpdateCheckResponse {
-    updates: Vec<AureliaUpdateEntry>,
-}
-
-/// One conflict entry reported by `aurelia --json cloud sync`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaCloudConflict {
-    pub filename: String,
-    pub local_path: String,
-    pub local_size: u64,
-    pub local_timestamp: u64,
-    pub cloud_size: u64,
-    pub cloud_timestamp: u64,
-}
-
-/// Output of `aurelia --json cloud sync <app_id>`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaCloudSyncResult {
-    pub app_id: u32,
-    pub direction: String,
-    pub remote_root: String,
-    pub status: String,
-    pub downloaded: Vec<String>,
-    pub uploaded: Vec<String>,
-    pub conflicts: Vec<AureliaCloudConflict>,
-    pub skipped: Vec<String>,
-    pub failed: Vec<String>,
-}
-
-/// One Steam Workshop item returned by `aurelia --json workshop {browse,info,list}`.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct AureliaWorkshopItem {
-    pub id: u64,
-    pub app_id: u32,
-    pub creator: u64,
-    pub title: String,
-    pub hcontent_file: u64,
-    pub file_url: String,
-    pub file_size: u64,
-    pub time_created: i64,
-    pub time_updated: i64,
-    pub children: Vec<u64>,
-    pub preview_url: String,
-    pub previews: Vec<String>,
-    pub short_description: String,
-    pub tags: Vec<String>,
-    pub creator_id: String,
-    pub creator_name: String,
-    pub subscriptions: u32,
-    pub lifetime_subscriptions: u32,
-    pub favorited: u32,
-    pub views: u32,
-    pub votes_up: u32,
-    pub votes_down: u32,
-    pub vote_score: f32,
-}
-
-/// Output of `aurelia --json workshop browse <app_id>`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct AureliaWorkshopBrowsePage {
-    pub app_id: u32,
-    pub total: u32,
-    pub next_cursor: String,
-    pub items: Vec<AureliaWorkshopItem>,
-}
-
-/// Entry inside `aurelia --json workshop status <app_id>`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct AureliaWorkshopStatusItem {
-    pub id: u64,
-    pub title: String,
-    pub installed: bool,
-    pub subscribed: bool,
-    pub update_available: bool,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct WorkshopStatusResponse {
-    items: Vec<AureliaWorkshopStatusItem>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct WorkshopSubscribedResponse {
-    subscribed: Vec<u64>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct WorkshopUnsubscribedResponse {
-    unsubscribed: Vec<u64>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct WorkshopUninstalledResponse {
-    uninstalled: Vec<u64>,
+    anyhow!("Aurelia exited with status {code_label}")
 }

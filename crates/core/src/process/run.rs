@@ -13,7 +13,7 @@ use super::{
 
 /// Run a command to completion, streaming lines and honouring cancellation.
 pub async fn run(spec: &CommandSpec, opts: RunOptions) -> Result<ExecResult> {
-    let (res, _) = run_inner(spec, opts, None).await?;
+    let (res, _) = Box::pin(run_inner(spec, opts, None)).await?;
     Ok(res)
 }
 
@@ -25,7 +25,7 @@ pub async fn run_with_timeout(
     opts: RunOptions,
     timeout: Duration,
 ) -> Result<(ExecResult, bool)> {
-    run_inner(spec, opts, Some(timeout)).await
+    Box::pin(run_inner(spec, opts, Some(timeout))).await
 }
 
 async fn run_inner(
@@ -36,7 +36,7 @@ async fn run_inner(
     tracing::debug!(command = %spec, "run");
     let mut cmd = spec.to_command(Start::Run)?;
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.stdin(if opts.stdin.is_some() {
+    cmd.stdin(if opts.stdin.is_some() || opts.keep_stdin_open {
         Stdio::piped()
     } else {
         Stdio::null()
@@ -44,11 +44,22 @@ async fn run_inner(
     let mut child = spawn_command(&mut cmd)
         .with_context(|| format!("failed to start {}", spec.program.display()))?;
 
-    if let (Some(data), Some(mut stdin)) = (opts.stdin.take(), child.stdin.take()) {
-        crate::task::spawn(async move {
-            let _ = stdin.write_all(&data).await;
-        });
-    }
+    let mut held_stdin = if opts.keep_stdin_open {
+        let mut stdin = child.stdin.take();
+        if let (Some(data), Some(s)) = (opts.stdin.take(), stdin.as_mut()) {
+            let _ = s.write_all(&data).await;
+            let _ = s.flush().await;
+        }
+        stdin
+    } else {
+        if let (Some(data), Some(mut stdin)) = (opts.stdin.take(), child.stdin.take()) {
+            crate::task::spawn(async move {
+                let _ = stdin.write_all(&data).await;
+            });
+        }
+        None
+    };
+    let cancel_stdin_line = opts.cancel_stdin_line.take();
 
     let (tx, mut rx) = mpsc::channel::<(Stream, String)>(256);
     let out = child
@@ -74,6 +85,7 @@ async fn run_inner(
     let cancel = opts.cancel.clone().unwrap_or_default();
     let mut aborted = false;
     let mut timed_out = false;
+    let mut waited_status: Option<std::process::ExitStatus> = None;
     let has_timeout = timeout.is_some();
     let deadline = tokio::time::sleep(timeout.unwrap_or(Duration::ZERO));
     tokio::pin!(deadline);
@@ -97,18 +109,37 @@ async fn run_inner(
             },
             _ = cancel.cancelled(), if !aborted && !timed_out => {
                 aborted = true;
-                terminate(&mut child).await;
+                if let Some(mut stdin) = held_stdin.take() {
+                    if let Some(ref line) = cancel_stdin_line {
+                        let _ = stdin.write_all(line).await;
+                        let _ = stdin.flush().await;
+                    }
+                    drop(stdin);
+                    // Give cooperative processes (such as `aurelia --json login --qr`)
+                    // a brief window to observe the cancel line and exit cleanly.
+                    match tokio::time::timeout(Duration::from_millis(500), child.wait()).await {
+                        Ok(Ok(status)) => waited_status = Some(status),
+                        Ok(Err(_)) | Err(_) => terminate(&mut child).await,
+                    }
+                } else {
+                    terminate(&mut child).await;
+                }
             }
             () = &mut deadline, if has_timeout && !aborted && !timed_out => {
                 timed_out = true;
+                drop(held_stdin.take());
                 terminate(&mut child).await;
             }
         }
     }
+    drop(held_stdin);
     for task in [out, err].into_iter().flatten() {
         let _ = task.await;
     }
-    let status = child.wait().await?;
+    let status = match waited_status {
+        Some(status) => status,
+        None => child.wait().await?,
+    };
     if let Some(f) = log.as_mut() {
         let _ = f.flush().await;
     }
@@ -146,5 +177,34 @@ mod tests {
         assert!(!timed_out);
         assert!(res.success());
         assert_eq!(res.stdout.trim(), "ok");
+    }
+
+    #[tokio::test]
+    async fn keep_stdin_open_delivers_cancel_line_before_termination() {
+        let cancel = crate::process::CancellationToken::new();
+        let trigger = cancel.clone();
+        let spec = CommandSpec::new("sh").args([
+            "-c",
+            "echo ready; if IFS= read -r line; then echo \"got:$line\"; else echo eof; fi",
+        ]);
+        let res = run(
+            &spec,
+            RunOptions::default()
+                .cancel(cancel)
+                .cancel_stdin_line(b"cancel\n")
+                .on_line(move |stream, line| {
+                    if stream == Stream::Stdout && line == "ready" {
+                        trigger.cancel();
+                    }
+                }),
+        )
+        .await
+        .unwrap();
+        assert!(res.aborted);
+        assert!(
+            res.stdout.contains("got:cancel"),
+            "expected cooperative cancel line on stdin, got stdout: {:?}",
+            res.stdout
+        );
     }
 }

@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Odebrat",
   "game.romm.remove_failed": "Hru {title} nelze odebrat",
   "game.uninstall.romm_safe_title": "Smaže se jen místní kopie ROM",
-  "game.uninstall.romm_safe_body": "Odinstalování smaže jen staženou kopii ROM v tomto počítači. ROM zůstane na vašem serveru RomM, takže ji můžete později znovu nainstalovat."
+  "game.uninstall.romm_safe_body": "Odinstalování smaže jen staženou kopii ROM v tomto počítači. ROM zůstane na vašem serveru RomM, takže ji můžete později znovu nainstalovat.",
+  "game.aurelia.login_button": "Přihlásit se do Aurelie"
 }

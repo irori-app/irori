@@ -1250,5 +1250,6 @@
   "game.romm.remove_confirm": "Remove",
   "game.romm.remove_failed": "Couldn’t remove {title}",
   "game.uninstall.romm_safe_title": "Only the local ROM copy is deleted",
-  "game.uninstall.romm_safe_body": "Uninstalling deletes only the downloaded ROM copy on this computer. The ROM stays on your RomM server so you can reinstall it later."
+  "game.uninstall.romm_safe_body": "Uninstalling deletes only the downloaded ROM copy on this computer. The ROM stays on your RomM server so you can reinstall it later.",
+  "game.aurelia.login_button": "Log in to Aurelia"
 }

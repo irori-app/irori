@@ -115,7 +115,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use irori_core::{DynStore, Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired};
+use irori_core::{
+    AureliaAuthRequired, DynStore, Event, EventBus, Notice, NoticeLevel, Runner, SessionExpired,
+};
 use parking_lot::{Mutex, RwLock};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, broadcast};
@@ -318,6 +320,9 @@ pub struct Inner {
     replay: replay::ReplayState,
     /// Stores whose saved login was refused, with the store's reason.
     expired_logins: RwLock<BTreeMap<Runner, String>>,
+    /// Already notified this session that Aurelia needs a Steam login during
+    /// background update checks, so periodic checks do not repeat toasts.
+    aurelia_auth_notified: AtomicBool,
     /// The update check ran at least once this session.
     updates_checked: AtomicBool,
     /// Every store has read its state from disk and the initial library snapshot
@@ -489,6 +494,7 @@ impl Backend {
             presence: discord::Presence::default(),
             replay: replay::ReplayState::default(),
             expired_logins: RwLock::new(BTreeMap::new()),
+            aurelia_auth_notified: AtomicBool::new(false),
             updates_checked: AtomicBool::new(false),
             stores_ready: AtomicBool::new(false),
             stores_ready_tx: tokio::sync::watch::Sender::new(false),
@@ -1118,17 +1124,38 @@ impl Backend {
             let b = self.clone();
             async move {
                 match s.updatable_games().await {
-                    Ok(apps) => (
-                        s.runner(),
-                        Some(
-                            apps.into_iter()
-                                .map(|a| irori_core::GameId::new(s.runner(), a))
-                                .collect::<Vec<_>>(),
-                        ),
-                    ),
+                    Ok(apps) => {
+                        if s.runner() == Runner::Steam {
+                            b.aurelia_auth_notified.store(false, Ordering::Relaxed);
+                        }
+                        (
+                            s.runner(),
+                            Some(
+                                apps.into_iter()
+                                    .map(|a| irori_core::GameId::new(s.runner(), a))
+                                    .collect::<Vec<_>>(),
+                            ),
+                        )
+                    }
                     Err(e) => {
                         tracing::warn!("update check for {}: {e:#}", s.runner().store_name());
-                        if SessionExpired::of(&e).is_some() {
+                        if AureliaAuthRequired::of(&e).is_some() {
+                            if !b.aurelia_auth_notified.swap(true, Ordering::Relaxed) {
+                                b.bus.notice(
+                                    Notice::new(
+                                        NoticeLevel::Warning,
+                                        "Aurelia needs a Steam login",
+                                    )
+                                    .keys(
+                                        "shell.notice.aurelia_login_title",
+                                        Some("shell.notice.aurelia_login_message"),
+                                        &[],
+                                    )
+                                    .account(Runner::Steam)
+                                    .with_aurelia_login_action(),
+                                );
+                            }
+                        } else if SessionExpired::of(&e).is_some() {
                             b.note_login(s.runner(), Some(&e));
                         }
                         (s.runner(), None)

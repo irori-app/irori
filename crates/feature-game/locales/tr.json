@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Kaldır",
   "game.romm.remove_failed": "{title} kaldırılamadı",
   "game.uninstall.romm_safe_title": "Yalnızca yerel ROM kopyası silinir",
-  "game.uninstall.romm_safe_body": "Kaldırma işlemi yalnızca bu bilgisayardaki indirilmiş ROM kopyasını siler. ROM, RomM sunucunuzda kalır ve daha sonra yeniden yükleyebilirsiniz."
+  "game.uninstall.romm_safe_body": "Kaldırma işlemi yalnızca bu bilgisayardaki indirilmiş ROM kopyasını siler. ROM, RomM sunucunuzda kalır ve daha sonra yeniden yükleyebilirsiniz.",
+  "game.aurelia.login_button": "Aurelia'da oturum aç"
 }

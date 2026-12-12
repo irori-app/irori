@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "Usuń",
   "game.romm.remove_failed": "Nie udało się usunąć {title}",
   "game.uninstall.romm_safe_title": "Usuwana jest tylko lokalna kopia ROM",
-  "game.uninstall.romm_safe_body": "Odinstalowanie usuwa tylko pobraną kopię ROM z tego komputera. Plik ROM zostaje na serwerze RomM, więc możesz go później zainstalować ponownie."
+  "game.uninstall.romm_safe_body": "Odinstalowanie usuwa tylko pobraną kopię ROM z tego komputera. Plik ROM zostaje na serwerze RomM, więc możesz go później zainstalować ponownie.",
+  "game.aurelia.login_button": "Zaloguj się do Aurelii"
 }

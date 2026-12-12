@@ -1193,5 +1193,6 @@
   "game.romm.remove_confirm": "移除",
   "game.romm.remove_failed": "無法移除 {title}",
   "game.uninstall.romm_safe_title": "僅刪除本機 ROM 複本",
-  "game.uninstall.romm_safe_body": "解除安裝只會刪除此電腦上下載的 ROM 複本。ROM 仍保留在您的 RomM 伺服器上，之後可重新安裝。"
+  "game.uninstall.romm_safe_body": "解除安裝只會刪除此電腦上下載的 ROM 複本。ROM 仍保留在您的 RomM 伺服器上，之後可重新安裝。",
+  "game.aurelia.login_button": "登入 Aurelia"
 }

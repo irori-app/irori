@@ -83,6 +83,19 @@ pub(super) fn build_notice_toast(n: &irori_core::Notice, cx: &App) -> Notificati
                 }))
         });
     }
+    if n.aurelia_login_action {
+        note = note.action(|_, _, cx| {
+            Button::new("notice-aurelia-login")
+                .small()
+                .primary()
+                .label(t("shell.notice.aurelia_login_action"))
+                .on_click(cx.listener(|note, _, window, cx| {
+                    cx.stop_propagation();
+                    irori_ui::hooks::open_aurelia_login(window, cx);
+                    note.dismiss(window, cx);
+                }))
+        });
+    }
     if !cfg!(windows) && has_wine_rollback_shortcut(n) {
         note = note.action(|_, _, cx| {
             Button::new("component-rollback-shortcut")

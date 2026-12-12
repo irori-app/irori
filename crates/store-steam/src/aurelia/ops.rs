@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use irori_core::{
-    GameInfo, HostPlatform, InstallInfo, InstallInfoQuery, InstallPlatform, InstallRequest,
-    LaunchPlan, LaunchRequest, OpContext, Outcome, RemoveArgs, SaveConflict, Store as _,
-    SyncDirection, UpdateRequest,
+    AureliaAuthRequired, Event, GameInfo, HostPlatform, InstallInfo, InstallInfoQuery,
+    InstallPlatform, InstallRequest, LaunchPlan, LaunchRequest, OpContext, Outcome, RemoveArgs,
+    Runner, SaveConflict, Store as _, SyncDirection, UpdateRequest,
 };
 use irori_extras::anticheat::{self, AntiCheatDb, AntiCheatQuery};
 
@@ -20,6 +20,29 @@ pub const STEAM_VAC_CATEGORY_ID: u64 = 8;
 
 /// Steam store category ID for "Steam Workshop".
 pub const STEAM_WORKSHOP_CATEGORY_ID: u64 = 30;
+
+/// Cached authentication status of the optional external Aurelia CLI session.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AureliaSessionState {
+    /// Not yet checked, or Aurelia is disabled / missing a binary.
+    #[default]
+    Unknown,
+    /// Aurelia reported `logged_in: false` or returned `auth_required` (exit 77).
+    LoggedOut,
+    /// Aurelia has an authenticated Steam session.
+    LoggedIn {
+        account: Option<String>,
+        steam_id: Option<u64>,
+    },
+    /// Session health could not be verified because the network/Steam was unreachable.
+    Offline,
+}
+
+impl AureliaSessionState {
+    pub fn is_logged_in(&self) -> bool {
+        matches!(self, Self::LoggedIn { .. })
+    }
+}
 
 /// Why a Steam game launch automatically falls back to the official Steam
 /// client instead of Aurelia.
@@ -88,6 +111,80 @@ impl SteamStore {
         (self.settings)().steam_use_aurelia && self.aurelia_binary.read().is_some()
     }
 
+    /// Cached Aurelia CLI session state (memory-only, safe on the UI thread).
+    pub fn aurelia_session(&self) -> AureliaSessionState {
+        self.aurelia_session.read().clone()
+    }
+
+    /// Whether Aurelia is enabled, has a located binary, and holds a verified
+    /// authenticated Steam session. Gates `manages_installs()` and
+    /// `supports_cloud_saves()` so Steam installs aren't sent to an unauthenticated
+    /// Aurelia binary.
+    pub fn aurelia_ready(&self) -> bool {
+        self.aurelia_enabled_and_available() && self.aurelia_session.read().is_logged_in()
+    }
+
+    /// Update the cached Aurelia session state and notify listeners when it changed.
+    pub fn set_aurelia_session(&self, state: AureliaSessionState) {
+        let changed = {
+            let mut slot = self.aurelia_session.write();
+            if *slot == state {
+                false
+            } else {
+                *slot = state;
+                true
+            }
+        };
+        if changed {
+            self.bus.emit(Event::AccountChanged(Runner::Steam));
+        }
+    }
+
+    /// Mark the Aurelia session as logged out (e.g. after receiving exit 77 /
+    /// `auth_required` from any command).
+    pub fn mark_aurelia_logged_out(&self) {
+        self.set_aurelia_session(AureliaSessionState::LoggedOut);
+    }
+
+    /// Probe `aurelia --json login --health` off the UI thread and update the
+    /// cached session state.
+    pub async fn refresh_aurelia_session(&self) -> AureliaSessionState {
+        let Some(client) = self.aurelia_client() else {
+            self.set_aurelia_session(AureliaSessionState::Unknown);
+            return AureliaSessionState::Unknown;
+        };
+        if irori_core::net::working_offline() {
+            let current = self.aurelia_session();
+            if !current.is_logged_in() {
+                self.set_aurelia_session(AureliaSessionState::Offline);
+                return AureliaSessionState::Offline;
+            }
+            return current;
+        }
+        let next = match client.login_health().await {
+            Ok(health) if health.logged_in => AureliaSessionState::LoggedIn {
+                account: health
+                    .account
+                    .map(|a| a.trim().to_string())
+                    .filter(|a| !a.is_empty()),
+                steam_id: health.steam_id,
+            },
+            Ok(_) => AureliaSessionState::LoggedOut,
+            Err(e) if AureliaAuthRequired::of(&e).is_some() => AureliaSessionState::LoggedOut,
+            Err(e) => {
+                tracing::debug!("Aurelia login --health check failed: {e:#}");
+                let current = self.aurelia_session();
+                if current.is_logged_in() {
+                    current
+                } else {
+                    AureliaSessionState::Offline
+                }
+            }
+        };
+        self.set_aurelia_session(next.clone());
+        next
+    }
+
     /// Currently cached located Aurelia binary, if any.
     pub fn located_aurelia(&self) -> Option<super::LocatedAurelia> {
         self.aurelia_binary.read().clone()
@@ -124,18 +221,24 @@ impl SteamStore {
             super::download::locate(custom.as_deref()).await
         };
         *self.aurelia_binary.write() = found.clone();
+        if !app.steam_use_aurelia || found.is_none() {
+            self.set_aurelia_session(AureliaSessionState::Unknown);
+        }
         found
     }
 
     /// Explicitly update the cached Aurelia binary (used after download/browse
     /// and in offline unit tests).
     pub fn set_located_aurelia(&self, located: Option<super::LocatedAurelia>) {
+        if located.is_none() {
+            self.set_aurelia_session(AureliaSessionState::Unknown);
+        }
         *self.aurelia_binary.write() = located;
     }
 
     /// Active [`AureliaClient`] when `iroriSteamUseAurelia` is enabled and a
     /// binary is available.
-    pub(crate) fn aurelia_client(&self) -> Option<AureliaClient> {
+    pub fn aurelia_client(&self) -> Option<AureliaClient> {
         if !(self.settings)().steam_use_aurelia {
             return None;
         }
@@ -143,6 +246,15 @@ impl SteamStore {
             .read()
             .as_ref()
             .map(AureliaClient::from_located)
+    }
+
+    pub(crate) fn inspect_aurelia_result<T>(&self, result: Result<T>) -> Result<T> {
+        if let Err(ref e) = result
+            && AureliaAuthRequired::of(e).is_some()
+        {
+            self.mark_aurelia_logged_out();
+        }
+        result
     }
 
     /// Check whether a Steam game triggers the automatic anti-VAC / anti-cheat
@@ -177,9 +289,11 @@ impl SteamStore {
             .game(app_name)
             .map(|g| g.title.clone())
             .unwrap_or_else(|| format!("Steam App {app_id}"));
-        let est = client
-            .install_dry_run(app_id, aurelia_platform(platform))
-            .await?;
+        let est = self.inspect_aurelia_result(
+            client
+                .install_dry_run(app_id, aurelia_platform(platform))
+                .await,
+        )?;
         let host = HostPlatform::current().native();
         Ok(InstallInfo {
             app_name: app_name.to_string(),
@@ -200,7 +314,14 @@ impl SteamStore {
         if irori_core::net::working_offline() {
             return Ok(Vec::new());
         }
-        let updates = client.updatable_games().await?;
+        if matches!(self.aurelia_session(), AureliaSessionState::LoggedOut) {
+            return Err(AureliaAuthRequired::new(
+                "Aurelia: not logged in",
+                Some("run `aurelia login`".into()),
+            )
+            .into());
+        }
+        let updates = self.inspect_aurelia_result(client.updatable_games().await)?;
         Ok(updates.into_iter().map(|u| u.app_id.to_string()).collect())
     }
 
@@ -233,7 +354,12 @@ impl SteamStore {
                 tracing::info!("Aurelia install of {app_name} cancelled: {e:#}");
                 Ok(Outcome::Abort)
             }
-            Err(e) => Ok(Outcome::Error(format!("{e:#}"))),
+            Err(e) => {
+                if AureliaAuthRequired::of(&e).is_some() {
+                    self.mark_aurelia_logged_out();
+                }
+                Ok(Outcome::Error(format!("{e:#}")))
+            }
         }
     }
 
@@ -256,7 +382,12 @@ impl SteamStore {
                 tracing::info!("Aurelia update of {app_name} cancelled: {e:#}");
                 Ok(Outcome::Abort)
             }
-            Err(e) => Ok(Outcome::Error(format!("{e:#}"))),
+            Err(e) => {
+                if AureliaAuthRequired::of(&e).is_some() {
+                    self.mark_aurelia_logged_out();
+                }
+                Ok(Outcome::Error(format!("{e:#}")))
+            }
         }
     }
 
@@ -273,7 +404,12 @@ impl SteamStore {
                 tracing::info!("Aurelia verify of {app_name} cancelled: {e:#}");
                 Ok(Outcome::Abort)
             }
-            Err(e) => Ok(Outcome::Error(format!("{e:#}"))),
+            Err(e) => {
+                if AureliaAuthRequired::of(&e).is_some() {
+                    self.mark_aurelia_logged_out();
+                }
+                Ok(Outcome::Error(format!("{e:#}")))
+            }
         }
     }
 
@@ -284,7 +420,7 @@ impl SteamStore {
         args: RemoveArgs,
     ) -> Result<()> {
         let app_id = parse_app_id(app_name)?;
-        client.uninstall(app_id, args.remove_prefix).await?;
+        self.inspect_aurelia_result(client.uninstall(app_id, args.remove_prefix).await)?;
         let _ = self.scan().await;
         self.bus
             .emit(irori_core::Event::LibraryChanged(irori_core::Runner::Steam));
@@ -301,7 +437,8 @@ impl SteamStore {
     ) -> Result<String> {
         let app_id = parse_app_id(app_name)?;
         let path = (!save_path.trim().is_empty()).then(|| Path::new(save_path));
-        let res = client.cloud_sync(app_id, direction, path, &ctx).await?;
+        let res =
+            self.inspect_aurelia_result(client.cloud_sync(app_id, direction, path, &ctx).await)?;
         if res.status == "conflicts" || !res.conflicts.is_empty() {
             let local = res.conflicts.iter().map(|c| c.local_timestamp).max();
             let cloud = res.conflicts.iter().map(|c| c.cloud_timestamp).max();

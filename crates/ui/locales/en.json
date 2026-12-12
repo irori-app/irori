@@ -701,5 +701,7 @@
   "ui.exe_picker.badge_current": "Current",
   "ui.exe_picker.badge_recommended": "Recommended",
   "ui.exe_picker.badge_script": "Script",
-  "ui.exe_picker.badge_launcher": "Launcher"
+  "ui.exe_picker.badge_launcher": "Launcher",
+  "ui.aurelia_auth.body": "Aurelia needs its own Steam login before it can run Steam operations.",
+  "ui.aurelia_auth.login_button": "Log in to Aurelia"
 }

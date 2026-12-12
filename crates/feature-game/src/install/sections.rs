@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Confirm;
 use gpui_kit::component::input::Input;
@@ -69,14 +69,32 @@ impl InstallSheet {
                         t_args("game.install.info_failed", &[("error", e.as_ref())]),
                     ))
                     .child(
-                        Button::new("retry-install-info")
-                            .small()
-                            .outline()
-                            .rounded_full()
-                            .icon(IconName::RefreshCw)
-                            .label(t("game.common.retry"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.fetch_info(window, cx)),
+                        h_flex()
+                            .items_center()
+                            .gap_2()
+                            .when(self.info_auth_required, |row| {
+                                row.child(
+                                    Button::new("install-info-aurelia-login")
+                                        .small()
+                                        .primary()
+                                        .rounded_full()
+                                        .icon(IconName::LogIn)
+                                        .label(t("game.aurelia.login_button"))
+                                        .on_click(|_, window, cx| {
+                                            irori_ui::hooks::open_aurelia_login(window, cx);
+                                        }),
+                                )
+                            })
+                            .child(
+                                Button::new("retry-install-info")
+                                    .small()
+                                    .outline()
+                                    .rounded_full()
+                                    .icon(IconName::RefreshCw)
+                                    .label(t("game.common.retry"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.fetch_info(window, cx)
+                                    })),
                             ),
                     )
                     .into_any_element(),
