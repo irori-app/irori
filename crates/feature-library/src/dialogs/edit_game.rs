@@ -300,6 +300,8 @@ impl EditGameDialog {
         let existing = ExistingMetadata {
             linked_steam_app: self.pending_steam_link.or(self.linked_steam_app),
             exe_path: irori_extras::shortcuts::icon::windows_program(&self.original),
+            emulated: self.id.runner == Runner::Emulation,
+            rom_system: self.original.system.clone(),
         };
         let fetcher =
             cx.new(|cx| MetadataFetcher::new(FetcherMode::EditGame, &query, existing, window, cx));

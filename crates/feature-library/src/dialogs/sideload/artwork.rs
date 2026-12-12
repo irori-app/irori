@@ -46,6 +46,11 @@ impl SideloadDialog {
         let existing = ExistingMetadata {
             linked_steam_app,
             exe_path: optional_text(&self.executable, cx).map(std::path::PathBuf::from),
+            emulated: self.emulated,
+            rom_system: self
+                .emulated
+                .then(|| self.selected_rom_system(cx))
+                .flatten(),
         };
         let fetcher =
             cx.new(|cx| MetadataFetcher::new(FetcherMode::Sideload, &query, existing, window, cx));
@@ -116,6 +121,12 @@ impl SideloadDialog {
         }
         if let Some(icon) = data.art[5].clone() {
             self.icon.update(cx, |s, cx| s.set_value(icon, window, cx));
+        }
+        if self.emulated
+            && let Some(sys_id) = data.rom_system
+        {
+            self.rom_system_select
+                .update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
         }
         if let Some(app_id) = data.steam_app_id {
             self.pending_steam_link = Some(app_id);
@@ -217,6 +228,20 @@ impl SideloadDialog {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| text(&self.title, cx));
+        let title = if self.emulated
+            && !title.is_empty()
+            && let Some(sys_name) = self
+                .selected_rom_system(cx)
+                .and_then(|id| irori_engines::systems::get(&id))
+                .map(|s| s.name.as_str())
+            && !title
+                .to_ascii_lowercase()
+                .contains(&sys_name.to_ascii_lowercase())
+        {
+            format!("{title} {sys_name}")
+        } else {
+            title
+        };
         let picker = cx.new(|cx| {
             let mut p = ArtPicker::for_sideload(kind, &title, window, cx);
             if let Some(src) = initial_source {

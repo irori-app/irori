@@ -75,7 +75,7 @@ mod openers;
 mod paths;
 mod prefix;
 mod render;
-mod rom_systems;
+pub(crate) mod rom_systems;
 mod sandbox;
 mod sections;
 #[cfg(test)]

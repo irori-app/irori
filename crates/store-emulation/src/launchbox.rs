@@ -373,6 +373,28 @@ impl Covers {
     }
 }
 
+impl crate::EmulationStore {
+    /// LaunchBox's games of `system` whose names hold `query`, each with its
+    /// boxes ordered by common regions (used before a ROM is added to the library).
+    pub async fn search_launchbox_system(
+        &self,
+        system: &str,
+        query: &str,
+    ) -> Result<Vec<LaunchBoxGame>> {
+        use anyhow::Context as _;
+        let me = self.me.upgrade().context("the store is shutting down")?;
+        let system = system.to_string();
+        let query = query.to_string();
+        let found = irori_core::task::spawn_blocking(move || {
+            me.launchbox
+                .search(&system, &query, crate::LAUNCHBOX_RESULTS)
+        })
+        .await
+        .context("searching LaunchBox's games stopped")?;
+        Ok(found.iter().map(|g| crate::ranked(g, &[])).collect())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

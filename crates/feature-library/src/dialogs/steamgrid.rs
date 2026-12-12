@@ -919,6 +919,7 @@ impl ArtPicker {
                         .map(|g| SgdbGame {
                             id: g.id,
                             name: g.name.clone(),
+                            release_date: None,
                         })
                         .collect();
                     Ok((games, found))
@@ -985,6 +986,7 @@ impl ArtPicker {
                         .map(|m| SgdbGame {
                             id: m.app_id,
                             name: m.name.clone(),
+                            release_date: None,
                         })
                         .collect::<Vec<_>>();
                     this.steam_found = found;
@@ -1089,6 +1091,7 @@ impl ArtPicker {
                             Some(SgdbGame {
                                 id: n.number()?,
                                 name: n.title.clone(),
+                                release_date: None,
                             })
                         })
                         .collect::<Vec<_>>();
@@ -1170,6 +1173,7 @@ impl ArtPicker {
                         .map(|m| SgdbGame {
                             id: m.app_id,
                             name: m.name.clone(),
+                            release_date: None,
                         })
                         .collect();
                     let Some(picked) = pick_game(&games, &query) else {
@@ -1233,6 +1237,7 @@ impl ArtPicker {
                     .map(|g| SgdbGame {
                         id: g.id,
                         name: g.name.clone(),
+                        release_date: None,
                     })
                     .collect();
                 let Some(game) = pick_game(&games, &query) else {
@@ -1261,6 +1266,7 @@ impl ArtPicker {
                             .map(|g| SgdbGame {
                                 id: u64::from(g.id),
                                 name: g.name.clone(),
+                                release_date: None,
                             })
                             .collect();
                         pick_game(&named, &query)
@@ -1364,6 +1370,7 @@ impl ArtPicker {
                             .map(|g| SgdbGame {
                                 id: u64::from(g.id),
                                 name: g.name.clone(),
+                                release_date: None,
                             })
                             .collect();
                         this.launchbox_found = found;

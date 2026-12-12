@@ -7,9 +7,9 @@ use gpui_kit::component::select::{SearchableVec, SelectItem, SelectState};
 
 /// One emulated console or computer in the searchable system dropdown.
 #[derive(Debug, Clone)]
-pub(super) struct RomSystemItem {
-    pub(super) id: String,
-    pub(super) title: SharedString,
+pub(crate) struct RomSystemItem {
+    pub(crate) id: String,
+    pub(crate) title: SharedString,
 }
 
 impl SelectItem for RomSystemItem {
@@ -24,9 +24,9 @@ impl SelectItem for RomSystemItem {
     }
 }
 
-pub(super) type RomSystemSelect = SelectState<SearchableVec<RomSystemItem>>;
+pub(crate) type RomSystemSelect = SelectState<SearchableVec<RomSystemItem>>;
 
-pub(super) fn rom_system_items() -> SearchableVec<RomSystemItem> {
+pub(crate) fn rom_system_items() -> SearchableVec<RomSystemItem> {
     let mut items: Vec<RomSystemItem> = irori_engines::systems::all()
         .iter()
         .map(|s| RomSystemItem {

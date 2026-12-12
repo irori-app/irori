@@ -1,24 +1,37 @@
 //! Playnite-style "Download metadata" engine shared by `Edit details` and
-//! `Add game` (sideload): searches Steam (keyless), IGDB (when enabled), and
-//! SteamGridDB (when an API key is configured), then resolves metadata and
-//! artwork in parallel for the picked game so the user can preview and apply
-//! everything in one step.
+//! `Add game` (sideload & emulator): searches Libretro Thumbnails (keyless,
+//! cached per system), LaunchBox (when its local index is ready), Steam
+//! (keyless), IGDB (when enabled), and SteamGridDB (when an API key is
+//! configured), then resolves metadata and artwork in parallel so the user can
+//! preview and apply everything in one step. When no structured source matches,
+//! an inline Web images fallback lets the user pick Cover, Banner, and Shortcut
+//! icon directly inside the dialog.
+
+mod search;
+#[cfg(test)]
+mod tests;
+pub(crate) mod web_fallback;
 
 use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Subscription,
     Task, Window,
 };
-use irori_extras::igdb::{IgdbGame, ImageSize, image_url};
-use irori_extras::steamgrid::{self, ApiKey, SgdbGame};
-use irori_extras::wiki;
-use irori_services::{Backend, SteamAppMetadata};
+use irori_emulation::LaunchBoxStatus;
+use irori_emulation::launchbox::LaunchBoxGame;
+use irori_extras::igdb::IgdbGame;
+use irori_extras::libretro_thumbs::ThumbMatch;
+use irori_extras::web_images::WebImage;
 use irori_ui::i18n::t;
 use irori_ui::{backend, models};
 
-use super::steamgrid::{ArtKind, ArtPicker, pick_game};
+use super::sideload::rom_systems::{RomSystemItem, RomSystemSelect, rom_system_items};
+use super::steamgrid::{ArtKind, ArtPicker};
+use search::{SearchParams, resolve_candidate, search_candidates};
+use web_fallback::{WebSlot, search_web_slot};
 
 /// Canonical artwork slot order shared across `Edit details` and `MetadataFetcher`.
 pub(crate) const ART_SLOTS: [ArtKind; 6] = [
@@ -35,7 +48,8 @@ pub(crate) const ART_SLOTS: [ArtKind; 6] = [
 pub enum FetcherMode {
     /// Store game (`Edit details`): 6 art slots + developer, publisher, genres.
     EditGame,
-    /// Sideloaded game (`Add game` / `Edit app`): cover, background, icon + developer, release date, genres.
+    /// Sideloaded or emulated game (`Add game` / `Edit app`): cover, background,
+    /// icon + developer, release date, genres.
     Sideload,
 }
 
@@ -54,6 +68,10 @@ pub struct ExistingMetadata {
     pub linked_steam_app: Option<u32>,
     /// Local `.exe` path (when known), used to extract the game's own icon automatically.
     pub exe_path: Option<PathBuf>,
+    /// True when fetching metadata for an emulated console/retro game.
+    pub emulated: bool,
+    /// Selected emulated system id (for example `"gb"` or `"snes"`), when known.
+    pub rom_system: Option<String>,
 }
 
 /// Payload emitted when the user clicks "Apply metadata".
@@ -67,6 +85,8 @@ pub struct FetchedMetadata {
     pub release_date: Option<String>,
     pub steam_app_id: Option<u32>,
     pub igdb_id: Option<u64>,
+    /// Emulated system selected inside the fetcher (synced back to `Add game`).
+    pub rom_system: Option<String>,
     /// Selected artwork URLs in [`ART_SLOTS`] order.
     pub art: [Option<String>; 6],
 }
@@ -75,7 +95,7 @@ pub struct FetchedMetadata {
 #[derive(Debug, Clone)]
 pub enum MetadataFetchEvent {
     Applied(Box<FetchedMetadata>),
-    /// Open the art picker directly on the Web tab when no store match exists.
+    /// Open the full art picker directly on the Web tab for custom queries.
     SearchWeb(String),
     Cancelled,
 }
@@ -83,6 +103,8 @@ pub enum MetadataFetchEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FetchSource {
     All,
+    Libretro,
+    LaunchBox,
     Steam,
     Igdb,
     SteamGridDb,
@@ -98,6 +120,9 @@ pub(crate) struct Candidate {
     pub steam_app_id: Option<u32>,
     pub igdb_game: Option<IgdbGame>,
     pub sgdb_id: Option<u64>,
+    pub libretro_match: Option<ThumbMatch>,
+    pub launchbox_game: Option<LaunchBoxGame>,
+    pub rom_system: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +141,7 @@ pub(crate) struct ResolvedBundle {
     pub release_date: Option<String>,
     pub steam_app_id: Option<u32>,
     pub igdb_id: Option<u64>,
+    pub rom_system: Option<String>,
     pub source_label: String,
     pub art: [Option<FetchedArt>; 6],
 }
@@ -142,20 +168,29 @@ pub struct MetadataFetcher {
     pub(crate) mode: FetcherMode,
     pub(crate) existing: ExistingMetadata,
     pub(crate) search: Entity<InputState>,
+    pub(crate) rom_system_select: Option<Entity<RomSystemSelect>>,
     pub(crate) source: FetchSource,
     pub(crate) has_sgdb: bool,
     pub(crate) has_igdb: bool,
+    pub(crate) has_launchbox: bool,
     pub(crate) searching: bool,
+    pub(crate) searched_once: bool,
     pub(crate) error: Option<String>,
     pub(crate) candidates: Vec<Candidate>,
     pub(crate) step: FetcherStep,
     pub(crate) field_checks: FieldChecks,
     pub(crate) art_checks: [bool; 6],
+    pub(crate) web_slot: WebSlot,
+    pub(crate) web_results: [Option<Vec<WebImage>>; 3],
+    pub(crate) web_selected: [Option<String>; 3],
+    pub(crate) web_loading: bool,
+    pub(crate) web_error: Option<String>,
     pub(crate) slot_picker: Option<(usize, Entity<ArtPicker>)>,
     pub(crate) slot_picker_sub: Option<Subscription>,
     pub(crate) images: Entity<irori_ui::art::LruImageCache>,
     pub(crate) focus: FocusHandle,
     _task: Option<Task<()>>,
+    _web_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -182,8 +217,22 @@ impl MetadataFetcher {
         });
         let has_sgdb = backend(cx).cached_steamgrid_api_key().is_some();
         let has_igdb = models(cx).settings.read(cx).app.igdb;
+        let has_launchbox = existing.emulated
+            && crate::emulation_store(cx)
+                .is_some_and(|s| s.launchbox_status() == LaunchBoxStatus::Ready);
+
+        let rom_system_select = existing.emulated.then(|| {
+            let initial_sys = existing.rom_system.clone();
+            let select = cx
+                .new(|cx| SelectState::new(rom_system_items(), None, window, cx).searchable(true));
+            if let Some(sys_id) = initial_sys {
+                select.update(cx, |s, cx| s.set_selected_value(&sys_id, window, cx));
+            }
+            select
+        });
+
         let store = irori_ui::art::art_store(cx);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.subscribe_in(&search, window, |this, _, e: &InputEvent, window, cx| {
                 if matches!(e, InputEvent::PressEnter { .. }) {
@@ -191,24 +240,48 @@ impl MetadataFetcher {
                 }
             }),
         ];
+        if let Some(sys_select) = &rom_system_select {
+            subscriptions.push(cx.subscribe_in(
+                sys_select,
+                window,
+                |this, _, e: &SelectEvent<SearchableVec<RomSystemItem>>, window, cx| {
+                    let SelectEvent::Confirm(_) = e;
+                    if !this.query_text(cx).is_empty() {
+                        this.run_search(window, cx);
+                    } else {
+                        cx.notify();
+                    }
+                },
+            ));
+        }
+
         let mut this = Self {
             mode,
             existing,
             search,
+            rom_system_select,
             source: FetchSource::All,
             has_sgdb,
             has_igdb,
+            has_launchbox,
             searching: false,
+            searched_once: false,
             error: None,
             candidates: Vec::new(),
             step: FetcherStep::Search,
             field_checks: FieldChecks::default(),
             art_checks: [false; 6],
+            web_slot: WebSlot::Cover,
+            web_results: Default::default(),
+            web_selected: Default::default(),
+            web_loading: false,
+            web_error: None,
             slot_picker: None,
             slot_picker_sub: None,
             images: irori_ui::art::LruImageCache::new(32, cx),
             focus: cx.focus_handle(),
             _task: None,
+            _web_task: None,
             _subscriptions: subscriptions,
         };
         if !initial_query.trim().is_empty() {
@@ -225,6 +298,28 @@ impl MetadataFetcher {
         self.search.read(cx).value().trim().to_string()
     }
 
+    pub(crate) fn selected_rom_system(&self, cx: &App) -> Option<String> {
+        self.rom_system_select
+            .as_ref()
+            .and_then(|s| s.read(cx).selected_value().cloned())
+            .or_else(|| self.existing.rom_system.clone())
+    }
+
+    pub(crate) fn selected_system_name(&self, cx: &App) -> Option<String> {
+        self.selected_rom_system(cx)
+            .and_then(|id| irori_engines::systems::get(&id))
+            .map(|sys| sys.name.clone())
+    }
+
+    pub(crate) fn available_sources(&self) -> Vec<FetchSource> {
+        search::available_sources_for(
+            self.existing.emulated,
+            self.has_launchbox,
+            self.has_sgdb,
+            self.has_igdb,
+        )
+    }
+
     pub(crate) fn set_source(
         &mut self,
         source: FetchSource,
@@ -239,12 +334,22 @@ impl MetadataFetcher {
         self.run_search(window, cx);
     }
 
+    fn reset_web_fallback(&mut self) {
+        self.web_results = Default::default();
+        self.web_selected = Default::default();
+        self.web_loading = false;
+        self.web_error = None;
+        self._web_task = None;
+    }
+
     pub(crate) fn run_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query_text(cx);
+        self.reset_web_fallback();
         if query.is_empty() {
             self.candidates.clear();
             self.error = None;
             self.searching = false;
+            self.searched_once = false;
             cx.notify();
             return;
         }
@@ -253,24 +358,34 @@ impl MetadataFetcher {
         self.step = FetcherStep::Search;
         cx.notify();
 
-        let source = self.source;
-        let b = backend(cx);
-        let language = irori_ui::i18n::language();
-        let sgdb_key = b.cached_steamgrid_api_key();
-        let igdb_on = self.has_igdb;
-        let linked_app = self.existing.linked_steam_app;
+        let params = SearchParams {
+            backend: backend(cx),
+            emulation_store: crate::emulation_store(cx),
+            query,
+            source: self.source,
+            language: irori_ui::i18n::language(),
+            sgdb_key: backend(cx).cached_steamgrid_api_key(),
+            igdb_on: self.has_igdb,
+            emulated: self.existing.emulated,
+            rom_system: self.selected_rom_system(cx),
+            has_launchbox: self.has_launchbox,
+            linked_app: self.existing.linked_steam_app,
+        };
 
-        let task = irori_ui::run(cx, async move {
-            search_candidates(b, query, source, language, sgdb_key, igdb_on, linked_app).await
-        });
+        let task = irori_ui::run(cx, async move { search_candidates(params).await });
         self._task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.searching = false;
+                this.searched_once = true;
                 match result {
                     Ok(list) => {
+                        let empty = list.is_empty();
                         this.candidates = list;
                         this.error = None;
+                        if empty && !cfg!(test) {
+                            this.load_web_slot(this.web_slot, window, cx);
+                        }
                     }
                     Err(e) => {
                         this.candidates.clear();
@@ -280,6 +395,96 @@ impl MetadataFetcher {
                 cx.notify();
             });
         }));
+    }
+
+    pub(crate) fn set_web_slot(
+        &mut self,
+        slot: WebSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.web_slot = slot;
+        self.web_error = None;
+        if self.web_results[slot.index()].is_none() && !cfg!(test) {
+            self.load_web_slot(slot, window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn load_web_slot(
+        &mut self,
+        slot: WebSlot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = self.query_text(cx);
+        if query.is_empty() {
+            return;
+        }
+        let system_name = self.selected_system_name(cx);
+        self.web_loading = true;
+        self.web_error = None;
+        cx.notify();
+
+        let task = irori_ui::run(cx, async move {
+            search_web_slot(&query, system_name.as_deref(), slot).await
+        });
+        self._web_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if this.web_slot == slot {
+                    this.web_loading = false;
+                }
+                match result {
+                    Ok(images) => {
+                        this.web_results[slot.index()] = Some(images);
+                        if this.web_slot == slot {
+                            this.web_error = None;
+                        }
+                    }
+                    Err(e) => {
+                        if this.web_slot == slot {
+                            this.web_error = Some(format!("{e:#}"));
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(crate) fn toggle_web_pick(&mut self, slot: WebSlot, url: String, cx: &mut Context<Self>) {
+        let entry = &mut self.web_selected[slot.index()];
+        if entry.as_deref() == Some(url.as_str()) {
+            *entry = None;
+        } else {
+            *entry = Some(url);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn web_selected_count(&self) -> usize {
+        self.web_selected.iter().filter(|u| u.is_some()).count()
+    }
+
+    pub(crate) fn apply_web_selected(&mut self, cx: &mut Context<Self>) {
+        if self.web_selected_count() == 0 {
+            return;
+        }
+        let mut art: [Option<String>; 6] = Default::default();
+        for slot in WebSlot::ALL {
+            if let Some(url) = self.web_selected[slot.index()].clone() {
+                art[slot.art_slot_index()] = Some(url);
+            }
+        }
+        let payload = FetchedMetadata {
+            matched_name: self.query_text(cx),
+            rom_system: self.selected_rom_system(cx),
+            art,
+            ..Default::default()
+        };
+        cx.emit(MetadataFetchEvent::Applied(Box::new(payload)));
     }
 
     pub(crate) fn pick_candidate(
@@ -405,364 +610,12 @@ impl MetadataFetcher {
                 .flatten(),
             steam_app_id: f.link_steam.then_some(b.steam_app_id).flatten(),
             igdb_id: f.link_igdb.then_some(b.igdb_id).flatten(),
+            rom_system: b
+                .rom_system
+                .clone()
+                .or_else(|| self.selected_rom_system(cx)),
             art,
         };
         cx.emit(MetadataFetchEvent::Applied(Box::new(payload)));
-    }
-}
-
-async fn search_candidates(
-    b: Backend,
-    query: String,
-    source: FetchSource,
-    language: String,
-    sgdb_key: Option<ApiKey>,
-    igdb_on: bool,
-    linked_app: Option<u32>,
-) -> anyhow::Result<Vec<Candidate>> {
-    let want_steam = matches!(source, FetchSource::All | FetchSource::Steam);
-    let want_igdb = igdb_on && matches!(source, FetchSource::All | FetchSource::Igdb);
-    let want_sgdb =
-        sgdb_key.is_some() && matches!(source, FetchSource::All | FetchSource::SteamGridDb);
-
-    let steam_fut = async {
-        if !want_steam {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        if let Some(id) = query.trim().parse::<u32>().ok().filter(|&n| n > 0) {
-            let art = wiki::resolve_steam_artwork_in(u64::from(id), &language).await;
-            let title = art.name.unwrap_or_else(|| format!("App {id}"));
-            out.push(Candidate {
-                source: FetchSource::Steam,
-                title,
-                year: None,
-                subtitle: Some(format!("Steam #{id}")),
-                thumb_url: Some(art.cover_url),
-                steam_app_id: Some(id),
-                igdb_game: None,
-                sgdb_id: None,
-            });
-            return Ok(out);
-        }
-        let matches = wiki::search_steam_artwork_in(&query, &language).await?;
-        for m in matches.into_iter().take(12) {
-            if let Ok(app_id) = u32::try_from(m.app_id) {
-                out.push(Candidate {
-                    source: FetchSource::Steam,
-                    title: m.name,
-                    year: None,
-                    subtitle: Some(format!("Steam #{app_id}")),
-                    thumb_url: Some(m.cover_url),
-                    steam_app_id: Some(app_id),
-                    igdb_game: None,
-                    sgdb_id: None,
-                });
-            }
-        }
-        if let Some(app_id) = linked_app
-            && !out.iter().any(|c| c.steam_app_id == Some(app_id))
-        {
-            let art = wiki::resolve_steam_artwork_in(u64::from(app_id), &language).await;
-            let title = art.name.unwrap_or_else(|| query.clone());
-            out.insert(
-                0,
-                Candidate {
-                    source: FetchSource::Steam,
-                    title,
-                    year: None,
-                    subtitle: Some(format!("Steam #{app_id}")),
-                    thumb_url: Some(art.cover_url),
-                    steam_app_id: Some(app_id),
-                    igdb_game: None,
-                    sgdb_id: None,
-                },
-            );
-        }
-        Ok::<Vec<Candidate>, anyhow::Error>(out)
-    };
-
-    let igdb_fut = async {
-        if !want_igdb {
-            return Ok(Vec::new());
-        }
-        let games = b.search_igdb(&query).await?;
-        Ok::<Vec<Candidate>, anyhow::Error>(
-            games
-                .into_iter()
-                .take(8)
-                .map(|g| {
-                    let subtitle = (!g.developers.is_empty()).then(|| g.developers.join(", "));
-                    let thumb = g.cover_url(ImageSize::CoverBig);
-                    let year = g.release_year();
-                    let title = g.name.clone();
-                    Candidate {
-                        source: FetchSource::Igdb,
-                        title,
-                        year,
-                        subtitle,
-                        thumb_url: thumb,
-                        steam_app_id: None,
-                        igdb_game: Some(g),
-                        sgdb_id: None,
-                    }
-                })
-                .collect(),
-        )
-    };
-
-    let sgdb_fut = async {
-        if !want_sgdb {
-            return Ok(Vec::new());
-        }
-        let Some(key) = sgdb_key.as_ref() else {
-            return Ok(Vec::new());
-        };
-        let games = steamgrid::search_games(key, &query).await?;
-        Ok::<Vec<Candidate>, anyhow::Error>(
-            games
-                .into_iter()
-                .take(8)
-                .map(|g| Candidate {
-                    source: FetchSource::SteamGridDb,
-                    title: g.name,
-                    year: None,
-                    subtitle: Some(format!("SteamGridDB #{}", g.id)),
-                    thumb_url: None,
-                    steam_app_id: None,
-                    igdb_game: None,
-                    sgdb_id: Some(g.id),
-                })
-                .collect(),
-        )
-    };
-
-    let (steam_res, igdb_res, sgdb_res) = futures::join!(steam_fut, igdb_fut, sgdb_fut);
-
-    let mut out = Vec::new();
-    let mut first_err = None;
-    for res in [steam_res, igdb_res, sgdb_res] {
-        match res {
-            Ok(mut items) => out.append(&mut items),
-            Err(e) => {
-                if first_err.is_none() {
-                    first_err = Some(e);
-                }
-            }
-        }
-    }
-    if out.is_empty()
-        && let Some(e) = first_err
-    {
-        return Err(e);
-    }
-    Ok(out)
-}
-
-async fn fetch_sgdb_slots(key: &ApiKey, game_id: u64) -> [Option<FetchedArt>; 6] {
-    let f_cover = ArtKind::Cover.filter();
-    let f_square = ArtKind::Square.filter();
-    let f_wide = ArtKind::Wide.filter();
-    let f_bg = ArtKind::Background.filter();
-    let f_logo = ArtKind::Logo.filter();
-    let f_icon = ArtKind::Icon.filter();
-
-    let (cover, square, wide, hero, logo, icon) = futures::join!(
-        steamgrid::grids(key, game_id, &f_cover),
-        steamgrid::grids(key, game_id, &f_square),
-        steamgrid::grids(key, game_id, &f_wide),
-        steamgrid::heroes(key, game_id, &f_bg),
-        steamgrid::logos(key, game_id, &f_logo),
-        steamgrid::icons(key, game_id, &f_icon),
-    );
-    let pick = |res: anyhow::Result<Vec<steamgrid::SgdbImage>>| {
-        res.ok()
-            .and_then(|v| v.into_iter().next())
-            .map(|img| FetchedArt {
-                url: img.url,
-                source: "SGDB",
-            })
-    };
-    [
-        pick(cover),
-        pick(square),
-        pick(wide),
-        pick(hero),
-        pick(logo),
-        pick(icon),
-    ]
-}
-
-async fn resolve_sgdb_by_title(key: Option<&ApiKey>, title: &str) -> [Option<FetchedArt>; 6] {
-    let Some(key) = key else {
-        return Default::default();
-    };
-    let Ok(games) = steamgrid::search_games(key, title).await else {
-        return Default::default();
-    };
-    let Some(picked): Option<&SgdbGame> = pick_game(&games, title) else {
-        return Default::default();
-    };
-    fetch_sgdb_slots(key, picked.id).await
-}
-
-fn fill_missing_art(target: &mut [Option<FetchedArt>; 6], extra: [Option<FetchedArt>; 6]) {
-    for (slot, candidate) in target.iter_mut().zip(extra) {
-        if slot.is_none() {
-            *slot = candidate;
-        }
-    }
-}
-
-async fn resolve_candidate(
-    b: Backend,
-    candidate: Candidate,
-    language: String,
-    sgdb_key: Option<ApiKey>,
-) -> anyhow::Result<ResolvedBundle> {
-    match candidate.source {
-        FetchSource::Steam | FetchSource::All => {
-            let app_id = candidate.steam_app_id.unwrap_or(0);
-            let (steam_art, steam_meta, sgdb_art) = futures::join!(
-                wiki::resolve_steam_artwork_in(u64::from(app_id), &language),
-                b.steam_app_metadata(app_id),
-                resolve_sgdb_by_title(sgdb_key.as_ref(), &candidate.title),
-            );
-            let meta: SteamAppMetadata = steam_meta.ok().flatten().unwrap_or_default();
-            let title = if !meta.name.is_empty() {
-                meta.name
-            } else {
-                steam_art.name.unwrap_or(candidate.title)
-            };
-            let year = meta
-                .release_date
-                .as_deref()
-                .and_then(|d| d.get(..4))
-                .and_then(|y| y.parse().ok());
-            let mut art: [Option<FetchedArt>; 6] = [
-                Some(FetchedArt {
-                    url: steam_art.cover_url,
-                    source: "Steam",
-                }),
-                None,
-                Some(FetchedArt {
-                    url: steam_art.header_url,
-                    source: "Steam",
-                }),
-                Some(FetchedArt {
-                    url: steam_art.hero_url,
-                    source: "Steam",
-                }),
-                None,
-                None,
-            ];
-            fill_missing_art(&mut art, sgdb_art);
-            Ok(ResolvedBundle {
-                title,
-                year,
-                developer: meta.developer,
-                publisher: meta.publisher,
-                genres: meta.genres,
-                release_date: meta.release_date,
-                steam_app_id: (app_id > 0).then_some(app_id),
-                igdb_id: None,
-                source_label: format!("Steam #{app_id}"),
-                art,
-            })
-        }
-        FetchSource::Igdb => {
-            let g = candidate.igdb_game.unwrap_or_default();
-            let sgdb_art = resolve_sgdb_by_title(sgdb_key.as_ref(), &g.name).await;
-            let cover = g
-                .cover_url(ImageSize::Original)
-                .or_else(|| g.cover_url(ImageSize::CoverBig))
-                .map(|url| FetchedArt {
-                    url,
-                    source: "IGDB",
-                });
-            let bg = g
-                .artworks
-                .first()
-                .or_else(|| g.screenshots.first())
-                .and_then(|id| image_url(id, ImageSize::HD))
-                .map(|url| FetchedArt {
-                    url,
-                    source: "IGDB",
-                });
-            let mut art: [Option<FetchedArt>; 6] = [cover, None, None, bg, None, None];
-            fill_missing_art(&mut art, sgdb_art);
-            let join = |list: &[String]| {
-                let clean: Vec<&str> = list
-                    .iter()
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                (!clean.is_empty()).then(|| clean.join(", "))
-            };
-            Ok(ResolvedBundle {
-                title: g.name.clone(),
-                year: g.release_year(),
-                developer: join(&g.developers),
-                publisher: join(&g.publishers),
-                genres: g.genres,
-                release_date: g.release_date,
-                steam_app_id: None,
-                igdb_id: (g.id > 0).then_some(g.id),
-                source_label: format!("IGDB #{}", g.id),
-                art,
-            })
-        }
-        FetchSource::SteamGridDb => {
-            let gid = candidate.sgdb_id.unwrap_or(0);
-            let sgdb_fut = async {
-                match sgdb_key.as_ref() {
-                    Some(key) if gid > 0 => fetch_sgdb_slots(key, gid).await,
-                    _ => Default::default(),
-                }
-            };
-            let steam_fut = async {
-                let matches = wiki::search_steam_artwork_in(&candidate.title, &language)
-                    .await
-                    .unwrap_or_default();
-                let wanted = irori_services::search::fold(&candidate.title);
-                let hit = matches
-                    .into_iter()
-                    .find(|m| irori_services::search::fold(&m.name) == wanted)?;
-                let app_id = u32::try_from(hit.app_id).ok()?;
-                b.steam_app_metadata(app_id).await.ok().flatten()
-            };
-            let (art, steam_meta) = futures::join!(sgdb_fut, steam_fut);
-            let (developer, publisher, genres, release_date, steam_app_id, year) = match steam_meta
-            {
-                Some(m) => {
-                    let y = m
-                        .release_date
-                        .as_deref()
-                        .and_then(|d| d.get(..4))
-                        .and_then(|s| s.parse().ok());
-                    (
-                        m.developer,
-                        m.publisher,
-                        m.genres,
-                        m.release_date,
-                        Some(m.app_id),
-                        y,
-                    )
-                }
-                None => (None, None, Vec::new(), None, None, None),
-            };
-            Ok(ResolvedBundle {
-                title: candidate.title,
-                year,
-                developer,
-                publisher,
-                genres,
-                release_date,
-                steam_app_id,
-                igdb_id: None,
-                source_label: format!("SteamGridDB #{gid}"),
-                art,
-            })
-        }
     }
 }

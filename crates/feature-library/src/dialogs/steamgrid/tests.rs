@@ -4,6 +4,7 @@ fn game(id: u64, name: &str) -> SgdbGame {
     SgdbGame {
         id,
         name: name.into(),
+        release_date: None,
     }
 }
 

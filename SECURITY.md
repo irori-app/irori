@@ -263,7 +263,7 @@ These stay completely idle until you enable them or click the feature:
 
 | Feature | Domains |
 | --- | --- |
-| Metadata, artwork, and compatibility | `igdb.com`, `id.twitch.tv`, `steamgriddb.com`, `vndb.org`, `launchbox-app.com`, `protondb.com`, `pcgamingwiki.com`, `howlongtobeat.com`, `opencritic.com`, `metacritic.com`, `retroachievements.org`, `libretro.com`, `raw.githubusercontent.com` (AreWeAntiCheatYet and the MAME 2003-Plus machine list when LaunchBox box art is on) |
+| Metadata, artwork, and compatibility | `igdb.com`, `id.twitch.tv`, `steamgriddb.com`, `vndb.org`, `launchbox-app.com`, `protondb.com`, `pcgamingwiki.com`, `howlongtobeat.com`, `opencritic.com`, `metacritic.com`, `retroachievements.org`, `libretro.com`, `api.github.com` and `raw.githubusercontent.com` (AreWeAntiCheatYet, the MAME 2003-Plus machine list when LaunchBox box art is on, and `libretro-thumbnails` index/artwork lookups for emulated games) |
 | Art Picker web image search (manual click only) | `duckduckgo.com`, `www.bing.com`, `www.google.com` |
 | Deals and giveaways | `cheapshark.com`, `gamerpower.com`, opt-in `gg.deals` |
 | Steam announcements and inline video (on click) | `steamstatic.com`, `steamcdn-a.akamaihd.net`, publisher HTTPS image hosts, `i.ytimg.com`, `www.youtube.com` (direct videos play through system `ffmpeg`; YouTube resolves via `yt-dlp` with an optional SHA-256 verified download from `github.com`, or opens in your browser) |
