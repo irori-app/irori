@@ -49,6 +49,7 @@ const TRIGGER_RELEASE: f32 = 0.25;
 /// grabbed input matches `gilrs` 1:1 on every controller (including Xbox One S
 /// Bluetooth / GuliKit / 8BitDo HID devices).
 #[derive(Debug, Clone)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct GrabDevice {
     pub path: PathBuf,
     pub kind: ControllerKind,
