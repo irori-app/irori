@@ -131,6 +131,24 @@ impl GamescopeSettings {
     }
 }
 
+/// Steam integration mode used when Irori launches a Steam game through the
+/// optional external Aurelia backend (`iroriAureliaSteamMode`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AureliaSteamMode {
+    /// Follow Aurelia's recommended default launch target.
+    #[default]
+    Auto,
+    /// Bridge to the host Steam client (`--steam-mode host` for Windows builds,
+    /// `--steam` for native builds).
+    Host,
+    /// Run standalone without a Steam client (`--steam-mode none` for Windows
+    /// builds, plain launch for native builds).
+    None,
+    /// Run through Aurelia's in-Wine Steam client (`--steam-mode wine`).
+    Wine,
+}
+
 /// Settings that apply to launching a game. Global defaults and per-game
 /// effective values share this type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -459,6 +477,10 @@ pub struct GameSettings {
     /// `iroriPrefixProfiles`). Irori-only.
     #[serde(rename = "iroriPrefixProfile", default = "default_prefix_profile")]
     pub prefix_profile: String,
+    /// Per-game Steam integration mode for optional Aurelia launches.
+    /// Per game only. Irori-only.
+    #[serde(rename = "iroriAureliaSteamMode", default)]
+    pub aurelia_steam_mode: AureliaSteamMode,
 }
 
 fn default_prefix_profile() -> String {
@@ -772,6 +794,7 @@ impl Default for GameSettings {
             vkbasalt: super::VkBasaltSettings::default(),
             controller_profile: String::new(),
             prefix_profile: default_prefix_profile(),
+            aurelia_steam_mode: AureliaSteamMode::Auto,
         }
     }
 }

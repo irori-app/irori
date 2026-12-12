@@ -83,6 +83,26 @@ pub struct AureliaInstallEstimate {
     pub installed_language: Option<String>,
 }
 
+/// One launch target returned by `aurelia --json launch-targets <app_id>`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct AureliaLaunchTarget {
+    pub id: String,
+    pub platform: String,
+    pub steam_mode: Option<String>,
+    pub flags: Vec<String>,
+    pub available: bool,
+    pub missing: Option<String>,
+    pub default: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(super) struct AureliaLaunchTargetsResponse {
+    pub app_id: u32,
+    pub targets: Vec<AureliaLaunchTarget>,
+}
+
 /// Entry inside `aurelia --json update` response.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]

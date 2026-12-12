@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "Konfigurace MangoHud",
   "settings.hud.mode.user_config_note": "MangoHud je zapnutý s vaší vlastní konfigurací ({path}), konfiguracemi pro jednotlivé hry a presets.conf. Přepněte na Profil Irori pro úpravu rozvržení zde.",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud je globálně zapnutý s vaším vlastním souborem MangoHud.conf.",
-  "settings.game_defaults.pill.stats_user_config": "FPS překryv: Konfigurace MangoHud"
+  "settings.game_defaults.pill.stats_user_config": "FPS překryv: Konfigurace MangoHud",
+  "settings.field.aurelia_steam_mode.label": "Režim Steam pro Aurelia",
+  "settings.field.aurelia_steam_mode.help": "Určuje, zda Aurelia pro tuto hru spustí klienta Steam. Automaticky použije doporučený cíl Aurelia.",
+  "settings.field.aurelia_steam_mode.tip": "Vyberte, jak se Aurelia při spuštění této hry připojuje ke Steamu. Pro hry, které selžou při zavřeném Steamu, použijte hostitelský Steam.",
+  "settings.option.aurelia_steam_mode.auto": "Automaticky (výchozí Aurelia)",
+  "settings.option.aurelia_steam_mode.host": "Spustit s hostitelským Steamem",
+  "settings.option.aurelia_steam_mode.none": "Samostatně (bez Steamu)",
+  "settings.option.aurelia_steam_mode.wine": "Steam ve Wine"
 }

@@ -561,6 +561,22 @@ impl FieldSpec {
             )
     }
 
+    /// Whether the field applies to a Steam game given whether optional
+    /// Aurelia launches are enabled (`steam_use_aurelia && steam_aurelia_launch`).
+    /// When Aurelia launches the game, Irori forwards wrappers, environment
+    /// variables, GameMode, and the per-game Aurelia Steam mode.
+    pub fn applies_to_steam_for(&self, aurelia_launch: bool) -> bool {
+        self.applies_to_steam()
+            || (aurelia_launch
+                && matches!(
+                    self.path,
+                    "iroriAureliaSteamMode"
+                        | "wrapperOptions"
+                        | "enviromentOptions"
+                        | "useGameMode"
+                ))
+    }
+
     pub fn applies_to_game(&self, per_game: bool) -> bool {
         match self.scope {
             Scope::App => false,

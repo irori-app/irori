@@ -31,6 +31,7 @@ pub fn changed_sections(
     defaults: &GameSettings,
     overrides: &GameSettingsOverrides,
     steam: bool,
+    aurelia_launch: bool,
 ) -> Vec<(FieldSection, Vec<&'static FieldSpec>)> {
     let changed = effective_overrides(defaults, overrides);
     let defaults_json = serde_json::to_value(defaults).unwrap_or_default();
@@ -39,7 +40,7 @@ pub fn changed_sections(
     for spec in FIELDS.iter().filter(|f| {
         f.applies_to_game(true)
             && !matches!(f.kind, FieldKind::Panel(_) | FieldKind::Action(_))
-            && (!steam || f.applies_to_steam())
+            && (!steam || f.applies_to_steam_for(aurelia_launch))
             && changed.iter().any(|k| k == f.override_key())
             && get_path(&defaults_json, f.path) != get_path(&effective, f.path)
     }) {
@@ -106,9 +107,15 @@ pub fn setup_card(id: GameId, _window: &mut Window, cx: &mut App) -> AnyView {
 impl Render for SetupCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let b = backend(cx);
-        let defaults = b.settings.app().game.clone();
+        let app = b.settings.app();
+        let defaults = app.game.clone();
         let overrides = b.settings.overrides(&self.id);
-        let sections = changed_sections(&defaults, &overrides, self.id.runner == Runner::Steam);
+        let sections = changed_sections(
+            &defaults,
+            &overrides,
+            self.id.runner == Runner::Steam,
+            app.steam_use_aurelia && app.steam_aurelia_launch,
+        );
         let count: usize = sections.iter().map(|(_, f)| f.len()).sum();
         let th = cx.theme();
         let hairline = irori_ui::surface::hairline_color(cx);
@@ -232,7 +239,7 @@ mod tests {
             "launcherArgs": "-dx11",
         }))
         .unwrap();
-        let sections = changed_sections(&defaults, &overrides, false);
+        let sections = changed_sections(&defaults, &overrides, false, false);
         let paths: Vec<(FieldSection, Vec<&str>)> = sections
             .iter()
             .map(|(s, f)| (*s, f.iter().map(|f| f.path).collect()))
@@ -247,9 +254,22 @@ mod tests {
         );
         assert!(!paths.iter().any(|(_, f)| f.contains(&"showFps")));
         // Steam starts its games with its own Wine: only Irori's own count.
-        let steam = changed_sections(&defaults, &overrides, true);
+        let steam = changed_sections(&defaults, &overrides, true, false);
         assert!(steam.iter().all(|(s, _)| *s != FieldSection::Wine));
-        assert!(changed_sections(&defaults, &GameSettingsOverrides::default(), false).is_empty());
+        assert!(
+            changed_sections(&defaults, &GameSettingsOverrides::default(), false, false).is_empty()
+        );
+
+        // With Aurelia launch enabled, per-game Aurelia Steam mode counts as changed.
+        let aurelia_ov: GameSettingsOverrides = serde_json::from_value(json!({
+            "iroriAureliaSteamMode": "host",
+        }))
+        .unwrap();
+        assert!(changed_sections(&defaults, &aurelia_ov, true, false).is_empty());
+        let aurelia_changed = changed_sections(&defaults, &aurelia_ov, true, true);
+        assert!(aurelia_changed.iter().any(|(s, f)| {
+            *s == FieldSection::Launch && f.iter().any(|spec| spec.path == "iroriAureliaSteamMode")
+        }));
     }
 
     #[test]

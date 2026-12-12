@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "MangoHud 설정",
   "settings.hud.mode.user_config_note": "MangoHud가 사용자 설정({path}), 게임별 설정 및 presets.conf를 사용해 활성화되어 있습니다. 여기서 레이아웃을 편집하려면 Irori 프로필로 전환하세요.",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud가 사용자 MangoHud.conf를 사용하여 전역으로 활성화되어 있습니다.",
-  "settings.game_defaults.pill.stats_user_config": "FPS 오버레이: MangoHud 설정"
+  "settings.game_defaults.pill.stats_user_config": "FPS 오버레이: MangoHud 설정",
+  "settings.field.aurelia_steam_mode.label": "Aurelia Steam 모드",
+  "settings.field.aurelia_steam_mode.help": "이 게임 실행 시 Aurelia가 Steam 클라이언트를 시작할지 설정합니다. 자동은 Aurelia 권장 대상을 따릅니다.",
+  "settings.field.aurelia_steam_mode.tip": "게임 실행 시 Aurelia가 Steam과 연결하는 방식을 선택합니다. Steam이 닫혀 있을 때 실패하는 게임에는 호스트 Steam을 사용하세요.",
+  "settings.option.aurelia_steam_mode.auto": "자동 (Aurelia 기본값)",
+  "settings.option.aurelia_steam_mode.host": "호스트 Steam과 함께 실행",
+  "settings.option.aurelia_steam_mode.none": "독립 실행 (Steam 없음)",
+  "settings.option.aurelia_steam_mode.wine": "Wine 내 Steam"
 }

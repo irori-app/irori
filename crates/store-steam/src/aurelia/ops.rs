@@ -465,6 +465,7 @@ impl SteamStore {
         &self,
         game: &GameInfo,
         request: &LaunchRequest,
+        ctx: &OpContext,
     ) -> Result<Option<LaunchPlan>> {
         let app = (self.settings)();
         if !app.steam_use_aurelia || !app.steam_aurelia_launch {
@@ -486,15 +487,98 @@ impl SteamStore {
             }
         }
         let app_id = parse_app_id(&game.app_name)?;
-        let proton = {
+
+        let targets = match client
+            .launch_targets(app_id, Some(ctx.cancel.clone()))
+            .await
+        {
+            Ok(targets) => targets,
+            Err(e) if ctx.cancel.is_cancelled() => return Err(e),
+            Err(e) => {
+                if AureliaAuthRequired::of(&e).is_some() {
+                    self.mark_aurelia_logged_out();
+                }
+                tracing::warn!(
+                    app_id,
+                    "Aurelia launch-targets failed; falling back to mode defaults: {e:#}"
+                );
+                Vec::new()
+            }
+        };
+
+        let resolved = super::launch::resolve_launch_target(
+            request.settings.aurelia_steam_mode,
+            &targets,
+            game.installed_platform(),
+        );
+
+        let host = super::launch::AureliaLaunchHost::detect(&request.settings).await;
+        let built = super::launch::build_aurelia_launch_options(
+            &app,
+            game,
+            request,
+            resolved.is_windows,
+            &host,
+        );
+        if !built.skipped_env.is_empty() {
+            let msg = format!(
+                "Aurelia: ignored environment variables with invalid names: {}\n",
+                built.skipped_env.join(", ")
+            );
+            tracing::warn!(app_id, "{msg}");
+            append_launch_log(&request.log_file, &msg);
+        }
+
+        match client
+            .set_game_launch_options(app_id, built.line.as_deref(), Some(ctx.cancel.clone()))
+            .await
+        {
+            Ok(()) => {
+                if let Some(redacted) = &built.redacted_line {
+                    append_launch_log(
+                        &request.log_file,
+                        &format!("Aurelia launch options: {redacted}\n"),
+                    );
+                }
+            }
+            Err(e) if ctx.cancel.is_cancelled() => return Err(e),
+            Err(e) => {
+                if AureliaAuthRequired::of(&e).is_some() {
+                    self.mark_aurelia_logged_out();
+                }
+                tracing::warn!(app_id, "Could not apply Aurelia launch options: {e:#}");
+                append_launch_log(
+                    &request.log_file,
+                    &format!("Warning: could not apply Aurelia launch options: {e:#}\n"),
+                );
+            }
+        }
+
+        let proton = if resolved.is_windows {
             let name = request.settings.wine_version.name.as_str();
             (!name.trim().is_empty()).then_some(name)
+        } else {
+            None
         };
-        let command = client.play_command(app_id, proton, false);
+        let command = client.play_command_with_flags(app_id, &resolved.flags, proton);
         Ok(Some(LaunchPlan {
             command,
             track_wineserver: false,
             watch: None,
         }))
+    }
+}
+
+fn append_launch_log(path: &Path, text: &str) {
+    if path.as_os_str().is_empty() || path == Path::new(irori_core::platform::null_device()) {
+        return;
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        use std::io::Write as _;
+        let _ = file.write_all(text.as_bytes());
     }
 }

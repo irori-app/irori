@@ -119,6 +119,25 @@ case "$1" in
         ;;
     esac
     ;;
+  launch-targets)
+    case "$2" in
+      3771220)
+        printf '{{"app_id":3771220,"targets":[{{"id":"windows-host","platform":"windows","steam_mode":"host","flags":["--platform","windows","--steam-mode","host"],"available":true,"missing":null,"default":true}},{{"id":"windows-standalone","platform":"windows","steam_mode":"none","flags":["--platform","windows","--steam-mode","none"],"available":true,"missing":null,"default":false}}]}}\n'
+        ;;
+      1659040)
+        printf '{{"app_id":1659040,"targets":[{{"id":"windows-host","platform":"windows","steam_mode":"host","flags":["--platform","windows","--steam-mode","host"],"available":true,"missing":null,"default":false}},{{"id":"windows-standalone","platform":"windows","steam_mode":"none","flags":["--platform","windows","--steam-mode","none"],"available":true,"missing":null,"default":true}}]}}\n'
+        ;;
+      130)
+        printf '{{"app_id":130,"targets":[{{"id":"linux","platform":"linux","steam_mode":null,"flags":["--platform","linux"],"available":true,"missing":null,"default":true}}]}}\n'
+        ;;
+      *)
+        printf '{{"app_id":620,"targets":[{{"id":"windows-host","platform":"windows","steam_mode":"host","flags":["--platform","windows","--steam-mode","host"],"available":true,"missing":null,"default":true}},{{"id":"linux","platform":"linux","steam_mode":"none","flags":["--platform","linux"],"available":true,"missing":null,"default":false}}]}}\n'
+        ;;
+    esac
+    ;;
+  config)
+    printf '{{"status":"ok"}}\n'
+    ;;
   *)
     printf '{{"error":"unknown command"}}\n' >&2
     exit 1
@@ -150,6 +169,8 @@ esac
             r#"if "%~1"=="uninstall" goto :uninstall"#,
             r#"if "%~1"=="cloud" goto :cloud"#,
             r#"if "%~1"=="workshop" goto :workshop"#,
+            r#"if "%~1"=="launch-targets" goto :launch_targets"#,
+            r#"if "%~1"=="config" goto :config"#,
             r#"1>&2 echo {"error":"unknown command"}"#,
             "exit /b 1",
             ":capabilities",
@@ -229,6 +250,14 @@ esac
             "exit /b 0",
             ":ws_status",
             r#"echo {"app_id":620,"items":[{"id":123456,"title":"Aperture Enhanced","installed":true,"subscribed":true,"update_available":false}]}"#,
+            "exit /b 0",
+            ":launch_targets",
+            r#"if "%~2"=="1659040" (echo {"app_id":1659040,"targets":[{"id":"windows-host","platform":"windows","steam_mode":"host","flags":["--platform","windows","--steam-mode","host"],"available":true,"missing":null,"default":false},{"id":"windows-standalone","platform":"windows","steam_mode":"none","flags":["--platform","windows","--steam-mode","none"],"available":true,"missing":null,"default":true}]} & exit /b 0)"#,
+            r#"if "%~2"=="130" (echo {"app_id":130,"targets":[{"id":"linux","platform":"linux","steam_mode":null,"flags":["--platform","linux"],"available":true,"missing":null,"default":true}]} & exit /b 0)"#,
+            r#"echo {"app_id":620,"targets":[{"id":"windows-host","platform":"windows","steam_mode":"host","flags":["--platform","windows","--steam-mode","host"],"available":true,"missing":null,"default":true}]}"#,
+            "exit /b 0",
+            ":config",
+            r#"echo {"status":"ok"}"#,
             "exit /b 0",
         ];
         let mut script = lines.join("\r\n");
@@ -891,6 +920,14 @@ async fn steam_store_ops_and_automatic_vac_fallback_end_to_end() {
         plan_ac.watch.is_some(),
         "Anti-cheat fallback must hand over to official Steam"
     );
+    let aurelia_log = std::fs::read_to_string(&log_file).unwrap();
+    assert!(
+        !aurelia_log.contains("launch-targets 730")
+            && !aurelia_log.contains("config game 730")
+            && !aurelia_log.contains("launch-targets 271590")
+            && !aurelia_log.contains("config game 271590"),
+        "VAC and anti-cheat fallback must happen before any Aurelia launch calls: {aurelia_log}"
+    );
 }
 
 #[tokio::test]
@@ -1016,4 +1053,462 @@ exit 77
     assert_eq!(store.aurelia_session(), AureliaSessionState::LoggedOut);
     assert!(!store.manages_installs());
     assert!(!store.supports_cloud_saves());
+}
+
+#[test]
+fn resolve_launch_target_covers_default_host_standalone_wine_and_0_5_7_native() {
+    use super::launch::{ResolvedLaunchTarget, resolve_launch_target};
+    use super::types::AureliaLaunchTarget;
+    use irori_core::AureliaSteamMode;
+
+    let windows_targets = vec![
+        AureliaLaunchTarget {
+            id: "windows-wine".into(),
+            platform: "windows".into(),
+            steam_mode: Some("wine".into()),
+            flags: vec![
+                "--platform".into(),
+                "windows".into(),
+                "--steam-mode".into(),
+                "wine".into(),
+            ],
+            available: true,
+            missing: None,
+            default: false,
+        },
+        AureliaLaunchTarget {
+            id: "windows-host".into(),
+            platform: "windows".into(),
+            steam_mode: Some("host".into()),
+            flags: vec![
+                "--platform".into(),
+                "windows".into(),
+                "--steam-mode".into(),
+                "host".into(),
+            ],
+            available: true,
+            missing: None,
+            default: false,
+        },
+        AureliaLaunchTarget {
+            id: "windows-standalone".into(),
+            platform: "windows".into(),
+            steam_mode: Some("none".into()),
+            flags: vec![
+                "--platform".into(),
+                "windows".into(),
+                "--steam-mode".into(),
+                "none".into(),
+            ],
+            available: true,
+            missing: None,
+            default: true,
+        },
+    ];
+
+    // Auto picks Aurelia's recommended default
+    assert_eq!(
+        resolve_launch_target(
+            AureliaSteamMode::Auto,
+            &windows_targets,
+            Some(InstallPlatform::Windows)
+        ),
+        ResolvedLaunchTarget {
+            flags: vec![
+                "--platform".into(),
+                "windows".into(),
+                "--steam-mode".into(),
+                "none".into(),
+            ],
+            is_windows: true,
+        }
+    );
+    // Host forces windows-host (HITMAN case)
+    assert_eq!(
+        resolve_launch_target(
+            AureliaSteamMode::Host,
+            &windows_targets,
+            Some(InstallPlatform::Windows)
+        ),
+        ResolvedLaunchTarget {
+            flags: vec![
+                "--platform".into(),
+                "windows".into(),
+                "--steam-mode".into(),
+                "host".into(),
+            ],
+            is_windows: true,
+        }
+    );
+    // Wine forces windows-wine
+    assert_eq!(
+        resolve_launch_target(
+            AureliaSteamMode::Wine,
+            &windows_targets,
+            Some(InstallPlatform::Windows)
+        ),
+        ResolvedLaunchTarget {
+            flags: vec![
+                "--platform".into(),
+                "windows".into(),
+                "--steam-mode".into(),
+                "wine".into(),
+            ],
+            is_windows: true,
+        }
+    );
+
+    // Aurelia 0.5.7 native Linux target omits `linux-host` and has `steam_mode: null`
+    let legacy_linux = vec![AureliaLaunchTarget {
+        id: "linux".into(),
+        platform: "linux".into(),
+        steam_mode: None,
+        flags: vec!["--platform".into(), "linux".into()],
+        available: true,
+        missing: None,
+        default: true,
+    }];
+    assert_eq!(
+        resolve_launch_target(
+            AureliaSteamMode::Auto,
+            &legacy_linux,
+            Some(InstallPlatform::Linux)
+        ),
+        ResolvedLaunchTarget {
+            flags: vec!["--platform".into(), "linux".into()],
+            is_windows: false,
+        }
+    );
+    assert_eq!(
+        resolve_launch_target(
+            AureliaSteamMode::Host,
+            &legacy_linux,
+            Some(InstallPlatform::Linux)
+        ),
+        ResolvedLaunchTarget {
+            flags: vec!["--platform".into(), "linux".into(), "--steam".into()],
+            is_windows: false,
+        }
+    );
+
+    // Empty targets (fallback when launch-targets fails)
+    assert_eq!(
+        resolve_launch_target(AureliaSteamMode::Host, &[], Some(InstallPlatform::Windows)),
+        ResolvedLaunchTarget {
+            flags: vec!["--steam-mode".into(), "host".into()],
+            is_windows: true,
+        }
+    );
+    assert_eq!(
+        resolve_launch_target(AureliaSteamMode::Host, &[], Some(InstallPlatform::Linux)),
+        ResolvedLaunchTarget {
+            flags: vec!["--steam".into()],
+            is_windows: false,
+        }
+    );
+}
+
+#[test]
+fn build_aurelia_launch_options_composes_env_wrappers_args_quoting_and_redaction() {
+    use super::launch::{AureliaLaunchHost, build_aurelia_launch_options};
+    use irori_core::{DllOverride, EnvVar, GameInfo, HudBackend, Runner, Wrapper};
+
+    let app = AppSettings::default();
+    let game = GameInfo {
+        runner: Some(Runner::Steam),
+        app_name: "1659040".into(),
+        title: "HITMAN World of Assassination".into(),
+        ..GameInfo::default()
+    };
+    let host = AureliaLaunchHost {
+        has_mangohud_bin: false,
+        mako_bin: None,
+        gamescope_new_cli: true,
+        hud_backend: HudBackend::Unsupported,
+    };
+
+    // Empty settings produce None so `--no-launch-options` clears stale config
+    let empty_req = LaunchRequest {
+        settings: GameSettings::default(),
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: PathBuf::new(),
+    };
+    let empty_built = build_aurelia_launch_options(&app, &game, &empty_req, true, &host);
+    assert_eq!(empty_built.line, None);
+    assert!(empty_built.skipped_env.is_empty());
+
+    // Wrappers, env vars (with spaces, quotes, secret redaction, invalid key), DLL overrides & args
+    let mut settings = GameSettings {
+        environment_options: vec![
+            EnvVar {
+                key: "PULSE_SINK".into(),
+                value: "Game".into(),
+            },
+            EnvVar {
+                key: "PIPEWIRE_NODE".into(),
+                value: "My Sink's Node".into(),
+            },
+            EnvVar {
+                key: "API_TOKEN".into(),
+                value: "super-secret".into(),
+            },
+            EnvVar {
+                key: "1INVALID".into(),
+                value: "skip".into(),
+            },
+        ],
+        wrapper_options: vec![Wrapper {
+            exe: "game-wrapper".into(),
+            args: "--profile \"low latency\"".into(),
+        }],
+        dll_overrides: vec![DllOverride::new("dinput8", "n,b").unwrap()],
+        launcher_args: "-skipintro -dx11".into(),
+        ..GameSettings::default()
+    };
+    if cfg!(target_os = "linux") {
+        settings.use_game_mode = true;
+    }
+
+    let req = LaunchRequest {
+        settings,
+        environment: Default::default(),
+        option: None,
+        extra_args: vec!["--extra".into(), "value with space".into()],
+        offline: false,
+        skip_version_check: false,
+        log_file: PathBuf::new(),
+    };
+
+    let built = build_aurelia_launch_options(&app, &game, &req, true, &host);
+    assert_eq!(built.skipped_env, vec!["1INVALID"]);
+    let line = built.line.expect("non-empty line");
+    assert!(line.contains("WINEDLLOVERRIDES=dinput8=n,b"), "{line}");
+    assert!(line.contains("PULSE_SINK=Game"), "{line}");
+    assert!(
+        line.contains("PIPEWIRE_NODE='My Sink'\\''s Node'"),
+        "{line}"
+    );
+    assert!(line.contains("API_TOKEN=super-secret"), "{line}");
+    assert!(
+        line.contains("game-wrapper --profile 'low latency'"),
+        "{line}"
+    );
+    if cfg!(target_os = "linux") {
+        assert!(line.contains("gamemoderun %command%"), "{line}");
+    } else {
+        assert!(line.contains("%command%"), "{line}");
+    }
+    assert!(
+        line.ends_with("%command% -skipintro -dx11 --extra 'value with space'"),
+        "{line}"
+    );
+
+    let redacted = built.redacted_line.expect("redacted line");
+    assert!(redacted.contains("API_TOKEN=<redacted>"), "{redacted}");
+    assert!(!redacted.contains("super-secret"), "{redacted}");
+}
+
+#[tokio::test]
+async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton_for_native() {
+    use irori_core::{AureliaSteamMode, EnvVar, WineInstallation, WineKind, Wrapper};
+
+    let dir = TempDir::new().unwrap();
+    let steam_dir = dir.path().join("steam");
+    let steamapps = steam_dir.join("steamapps");
+    for (appid, name, folder) in [
+        ("3771220", "Half-Life Arena", "HLArena"),
+        ("1659040", "HITMAN World of Assassination", "HITMAN3"),
+        ("130", "Half-Life: Blue Shift", "Half-Life"),
+    ] {
+        std::fs::create_dir_all(steamapps.join("common").join(folder)).unwrap();
+        std::fs::write(
+            steamapps.join(format!("appmanifest_{appid}.acf")),
+            format!(
+                "\"AppState\"\n{{\n\"appid\" \"{appid}\"\n\"name\" \"{name}\"\n\"installdir\" \"{folder}\"\n\"StateFlags\" \"4\"\n\"SizeOnDisk\" \"1024\"\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    let server = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "3771220": { "success": true, "data": { "name": "Half-Life Arena", "categories": [] } },
+            "1659040": { "success": true, "data": { "name": "HITMAN", "categories": [] } },
+            "130": { "success": true, "data": { "name": "Half-Life: Blue Shift", "categories": [] } }
+        }))
+    });
+
+    let argv_log = dir.path().join("aurelia-argv.log");
+    let mock_bin = write_mock_aurelia(dir.path(), &argv_log);
+
+    let settings_state = Arc::new(parking_lot::RwLock::new(AppSettings {
+        steam_use_aurelia: true,
+        steam_aurelia_launch: true,
+        ..AppSettings::default()
+    }));
+    let settings_ref = settings_state.clone();
+    let store = SteamStore::with_layout(
+        EventBus::new(),
+        Arc::new(move || Arc::new(settings_ref.read().clone())),
+        steam_dir,
+        &dir.path().join("data"),
+        Endpoints {
+            api: server.url(""),
+            store: server.url(""),
+            login: server.url(""),
+            assets: server.url(""),
+        },
+    );
+    store.init().await.unwrap();
+    store.set_located_aurelia(Some(LocatedAurelia {
+        path: mock_bin.clone(),
+        source: AureliaSource::Custom,
+        on_host: false,
+    }));
+
+    let global_proton = WineInstallation {
+        bin: "/proton/proton".into(),
+        name: "Proton-Wineland Latest".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+
+    // 1. Half-Life Arena (Auto -> Aurelia default windows-host) with wrapper + env + args
+    let game_log = dir.path().join("hl-arena.log");
+    let req_arena = LaunchRequest {
+        settings: GameSettings {
+            wine_version: global_proton.clone(),
+            environment_options: vec![EnvVar {
+                key: "PULSE_SINK".into(),
+                value: "Game".into(),
+            }],
+            wrapper_options: vec![Wrapper {
+                exe: "game-wrapper".into(),
+                args: String::new(),
+            }],
+            launcher_args: "-novid".into(),
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: game_log.clone(),
+    };
+    let plan_arena = store
+        .launch("3771220", &req_arena, OpContext::detached())
+        .await
+        .unwrap();
+    let args_arena: Vec<String> = plan_arena
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        args_arena,
+        vec![
+            "play",
+            "3771220",
+            "--platform",
+            "windows",
+            "--steam-mode",
+            "host",
+            "--proton",
+            "Proton-Wineland Latest",
+        ]
+    );
+    let logged_argv = std::fs::read_to_string(&argv_log).unwrap();
+    assert!(
+        logged_argv.contains("--json launch-targets 3771220"),
+        "{logged_argv}"
+    );
+    assert!(
+        logged_argv.contains("--json config game 3771220 --launch-options")
+            && logged_argv.contains("PULSE_SINK=Game game-wrapper %command% -novid"),
+        "{logged_argv}"
+    );
+    let game_log_text = std::fs::read_to_string(&game_log).unwrap();
+    assert!(
+        game_log_text
+            .contains("Aurelia launch options: PULSE_SINK=Game game-wrapper %command% -novid"),
+        "{game_log_text}"
+    );
+
+    // 2. HITMAN (per-game Host override -> windows-host instead of default standalone; empty options -> --no-launch-options)
+    let req_hitman = LaunchRequest {
+        settings: GameSettings {
+            wine_version: global_proton.clone(),
+            aurelia_steam_mode: AureliaSteamMode::Host,
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: dir.path().join("hitman.log"),
+    };
+    let plan_hitman = store
+        .launch("1659040", &req_hitman, OpContext::detached())
+        .await
+        .unwrap();
+    let args_hitman: Vec<String> = plan_hitman
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        args_hitman,
+        vec![
+            "play",
+            "1659040",
+            "--platform",
+            "windows",
+            "--steam-mode",
+            "host",
+            "--proton",
+            "Proton-Wineland Latest",
+        ]
+    );
+    let logged_argv = std::fs::read_to_string(&argv_log).unwrap();
+    assert!(
+        logged_argv.contains("--json config game 1659040 --no-launch-options"),
+        "{logged_argv}"
+    );
+
+    // 3. Blue Shift (native Linux with Aurelia 0.5.7 target + Host override -> --platform linux --steam, NO --proton)
+    let req_bs = LaunchRequest {
+        settings: GameSettings {
+            wine_version: global_proton,
+            aurelia_steam_mode: AureliaSteamMode::Host,
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: dir.path().join("blueshift.log"),
+    };
+    let plan_bs = store
+        .launch("130", &req_bs, OpContext::detached())
+        .await
+        .unwrap();
+    let args_bs: Vec<String> = plan_bs
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        args_bs,
+        vec!["play", "130", "--platform", "linux", "--steam"]
+    );
 }

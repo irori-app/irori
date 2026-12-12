@@ -57,6 +57,11 @@ impl SettingsForm {
             {
                 return false;
             }
+            if f.path == "iroriAureliaSteamMode"
+                && !matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam)
+            {
+                return false;
+            }
             // Per-game OptiScaler appears only for installed Windows builds
             // (and Steam Proton builds) that Irori can install graphics mods into.
             if matches!(f.kind, FieldKind::Panel(PanelKind::Optiscaler))
@@ -79,7 +84,7 @@ impl SettingsForm {
                 return false;
             }
             if matches!(&self.target, FormTarget::Game(id) if id.runner == Runner::Steam)
-                && !f.applies_to_steam()
+                && !f.applies_to_steam_for(self.steam_aurelia_launch)
             {
                 return false;
             }
@@ -130,6 +135,7 @@ impl SettingsForm {
                 self.supports_optiscaler = game
                     .as_deref()
                     .is_some_and(irori_services::supports_reshade);
+                self.steam_aurelia_launch = app.steam_use_aurelia && app.steam_aurelia_launch;
                 let overrides = b.settings.overrides(id);
                 self.defaults = crate::store_sandbox::game_defaults_for(&app, id.runner);
                 self.defaults_json = serde_json::to_value(&self.defaults).unwrap_or_default();

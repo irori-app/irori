@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "MangoHud yapılandırması",
   "settings.hud.mode.user_config_note": "MangoHud kendi yapılandırmanız ({path}), oyuna özel yapılandırmalar ve presets.conf kullanılarak etkinleştirildi. Düzeni burada değiştirmek için Irori profiline geçin.",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud, kendi MangoHud.conf dosyanızla genel olarak etkinleştirildi.",
-  "settings.game_defaults.pill.stats_user_config": "FPS katmanı: MangoHud yapılandırması"
+  "settings.game_defaults.pill.stats_user_config": "FPS katmanı: MangoHud yapılandırması",
+  "settings.field.aurelia_steam_mode.label": "Aurelia Steam modu",
+  "settings.field.aurelia_steam_mode.help": "Aurelia'nın bu oyun için Steam istemcisini başlatıp başlatmayacağını belirler. Otomatik, Aurelia'nın önerdiği hedefi kullanır.",
+  "settings.field.aurelia_steam_mode.tip": "Bu oyunu başlatırken Aurelia'nın Steam ile nasıl bağlanacağını seçin. Steam kapalıyken hata veren oyunlar için Ana sistem Steam'i kullanın.",
+  "settings.option.aurelia_steam_mode.auto": "Otomatik (Aurelia varsayılanı)",
+  "settings.option.aurelia_steam_mode.host": "Ana sistem Steam ile çalıştır",
+  "settings.option.aurelia_steam_mode.none": "Bağımsız (Steam olmadan)",
+  "settings.option.aurelia_steam_mode.wine": "Wine içinde Steam"
 }

@@ -17,6 +17,26 @@ pub(super) const LANGUAGES: [ChoiceOption; UI_LANGUAGES.len()] = {
     out
 };
 
+/// `iroriAureliaSteamMode`: Steam client integration mode for optional Aurelia launches.
+pub(super) const AURELIA_STEAM_MODE: &[ChoiceOption] = &[
+    opt(
+        ChoiceValue::Str("auto"),
+        Key("settings.option.aurelia_steam_mode.auto"),
+    ),
+    opt(
+        ChoiceValue::Str("host"),
+        Key("settings.option.aurelia_steam_mode.host"),
+    ),
+    opt(
+        ChoiceValue::Str("none"),
+        Key("settings.option.aurelia_steam_mode.none"),
+    ),
+    opt(
+        ChoiceValue::Str("wine"),
+        Key("settings.option.aurelia_steam_mode.wine"),
+    ),
+];
+
 /// `iroriWindowsGpu`: Windows' graphics preference for the game's program.
 pub(super) const WINDOWS_GPU: &[ChoiceOption] = &[
     opt(

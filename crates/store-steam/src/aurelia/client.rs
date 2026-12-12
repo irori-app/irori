@@ -19,13 +19,13 @@ use serde_json::Value;
 use super::download::LocatedAurelia;
 pub use super::types::{
     AureliaCapabilities, AureliaCloudConflict, AureliaCloudSyncResult, AureliaGame,
-    AureliaGameInfo, AureliaInstallEstimate, AureliaLoginHealth, AureliaQrEvent,
-    AureliaQrLoginResult, AureliaUpdateEntry, AureliaWorkshopBrowsePage, AureliaWorkshopItem,
-    AureliaWorkshopStatusItem,
+    AureliaGameInfo, AureliaInstallEstimate, AureliaLaunchTarget, AureliaLoginHealth,
+    AureliaQrEvent, AureliaQrLoginResult, AureliaUpdateEntry, AureliaWorkshopBrowsePage,
+    AureliaWorkshopItem, AureliaWorkshopStatusItem,
 };
 use super::types::{
-    AureliaUpdateCheckResponse, WorkshopStatusResponse, WorkshopSubscribedResponse,
-    WorkshopUninstalledResponse, WorkshopUnsubscribedResponse,
+    AureliaLaunchTargetsResponse, AureliaUpdateCheckResponse, WorkshopStatusResponse,
+    WorkshopSubscribedResponse, WorkshopUninstalledResponse, WorkshopUnsubscribedResponse,
 };
 
 /// Timeout for fast metadata and query commands (`capabilities`, `list`, `info`,
@@ -90,20 +90,105 @@ impl AureliaClient {
         proton: Option<&str>,
         use_steam_bridge: bool,
     ) -> CommandSpec {
+        let flags: Vec<String> = if use_steam_bridge {
+            vec!["--steam".into()]
+        } else {
+            Vec::new()
+        };
+        self.play_command_with_flags(app_id, &flags, proton)
+    }
+
+    /// Build a `CommandSpec` for launching a game via `aurelia play` with
+    /// explicit launch-target flags (from `aurelia --json launch-targets`) and
+    /// an optional Proton runner name (only passed for Windows targets).
+    /// Never includes credentials in arguments.
+    pub fn play_command_with_flags(
+        &self,
+        app_id: u32,
+        target_flags: &[String],
+        proton: Option<&str>,
+    ) -> CommandSpec {
         let mut spec = CommandSpec::new(&self.program)
             .arg("play")
             .arg(app_id.to_string());
+        for flag in target_flags {
+            let trimmed = flag.trim();
+            if !trimmed.is_empty() {
+                spec = spec.arg(trimmed);
+            }
+        }
         if let Some(runner) = proton.filter(|s| !s.trim().is_empty()) {
             spec = spec.arg("--proton").arg(runner);
-        }
-        if use_steam_bridge {
-            spec = spec.arg("--steam");
         }
         if self.on_host {
             host::flatpak_spawn(spec, true)
         } else {
             spec
         }
+    }
+
+    /// `aurelia --json launch-targets <app_id>`
+    pub async fn launch_targets(
+        &self,
+        app_id: u32,
+        cancel: Option<CancellationToken>,
+    ) -> Result<Vec<AureliaLaunchTarget>> {
+        let res: AureliaLaunchTargetsResponse = self
+            .run_json_query(
+                vec![
+                    OsString::from("launch-targets"),
+                    OsString::from(app_id.to_string()),
+                ],
+                cancel,
+                "launch-targets",
+            )
+            .await?;
+        Ok(res.targets)
+    }
+
+    /// `aurelia --json config game <app_id> --launch-options <LINE>` or
+    /// `aurelia --json config game <app_id> --no-launch-options` when cleared.
+    pub async fn set_game_launch_options(
+        &self,
+        app_id: u32,
+        line: Option<&str>,
+        cancel: Option<CancellationToken>,
+    ) -> Result<()> {
+        let mut args = vec![
+            OsString::from("config"),
+            OsString::from("game"),
+            OsString::from(app_id.to_string()),
+        ];
+        match line.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(opts) => {
+                args.push(OsString::from("--launch-options"));
+                args.push(OsString::from(opts));
+            }
+            None => {
+                args.push(OsString::from("--no-launch-options"));
+            }
+        }
+        let spec = self.base_spec(args);
+        let mut opts = RunOptions {
+            capture_limit: Some(CAPTURE_LIMIT_BYTES),
+            ..Default::default()
+        };
+        if let Some(token) = cancel {
+            opts = opts.cancel(token);
+        }
+        let (output, timed_out) = process::run_with_timeout(&spec, opts, QUERY_TIMEOUT)
+            .await
+            .context("Running Aurelia (config game launch-options) failed")?;
+        if timed_out {
+            bail!("Aurelia (config game launch-options) timed out");
+        }
+        if output.aborted {
+            bail!("Aurelia (config game launch-options) cancelled");
+        }
+        if output.code != Some(0) {
+            return Err(parse_error(&output.stdout, &output.stderr, output.code));
+        }
+        Ok(())
     }
 
     async fn run_json_query<T: serde::de::DeserializeOwned>(

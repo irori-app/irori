@@ -6,6 +6,7 @@
 
 pub mod client;
 pub mod download;
+pub mod launch;
 pub mod ops;
 pub mod types;
 pub mod workshop;
@@ -15,8 +16,13 @@ mod tests;
 
 pub use client::{
     AureliaCapabilities, AureliaClient, AureliaCloudSyncResult, AureliaGame, AureliaGameInfo,
-    AureliaInstallEstimate, AureliaLoginHealth, AureliaQrEvent, AureliaQrLoginResult,
-    AureliaWorkshopBrowsePage, AureliaWorkshopItem, AureliaWorkshopStatusItem,
+    AureliaInstallEstimate, AureliaLaunchTarget, AureliaLoginHealth, AureliaQrEvent,
+    AureliaQrLoginResult, AureliaWorkshopBrowsePage, AureliaWorkshopItem,
+    AureliaWorkshopStatusItem,
 };
 pub use download::{AureliaSource, LocatedAurelia};
+pub use launch::{
+    AureliaLaunchHost, BuiltAureliaLaunchOptions, ResolvedLaunchTarget,
+    build_aurelia_launch_options, resolve_launch_target,
+};
 pub use ops::{AureliaLaunchGuard, AureliaSessionState, VacFallbackReason};

@@ -3507,5 +3507,12 @@
   "settings.hud.mode.user_config": "Konfiguracja MangoHud",
   "settings.hud.mode.user_config_note": "MangoHud jest włączony z użyciem Twojej konfiguracji ({path}), plików dla poszczególnych gier i presets.conf. Przełącz na Profil Irori, aby edytować układ tutaj.",
   "settings.game_defaults.performance.hud_active_user_config": "MangoHud jest włączony globalnie z użyciem Twojego pliku MangoHud.conf.",
-  "settings.game_defaults.pill.stats_user_config": "Nakładka FPS: Konfiguracja MangoHud"
+  "settings.game_defaults.pill.stats_user_config": "Nakładka FPS: Konfiguracja MangoHud",
+  "settings.field.aurelia_steam_mode.label": "Tryb Steam w Aurelia",
+  "settings.field.aurelia_steam_mode.help": "Określa, czy Aurelia uruchamia klienta Steam dla tej gry. Automatycznie wybiera zalecany cel Aurelia.",
+  "settings.field.aurelia_steam_mode.tip": "Wybierz, jak Aurelia łączy się ze Steam podczas uruchamiania tej gry. Użyj Steam hosta dla gier, które nie działają przy zamkniętym Steam.",
+  "settings.option.aurelia_steam_mode.auto": "Automatycznie (domyślnie Aurelia)",
+  "settings.option.aurelia_steam_mode.host": "Uruchom ze Steam hosta",
+  "settings.option.aurelia_steam_mode.none": "Samodzielnie (bez Steam)",
+  "settings.option.aurelia_steam_mode.wine": "Steam w Wine"
 }

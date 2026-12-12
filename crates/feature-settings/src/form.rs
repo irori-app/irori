@@ -27,8 +27,8 @@ use gpui_kit::{
     AnyView, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div,
 };
-use irori_core::GameId;
 use irori_core::settings::{GameSettings, WineInstallation};
+use irori_core::{GameId, Runner};
 use irori_runtime::discovery::WineSource;
 use irori_runtime::graphics::HostGraphics;
 use irori_ui::i18n::{t, t_args};
@@ -220,6 +220,8 @@ pub struct SettingsForm {
     native: bool,
     /// Game target: Irori can install Windows graphics mods (OptiScaler) for this game.
     supports_optiscaler: bool,
+    /// Game target: optional Aurelia launching is enabled for Steam games.
+    steam_aurelia_launch: bool,
     /// On-demand GitHub API token test state.
     github_test: github::GithubTokenTest,
     /// Language of the retained placeholders and select items.
@@ -248,6 +250,7 @@ impl SettingsForm {
                             || irori_runtime::sandbox::applies_to(id.runner))
                         && (f.path != irori_services::file_achievements::APP_ID_KEY
                             || irori_services::file_achievements::applies_to(id.runner))
+                        && (f.path != "iroriAureliaSteamMode" || id.runner == Runner::Steam)
                 }
             })
             .collect();
@@ -294,6 +297,7 @@ impl SettingsForm {
             controller_test_panel: None,
             native: false,
             supports_optiscaler: false,
+            steam_aurelia_launch: false,
             github_test: github::GithubTokenTest::Idle,
             language: LanguageStamp::new(),
             _subscriptions: Vec::new(),
