@@ -127,7 +127,9 @@ actions!(
         /// Next page (RB / R1).
         NextPage,
         /// Guide / PS / Home button.
-        Guide
+        Guide,
+        /// Resume the minimized running game from Big Picture (`Select + Start`).
+        ResumeRunningGame
     ]
 );
 
@@ -265,6 +267,46 @@ impl ControllerInfo {
 }
 
 static CONNECTED: RwLock<Vec<ControllerInfo>> = RwLock::new(Vec::new());
+static WEBVIEW_POINTER: RwLock<Option<irori_ui::hooks::WebViewPointerSink>> = RwLock::new(None);
+/// Minimum interval between consecutive `Select + Start` game<->Big Picture
+/// switches so holding the chord across the focus/grab handoff cannot bounce
+/// right back to the game.
+const BACK_START_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(750);
+static LAST_BACK_START: RwLock<Option<Instant>> = RwLock::new(None);
+
+/// Attach or clear the active in-app WebView (`irori-sign-in --store`)
+/// virtual-pointer sink so controller navigation drives the Nexus download
+/// window while it sits above Big Picture.
+pub(crate) fn set_webview_pointer(sink: Option<irori_ui::hooks::WebViewPointerSink>) {
+    *WEBVIEW_POINTER.write() = sink;
+}
+
+fn forward_webview_pointer(input: GamepadInput) -> bool {
+    use irori_ui::hooks::WebViewPointerCmd;
+    let Some(sink) = WEBVIEW_POINTER.read().clone() else {
+        return false;
+    };
+    let cmd = match input {
+        GamepadInput::Left => Some(WebViewPointerCmd::Move { dx: -36, dy: 0 }),
+        GamepadInput::Right => Some(WebViewPointerCmd::Move { dx: 36, dy: 0 }),
+        GamepadInput::Up => Some(WebViewPointerCmd::Move { dx: 0, dy: -36 }),
+        GamepadInput::Down => Some(WebViewPointerCmd::Move { dx: 0, dy: 36 }),
+        GamepadInput::Confirm => Some(WebViewPointerCmd::Click),
+        GamepadInput::Alt => Some(WebViewPointerCmd::Scroll { dy: 240 }),
+        GamepadInput::Search => Some(WebViewPointerCmd::Scroll { dy: -240 }),
+        GamepadInput::PrevPage => Some(WebViewPointerCmd::Back),
+        GamepadInput::NextPage => Some(WebViewPointerCmd::Forward),
+        GamepadInput::Back => {
+            *WEBVIEW_POINTER.write() = None;
+            Some(WebViewPointerCmd::Close)
+        }
+        _ => None,
+    };
+    if let Some(cmd) = cmd {
+        sink(cmd);
+    }
+    true
+}
 
 pub(crate) fn set_connected(list: Vec<ControllerInfo>) {
     *CONNECTED.write() = list;
@@ -685,10 +727,24 @@ fn on_message(
             if capture::is_capturing(cx) {
                 return;
             }
-            if crate::overlay::is_open(cx) {
-                crate::overlay::close(cx);
-            } else if crate::overlay::wanted(cx) {
-                crate::overlay::open(cx);
+            let now = Instant::now();
+            {
+                let mut last = LAST_BACK_START.write();
+                if last.is_some_and(|t| now.saturating_duration_since(t) < BACK_START_COOLDOWN) {
+                    return;
+                }
+                *last = Some(now);
+            }
+            if in_active_big_picture(cx) {
+                if game_running(cx)
+                    && let Some(handle) = active_window(cx)
+                {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        window.dispatch_action(Box::new(ResumeRunningGame), cx);
+                    });
+                }
+            } else if let Some(game) = crate::overlay::running_game(cx) {
+                crate::overlay::switch_to_big_picture_from_game(game, cx);
             }
         }
         Message::BackStart => {}
@@ -729,16 +785,19 @@ fn on_message(
                     cx.notify();
                 }
             });
-            if crate::overlay::input(input, cx) {
-                return;
-            }
-            if input == GamepadInput::Guide && crate::overlay::wanted(cx) {
-                crate::overlay::open(cx);
+            if forward_webview_pointer(input) {
                 return;
             }
             dispatch_input(input, cx);
         }
     }
+}
+
+/// Whether Big Picture is currently the active focused Irori window.
+fn in_active_big_picture(cx: &App) -> bool {
+    cx.active_window().is_some()
+        && cx.has_global::<irori_ui::nav::NavigatorHandle>()
+        && navigator(cx).read(cx).current() == &Route::BigPicture
 }
 
 /// Holding the button that opens Big Picture (see the module docs). It
@@ -789,7 +848,7 @@ fn on_chord(chord: Chord, cx: &mut App) {
                 .try_global::<irori_ui::Models>()
                 .and_then(|m| m.statuses.read(cx).playing().next().cloned());
             if let Some(game) = game {
-                crate::overlay::mark_moment(game, false, cx);
+                crate::overlay::mark_moment(game, cx);
             }
         }
         Chord::VolumeUp | Chord::VolumeDown => {
@@ -798,8 +857,7 @@ fn on_chord(chord: Chord, cx: &mut App) {
                 Chord::VolumeUp => prefs.volume_step(),
                 _ => -prefs.volume_step(),
             };
-            // The open overlay shows the volume itself.
-            if !prefs.level_notice || crate::overlay::is_open(cx) {
+            if !prefs.level_notice {
                 backend.step_system_volume(step);
                 return;
             }
@@ -868,8 +926,10 @@ fn active_window(cx: &mut App) -> Option<AnyWindowHandle> {
 /// Suppressed while a [`ButtonCapture`] guard is active.
 ///
 /// Outside Big Picture (desktop screens), controllers do not hijack desktop
-/// mouse/keyboard navigation: only `Guide` opens Big Picture (when no game is
-/// running). Inside Big Picture (and the in-game overlay, handled earlier),
+/// mouse/keyboard navigation and `Guide`/`Home` is left untouched for Steam:
+/// only `Hold to open Big Picture` (Start/Select hold) opens Big Picture from
+/// Desktop, and `Select + Start` switches between a running game and Big
+/// Picture. Inside Big Picture (and the in-game overlay, handled earlier),
 /// every controller input routes normally.
 pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     if capture::is_capturing(cx) {
@@ -878,32 +938,14 @@ pub fn dispatch_input(input: GamepadInput, cx: &mut App) {
     let in_desktop_mode = cx.has_global::<irori_ui::nav::NavigatorHandle>()
         && navigator(cx).read(cx).current() != &Route::BigPicture;
     if in_desktop_mode {
-        if input == GamepadInput::Guide
-            && !game_running(cx)
-            && let Some(handle) = active_window(cx).or_else(|| cx.windows().into_iter().next())
-        {
-            activate_window_handle(handle, cx);
-            nav::navigate(Route::BigPicture, cx);
-        }
         return;
     }
-    match active_window(cx) {
-        Some(handle) => {
-            let hide = hides_pointer(cx);
-            let _ = handle.update(cx, |_, window, cx| {
-                pointer::hide(hide, window, cx);
-                route_in_window(input, window, cx);
-            });
-        }
-        None if input == GamepadInput::Guide && !game_running(cx) => {
-            if let Some(handle) = cx.windows().into_iter().next() {
-                activate_window_handle(handle, cx);
-                if navigator(cx).read(cx).current() != &Route::BigPicture {
-                    nav::navigate(Route::BigPicture, cx);
-                }
-            }
-        }
-        None => {}
+    if let Some(handle) = active_window(cx) {
+        let hide = hides_pointer(cx);
+        let _ = handle.update(cx, |_, window, cx| {
+            pointer::hide(hide, window, cx);
+            route_in_window(input, window, cx);
+        });
     }
 }
 

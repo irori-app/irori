@@ -357,9 +357,9 @@ impl CoverSize {
 
     pub fn factor(self) -> f32 {
         match self {
-            CoverSize::Small => 0.82,
-            CoverSize::Medium => 1.0,
-            CoverSize::Large => 1.2,
+            CoverSize::Small => 1.0,
+            CoverSize::Medium => 1.2,
+            CoverSize::Large => 1.42,
         }
     }
 }
@@ -440,13 +440,9 @@ impl ShelfKind {
         ShelfKind::Stores,
     ];
 
-    /// Home's shelves unless a theme says otherwise.
-    pub const DEFAULT: [ShelfKind; 4] = [
-        ShelfKind::ContinuePlaying,
-        ShelfKind::Favourites,
-        ShelfKind::Installed,
-        ShelfKind::Systems,
-    ];
+    /// Home's default built-in shelves unless a theme says otherwise:
+    /// `Installed` followed by the user's own collections (no `Continue playing`).
+    pub const DEFAULT: [ShelfKind; 1] = [ShelfKind::Installed];
 
     pub fn id(self) -> &'static str {
         match self {

@@ -14,11 +14,11 @@ use crate::grid::GridMove;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum HomeLayout {
     /// The focused game's title above shelves of covers.
-    #[default]
     Shelves,
     /// One game large, with its shelf in a strip below.
     Spotlight,
     /// The focused game's art in a wide, letterboxed band over a filmstrip.
+    #[default]
     Cinema,
     /// Every shelf as a dense wall of covers.
     Wall,
@@ -164,7 +164,7 @@ pub struct Cinema {
 impl Metrics {
     pub fn cinema(&self) -> Cinema {
         let area = self.area();
-        let still = ((area * 0.37 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
+        let still = ((area * 0.42 - SHELF_HEADING - RAIL_GAP - TILE_GAP)
             / (STILL_RATIO * FOCUS_SCALE))
             .min(18.5 * self.size)
             .max(7.0)
@@ -436,8 +436,8 @@ mod tests {
         for layout in HomeLayout::ALL {
             assert_eq!(HomeLayout::from_id(layout.id()), Some(layout));
         }
-        assert_eq!(HomeLayout::from_setting(""), HomeLayout::Shelves);
-        assert_eq!(HomeLayout::from_setting("tilted"), HomeLayout::Shelves);
+        assert_eq!(HomeLayout::from_setting(""), HomeLayout::Cinema);
+        assert_eq!(HomeLayout::from_setting("tilted"), HomeLayout::Cinema);
     }
 
     #[test]

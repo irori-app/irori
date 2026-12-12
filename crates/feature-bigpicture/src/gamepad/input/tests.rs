@@ -293,6 +293,50 @@ fn back_and_start_together_count_once_per_press() {
 }
 
 #[test]
+fn select_start_chord_triggers_in_either_order_and_swallows_releases() {
+    let mut chord = SelectStartChord::default();
+    // Single tap on Start fires SingleTap on release.
+    assert_eq!(chord.update(PadButton::Start, true), SelectStartEvent::None);
+    assert_eq!(
+        chord.update(PadButton::Start, false),
+        SelectStartEvent::SingleTap(PadButton::Start)
+    );
+
+    // Select then Start triggers once and swallows both releases.
+    assert_eq!(
+        chord.update(PadButton::Select, true),
+        SelectStartEvent::None
+    );
+    assert_eq!(
+        chord.update(PadButton::Start, true),
+        SelectStartEvent::Triggered
+    );
+    assert_eq!(
+        chord.update(PadButton::Start, false),
+        SelectStartEvent::SwallowRelease
+    );
+    assert_eq!(
+        chord.update(PadButton::Select, false),
+        SelectStartEvent::SwallowRelease
+    );
+
+    // Start then Select triggers again cleanly after both were released.
+    assert_eq!(chord.update(PadButton::Start, true), SelectStartEvent::None);
+    assert_eq!(
+        chord.update(PadButton::Select, true),
+        SelectStartEvent::Triggered
+    );
+    assert_eq!(
+        chord.update(PadButton::Select, false),
+        SelectStartEvent::SwallowRelease
+    );
+    assert_eq!(
+        chord.update(PadButton::Start, false),
+        SelectStartEvent::SwallowRelease
+    );
+}
+
+#[test]
 fn chords_follow_the_overlay_settings() {
     use irori_core::settings::{OverlayChordAction, OverlayPrefs, VolumeChordMode};
 
@@ -352,9 +396,14 @@ fn chords_follow_the_overlay_settings() {
         Some(Chord::VolumeDown)
     );
 
-    // Disabling Clip works even with the overlay off.
-    let mut disabled = OverlayPrefs::default();
-    assert_eq!(Chords::from_prefs(&disabled, true), off, "overlay off");
+    // Disabling individual shortcuts works independently of legacy overlay flag.
+    let mut disabled = OverlayPrefs {
+        screenshot_chord: false,
+        moment_chord: false,
+        volume_chords: false,
+        ..OverlayPrefs::default()
+    };
+    assert_eq!(Chords::from_prefs(&disabled, true), off, "shortcuts off");
     disabled.set_chord_button(OverlayChordAction::Clip, None);
     assert_eq!(Chords::from_prefs(&disabled, true).clip, None);
 }

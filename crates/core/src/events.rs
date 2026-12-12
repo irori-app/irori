@@ -149,6 +149,8 @@ pub enum Event {
     ComponentUpdatesChanged,
     /// Cached game news, follow/mute state, or RSS sources changed.
     NewsChanged,
+    /// Active system media player metadata or playback state changed (MPRIS / SMTC).
+    NowPlayingChanged,
     Notice(Notice),
     /// A game process exited after `seconds` of play. `crashed` means it
     /// failed to start: it exited with an error within seconds, unasked.

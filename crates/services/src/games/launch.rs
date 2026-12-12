@@ -209,10 +209,25 @@ impl Backend {
         }
         // Another launcher starts its games with its own settings; Irori's
         // Wine, wrappers and variables would only apply to the opener.
+        // Aurelia launches Steam games directly without Wine/umu setup here, so
+        // prepare Linux HUD, Gamescope, FPS limit, and GameMode wrappers only.
+        let aurelia_direct = id.runner == irori_core::Runner::Steam
+            && store.manages_installs()
+            && app.steam_aurelia_launch;
         let mut environment = if id.runner.manages_installs() {
             Box::pin(launch_step(
                 &cancel,
                 irori_runtime::prepare_launch(&app, &settings, target, &ctx),
+            ))
+            .await?
+        } else if aurelia_direct {
+            let native_target = irori_runtime::Target {
+                platform: irori_core::HostPlatform::current().native(),
+                ..target
+            };
+            Box::pin(launch_step(
+                &cancel,
+                irori_runtime::prepare_launch(&app, &settings, native_target, &ctx),
             ))
             .await?
         } else {
@@ -461,6 +476,7 @@ impl Backend {
                 sandbox_job,
                 handoff: handoff.clone(),
                 wine_prefix: None,
+                background: Default::default(),
             },
         );
         // The game runs: no launch is left to cancel.
@@ -671,8 +687,12 @@ impl Backend {
         crate::running::forget(&id);
         // MangoHud's file for the session; the next launch writes another.
         irori_runtime::mangohud::remove_session(&id);
-        let seconds = started.elapsed().as_secs();
-        let stopped = self.running.lock().remove(&id).is_some_and(|r| r.stopping);
+        let removed = self.running.lock().remove(&id);
+        let seconds = removed
+            .as_ref()
+            .map(|r| r.active_elapsed().as_secs())
+            .unwrap_or_else(|| started.elapsed().as_secs());
+        let stopped = removed.is_some_and(|r| r.stopping);
         // A session followed again after a restart has no exit status to
         // judge, and has run for longer than a failed start anyway.
         let status = exit.flatten();

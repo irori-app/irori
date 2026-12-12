@@ -229,7 +229,9 @@ async fn native_launch_environment() {
         game: &g,
         platform: irori_core::HostPlatform::current().native(),
     };
-    let le = prepare_launch(&AppSettings::default(), &gs, target, &OpContext::detached())
+    let mut app = AppSettings::default();
+    app.overlay.enabled = false;
+    let le = prepare_launch(&app, &gs, target, &OpContext::detached())
         .await
         .unwrap();
     assert!(le.wine.is_none());
@@ -240,6 +242,50 @@ async fn native_launch_environment() {
         assert_eq!(le.env["STEAM_COMPAT_INSTALL_PATH"], "/games/my");
     }
     assert!(!le.env.contains_key("WINEPREFIX"));
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn gamescope_with_mangohud_and_overlay_standby_creates_live_session() {
+    if find_on_path("gamescope").is_none() || find_on_path("mangohud").is_none() {
+        return;
+    }
+    let id = GameId::new(Runner::Gog, "gs-mango-live");
+    let g = game();
+    let mut app = AppSettings::default();
+    app.overlay.enabled = true;
+    app.hud.mode = irori_core::GlobalHudMode::Off;
+    app.hud.mangohud.fps_limit = Some(60);
+    let gs = GameSettings {
+        gamescope: irori_core::GamescopeSettings {
+            enabled: Some(true),
+            window_type: "fullscreen".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let target = Target {
+        id: &id,
+        game: &g,
+        platform: irori_core::InstallPlatform::Linux,
+    };
+    let le = prepare_launch(&app, &gs, target, &OpContext::detached())
+        .await
+        .unwrap();
+    let flat: Vec<&str> = le.wrappers.iter().flatten().map(String::as_str).collect();
+    assert!(
+        flat.contains(&"--mangoapp"),
+        "gamescope must include --mangoapp for live overlay/FPS cap: {flat:?}"
+    );
+    assert!(
+        le.env.contains_key("MANGOHUD_CONFIGFILE"),
+        "session MANGOHUD_CONFIGFILE must be exported inside gamescope"
+    );
+    let state = mangohud::read_session(&id).expect("live session file written");
+    assert!(!state.visible, "HUD off starts hidden (no_display)");
+    assert_eq!(state.fps_limit, Some(60));
+    assert!(state.limits, "MangoHud owns live FPS cap inside gamescope");
+    mangohud::remove_session(&id);
 }
 
 #[tokio::test]
@@ -792,15 +838,17 @@ fn frame_limits_keeps_mangohud_in_standalone_gamescope_without_nesting_gamescope
     let mut plan = hud::launch_env::HudLaunchPlan::default();
     plan.env_set.insert("MANGOHUD".into(), "1".into());
 
+    let app = AppSettings::default();
     // SteamOS Game Mode owns both gamescope and mangoapp.
-    let (_, deck_limit, deck_mango) = frame_limits(&gs, InstallPlatform::Linux, true, true, &plan);
+    let (_, deck_limit, deck_mango) =
+        frame_limits(&app, &gs, InstallPlatform::Linux, true, true, &plan);
     assert!(deck_limit.is_none());
     assert!(!deck_mango.loads);
 
     // Irori standalone session on gamescope avoids nested gamescope, while
     // keeping Irori's own MangoHud HUD and limiter active.
     let (standalone_gs, standalone_limit, standalone_mango) =
-        frame_limits(&gs, InstallPlatform::Linux, false, true, &plan);
+        frame_limits(&app, &gs, InstallPlatform::Linux, false, true, &plan);
     assert_eq!(
         standalone_limit.map(|l| l.limiter),
         Some(frame_limit::Limiter::MangoHud)
@@ -808,8 +856,30 @@ fn frame_limits_keeps_mangohud_in_standalone_gamescope_without_nesting_gamescope
     assert!(standalone_mango.loads && standalone_mango.shown);
     assert!(!standalone_gs.gamescope.enable_limiter);
 
-    // Regular desktop or KWin/Sway session can still pick per-game gamescope.
-    let (_, normal_limit, _) = frame_limits(&gs, InstallPlatform::Linux, false, false, &plan);
+    // Regular desktop or KWin/Sway session can still pick per-game gamescope
+    // when requested (Auto prefers MangoHud for live FPS cap updates).
+    let mut gs_explicit = gs.clone();
+    gs_explicit.fps_limiter = irori_core::FpsLimiter::Gamescope;
+    let (_, standalone_explicit, _) = frame_limits(
+        &app,
+        &gs_explicit,
+        InstallPlatform::Linux,
+        false,
+        true,
+        &plan,
+    );
+    assert_eq!(
+        standalone_explicit.map(|l| l.limiter),
+        Some(frame_limit::Limiter::MangoHud)
+    );
+    let (_, normal_limit, _) = frame_limits(
+        &app,
+        &gs_explicit,
+        InstallPlatform::Linux,
+        false,
+        false,
+        &plan,
+    );
     assert_eq!(
         normal_limit.map(|l| l.limiter),
         Some(frame_limit::Limiter::Gamescope)

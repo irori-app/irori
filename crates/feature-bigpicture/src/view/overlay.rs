@@ -6,22 +6,18 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, rems,
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
-use irori_ui::motion::{STANDARD, fade_in};
+use irori_ui::motion::fade_in;
 
 use super::{BigPictureView, Colors, Overlay};
 use crate::layout::Metrics;
 
-/// Width of the quick menu sheet, in rem.
-const SHEET_W: f32 = 26.0;
-
 impl BigPictureView {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn overlay_row(
+    pub(crate) fn overlay_row(
         id: SharedString,
         icon: IconName,
         label: SharedString,
@@ -32,7 +28,8 @@ impl BigPictureView {
         on_click: impl Fn(&mut Self, &mut gpui_kit::Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let accent = if danger { c.danger } else { c.foreground };
+        let is_dark = c.background.l < 0.5;
+        let tone = if danger { c.danger } else { c.primary };
         h_flex()
             .id(id)
             .role(Role::MenuItem)
@@ -40,19 +37,27 @@ impl BigPictureView {
             .aria_selected(focused)
             .when(focused, |d| d.aria_active_descendant())
             .w_full()
-            .h(rems(3.))
+            .h(rems(2.9))
             .px_4()
-            .gap_4()
+            .gap_3p5()
             .items_center()
-            .rounded(c.radius_lg)
+            .rounded_full()
+            .border_1()
             .cursor_pointer()
-            .text_lg()
+            .text_base()
             .map(|d| {
                 if focused {
-                    d.bg(accent).text_color(c.background)
+                    d.bg(tone.opacity(if is_dark { 0.22 } else { 0.16 }))
+                        .border_color(tone.opacity(0.75))
+                        .font_semibold()
+                        .text_color(if danger { c.danger } else { c.foreground })
                 } else {
-                    // The row under the pointer shows it will take a click.
-                    d.text_color(if danger { c.danger } else { c.foreground })
+                    d.border_color(gpui_kit::transparent_black())
+                        .text_color(if danger {
+                            c.danger
+                        } else {
+                            c.foreground.opacity(0.88)
+                        })
                         .hover(|s| s.bg(c.foreground.opacity(0.08)))
                 }
             })
@@ -149,108 +154,31 @@ impl BigPictureView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let overlay = self.overlay.clone()?;
+        let scrim_alpha = if matches!(overlay, Overlay::Menu { .. }) {
+            0.34
+        } else {
+            0.6
+        };
         let scrim = div()
             .id("bp-scrim")
             .absolute()
             .inset_0()
             .size_full()
-            .bg(c.background.opacity(0.6))
+            .bg(c.background.opacity(scrim_alpha))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.overlay = None;
                 cx.notify();
             }));
         let panel = match overlay {
-            Overlay::Menu { ix } => {
-                let items = self.menu(cx);
-                let ix = ix.min(items.len().saturating_sub(1));
-                let rows: Vec<AnyElement> = items
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, item)| {
-                        Self::overlay_row(
-                            item.id().into(),
-                            item.icon(),
-                            self.menu_label(item),
-                            i == ix,
-                            false,
-                            (item == crate::model::MenuItem::SoundOutput && self.switching_output)
-                                || (item == crate::model::MenuItem::SyncRomm && self.syncing_romm),
-                            c,
-                            move |this, window, cx| {
-                                this.overlay = Some(Overlay::Menu { ix: i });
-                                this.activate_menu_item(item, window, cx);
-                            },
-                            cx,
-                        )
-                    })
-                    .collect();
-                let width = SHEET_W.min(m.width * 0.9);
-                v_flex()
-                    .id("bp-menu")
-                    .role(Role::Dialog)
-                    .aria_label(t("bigpicture.menu.title"))
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .w(rems(width))
-                    .p_6()
-                    .pt(rems(m.top_bar))
-                    .gap_2()
-                    .bg(c.popover)
-                    .border_l_1()
-                    .border_color(c.border)
-                    .shadow_lg()
-                    .child(
-                        div()
-                            .text_3xl()
-                            .font_extrabold()
-                            .child(t("bigpicture.menu.title")),
-                    )
-                    .child(
-                        div()
-                            .pb_4()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(c.muted_foreground)
-                            .child(
-                                Self::downloads_summary(cx)
-                                    .unwrap_or_else(|| t("bigpicture.menu.no_downloads")),
-                            ),
-                    )
-                    .children(rows)
-                    .with_animation(
-                        "bp-menu-in",
-                        Animation::new(STANDARD).with_easing(gpui_kit::ease_out_quint()),
-                        move |el, t| el.right(rems(-width * (1.0 - t))),
-                    )
-                    .into_any_element()
-            }
-            Overlay::Uninstall { id, choice } => {
-                let title = self
-                    .find_game(&id)
-                    .map(|g| g.title.clone())
-                    .unwrap_or_else(|| id.app_name.to_string());
-                let loading = self.pending.contains(&id);
-                let description = if crate::model::is_romm_game(&id) {
-                    t("bigpicture.uninstall.romm_description")
-                } else {
-                    t("bigpicture.uninstall.description")
-                };
-                Self::confirm_dialog(
-                    "bp-uninstall",
-                    t_args("bigpicture.uninstall.title", &[("title", title.as_str())]),
-                    description,
-                    (t("bigpicture.uninstall.confirm"), IconName::Trash, loading),
-                    choice,
-                    c,
-                    m,
-                    move |this, window, cx| {
-                        this.overlay = None;
-                        this.uninstall(id.clone(), window, cx);
-                    },
-                    cx,
-                )
-            }
+            Overlay::Menu { ix } => self.render_quick_access(ix, c, m, cx),
+            Overlay::InstallSheet { ix } => self.render_install_sheet(ix, c, m, cx),
+            Overlay::ManageGame { id, ix } => self.render_manage_sheet(id, ix, c, m, cx),
+            Overlay::FilePicker => self.render_file_picker(c, m, cx),
+            Overlay::ModStore => self.render_mod_store(c, m, cx),
+            Overlay::MediaActivity => self.render_media_activity(c, m, cx),
+            Overlay::PerfStudio => self.render_perf_studio(c, m, cx),
+            Overlay::Uninstall { id, choice } => self.render_uninstall_sheet(id, choice, c, m, cx),
+            Overlay::PowerMenu { ix } => self.render_power_menu(ix, c, m, cx),
             Overlay::Power { action, choice } => Self::confirm_dialog(
                 "bp-power",
                 super::system::power_title(action),

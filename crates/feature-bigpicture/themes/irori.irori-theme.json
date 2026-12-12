@@ -5,5 +5,5 @@
   "font": "irori",
   "background": { "kind": "art" },
   "covers": { "shape": "portrait", "size": "medium", "corners": "rounded" },
-  "shelves": ["continue_playing", "favourites", "installed", "systems"]
+  "shelves": ["installed"]
 }

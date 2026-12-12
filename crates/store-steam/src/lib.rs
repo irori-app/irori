@@ -994,6 +994,15 @@ impl SteamStore {
         compat::close_steam(&self.steam_dir()).await
     }
 
+    /// Start the Steam client silently in the background (`-silent`) so it
+    /// returns to the system tray without opening a window or stealing focus.
+    pub async fn relaunch_steam_silent(&self) -> Result<()> {
+        let Some(steam) = client::steam_program(&self.steam_dir()).await else {
+            return Ok(());
+        };
+        self.opener.open(&steam.arg("-silent")).await
+    }
+
     /// Whether any Steam account is signed in to Irori, which friends need.
     pub fn has_account(&self) -> bool {
         !self.account_slots.read().is_empty()

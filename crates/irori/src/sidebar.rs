@@ -459,6 +459,23 @@ impl Render for SavedViewsNav {
     }
 }
 
+/// Bottom of the sidebar: the Big Picture entry point.
+pub(crate) fn footer(collapsed: bool, cx: &App) -> AnyElement {
+    div()
+        .mt_2()
+        .pt_3()
+        .border_t_1()
+        .border_color(irori_ui::surface::hairline_color(cx))
+        .child(
+            h_flex()
+                .relative()
+                .w_full()
+                .child(big_picture_button(collapsed, cx))
+                .child(irori_ui::tour::mark(irori_ui::tour::anchors::BIG_PICTURE)),
+        )
+        .into_any_element()
+}
+
 /// The way into Big Picture: a full-width warm-ember frosted button with the controller glyph.
 pub(crate) fn big_picture_button(collapsed: bool, cx: &App) -> AnyElement {
     let theme = cx.theme();

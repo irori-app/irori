@@ -48,6 +48,10 @@ mod platform {
     pub(super) async fn raise(_game: crate::audio::GameProcess) -> Result<Raised> {
         Ok(Raised::Unsupported)
     }
+
+    pub(super) async fn minimize(_game: crate::audio::GameProcess) -> Result<Minimized> {
+        Ok(Minimized::Unsupported)
+    }
 }
 
 /// What asking for the game's window did.
@@ -58,6 +62,17 @@ pub enum Raised {
     /// None of the game's processes has a window (yet).
     NoWindow,
     /// This desktop lets no program raise another's window.
+    Unsupported,
+}
+
+/// What asking the desktop to minimize the game's window did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Minimized {
+    /// The desktop was asked to minimize or park the game window.
+    Minimized,
+    /// None of the game's processes has a window (yet).
+    NoWindow,
+    /// This desktop lets no program minimize another's window.
     Unsupported,
 }
 
@@ -125,6 +140,15 @@ impl Backend {
             .game_process(id)
             .ok_or_else(|| anyhow::anyhow!("The game isn't running"))?;
         platform::raise(game).await
+    }
+
+    /// Ask the desktop to minimize or park the running game `id`'s window
+    /// without closing or freezing the game.
+    pub async fn minimize_game_window(&self, id: &GameId) -> Result<Minimized> {
+        let game = self
+            .game_process(id)
+            .ok_or_else(|| anyhow::anyhow!("The game isn't running"))?;
+        platform::minimize(game).await
     }
 }
 

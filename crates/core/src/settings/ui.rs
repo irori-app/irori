@@ -323,7 +323,7 @@ pub struct UiPrefs {
     pub big_picture_scale: u32,
     /// How Big Picture's Home arranges games (`shelves`, `spotlight`,
     /// `cinema`, `wall`, `carousel`, `compact`); unknown values read as
-    /// `shelves`.
+    /// `cinema`.
     pub big_picture_layout: String,
     /// Big Picture's theme: `builtin:<id>`, `user:<id>` (a file in the
     /// config folder's `bigpicture/themes`), or "" for Irori's own.

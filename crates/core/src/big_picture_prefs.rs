@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BigPicturePrefs {
-    /// Short tones when the focus moves, something opens or closes
-    /// (`sounds`, off unless chosen).
+    /// Short tactile sounds when focus moves, something opens or closes
+    /// (`sounds`, soft tactile console cues by default).
     pub sounds: NavSounds,
     /// Their loudness in percent (`soundVolume`, 1–100).
     pub sound_volume: u32,
@@ -17,15 +17,30 @@ pub struct BigPicturePrefs {
     pub idle_minutes: u32,
     /// What the idle screen shows (`idleScreen`).
     pub idle_screen: IdleScreen,
+    /// Automatically mute a running game when minimized to Big Picture
+    /// (`muteBackgroundGame`, on by default).
+    pub mute_background_game: bool,
+    /// Temporary MangoHud FPS cap while a game is minimized in the background
+    /// (`backgroundFpsCap`, 10 FPS by default, 0 = disabled).
+    pub background_fps_cap: u32,
+    /// Pause Irori's session playtime counter while a game is minimized in the
+    /// background (`pausePlaytimeWhenMinimized`, on by default).
+    pub pause_playtime_when_minimized: bool,
+    /// Startup splash and boot jingle when entering Big Picture (`startupIntro`).
+    pub startup_intro: StartupIntroMode,
 }
 
 impl Default for BigPicturePrefs {
     fn default() -> Self {
         Self {
-            sounds: NavSounds::Off,
+            sounds: NavSounds::Soft,
             sound_volume: 40,
             idle_minutes: 0,
             idle_screen: IdleScreen::Slideshow,
+            mute_background_game: true,
+            background_fps_cap: 10,
+            pause_playtime_when_minimized: true,
+            startup_intro: StartupIntroMode::VoiceAndChime,
         }
     }
 }
@@ -88,6 +103,34 @@ impl<'de> Deserialize<'de> for IdleScreen {
     }
 }
 
+/// Startup splash and boot jingle mode when entering Big Picture
+/// (`startupIntro`). Values a newer Irori writes read as
+/// [`StartupIntroMode::VoiceAndChime`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupIntroMode {
+    /// Animated logo splash with the "Irori" vocal + console chime.
+    #[default]
+    VoiceAndChime,
+    /// Animated logo splash with the console chime only.
+    ChimeOnly,
+    /// Animated logo splash with no startup sound.
+    VisualOnly,
+    /// Skip the startup splash and boot jingle completely.
+    Off,
+}
+
+impl<'de> Deserialize<'de> for StartupIntroMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match String::deserialize(deserializer)?.as_str() {
+            "chime_only" => StartupIntroMode::ChimeOnly,
+            "visual_only" => StartupIntroMode::VisualOnly,
+            "off" => StartupIntroMode::Off,
+            _ => StartupIntroMode::VoiceAndChime,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,5 +156,26 @@ mod tests {
         assert_eq!(prefs.idle_screen, IdleScreen::Dim);
         let prefs: BigPicturePrefs = serde_json::from_str(r#"{"idleScreen":"aquarium"}"#).unwrap();
         assert_eq!(prefs.idle_screen, IdleScreen::Slideshow);
+        assert!(prefs.mute_background_game);
+        assert_eq!(prefs.background_fps_cap, 10);
+        assert!(prefs.pause_playtime_when_minimized);
+
+        let custom: BigPicturePrefs = serde_json::from_str(
+            r#"{"muteBackgroundGame":false,"backgroundFpsCap":15,"pausePlaytimeWhenMinimized":false,"startupIntro":"chime_only"}"#,
+        )
+        .unwrap();
+        assert!(!custom.mute_background_game);
+        assert_eq!(custom.background_fps_cap, 15);
+        assert!(!custom.pause_playtime_when_minimized);
+        assert_eq!(custom.startup_intro, StartupIntroMode::ChimeOnly);
+
+        let fallback: BigPicturePrefs =
+            serde_json::from_str(r#"{"startupIntro":"future_mode"}"#).unwrap();
+        assert_eq!(fallback.startup_intro, StartupIntroMode::VoiceAndChime);
+        assert_eq!(
+            serde_json::to_value(StartupIntroMode::VisualOnly).unwrap(),
+            "visual_only"
+        );
+        assert_eq!(serde_json::to_value(StartupIntroMode::Off).unwrap(), "off");
     }
 }

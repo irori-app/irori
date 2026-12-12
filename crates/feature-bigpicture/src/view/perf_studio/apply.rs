@@ -1,0 +1,697 @@
+//! Row value mutations for `Overlay::PerfStudio`.
+
+use gpui_kit::{Context, SharedString};
+use irori_core::process::CancellationToken;
+use irori_core::{HudOrientation, HudPreset, MangoHudProfile};
+use irori_services::frame_gen::FrameGenInstallKind;
+use irori_services::vkbasalt::ShaderPackId;
+use irori_ui::i18n::t_args;
+
+use super::{
+    AFMF_MIN_FPS, AFMF_MODES, AFMF_SEARCH, GAMESCOPE_SCALERS, GAMESCOPE_WINDOWS, MAKO_SCALERS,
+    MAKO_TARGET_FPS, OPTI_DX11_UPSCALERS, OPTI_DX12_UPSCALERS, PerfRow, active_frame_gen_method,
+    active_opti_fsr4, apply_frame_gen_method, apply_opti_fsr4, step_bg_alpha, step_flow_scale,
+    step_font_scale, step_gamescope_resolution, step_hud_orientation, step_hud_position_six,
+    step_hud_preset_all, step_lsfg_multiplier, step_opti_latency_flex, step_percent_clamped,
+    step_slice, step_str_slice, step_studio_fps_limit, step_vsync,
+};
+use crate::quick_access::step_bg_fps_cap;
+use crate::view::BigPictureView;
+
+fn mark_custom_preset(p: &mut MangoHudProfile) {
+    if p.orientation == HudOrientation::Horizontal {
+        p.preset = HudPreset::CustomHorizontal;
+        p.saved_custom_horizontal = Some(p.custom_snapshot());
+    } else {
+        p.preset = HudPreset::Custom;
+        p.saved_custom = Some(p.custom_snapshot());
+    }
+}
+
+impl BigPictureView {
+    pub(crate) fn perf_studio_apply_row(
+        &mut self,
+        row: PerfRow,
+        step: isize,
+        cx: &mut Context<Self>,
+    ) {
+        self.emit_cue(crate::nav_sound::Cue::Toggle, cx);
+        match row {
+            PerfRow::SteamApply => self.trigger_perf_steam_apply(false, cx),
+            PerfRow::HudEnabled => {
+                let enable = !self.perf_snapshot(cx).hud_enabled;
+                self.mutate_hud_enabled(enable, cx);
+            }
+            PerfRow::HudPreset => {
+                self.mutate_hud_profile(
+                    false,
+                    Some(false),
+                    move |p| {
+                        let next = step_hud_preset_all(p.preset, step);
+                        p.apply_preset(next);
+                    },
+                    true,
+                    cx,
+                );
+            }
+            PerfRow::HudPosition => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    move |p| p.position = step_hud_position_six(p.position, step),
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::HudOrientation => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        p.orientation = step_hud_orientation(p.orientation);
+                        if matches!(p.preset, HudPreset::Custom | HudPreset::CustomHorizontal) {
+                            mark_custom_preset(p);
+                        }
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::FpsLimit => {
+                self.mutate_hud_profile(
+                    true,
+                    None,
+                    move |p| p.fps_limit = step_studio_fps_limit(p.fps_limit, step),
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::Vsync => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    move |p| p.vsync = step_vsync(p.vsync, step),
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::FontScale => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    move |p| p.font_scale = step_font_scale(p.font_scale, step),
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::BgAlpha => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    move |p| p.background_alpha = step_bg_alpha(p.background_alpha, step),
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricFps => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        let on = !p.fps;
+                        p.fps = on;
+                        if !on {
+                            p.frametime = false;
+                            p.frame_timing = false;
+                        }
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricFrametimeGraph => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        let on = !p.frame_timing;
+                        p.frame_timing = on;
+                        p.frametime = on;
+                        if on {
+                            p.fps = true;
+                        }
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricFps1Low => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        p.fps_1_low = !p.fps_1_low;
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricGpu => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        let any_on = p.gpu_stats || p.gpu_temp || p.gpu_junction_temp || p.vram;
+                        let on = !any_on;
+                        p.gpu_stats = on;
+                        p.gpu_junction_temp = on;
+                        p.gpu_temp = false;
+                        p.vram = on;
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricCpu => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        let on = !p.cpu_stats;
+                        p.cpu_stats = on;
+                        p.cpu_temp = on;
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricRam => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        p.ram = !p.ram;
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::MetricBattery => {
+                self.mutate_hud_profile(
+                    false,
+                    None,
+                    |p| {
+                        let on = !(p.device_battery || p.gamepad_battery);
+                        p.device_battery = on;
+                        p.gamepad_battery = on;
+                        mark_custom_preset(p);
+                    },
+                    false,
+                    cx,
+                );
+            }
+            PerfRow::FgMethod => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        let next = active_frame_gen_method(&g.lsfg, &g.afmf).step(step);
+                        apply_frame_gen_method(&mut g.lsfg, &mut g.afmf, next);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::FgInstall(kind) => self.install_perf_fg_tool(kind, cx),
+            PerfRow::LsfgMultiplier => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| g.lsfg.multiplier = step_lsfg_multiplier(g.lsfg.multiplier, step),
+                    cx,
+                );
+            }
+            PerfRow::LsfgFlowScale => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| g.lsfg.flow_scale = step_flow_scale(g.lsfg.flow_scale, step),
+                    cx,
+                );
+            }
+            PerfRow::LsfgPerfMode => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    |g| g.lsfg.performance_mode = !g.lsfg.performance_mode,
+                    cx,
+                );
+            }
+            PerfRow::MakoAdaptive => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    |g| {
+                        g.lsfg.adaptive_mode = !g.lsfg.adaptive_mode;
+                        if g.lsfg.adaptive_mode && g.lsfg.target_fps == 0 {
+                            g.lsfg.target_fps = 120;
+                        }
+                    },
+                    cx,
+                );
+            }
+            PerfRow::MakoTargetFps => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        g.lsfg.target_fps = step_slice(&MAKO_TARGET_FPS, g.lsfg.target_fps, step);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::MakoScalingMethod => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        g.lsfg.scaling_method =
+                            step_str_slice(&MAKO_SCALERS, &g.lsfg.scaling_method, step).into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::MakoScalingSharpness => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        g.lsfg.scaling_sharpness =
+                            step_percent_clamped(g.lsfg.scaling_sharpness, 10, step);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::MakoUltraPerf => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    |g| g.lsfg.ultra_performance = !g.lsfg.ultra_performance,
+                    cx,
+                );
+            }
+            PerfRow::AfmfMode => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        g.afmf.performance_mode =
+                            step_str_slice(&AFMF_MODES, &g.afmf.performance_mode, step).into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::AfmfSearch => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        g.afmf.search_mode =
+                            step_str_slice(&AFMF_SEARCH, &g.afmf.search_mode, step).into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::AfmfPacing => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    |g| g.afmf.frame_pacing = !g.afmf.frame_pacing,
+                    cx,
+                );
+            }
+            PerfRow::AfmfMinFps => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| g.afmf.min_fps = step_slice(&AFMF_MIN_FPS, g.afmf.min_fps, step),
+                    cx,
+                );
+            }
+            PerfRow::AfmfHudDetect => {
+                self.mutate_game_perf(true, false, |g| g.afmf.hud_detect = !g.afmf.hud_detect, cx);
+            }
+            PerfRow::VkBasaltEnabled => {
+                self.mutate_game_perf(true, true, |g| g.vkbasalt.enabled = !g.vkbasalt.enabled, cx);
+            }
+            PerfRow::VkCas => {
+                self.mutate_game_perf(
+                    true,
+                    true,
+                    move |g| g.vkbasalt.cas = step_percent_clamped(g.vkbasalt.cas, 5, step),
+                    cx,
+                );
+            }
+            PerfRow::VkFxaa => {
+                self.mutate_game_perf(
+                    true,
+                    true,
+                    move |g| g.vkbasalt.fxaa = step_percent_clamped(g.vkbasalt.fxaa, 10, step),
+                    cx,
+                );
+            }
+            PerfRow::VkSmaa => {
+                self.mutate_game_perf(
+                    true,
+                    true,
+                    move |g| g.vkbasalt.smaa = step_percent_clamped(g.vkbasalt.smaa, 10, step),
+                    cx,
+                );
+            }
+            PerfRow::VkDls => {
+                self.mutate_game_perf(
+                    true,
+                    true,
+                    move |g| g.vkbasalt.dls = step_percent_clamped(g.vkbasalt.dls, 10, step),
+                    cx,
+                );
+            }
+            PerfRow::ShaderPack(pack) => self.install_perf_shader_pack(pack, cx),
+            PerfRow::FxShader(name) => {
+                self.mutate_game_perf(
+                    true,
+                    true,
+                    move |g| {
+                        if let Some(pos) = g.vkbasalt.effects.iter().position(|e| e == &name) {
+                            g.vkbasalt.effects.remove(pos);
+                        } else {
+                            g.vkbasalt.effects.push(name);
+                        }
+                    },
+                    cx,
+                );
+            }
+            PerfRow::GamescopeEnabled => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    |g| g.gamescope.enabled = Some(!g.gamescope.is_enabled()),
+                    cx,
+                );
+            }
+            PerfRow::GamescopeUpscale => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        let cur = if g.gamescope.enable_upscaling {
+                            g.gamescope.upscale_method.as_str()
+                        } else {
+                            ""
+                        };
+                        let next = step_str_slice(&GAMESCOPE_SCALERS, cur, step);
+                        if next.is_empty() {
+                            g.gamescope.enable_upscaling = false;
+                        } else {
+                            g.gamescope.enable_upscaling = true;
+                            g.gamescope.upscale_method = next.into();
+                        }
+                    },
+                    cx,
+                );
+            }
+            PerfRow::GamescopeResolution => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        let (w, h) = step_gamescope_resolution(
+                            &g.gamescope.game_width,
+                            &g.gamescope.game_height,
+                            step,
+                        );
+                        g.gamescope.game_width = w.into();
+                        g.gamescope.game_height = h.into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::GamescopeHdr => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    |g| g.gamescope.enable_hdr = !g.gamescope.enable_hdr,
+                    cx,
+                );
+            }
+            PerfRow::GamescopeWindow => {
+                self.mutate_game_perf(
+                    true,
+                    false,
+                    move |g| {
+                        g.gamescope.window_type =
+                            step_str_slice(&GAMESCOPE_WINDOWS, &g.gamescope.window_type, step)
+                                .into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiDx12Upscaler => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.dx12_upscaler =
+                            step_str_slice(&OPTI_DX12_UPSCALERS, &g.optiscaler.dx12_upscaler, step)
+                                .into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiDx11Upscaler => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.dx11_upscaler =
+                            step_str_slice(&OPTI_DX11_UPSCALERS, &g.optiscaler.dx11_upscaler, step)
+                                .into();
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiFsr4Mode => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        let next = active_opti_fsr4(
+                            g.fsr4_upgrade,
+                            g.fsr4_rdna3_upgrade,
+                            g.optiscaler.force_fsr4_i8,
+                        )
+                        .step(step);
+                        let (rdna4, rdna23_env, opti_i8) = apply_opti_fsr4(next);
+                        g.fsr4_upgrade = rdna4;
+                        g.fsr4_rdna3_upgrade = rdna23_env;
+                        g.optiscaler.force_fsr4_i8 = opti_i8;
+                    },
+                    cx,
+                );
+            }
+            PerfRow::XessUpgrade => {
+                self.mutate_game_perf(true, false, |g| g.xess_upgrade = !g.xess_upgrade, cx);
+            }
+            PerfRow::OptiChannel => {
+                self.mutate_optiscaler_game(
+                    |g| {
+                        g.optiscaler.channel =
+                            if g.optiscaler.channel.eq_ignore_ascii_case("nightly") {
+                                "stable".into()
+                            } else {
+                                "nightly".into()
+                            };
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiReflex => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        g.optiscaler.force_reflex =
+                            step_slice(&[0u8, 1, 2], g.optiscaler.force_reflex, step);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::OptiLatencyFlex => {
+                self.mutate_optiscaler_game(
+                    move |g| {
+                        let (en, mode) = step_opti_latency_flex(
+                            g.optiscaler.force_latency_flex,
+                            g.optiscaler.latency_flex_mode,
+                            step,
+                        );
+                        g.optiscaler.force_latency_flex = en;
+                        g.optiscaler.latency_flex_mode = mode;
+                    },
+                    cx,
+                );
+            }
+            PerfRow::GameMode => {
+                self.mutate_game_perf(false, false, |g| g.use_game_mode = !g.use_game_mode, cx);
+            }
+            PerfRow::AmdAntiLag => {
+                let available = self
+                    .perf_studio
+                    .as_ref()
+                    .is_some_and(|s| s.mesa_anti_lag_available);
+                let currently_on = self.perf_snapshot(cx).amd_anti_lag;
+                if !available && !currently_on {
+                    self.emit_cue(crate::nav_sound::Cue::Bump, cx);
+                    if let Some(st) = self.perf_studio.as_mut() {
+                        st.status_msg = Some((
+                            irori_ui::i18n::t("bigpicture.perf.amd_anti_lag_missing"),
+                            true,
+                        ));
+                    }
+                    cx.notify();
+                } else {
+                    self.mutate_game_perf(true, false, |g| g.amd_anti_lag = !g.amd_anti_lag, cx);
+                }
+            }
+            PerfRow::MesaGlthread => {
+                self.mutate_game_perf(true, false, |g| g.mesa_glthread = !g.mesa_glthread, cx);
+            }
+            PerfRow::BgMute => {
+                self.update_app_settings(
+                    |app| {
+                        app.big_picture.mute_background_game = !app.big_picture.mute_background_game
+                    },
+                    cx,
+                );
+            }
+            PerfRow::BgFpsCap => {
+                self.update_app_settings(
+                    move |app| {
+                        app.big_picture.background_fps_cap =
+                            step_bg_fps_cap(app.big_picture.background_fps_cap, step);
+                    },
+                    cx,
+                );
+            }
+            PerfRow::BgPausePlaytime => {
+                self.update_app_settings(
+                    |app| {
+                        app.big_picture.pause_playtime_when_minimized =
+                            !app.big_picture.pause_playtime_when_minimized
+                    },
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub(super) fn install_perf_fg_tool(
+        &mut self,
+        kind: FrameGenInstallKind,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(st) = self.perf_studio.as_mut() else {
+            return;
+        };
+        if st.busy_label.is_some() {
+            return;
+        }
+        let label = kind.label();
+        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", label)]));
+        st.status_msg = None;
+        let b = irori_ui::backend(cx);
+        let task = b.clone().spawn(async move {
+            let res = b.install_frame_gen_tool(kind).await;
+            let fg_status = b.frame_gen_status().await;
+            (res, fg_status)
+        });
+        st._install_task = Some(cx.spawn(async move |this, cx| {
+            let Ok((res, fg_status)) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(st) = this.perf_studio.as_mut() {
+                    st.busy_label = None;
+                    st.frame_gen_status = fg_status;
+                    st.status_msg = Some(match res {
+                        Ok(tag) => (
+                            t_args(
+                                "bigpicture.perf.installed_ok",
+                                &[("name", label), ("ver", tag.as_str())],
+                            ),
+                            false,
+                        ),
+                        Err(err) => (SharedString::from(format!("{err:#}")), true),
+                    });
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(super) fn install_perf_shader_pack(&mut self, pack: ShaderPackId, cx: &mut Context<Self>) {
+        let Some(st) = self.perf_studio.as_mut() else {
+            return;
+        };
+        if st.busy_label.is_some() {
+            return;
+        }
+        let name = pack.spec().name;
+        st.busy_label = Some(t_args("bigpicture.perf.installing", &[("name", name)]));
+        st.status_msg = None;
+        let b = irori_ui::backend(cx);
+        let task = b.clone().spawn(async move {
+            let res = b
+                .install_vkbasalt_shader_pack(
+                    pack,
+                    std::sync::Arc::new(|_| {}),
+                    CancellationToken::new(),
+                )
+                .await;
+            let vk_status = b.vkbasalt_status().await;
+            (res, vk_status)
+        });
+        st._install_task = Some(cx.spawn(async move |this, cx| {
+            let Ok((res, vk_status)) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(st) = this.perf_studio.as_mut() {
+                    st.busy_label = None;
+                    st.vkbasalt_status = vk_status;
+                    st.status_msg = Some(match res {
+                        Ok(count) => {
+                            let c_str = count.to_string();
+                            (
+                                t_args(
+                                    "bigpicture.perf.pack_installed",
+                                    &[("name", name), ("count", c_str.as_str())],
+                                ),
+                                false,
+                            )
+                        }
+                        Err(err) => (SharedString::from(format!("{err:#}")), true),
+                    });
+                    cx.notify();
+                }
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn perf_studio_restart_game(&mut self, cx: &mut Context<Self>) {
+        let running = irori_ui::backend(cx).running_games();
+        if let Some(id) = running.first().cloned() {
+            self.enhancer_restart_needed = false;
+            self.close_perf_studio(cx);
+            self.restart_running_game(id, cx);
+        }
+    }
+}

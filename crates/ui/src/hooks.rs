@@ -86,6 +86,65 @@ type LutrisFn = Arc<dyn Fn(&mut App) -> Task<Result<LutrisSummary>>>;
 type OpenFn = Arc<dyn Fn(&mut Window, &mut App)>;
 type StorePageFn = Arc<dyn Fn(Runner, String, &mut Window, &mut App)>;
 type UnlocksFn = Arc<dyn Fn(GameId, Vec<irori_core::Achievement>, &mut App) -> bool>;
+/// One Nexus Mods download job handed to Irori's in-app `irori-sign-in --store`
+/// companion window (shared between Desktop and Big Picture).
+#[derive(Debug, Clone)]
+pub struct NexusModJob {
+    pub game_id: GameId,
+    pub domain: String,
+    pub mod_id: u64,
+    pub mod_name: String,
+    pub version: Option<String>,
+    pub author: Option<String>,
+    pub summary: Option<String>,
+}
+
+/// Pointer / navigation command forwarded from a controller to the in-app
+/// `irori-sign-in --store` WebView.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebViewPointerCmd {
+    Move { dx: i32, dy: i32 },
+    Scroll { dy: i32 },
+    Click,
+    Back,
+    Forward,
+    Close,
+}
+
+/// Lifecycle updates emitted by the in-app Nexus Mods companion window.
+#[derive(Debug, Clone)]
+pub enum NexusWindowEvent {
+    Downloading { name: String, percent: u8 },
+    Installed { name: String },
+    Closed,
+}
+
+pub type WebViewPointerSink = Arc<dyn Fn(WebViewPointerCmd) + Send + Sync>;
+pub type NexusEventCallback = Arc<dyn Fn(NexusWindowEvent, &mut Window, &mut App)>;
+type OpenNexusWindowFn = Arc<
+    dyn Fn(
+        String,
+        Option<NexusModJob>,
+        Option<NexusEventCallback>,
+        &mut Window,
+        &mut App,
+    ) -> Option<WebViewPointerSink>,
+>;
+
+/// Snapshot of a Steam app's `localconfig.vdf` launch options and Steam client
+/// running state (exposed via [`Hooks`] so UI crates stay decoupled from
+/// `irori-steam`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SteamLaunchState {
+    pub line: Option<String>,
+    pub steam_running: bool,
+    pub can_close_steam: bool,
+}
+
+type SteamLaunchStateFn = Arc<dyn Fn(String, &mut App) -> Task<Result<SteamLaunchState>>>;
+type ApplySteamLaunchFn =
+    Arc<dyn Fn(String, Option<String>, bool, bool, &mut App) -> Task<Result<()>>>;
+
 type GameFn = Arc<dyn Fn(GameId, &mut Window, &mut App)>;
 type BeforeLaunchFn = Arc<dyn Fn(&GameId, &LaunchParams, &mut Window, &mut App) -> bool>;
 type ResolveLaunchErrorFn =
@@ -94,6 +153,7 @@ type GameViewFn = Arc<dyn Fn(GameId, &mut Window, &mut App) -> AnyView>;
 type PathFn = Arc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 type ViewFn = Arc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 type ViewTabFn = Arc<dyn Fn(&AnyView, &str, &mut Window, &mut App)>;
+type SectionViewFn = Arc<dyn Fn(&str, &mut Window, &mut App) -> AnyView>;
 type EmulatedLibraryFn = Arc<dyn Fn(Option<String>, &mut App)>;
 type AddEmulatedGameFn = Arc<dyn Fn(String, &mut Window, &mut App)>;
 type RommConfiguredFn = Arc<dyn Fn(&App) -> bool>;
@@ -157,6 +217,11 @@ pub struct Hooks {
     pub set_wine_manager_tab: Option<ViewTabFn>,
     /// Make the Emulators view shown inside Settings.
     pub emulators_view: Option<ViewFn>,
+    /// Embedded desktop parity panels hosted inside Big Picture fullscreen.
+    pub downloads_view: Option<ViewFn>,
+    pub stores_view: Option<ViewFn>,
+    pub stats_view: Option<ViewFn>,
+    pub global_settings_view: Option<SectionViewFn>,
     /// Play one game (its copy) as the game page does: saves conflicts and
     /// missing files answered there (the game feature).
     pub play: Option<GameFn>,
@@ -175,6 +240,9 @@ pub struct Hooks {
     pub prepare_game: Option<GameFn>,
     /// Open the unified PC Mod Store pre-focused on one game (the manage feature).
     pub open_mod_store: Option<GameFn>,
+    /// Open Irori's in-app `irori-sign-in --store` Nexus Mods companion window
+    /// (with download & `nxm://` interception and controller virtual pointer IPC).
+    pub open_nexus_window: Option<OpenNexusWindowFn>,
     /// Navigate directly to `Stores > Steam` (for example from a Windows-only
     /// Steam game's macOS bottle setup CTA).
     pub open_steam_store: Option<OpenFn>,
@@ -194,6 +262,11 @@ pub struct Hooks {
     pub romm_configured: Option<RommConfiguredFn>,
     /// Trigger an on-demand RomM library sync.
     pub sync_romm: Option<SyncRommFn>,
+    /// Inspect a Steam app's `LaunchOptions` in `localconfig.vdf`.
+    pub steam_launch_state: Option<SteamLaunchStateFn>,
+    /// Apply `LaunchOptions` to a Steam app in `localconfig.vdf`, optionally
+    /// closing Steam first and relaunching it silently (`-silent`).
+    pub apply_steam_launch: Option<ApplySteamLaunchFn>,
 }
 
 impl Global for Hooks {}
@@ -610,4 +683,74 @@ pub fn romm_configured(cx: &App) -> bool {
 pub fn sync_romm(cx: &mut App) -> Option<Task<Result<RommSyncSummary>>> {
     let hook = cx.try_global::<Hooks>().and_then(|h| h.sync_romm.clone())?;
     Some(hook(cx))
+}
+
+/// Build the full Downloads view for embedded hosting inside Big Picture.
+pub fn downloads_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.downloads_view.clone())?;
+    Some(f(window, cx))
+}
+
+/// Build the full Stores / Deals / News / Recomp view for embedded hosting.
+pub fn stores_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.stores_view.clone())?;
+    Some(f(window, cx))
+}
+
+/// Build the full Media & Stats view for embedded hosting inside Big Picture.
+pub fn stats_view(window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.stats_view.clone())?;
+    Some(f(window, cx))
+}
+
+/// Build the full Global Settings view (starting at `section`) for embedded hosting.
+pub fn global_settings_view(section: &str, window: &mut Window, cx: &mut App) -> Option<AnyView> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.global_settings_view.clone())?;
+    Some(f(section, window, cx))
+}
+
+/// Open Irori's in-app `irori-sign-in --store --download-dir` Nexus Mods
+/// companion window, returning a controller virtual-pointer sink while open.
+pub fn open_nexus_window(
+    url: String,
+    job: Option<NexusModJob>,
+    on_event: Option<NexusEventCallback>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<WebViewPointerSink> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.open_nexus_window.clone())?;
+    f(url, job, on_event, window, cx)
+}
+
+/// Inspect a Steam app's `localconfig.vdf` launch options and Steam running state.
+pub fn steam_launch_state(app_id: String, cx: &mut App) -> Option<Task<Result<SteamLaunchState>>> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.steam_launch_state.clone())?;
+    Some(f(app_id, cx))
+}
+
+/// Write `line` into a Steam app's `localconfig.vdf`, optionally closing Steam
+/// first and relaunching it silently in the background (`-silent`).
+pub fn apply_steam_launch(
+    app_id: String,
+    line: Option<String>,
+    close_steam: bool,
+    relaunch_silent: bool,
+    cx: &mut App,
+) -> Option<Task<Result<()>>> {
+    let f = cx
+        .try_global::<Hooks>()
+        .and_then(|h| h.apply_steam_launch.clone())?;
+    Some(f(app_id, line, close_steam, relaunch_silent, cx))
 }

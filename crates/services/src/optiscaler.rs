@@ -264,6 +264,17 @@ impl Backend {
         })
     }
 
+    /// Fast local-only check returning whether OptiScaler is completely
+    /// installed for `id` (reads the local manifest only; zero directory scans
+    /// or network requests).
+    pub async fn is_optiscaler_installed(&self, id: &GameId) -> bool {
+        load(GraphicsMod::Optiscaler, id)
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|m| m.complete)
+    }
+
     /// Read only the local OptiScaler manifest without querying GitHub or
     /// rescanning the game folder, reusing previously loaded release/anticheat
     /// metadata when the channel has not changed.
@@ -311,6 +322,51 @@ impl Backend {
             detected,
             anticheat,
         })
+    }
+
+    /// Patch an already-installed game's `OptiScaler.ini` in-place from
+    /// `defaults` (upscaler backends, Reflex, LatencyFlex, FSR 4 INT8) without
+    /// downloading binaries or changing channel/proxy DLL. Returns `Ok(true)`
+    /// when a live install was updated, `Ok(false)` when OptiScaler is not
+    /// installed for `id`.
+    pub async fn sync_installed_optiscaler_defaults(
+        &self,
+        id: &GameId,
+        defaults: &irori_core::OptiscalerDefaults,
+        fsr4_upgrade: bool,
+    ) -> Result<bool> {
+        let Some(prev) = load(GraphicsMod::Optiscaler, id).await? else {
+            return Ok(false);
+        };
+        if !prev.complete {
+            return Ok(false);
+        }
+        let mut cfg = prev
+            .optiscaler
+            .clone()
+            .unwrap_or_else(|| OptiscalerConfig::from_defaults(defaults));
+        let from_def = OptiscalerConfig::from_defaults(defaults);
+        cfg.dx12_upscaler = from_def.dx12_upscaler;
+        cfg.dx11_upscaler = from_def.dx11_upscaler;
+        cfg.force_reflex = from_def.force_reflex;
+        cfg.force_latency_flex = from_def.force_latency_flex;
+        cfg.latency_flex_mode = from_def.latency_flex_mode;
+        cfg.force_fsr4_i8 = from_def.force_fsr4_i8;
+        cfg.fsr4_upgrade = fsr4_upgrade;
+        let params = OptiscalerInstallParams {
+            config: cfg,
+            chosen_exe: Some(prev.exe.clone()),
+            overwrite_proxy: false,
+        };
+        self.configure_optiscaler(
+            id,
+            params,
+            Arc::new(|_| {}),
+            Arc::new(|_| {}),
+            CancellationToken::new(),
+        )
+        .await?;
+        Ok(true)
     }
 
     /// Reconfigure options of an existing installation in-place (`Apply`)

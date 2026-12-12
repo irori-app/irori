@@ -12,7 +12,7 @@
 //! background, or the focused game's art, behind everything), `chrome` (top
 //! bar and hints), `home` with a module per other Home layout (`spotlight`,
 //! `cinema`, `wall`, `carousel`, `compact`), `library`, `page` (a game's
-//! page), `log` (its log panel) and `settings` (its settings), `overlay`
+//! page), `log` (its log panel), `overlay`
 //! (quick menu and confirmations), `editor` (the theme editor), `tile`
 //! (covers), `commands` (what the backend runs), `system` (the computer's
 //! power actions) and `sound` (the sound output). `look` holds the theme
@@ -20,24 +20,36 @@
 
 mod backdrop;
 mod carousel;
-mod chrome;
+pub(crate) mod chrome;
 mod cinema;
 mod commands;
 mod compact;
 mod editor;
+mod file_picker;
+pub(crate) mod glyphs;
 mod home;
 mod idle;
+mod input;
+mod install_sheet;
+mod intro;
 mod library;
 mod log;
 mod look;
+mod manage_sheet;
+pub(crate) mod media_activity;
+mod mod_store;
+mod mod_store_detail;
 mod osk;
 mod overlay;
 mod page;
-mod settings;
+mod page_actions;
+pub(crate) mod perf_studio;
+mod power_menu;
 mod sound;
 mod spotlight;
 mod system;
 mod tile;
+mod uninstall_sheet;
 mod wall;
 mod welcome;
 
@@ -62,17 +74,15 @@ use irori_core::{GameId, GameInfo, InstallPlatform};
 use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::i18n::t;
 use irori_ui::models;
-use look::{Colors, Look};
+pub(crate) use look::{Colors, Look};
 
 use crate::gamepad::{self, GamepadInput};
 use crate::grid::FocusGrid;
-use crate::layout::home::{Dir, grid_move, wall_step};
-use crate::layout::wheel::{WheelTravel, WheelView};
-use crate::layout::{GridStep, HomeLayout, Metrics, grid_step};
+use crate::layout::wheel::WheelTravel;
+use crate::layout::{HomeLayout, Metrics};
 use crate::model::{
-    Chip, GameAction, GameState, LibraryFilter, PagePaneTab, PageRow, Row, Show, StatusFilter,
-    build_rows, cover_action, cycle, disabled_reason, filter_row_games, install_platforms,
-    library_games, main_action, page_rows, show_options,
+    GameState, LibraryFilter, PagePaneTab, PageRow, Row, Show, build_rows, filter_row_games,
+    install_platforms, library_games, page_rows, show_options,
 };
 use crate::theme::ShelfKind;
 use irori_services::{LibrarySnapshot, UserData};
@@ -84,8 +94,9 @@ const HERO_DELAY: Duration = Duration::from_millis(250);
 const IMAGE_CACHE: usize = 48;
 
 /// Big Picture's top-level tabs, switched with the shoulder buttons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
+    #[default]
     Home,
     Library,
 }
@@ -101,11 +112,68 @@ impl Tab {
     }
 }
 
+/// Which column of the Game Page owns controller focus.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum PageFocus {
+    #[default]
+    Dock,
+    Pane,
+}
+
+/// Which interactive section is focused when `PageFocus::Pane` is on `Overview`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum OverviewFocus {
+    #[default]
+    Screenshots,
+    Related,
+}
+
+/// Filter applied to the full Achievements list in the Big Picture Game Page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum AchievementFilter {
+    #[default]
+    All,
+    Unlocked,
+    Locked,
+}
+
+impl AchievementFilter {
+    pub(crate) const ALL: [Self; 3] = [Self::All, Self::Unlocked, Self::Locked];
+
+    pub(crate) fn step(self, delta: isize) -> Option<Self> {
+        let ix = Self::ALL.iter().position(|f| *f == self).unwrap_or(0) as isize;
+        let next = ix + delta;
+        if next < 0 || next >= Self::ALL.len() as isize {
+            None
+        } else {
+            Some(Self::ALL[next as usize])
+        }
+    }
+}
+
 /// The game page over the tabs.
-struct GamePage {
+pub(crate) struct GamePage {
     id: GameId,
-    /// Focused row.
+    /// Focused row in the left Action Dock.
     ix: usize,
+    /// Whether controller focus is in the Action Dock or the right info pane.
+    focus: PageFocus,
+    /// Active interactive strip inside the Overview tab when `focus == Pane`.
+    overview_focus: OverviewFocus,
+    /// Focused screenshot index inside the Overview screenshot strip.
+    screenshot_ix: usize,
+    /// Full-screen screenshot lightbox index when open.
+    screenshot_lightbox: Option<usize>,
+    /// Focused tile index inside Overview's "More like this" strip.
+    related_ix: usize,
+    /// Active filter in the Achievements tab.
+    ach_filter: AchievementFilter,
+    /// Focused achievement row index in the filtered Achievements list.
+    ach_ix: usize,
+    /// Scroll handle keeping the focused achievement row inside the viewport.
+    ach_scroll: gpui_kit::ScrollHandle,
+    /// Hidden achievement IDs explicitly revealed by the user in this session.
+    ach_revealed: HashSet<String>,
     /// Platform the Install row installs for, when chosen.
     platform: Option<InstallPlatform>,
     /// Launch without mods (Play Vanilla) for this game page.
@@ -114,7 +182,7 @@ struct GamePage {
     mods_expanded: bool,
     /// Active info tab in the right preview pane (when the game log is off).
     pane_tab: PagePaneTab,
-    /// Locally cached compat, achievements, HLTB, override count, and mods
+    /// Locally cached compat, achievements, HLTB, related games, and mods
     /// loaded off the UI thread so `render` never blocks on disk or network I/O.
     extras: page::PageExtras,
     /// Background loader cancelled automatically when the page closes or switches.
@@ -123,11 +191,28 @@ struct GamePage {
 
 /// What covers the screen above the tabs and pages.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Overlay {
+pub(crate) enum Overlay {
     Menu {
         ix: usize,
     },
-    /// "Uninstall “…”?" with Cancel (0) or Uninstall (1) focused.
+    /// 10-foot Install options sheet (drive, platform, language, DLCs).
+    InstallSheet {
+        ix: usize,
+    },
+    /// 10-foot Manage Game sheet (Play status, Repair, Move, Import, Diagnostics, Mods).
+    ManageGame {
+        id: GameId,
+        ix: usize,
+    },
+    /// Controller-driven 10-foot folder and drive picker.
+    FilePicker,
+    /// Native 10-foot Mod Store & Steam Workshop browser.
+    ModStore,
+    /// Native 10-foot Media & Activity hub (stats, captures, achievements, journal).
+    MediaActivity,
+    /// Large 10-foot Performance Studio modal (HUD, Frame Gen, Post-FX, Upscaling, System).
+    PerfStudio,
+    /// "Uninstall “…”?" with Cancel (0), Uninstall (1), and RemoveArgs options (2..).
     Uninstall {
         id: GameId,
         choice: usize,
@@ -136,6 +221,10 @@ enum Overlay {
     DeleteTheme {
         id: String,
         choice: usize,
+    },
+    /// Steam-style centered Power menu (Sleep, Power off, Restart, Minimize, Exit, Quit, Cancel).
+    PowerMenu {
+        ix: usize,
     },
     /// "Power off this computer?" and the like, the same way.
     Power {
@@ -159,7 +248,7 @@ enum Overlay {
 /// `Carousel`): on the games strip, or on the horizontal shelf/collection bar
 /// above it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum HomeFocus {
+pub(crate) enum HomeFocus {
     #[default]
     Games,
     ShelfBar,
@@ -215,18 +304,24 @@ struct LibraryTab {
 /// it lives: it enters fullscreen when created and restores the previous
 /// state when released.
 pub struct BigPictureView {
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     /// The theme and layout in use, the user's themes and the editor.
     look: Look,
     tab: Tab,
-    page: Option<GamePage>,
+    pub(crate) page: Option<GamePage>,
     /// Pages show the game's log in place of its details (Show log).
     show_log: bool,
     log: Option<log::LogPanel>,
-    /// The page's game settings, open over it.
-    settings: Option<settings::SettingsPanel>,
     log_filter: log::LogFilter,
-    overlay: Option<Overlay>,
+    pub(crate) overlay: Option<Overlay>,
+    pub(crate) quick_tab: crate::quick_access::QuickTab,
+    pub(crate) uninstall_opts: irori_core::RemoveArgs,
+    pub(crate) install_sheet: Option<install_sheet::InstallSheetState>,
+    pub(crate) file_picker: Option<file_picker::FilePickerState>,
+    pub(crate) mod_store: Option<mod_store::ModStoreState>,
+    pub(crate) media_activity: Option<media_activity::MediaActivityState>,
+    pub(crate) last_mod_store_game: Option<GameId>,
+    pub(crate) perf_studio: Option<perf_studio::PerfStudioState>,
     rows: Vec<Row>,
     rows_key: Option<(u64, usize, u32, Vec<ShelfKind>)>,
     /// The Library tab's Show choices, per library revision and user data:
@@ -250,7 +345,7 @@ pub struct BigPictureView {
     /// The sound outputs, read when the menu opens.
     outputs: sound::Outputs,
     /// A switch of the sound output is under way.
-    switching_output: bool,
+    pub(crate) switching_output: bool,
     /// An on-demand RomM sync is running.
     syncing_romm: bool,
     image_cache: Entity<LruImageCache>,
@@ -266,6 +361,8 @@ pub struct BigPictureView {
     _clock_task: Task<()>,
     /// The idle screen and its timer.
     idle: idle::Idle,
+    /// Startup splash animation and boot jingle, shown on fresh Big Picture entry.
+    pub(crate) intro: Option<intro::IntroState>,
     /// First-run controller welcome flow, shown until completed or skipped.
     welcome: Option<welcome::WelcomeState>,
     /// Focused action on the controller-navigable empty state.
@@ -274,6 +371,17 @@ pub struct BigPictureView {
     found_roms: Vec<std::path::PathBuf>,
     /// Whether adding discovered ROM folders is currently running.
     adding_roms: bool,
+    /// Linux `EVIOCGRAB` held while Big Picture is focused over a running game,
+    /// so navigation presses do not leak into the background game.
+    pub(crate) bg_grab: Option<crate::gamepad::grab::Grab>,
+    /// True after a next-launch enhancer (LSFG/AFMF/vkBasalt) was changed while
+    /// a game is running, surfacing 1-click Save & Restart in Quick Access.
+    pub(crate) enhancer_restart_needed: bool,
+    /// True while `on_input` is routing a gamepad/keyboard action so semantic
+    /// cues triggered by deep handlers coalesce into a single sound per input.
+    in_gamepad_input: bool,
+    /// Optional high-priority semantic cue set by a handler during `on_input`.
+    explicit_cue: Option<crate::nav_sound::Cue>,
     language: irori_ui::i18n::LanguageStamp,
     _editor_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -285,8 +393,9 @@ type ShowKey = (u64, usize);
 /// Where the focus is and what is open, for the navigation sounds.
 type NavKey = (
     Tab,
+    crate::quick_access::QuickTab,
     Option<(GameId, usize, PagePaneTab)>,
-    (bool, bool, bool, bool),
+    (bool, bool, bool),
     Option<Overlay>,
     Option<welcome::WelcomeState>,
     usize,
@@ -296,24 +405,62 @@ type NavKey = (
     usize,
 );
 
-/// The sound an input makes: a move or a tab change only when it moved
-/// something (a direction at an edge is silent), opening and playing always,
-/// closing when something closed. The theme editor's rows aren't followed,
-/// so its directions always sound.
-fn nav_cue(input: GamepadInput, changed: bool, editing: bool) -> Option<crate::nav_sound::Cue> {
+/// Snapshot of modal/keyboard/tab state for transition-aware tactile cues.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct NavSnap {
+    pub(super) osk_or_search: bool,
+    pub(super) has_overlay: bool,
+    pub(super) overlay_is_modal: bool,
+    pub(super) perf_tab: Option<perf_studio::PerfTab>,
+}
+
+/// Choose the tactile sound for a gamepad/keyboard input by comparing state
+/// before and after routing:
+/// - opening/closing the virtual keyboard or search bar -> `KeyboardOpen` / `MenuClose`
+/// - opening/closing the sidebar or a modal overlay -> `MenuOpen` / `MenuClose`
+/// - switching tabs or Performance Studio panes -> `Tab`
+/// - moving focus -> `Move`; hitting a boundary/edge -> `Bump`
+/// - closing a page/panel -> `Back`; confirming an item -> `Confirm`
+pub(super) fn resolve_nav_cue(
+    input: GamepadInput,
+    before: &NavSnap,
+    after: &NavSnap,
+    changed: bool,
+    editing: bool,
+) -> Option<crate::nav_sound::Cue> {
     use crate::nav_sound::Cue;
+    if !before.osk_or_search && after.osk_or_search {
+        return Some(Cue::KeyboardOpen);
+    }
+    if before.osk_or_search && !after.osk_or_search {
+        return Some(Cue::MenuClose);
+    }
+    if (!before.has_overlay && after.has_overlay)
+        || (!before.overlay_is_modal && after.overlay_is_modal)
+    {
+        return Some(Cue::MenuOpen);
+    }
+    if before.has_overlay && !after.has_overlay {
+        return Some(Cue::MenuClose);
+    }
+    if before.perf_tab.is_some() && after.perf_tab.is_some() && before.perf_tab != after.perf_tab {
+        return Some(Cue::Tab);
+    }
     match input {
         GamepadInput::Confirm | GamepadInput::Alt => Some(Cue::Confirm),
-        GamepadInput::Search | GamepadInput::Menu if changed => Some(Cue::Confirm),
+        GamepadInput::Search | GamepadInput::Menu | GamepadInput::Guide if changed => {
+            Some(Cue::MenuOpen)
+        }
         GamepadInput::Back if changed => Some(Cue::Back),
         GamepadInput::PrevPage | GamepadInput::NextPage if changed => Some(Cue::Tab),
         input if input.is_directional() && (changed || editing) => Some(Cue::Move),
+        input if input.is_directional() => Some(Cue::Bump),
         _ => None,
     }
 }
 
 /// The current time in the interface language's usual clock format.
-fn clock_text() -> SharedString {
+pub(crate) fn clock_text() -> SharedString {
     let now = chrono::Local::now();
     crate::text::clock(now.hour(), now.minute())
 }
@@ -337,13 +484,13 @@ impl BigPictureView {
                 let ui = settings.read(cx).app.ui.clone();
                 irori_ui::theme::set_zoom(Some(ui.big_picture_zoom()), cx);
                 this.look.follow_settings(&ui);
-                this.refresh_page_overrides(cx);
                 this.refresh(cx);
                 this.schedule_idle(cx);
                 cx.notify();
             }),
             cx.observe(&m.statuses, |_, _, cx| cx.notify()),
             cx.observe(&m.downloads, |_, _, cx| cx.notify()),
+            cx.observe(&m.now_playing, |_, _, cx| cx.notify()),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
             cx.observe_global::<crate::ShowGame>(|this, cx| this.show_requested_game(cx)),
             cx.on_focus_lost(window, |this, window, cx| {
@@ -351,7 +498,6 @@ impl BigPictureView {
                 if !this.library.searching
                     && !this.home_search.searching
                     && !naming
-                    && this.settings.is_none()
                     && !this.log_filter.editing
                 {
                     this.focus.focus(window, cx);
@@ -435,8 +581,23 @@ impl BigPictureView {
         let look = Look::new(&m.settings.read(cx).app.ui);
         let window_handle = window.window_handle();
         cx.on_release(move |this: &mut Self, cx| {
+            crate::session::save(
+                crate::session::BigPictureSession {
+                    tab: this.tab,
+                    grid: this.grid.clone(),
+                    home_focus: this.home_focus,
+                    library_filter: this.library.filter.clone(),
+                    library_ix: this.library.ix,
+                    page_id: this.page.as_ref().map(|p| p.id.clone()),
+                    show_log: this.show_log,
+                },
+                cx,
+            );
             if let Some(img) = this.active_picture.take() {
                 irori_ui::art::drop_image_asset_in(img, window_handle, cx);
+            }
+            if let Some(intro) = this.intro.take() {
+                intro.cleanup(cx);
             }
         })
         .detach();
@@ -447,9 +608,19 @@ impl BigPictureView {
             page: None,
             show_log: false,
             log: None,
-            settings: None,
             log_filter,
             overlay: None,
+            quick_tab: crate::quick_access::QuickTab::Menu,
+            uninstall_opts: irori_core::RemoveArgs {
+                delete_files: true,
+                ..Default::default()
+            },
+            install_sheet: None,
+            file_picker: None,
+            mod_store: None,
+            media_activity: None,
+            last_mod_store_game: None,
+            perf_studio: None,
             rows: Vec::new(),
             rows_key: None,
             grid: FocusGrid::default(),
@@ -491,10 +662,15 @@ impl BigPictureView {
             hero_task: None,
             _clock_task: clock_task,
             idle: idle::Idle::new(),
+            intro: None,
             welcome: welcome::should_show_welcome().then(welcome::WelcomeState::default),
             empty_ix: 0,
             found_roms: Vec::new(),
             adding_roms: false,
+            bg_grab: None,
+            enhancer_restart_needed: false,
+            in_gamepad_input: false,
+            explicit_cue: None,
             language: irori_ui::i18n::LanguageStamp::new(),
             _editor_subscription: None,
             _subscriptions: subscriptions,
@@ -505,10 +681,34 @@ impl BigPictureView {
         this.load_user_themes(window, cx);
         this.refresh_power(cx);
         this.refresh_outputs(cx);
-        this.refresh(cx);
+        if let Some(saved) = crate::session::load(cx) {
+            this.tab = saved.tab;
+            this.grid = saved.grid;
+            this.home_focus = saved.home_focus;
+            this.show_log = saved.show_log;
+            let saved_query = saved.library_filter.query.clone();
+            this.library.filter = saved.library_filter;
+            this.library.ix = saved.library_ix;
+            if !saved_query.is_empty() {
+                this.library
+                    .search
+                    .update(cx, |s, cx| s.set_value(saved_query, window, cx));
+            }
+            this.refresh(cx);
+            if let Some(page_id) = saved.page_id
+                && this.find_game(&page_id).is_some()
+            {
+                this.open_page(page_id, cx);
+            }
+        } else {
+            this.refresh(cx);
+        }
         this.show_requested_game(cx);
         this.hero = this.focused_game().cloned();
         this.schedule_idle(cx);
+        if irori_ui::backend(cx).running_games().is_empty() {
+            this.start_intro(window, cx);
+        }
         this
     }
 
@@ -695,7 +895,7 @@ impl BigPictureView {
 
     /// A game by id, from the library or (for one hidden meanwhile) the
     /// lists Big Picture holds.
-    fn find_game(&self, id: &GameId) -> Option<&Arc<GameInfo>> {
+    pub(crate) fn find_game(&self, id: &GameId) -> Option<&Arc<GameInfo>> {
         self.rows
             .iter()
             .flat_map(|r| r.games.iter())
@@ -729,7 +929,7 @@ impl BigPictureView {
             .collect()
     }
 
-    fn metrics(&self, window: &Window) -> Metrics {
+    pub(super) fn metrics(&self, window: &Window) -> Metrics {
         let rem = window.rem_size();
         let size = irori_ui::style::visible_size(window);
         Metrics::styled(
@@ -830,878 +1030,47 @@ impl BigPictureView {
         state
     }
 
-    fn current_page_rows(&self, game: &GameInfo, cx: &App) -> Vec<PageRow> {
+    /// Sync Linux controller isolation (`EVIOCGRAB`) while Big Picture is the
+    /// active window in front of a running game.
+    pub(crate) fn sync_background_grab(&mut self, window: &Window, cx: &App) {
+        let should_grab =
+            window.is_window_active() && !irori_ui::backend(cx).running_games().is_empty();
+        if should_grab {
+            if self.bg_grab.is_none() {
+                self.bg_grab = crate::gamepad::start_grab(cx);
+            }
+        } else if self.bg_grab.is_some() {
+            self.bg_grab = None;
+        }
+    }
+
+    fn on_resume_running_game_chord(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = irori_ui::backend(cx).running_games().into_iter().next() else {
+            return;
+        };
+        self.overlay = None;
+        self.perf_studio = None;
+        self.media_activity = None;
+        self.mod_store = None;
+        self.bg_grab = None;
+        self.resume_running_game(id, window, cx);
+        cx.notify();
+    }
+
+    pub(super) fn current_page_rows(&self, game: &GameInfo, cx: &App) -> Vec<PageRow> {
         let state = self.page_state(game, cx);
         let (mods_count, mods_expanded) = self.page_mods_state();
-        page_rows(
+        let mut rows = page_rows(
             state,
             install_platforms(game).len(),
             self.show_log,
             mods_count,
             mods_expanded,
-        )
-    }
-
-    // ---- input ---------------------------------------------------------
-
-    /// What a navigation sound follows: where the focus is and what is
-    /// open.
-    fn nav_key(&self) -> NavKey {
-        (
-            self.tab,
-            self.page.as_ref().map(|p| (p.id.clone(), p.ix, p.pane_tab)),
-            (
-                self.show_log,
-                self.settings.is_some(),
-                self.look.editor.is_some(),
-                self.active_osk().is_some(),
-            ),
-            self.overlay.clone(),
-            self.welcome,
-            self.empty_ix,
-            self.grid.clone(),
-            self.home_focus,
-            self.library.focus,
-            self.library.ix,
-        )
-    }
-
-    fn on_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
-        // An input that wakes Big Picture from the idle screen does nothing
-        // else.
-        if self.note_input(cx) {
-            return;
+        );
+        if !state.read_only {
+            rows.push(PageRow::Manage);
         }
-        self.last_input_source = gamepad::last_input_source();
-        let before = self.nav_key();
-        let editing = self.look.editor.is_some() || self.library.osk.is_some();
-        self.route_input(input, window, cx);
-        if let Some(cue) = nav_cue(input, before != self.nav_key(), editing) {
-            crate::nav_sound::play(cue, cx);
-        }
-    }
-
-    fn route_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
-        if input == GamepadInput::Guide {
-            self.overlay = None;
-            crate::exit_big_picture(cx);
-            return;
-        }
-        if self.welcome.is_some() {
-            self.welcome_input(input, window, cx);
-        } else if self.settings.is_some() {
-            // The settings have the keyboard; an input reaching the root
-            // (after a click on the top bar) goes back to them.
-            if input == GamepadInput::Back {
-                self.close_settings(window, cx);
-            } else {
-                self.focus_settings(window, cx);
-            }
-        } else if let Some(overlay) = self.overlay.clone() {
-            self.overlay_input(overlay, input, window, cx);
-        } else if self.look.editor.is_some() {
-            self.editor_input(input, window, cx);
-        } else if self.active_osk().is_some() {
-            self.osk_input(input, window, cx);
-        } else if input == GamepadInput::Menu {
-            self.open_menu(cx);
-        } else if models(cx).library.read(cx).snapshot.games.is_empty() {
-            self.empty_input(input, window, cx);
-        } else if self.page.is_some() {
-            self.page_input(input, window, cx);
-        } else if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
-            let ix = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
-            let len = Tab::ALL.len();
-            let next = if input == GamepadInput::NextPage {
-                (ix + 1) % len
-            } else {
-                (ix + len - 1) % len
-            };
-            self.set_tab(Tab::ALL[next], cx);
-        } else {
-            match self.tab {
-                Tab::Home => self.home_input(input, window, cx),
-                Tab::Library => self.library_input(input, window, cx),
-            }
-        }
-    }
-
-    /// Open the quick menu, asking again what the system allows and which
-    /// sound outputs there are.
-    fn open_menu(&mut self, cx: &mut Context<Self>) {
-        self.overlay = Some(Overlay::Menu { ix: 0 });
-        self.refresh_power(cx);
-        self.refresh_outputs(cx);
-        cx.notify();
-    }
-
-    fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if self.tab != tab {
-            self.tab = tab;
-            self.home_focus = HomeFocus::Games;
-            self.library.osk = None;
-            self.reset_home_search_state();
-            self.after_focus_change(cx);
-        }
-    }
-
-    fn home_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
-        if input == GamepadInput::Search {
-            self.open_home_search(window, cx);
-            return;
-        }
-        let layout = self.look.layout();
-        if uses_shelf_rail(layout) {
-            match self.home_focus {
-                HomeFocus::ShelfBar => {
-                    match input {
-                        GamepadInput::Left => {
-                            self.clear_home_search(window, cx);
-                            let lens = self.lens();
-                            if self.grid.apply(crate::grid::GridMove::Up, &lens) {
-                                self.after_focus_change(cx);
-                            }
-                        }
-                        GamepadInput::Right => {
-                            self.clear_home_search(window, cx);
-                            let lens = self.lens();
-                            if self.grid.apply(crate::grid::GridMove::Down, &lens) {
-                                self.after_focus_change(cx);
-                            }
-                        }
-                        GamepadInput::Down | GamepadInput::Confirm | GamepadInput::Back => {
-                            self.home_focus = HomeFocus::Games;
-                            cx.notify();
-                        }
-                        _ => {}
-                    }
-                    return;
-                }
-                HomeFocus::Games => match input {
-                    GamepadInput::Up => {
-                        if self.rows.len() > 1 {
-                            self.home_focus = HomeFocus::ShelfBar;
-                            cx.notify();
-                        }
-                        return;
-                    }
-                    GamepadInput::Down => return,
-                    _ => {}
-                },
-            }
-        }
-
-        let dir = match input {
-            GamepadInput::Up => Dir::Up,
-            GamepadInput::Down => Dir::Down,
-            GamepadInput::Left => Dir::Left,
-            GamepadInput::Right => Dir::Right,
-            GamepadInput::Confirm => {
-                if let Some(id) = self.tab_game().map(|g| g.id()) {
-                    self.open_page(id, cx);
-                }
-                return;
-            }
-            GamepadInput::Alt => {
-                self.quick_action(window, cx);
-                return;
-            }
-            GamepadInput::Back => {
-                if !self.home_search.query.is_empty() || self.home_search.row_id.is_some() {
-                    self.clear_home_search(window, cx);
-                } else {
-                    crate::exit_big_picture(cx);
-                }
-                return;
-            }
-            _ => return,
-        };
-        let prev_row = self.home_focused().map(|(r, _)| r);
-        let lens = self.lens();
-        let moved = if layout == HomeLayout::Wall {
-            let cols = self.metrics(window).wall().cols;
-            match self
-                .grid
-                .focused(&lens)
-                .and_then(|focus| wall_step(&lens, cols, focus, dir))
-            {
-                Some((row, col)) => {
-                    self.grid.set(row, col, &lens);
-                    true
-                }
-                None => false,
-            }
-        } else {
-            self.grid.apply(grid_move(layout, dir), &lens)
-        };
-        if moved {
-            if self.grid.focused(&lens).map(|(r, _)| r) != prev_row {
-                self.clear_home_search(window, cx);
-            }
-            self.after_focus_change(cx);
-        }
-    }
-
-    fn library_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
-        if input == GamepadInput::Search {
-            let from_controller = self.last_input_source == gamepad::InputSource::Controller;
-            self.activate_chip(Chip::Search, from_controller, window, cx);
-            return;
-        }
-        let len = self.library.games.len();
-        match self.library.focus {
-            LibraryFocus::Chips(chip) => match input {
-                GamepadInput::Left => {
-                    self.set_library_focus(LibraryFocus::Chips(chip.saturating_sub(1)), cx)
-                }
-                GamepadInput::Right => self.set_library_focus(
-                    LibraryFocus::Chips((chip + 1).min(Chip::ALL.len() - 1)),
-                    cx,
-                ),
-                GamepadInput::Down if len > 0 => self.set_library_focus(LibraryFocus::Grid, cx),
-                GamepadInput::Confirm | GamepadInput::Alt => {
-                    let from_controller =
-                        self.last_input_source == gamepad::InputSource::Controller;
-                    self.activate_chip(
-                        Chip::ALL[chip.min(Chip::ALL.len() - 1)],
-                        from_controller,
-                        window,
-                        cx,
-                    )
-                }
-                GamepadInput::Back if len > 0 => self.set_library_focus(LibraryFocus::Grid, cx),
-                GamepadInput::Back => self.set_tab(Tab::Home, cx),
-                _ => {}
-            },
-            LibraryFocus::Grid => {
-                let cols = self.metrics(window).grid_cols;
-                let step = match input {
-                    GamepadInput::Up => GridStep::Up,
-                    GamepadInput::Down => GridStep::Down,
-                    GamepadInput::Left => GridStep::Left,
-                    GamepadInput::Right => GridStep::Right,
-                    GamepadInput::Confirm => {
-                        if let Some(id) = self.tab_game().map(|g| g.id()) {
-                            self.open_page(id, cx);
-                        }
-                        return;
-                    }
-                    GamepadInput::Alt => {
-                        self.quick_action(window, cx);
-                        return;
-                    }
-                    GamepadInput::Back => {
-                        self.set_tab(Tab::Home, cx);
-                        return;
-                    }
-                    _ => return,
-                };
-                match grid_step(self.library.ix, len, cols, step) {
-                    Some(ix) => {
-                        self.library.ix = ix;
-                        self.after_focus_change(cx);
-                    }
-                    None if step == GridStep::Up || len == 0 => {
-                        self.set_library_focus(LibraryFocus::Chips(0), cx)
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-
-    fn set_library_focus(&mut self, focus: LibraryFocus, cx: &mut Context<Self>) {
-        if self.library.games.is_empty() && focus == LibraryFocus::Grid {
-            return;
-        }
-        self.library.focus = focus;
-        cx.notify();
-    }
-
-    /// Confirm on a chip: the next value of Show, Sort or Install, or search
-    /// (on-screen virtual keyboard when activated from a controller, else the
-    /// native keyboard search field).
-    fn activate_chip(
-        &mut self,
-        chip: Chip,
-        from_controller: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.library.focus =
-            LibraryFocus::Chips(Chip::ALL.iter().position(|c| *c == chip).unwrap_or(0));
-        match chip {
-            Chip::Show => {
-                let (snapshot, user) = {
-                    let lib = models(cx).library.read(cx);
-                    (lib.snapshot.clone(), lib.user.clone())
-                };
-                let options = self.show_options(&snapshot, &user);
-                let filter = &mut self.library.filter;
-                filter.show = cycle(&options, filter.show);
-            }
-            Chip::Sort => {
-                let filter = &mut self.library.filter;
-                filter.sort = cycle(&crate::model::Sort::ALL, filter.sort)
-            }
-            Chip::Status => {
-                let filter = &mut self.library.filter;
-                filter.status = cycle(&StatusFilter::ALL, filter.status)
-            }
-            Chip::Search => {
-                if from_controller {
-                    self.open_osk(cx);
-                } else {
-                    self.library.osk = None;
-                    self.library.searching = true;
-                    self.library.search.update(cx, |s, cx| s.focus(window, cx));
-                }
-            }
-        }
-        // `refresh` keeps the focused game when the new list still has it.
-        self.refresh(cx);
-        self.after_focus_change(cx);
-    }
-
-    /// Leave the search field for the grid (or the chips when nothing
-    /// matches).
-    fn close_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.library.searching {
-            return;
-        }
-        self.library.searching = false;
-        self.focus.focus(window, cx);
-        self.library.focus = if self.library.games.is_empty() {
-            LibraryFocus::Chips(Chip::ALL.len() - 1)
-        } else {
-            LibraryFocus::Grid
-        };
-        cx.notify();
-    }
-
-    fn page_input(&mut self, input: GamepadInput, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(game) = self.page_game(cx) else {
-            self.page = None;
-            cx.notify();
-            return;
-        };
-        if matches!(input, GamepadInput::PrevPage | GamepadInput::NextPage) {
-            if self.log.is_some() {
-                // The shoulders (Page Up and Down) page through the log.
-                self.scroll_log_page(input == GamepadInput::NextPage, cx);
-            } else if let Some(page) = &mut self.page {
-                let step = if input == GamepadInput::NextPage {
-                    1
-                } else {
-                    -1
-                };
-                page.pane_tab = page.pane_tab.step(step);
-                cx.notify();
-            }
-            return;
-        }
-        let state = self.page_state(&game, cx);
-        let rows = self.current_page_rows(&game, cx);
-        let Some(page) = &mut self.page else {
-            return;
-        };
-        let ix = page.ix.min(rows.len().saturating_sub(1));
-        match input {
-            GamepadInput::Up => page.ix = ix.saturating_sub(1),
-            GamepadInput::Down => page.ix = (ix + 1).min(rows.len().saturating_sub(1)),
-            GamepadInput::Left | GamepadInput::Right => {
-                let forward = input == GamepadInput::Right;
-                if let Some(row) = rows.get(ix).copied().filter(|r| r.has_value()) {
-                    self.change_value(row, &game, forward, cx);
-                }
-            }
-            GamepadInput::Confirm => {
-                if let Some(row) = rows.get(ix).copied() {
-                    self.activate_row(row, game, window, cx);
-                }
-            }
-            GamepadInput::Alt => {
-                let main = main_action(state);
-                self.activate_action(main, game, window, cx);
-            }
-            GamepadInput::Back => self.page = None,
-            _ => {}
-        }
-        self.after_focus_change(cx);
-    }
-
-    fn open_page(&mut self, id: GameId, cx: &mut Context<Self>) {
-        let b = irori_ui::backend(cx);
-        let defaults = models(cx).settings.read(cx).app.game.clone();
-        let initial_extras = page::PageExtras {
-            compat: None,
-            achievements: None,
-            hltb_main_hours: b.hltb_times().hours.get(&id.key()).copied(),
-            overrides_count: b
-                .settings
-                .cached_overrides(&id)
-                .map(|o| page::count_effective_overrides(&defaults, &o)),
-            mods: Default::default(),
-            needs_prepare: false,
-            matched_bundled: Vec::new(),
-        };
-        let game = models(cx)
-            .library
-            .read(cx)
-            .snapshot
-            .enriched(&id)
-            .or_else(|| self.find_game(&id).cloned());
-        let load_task = Self::load_page_extras(id.clone(), game.clone(), cx);
-        self.page = Some(GamePage {
-            id,
-            ix: 0,
-            platform: None,
-            mods_vanilla: false,
-            mods_expanded: false,
-            pane_tab: PagePaneTab::Overview,
-            extras: initial_extras,
-            _load_task: Some(load_task),
-        });
-        if let Some(game) = game
-            && self.hero.as_ref().map(|h| h.id()) != Some(game.id())
-        {
-            self.hero_task = None;
-            self.hero_prev = self.hero.take();
-            self.hero = Some(game);
-            self.hero_gen += 1;
-        }
-        self.after_focus_change(cx);
-    }
-
-    fn set_pane_tab(&mut self, tab: PagePaneTab, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(page) = &mut self.page {
-            page.pane_tab = tab;
-        }
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-
-    fn refresh_page_overrides(&mut self, cx: &mut Context<Self>) {
-        let Some(page) = &mut self.page else { return };
-        if let Some(overrides) = irori_ui::backend(cx).settings.cached_overrides(&page.id) {
-            let defaults = models(cx).settings.read(cx).app.game.clone();
-            page.extras.overrides_count =
-                Some(page::count_effective_overrides(&defaults, &overrides));
-        }
-    }
-
-    /// Alt on a cover: the focused game's main command without opening its
-    /// page (see [`Self::cover_command`]).
-    fn quick_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(game) = self.tab_game().cloned() {
-            self.cover_command(game, window, cx);
-        }
-    }
-
-    pub(super) fn page_mods_state(&self) -> (usize, bool) {
-        self.page
-            .as_ref()
-            .map(|p| {
-                let count = p.extras.mods.items.len();
-                (count, p.mods_expanded && count > 1)
-            })
-            .unwrap_or((0, false))
-    }
-
-    /// Play, or install with defaults, as [`cover_action`] allows; anything
-    /// else opens the page.
-    fn cover_command(&mut self, game: Arc<GameInfo>, window: &mut Window, cx: &mut Context<Self>) {
-        match cover_action(Self::game_state(&game, cx)) {
-            Some(action) => self.run_game_action(action, game, None, false, window, cx),
-            None => self.open_page(game.id(), cx),
-        }
-    }
-
-    fn overlay_input(
-        &mut self,
-        overlay: Overlay,
-        input: GamepadInput,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match overlay {
-            Overlay::Power { action, choice } => match input {
-                GamepadInput::Up
-                | GamepadInput::Down
-                | GamepadInput::Left
-                | GamepadInput::Right => {
-                    self.overlay = Some(Overlay::Power {
-                        action,
-                        choice: 1 - choice.min(1),
-                    });
-                }
-                GamepadInput::Confirm | GamepadInput::Alt => {
-                    if choice == 1 {
-                        // The question stays, busy, until the games stopped.
-                        self.power(action, window, cx);
-                    } else {
-                        self.overlay = None;
-                    }
-                }
-                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                _ => {}
-            },
-            Overlay::DeleteTheme { id, choice } => match input {
-                GamepadInput::Up
-                | GamepadInput::Down
-                | GamepadInput::Left
-                | GamepadInput::Right => {
-                    self.overlay = Some(Overlay::DeleteTheme {
-                        id,
-                        choice: 1 - choice.min(1),
-                    });
-                }
-                GamepadInput::Confirm | GamepadInput::Alt => {
-                    self.overlay = None;
-                    if choice == 1 {
-                        self.delete_theme(id, window, cx);
-                    }
-                }
-                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                _ => {}
-            },
-            Overlay::Uninstall { id, choice } => match input {
-                GamepadInput::Up
-                | GamepadInput::Down
-                | GamepadInput::Left
-                | GamepadInput::Right => {
-                    self.overlay = Some(Overlay::Uninstall {
-                        id,
-                        choice: 1 - choice.min(1),
-                    });
-                }
-                GamepadInput::Confirm | GamepadInput::Alt => {
-                    self.overlay = None;
-                    if choice == 1 {
-                        self.uninstall(id, window, cx);
-                    }
-                }
-                GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                _ => {}
-            },
-            Overlay::ChooseExecutable {
-                id,
-                title,
-                candidates,
-                loading,
-                ix,
-                retry_verbose,
-            } => self.handle_exe_picker_input(
-                input,
-                id,
-                title,
-                candidates,
-                loading,
-                ix,
-                retry_verbose,
-                window,
-                cx,
-            ),
-            Overlay::Menu { ix } => {
-                let items = self.menu(cx);
-                let last = items.len().saturating_sub(1);
-                match input {
-                    GamepadInput::Up => {
-                        self.overlay = Some(Overlay::Menu {
-                            ix: ix.saturating_sub(1),
-                        })
-                    }
-                    GamepadInput::Down => {
-                        self.overlay = Some(Overlay::Menu {
-                            ix: (ix + 1).min(last),
-                        })
-                    }
-                    GamepadInput::Confirm | GamepadInput::Alt => {
-                        if let Some(item) = items.get(ix) {
-                            self.activate_menu_item(*item, window, cx);
-                        }
-                    }
-                    GamepadInput::Left | GamepadInput::Right
-                        if items.get(ix) == Some(&crate::model::MenuItem::SoundOutput) =>
-                    {
-                        let step = if input == GamepadInput::Right { 1 } else { -1 };
-                        self.switch_output(step, window, cx);
-                    }
-                    GamepadInput::Back | GamepadInput::Menu => self.overlay = None,
-                    _ => {}
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// Activate a row of the game page (Enter or a click).
-    fn activate_row(
-        &mut self,
-        row: PageRow,
-        game: Arc<GameInfo>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match row {
-            PageRow::Action(action) => self.activate_action(action, game, window, cx),
-            PageRow::Mods => {
-                let expandable = self
-                    .page
-                    .as_ref()
-                    .is_some_and(|p| p.extras.mods.items.len() > 1);
-                if expandable {
-                    if let Some(page) = &mut self.page {
-                        page.mods_expanded = !page.mods_expanded;
-                    }
-                    cx.notify();
-                } else {
-                    self.change_value(PageRow::Mods, &game, true, cx);
-                }
-            }
-            PageRow::Platform
-            | PageRow::ModItem(_)
-            | PageRow::Favourite
-            | PageRow::Log
-            | PageRow::LogErrors
-            | PageRow::Hidden => self.change_value(row, &game, true, cx),
-            PageRow::LogFilter => self.open_log_filter(window, cx),
-            PageRow::Settings => self.open_game_settings(game.id(), window, cx),
-        }
-    }
-
-    fn activate_action(
-        &mut self,
-        action: GameAction,
-        game: Arc<GameInfo>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let state = Self::game_state(&game, cx);
-        if let Some(reason) = disabled_reason(action, state) {
-            use gpui_kit::component::WindowExt as _;
-            use gpui_kit::component::notification::Notification;
-            window.push_notification(Notification::warning(reason).title(game.title.clone()), cx);
-            return;
-        }
-        if action == GameAction::Uninstall {
-            self.overlay = Some(Overlay::Uninstall {
-                id: game.id(),
-                choice: 0,
-            });
-            cx.notify();
-            return;
-        }
-        let page_for_game = self.page.as_ref().filter(|p| p.id == game.id());
-        let platform = page_for_game.and_then(|p| p.platform);
-        let vanilla = page_for_game.is_some_and(|p| p.mods_vanilla);
-        self.run_game_action(action, game, platform, vanilla, window, cx);
-    }
-
-    /// Left/Right (or Enter) on a row with a value.
-    pub(super) fn change_value(
-        &mut self,
-        row: PageRow,
-        game: &Arc<GameInfo>,
-        forward: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let state = Self::game_state(game, cx);
-        match row {
-            PageRow::Favourite => self.set_favourite(game.id(), !state.favourite, cx),
-            PageRow::Hidden => self.set_hidden(game.id(), !state.hidden, cx),
-            PageRow::Log => self.show_log = !self.show_log,
-            PageRow::LogErrors => self.log_filter.errors_only = !self.log_filter.errors_only,
-            PageRow::ModItem(mod_ix) => {
-                let toggle_req: Option<(GameId, String, bool)> = {
-                    let Some(page) = &mut self.page else {
-                        return;
-                    };
-                    let Some(item) = page.extras.mods.items.get_mut(mod_ix) else {
-                        return;
-                    };
-                    item.enabled = !item.enabled;
-                    let next_enabled = item.enabled;
-                    let mod_id = item.id.clone();
-                    page.extras.mods.enabled_mods =
-                        page.extras.mods.items.iter().filter(|m| m.enabled).count();
-                    if next_enabled {
-                        page.mods_vanilla = false;
-                    }
-                    Some((page.id.clone(), mod_id, next_enabled))
-                };
-                if let Some((id, mod_id, next_enabled)) = toggle_req {
-                    let b = irori_ui::backend(cx);
-                    let target_id = id.clone();
-                    let task = irori_ui::run(cx, async move {
-                        let res = b.set_mod_enabled(&target_id, &mod_id, next_enabled).await;
-                        let b_mods = b.clone();
-                        let summary_id = target_id.clone();
-                        let summary = b
-                            .spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
-                            .await
-                            .unwrap_or_default();
-                        res.map(|()| summary)
-                    });
-                    cx.spawn(async move |this, cx| {
-                        let res = task.await;
-                        if let Ok(summary) = res {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(page) = &mut this.page
-                                    && page.id == id
-                                {
-                                    page.extras.mods = summary;
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    })
-                    .detach();
-                }
-            }
-            PageRow::Mods => {
-                let switch_to: Option<(GameId, String)> = {
-                    let Some(page) = &mut self.page else {
-                        return;
-                    };
-                    let profiles = &page.extras.mods.profiles;
-                    if profiles.len() <= 1 {
-                        page.mods_vanilla = !page.mods_vanilla;
-                        None
-                    } else {
-                        // Cycle through [profile_0, ..., profile_n-1, Vanilla].
-                        let slots = profiles.len() + 1;
-                        let current = if page.mods_vanilla {
-                            profiles.len()
-                        } else {
-                            profiles
-                                .iter()
-                                .position(|(id, _)| id == &page.extras.mods.active_profile_id)
-                                .unwrap_or(0)
-                        };
-                        let next = if forward {
-                            (current + 1) % slots
-                        } else {
-                            (current + slots - 1) % slots
-                        };
-                        if next == profiles.len() {
-                            page.mods_vanilla = true;
-                            None
-                        } else {
-                            let target_id = profiles[next].0.clone();
-                            page.mods_vanilla = false;
-                            page.extras.mods.active_profile_id = target_id.clone();
-                            Some((page.id.clone(), target_id))
-                        }
-                    }
-                };
-                if let Some((id, profile_id)) = switch_to {
-                    let b = irori_ui::backend(cx);
-                    let switch_id = id.clone();
-                    let task = irori_ui::run(cx, async move {
-                        b.switch_mod_profile(&switch_id, profile_id).await?;
-                        let b_mods = b.clone();
-                        let summary_id = switch_id.clone();
-                        Ok(
-                            b.spawn_blocking(move || b_mods.game_mods_summary(&summary_id))
-                                .await
-                                .unwrap_or_default(),
-                        )
-                    });
-                    cx.spawn(async move |this, cx| {
-                        if let Ok(summary) = task.await {
-                            let _ = this.update(cx, |this, cx| {
-                                if let Some(page) = &mut this.page
-                                    && page.id == id
-                                {
-                                    page.extras.mods = summary;
-                                    cx.notify();
-                                }
-                            });
-                        }
-                    })
-                    .detach();
-                }
-            }
-            PageRow::Platform => {
-                let platforms = install_platforms(game);
-                let Some(page) = &mut self.page else {
-                    return;
-                };
-                let current = page
-                    .platform
-                    .unwrap_or_else(|| crate::model::default_platform(game));
-                let ix = platforms.iter().position(|p| *p == current).unwrap_or(0);
-                let len = platforms.len().max(1);
-                let next = if forward {
-                    (ix + 1) % len
-                } else {
-                    (ix + len - 1) % len
-                };
-                page.platform = platforms.get(next).copied();
-            }
-            _ => {}
-        }
-        cx.notify();
-    }
-
-    fn after_focus_change(&mut self, cx: &mut Context<Self>) {
-        self.schedule_hero(cx);
-        cx.notify();
-    }
-
-    /// Follow the focus with the backdrop once it rests (see [`HERO_DELAY`]).
-    fn schedule_hero(&mut self, cx: &mut Context<Self>) {
-        let target = self.focused_game().map(|g| g.id());
-        if self.hero.as_ref().map(|g| g.id()) == target {
-            self.hero_task = None;
-            return;
-        }
-        self.hero_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HERO_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
-                let next = this.focused_game().cloned();
-                this.hero_prev = this.hero.take();
-                this.hero = next;
-                this.hero_gen += 1;
-                cx.notify();
-            });
-        }));
-    }
-
-    /// Wheel or touchpad travel, turned into the moves the controller
-    /// makes (see [`crate::layout::wheel`]), so the view scrolls by the
-    /// spring that follows the focus and never past an end. On a game's
-    /// page and in the quick menu it moves through their rows (vertical
-    /// only: sideways there would change a row's value).
-    fn on_wheel(&mut self, event: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.look.editor.is_some() || self.settings.is_some() {
-            return;
-        }
-        let view = if self.page.is_some() || self.overlay.is_some() {
-            WheelView::Rows
-        } else {
-            match self.tab {
-                Tab::Home => WheelView::Home(self.look.layout()),
-                Tab::Library => WheelView::Grid,
-            }
-        };
-        let delta = event.delta.pixel_delta(window.line_height());
-        for dir in self
-            .wheel
-            .feed(view, f32::from(delta.x), f32::from(delta.y))
-        {
-            if view == WheelView::Grid && self.library.focus != LibraryFocus::Grid {
-                break;
-            }
-            let input = match dir {
-                Dir::Up => GamepadInput::Up,
-                Dir::Down => GamepadInput::Down,
-                Dir::Left => GamepadInput::Left,
-                Dir::Right => GamepadInput::Right,
-            };
-            self.on_input(input, window, cx);
-        }
+        rows
     }
 }
 
@@ -1713,6 +1082,15 @@ impl Focusable for BigPictureView {
 
 impl Render for BigPictureView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if crate::overlay::take_pending_ingame_return(cx) {
+            self.intro = None;
+            self.perf_studio = None;
+            self.media_activity = None;
+            self.mod_store = None;
+            self.open_quick_access(crate::quick_access::QuickTab::Menu, cx);
+            self.focus.focus(window, cx);
+        }
+        self.sync_background_grab(window, cx);
         if self.language.changed() {
             self.library.search.update(cx, |s, cx| {
                 s.set_placeholder(t("bigpicture.search.placeholder"), window, cx);
@@ -1725,20 +1103,22 @@ impl Render for BigPictureView {
         if empty || self.page.is_none() {
             self.sync_log(None, cx);
         }
-        if self
-            .settings
-            .as_ref()
-            .is_some_and(|s| self.page.as_ref().is_none_or(|p| p.id != s.id))
-        {
-            // The page under them closed (its game went away).
-            self.settings = None;
-        }
         let content = if let Some(welcome) = self.render_welcome(c, metrics, cx) {
             welcome
         } else if empty {
             self.render_empty_screen(c, metrics, cx)
-        } else if self.page.is_some() {
-            self.render_page(c, metrics, window, cx)
+        } else if let Some(page) = self.page.as_ref() {
+            let page_id = page.id.clone();
+            let rendered = self.render_page(c, metrics, window, cx);
+            if irori_ui::style::reduce_motion(cx) {
+                rendered
+            } else {
+                irori_ui::motion::rise_in(
+                    SharedString::from(format!("bp-page-{page_id}")),
+                    div().size_full().child(rendered),
+                    14.,
+                )
+            }
         } else {
             let tab = match self.tab {
                 Tab::Home => match self.look.layout() {
@@ -1754,11 +1134,19 @@ impl Render for BigPictureView {
             // A tab (or the tab under a closed page) rises in as it appears,
             // and again when Home changes layout; it keeps its id while
             // showing, so this plays once.
-            irori_ui::motion::rise_in(
-                SharedString::from(format!("bp-tab-{:?}-{}", self.tab, self.look.layout().id())),
-                div().size_full().child(tab),
-                12.,
-            )
+            if irori_ui::style::reduce_motion(cx) {
+                tab
+            } else {
+                irori_ui::motion::rise_in(
+                    SharedString::from(format!(
+                        "bp-tab-{:?}-{}",
+                        self.tab,
+                        self.look.layout().id()
+                    )),
+                    div().size_full().child(tab),
+                    12.,
+                )
+            }
         };
         let backdrop = self.render_backdrop(c, window, cx);
         div()
@@ -1777,6 +1165,16 @@ impl Render for BigPictureView {
                     .aria_label(t("bigpicture.title"))
                     .key_context(crate::CONTEXT)
                     .track_focus(&self.focus)
+                    .on_key_down(cx.listener(|this, event, _, cx| {
+                        if this.intro.is_some() {
+                            if intro::is_skip_key(event) {
+                                this.try_skip_intro(cx);
+                            }
+                            if !gamepad::is_synthesizing() {
+                                cx.stop_propagation();
+                            }
+                        }
+                    }))
                     .absolute()
                     .inset_0()
                     .size_full()
@@ -1809,6 +1207,9 @@ impl Render for BigPictureView {
                     }))
                     .on_action(cx.listener(|this, _: &gamepad::PrevPage, w, cx| {
                         this.on_input(GamepadInput::PrevPage, w, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &gamepad::ResumeRunningGame, w, cx| {
+                        this.on_resume_running_game_chord(w, cx)
                     }))
                     .on_action(cx.listener(|this, _: &gamepad::NextPage, w, cx| {
                         this.on_input(GamepadInput::NextPage, w, cx)
@@ -1856,9 +1257,7 @@ impl Render for BigPictureView {
             .when(self.log_filter.editing, |d| {
                 d.child(self.render_log_filter(c, metrics, cx))
             })
-            .when_some(self.render_settings(c, metrics, cx), |d, settings| {
-                d.child(settings)
-            })
             .when_some(self.render_idle(c, cx), |d, idle| d.child(idle))
+            .when_some(self.render_intro(window, cx), |d, intro| d.child(intro))
     }
 }

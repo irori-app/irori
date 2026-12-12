@@ -10,6 +10,7 @@ use super::super::ControllerInfo;
 use super::super::capture::{CAPTURE_CALIBRATED, CAPTURE_NONE};
 use super::super::input::{
     AxisChange, Chord, ControllerKind, GamepadInput, HoldRelease, PadButton, PadIdentity,
+    SelectStartEvent,
 };
 use super::super::telemetry::{
     CIRCULARITY_SECTORS, LivePadSnapshot, RumbleCommand, RumblePattern, button_bit,
@@ -520,6 +521,9 @@ impl Reader {
             };
             self.repeater.reset();
             self.guide.reset();
+            for chord in self.select_start.values_mut() {
+                chord.reset();
+            }
             if self.hold.cancel() {
                 self.holding = None;
                 self.send_hold(HoldEvent::Cancelled);
@@ -537,6 +541,23 @@ impl Reader {
             return;
         }
         let button = super::super::bindings::translate_physical(raw_button, &identity);
+        if matches!(button, PadButton::Select | PadButton::Start)
+            && self
+                .select_start
+                .entry(id)
+                .or_default()
+                .update(button, true)
+                == SelectStartEvent::Triggered
+        {
+            if self.hold.cancel() {
+                self.holding = None;
+                self.send_hold(HoldEvent::Cancelled);
+            }
+            if self.enabled() {
+                let _ = self.tx.unbounded_send(Message::BackStart);
+            }
+            return;
+        }
         // `None`: the user gave this button no job (or it is a trigger / stick click).
         let input = super::super::bindings::input(button, kind);
         if input == Some(GamepadInput::Guide) {
@@ -579,6 +600,16 @@ impl Reader {
         identity: &PadIdentity,
     ) {
         let button = super::super::bindings::translate_physical(raw_button, identity);
+        if matches!(button, PadButton::Select | PadButton::Start)
+            && self
+                .select_start
+                .entry(id)
+                .or_default()
+                .update(button, false)
+                == SelectStartEvent::SwallowRelease
+        {
+            return;
+        }
         let input = super::super::bindings::input(button, kind);
         let capturing = self.shared.capturing.load(Ordering::Acquire) != CAPTURE_NONE;
         if self.holding == Some(button) {

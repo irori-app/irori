@@ -264,6 +264,7 @@ pub fn hooks() -> Hooks {
             irori_manage::request_mod_store(Some(id), cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
         })),
+        open_nexus_window: Some(Arc::new(irori_manage::open_nexus_companion)),
         open_steam_store: Some(Arc::new(|_w, cx| {
             irori_manage::request_store_runner(irori_core::Runner::Steam, cx);
             irori_ui::navigate(irori_ui::Route::Stores, cx);
@@ -291,6 +292,51 @@ pub fn hooks() -> Hooks {
                 })
             })
         })),
+        downloads_view: Some(Arc::new(|window, cx| {
+            cx.new(|cx| irori_manage::DownloadsView::new_with_memory(None, window, cx))
+                .into()
+        })),
+        stores_view: Some(Arc::new(|window, cx| {
+            cx.new(|cx| irori_manage::StoresView::new_with_memory(None, window, cx))
+                .into()
+        })),
+        stats_view: Some(Arc::new(|window, cx| {
+            cx.new(|cx| irori_library::StatsView::new(window, cx))
+                .into()
+        })),
+        global_settings_view: Some(Arc::new(|section, window, cx| {
+            let section: gpui_kit::SharedString = section.to_string().into();
+            cx.new(|cx| irori_settings::SettingsView::new_with_memory(section, None, window, cx))
+                .into()
+        })),
+        steam_launch_state: Some(Arc::new(|app_id, cx| {
+            let steam = STEAM.get().cloned();
+            irori_ui::run(cx, async move {
+                let steam = steam.ok_or_else(|| anyhow::anyhow!("Steam is not available"))?;
+                let st = steam.launch_options(&app_id).await?;
+                Ok(irori_ui::hooks::SteamLaunchState {
+                    line: st.line,
+                    steam_running: st.steam_running,
+                    can_close_steam: st.can_close_steam,
+                })
+            })
+        })),
+        apply_steam_launch: Some(Arc::new(
+            |app_id, line, close_steam, relaunch_silent, cx| {
+                let steam = STEAM.get().cloned();
+                irori_ui::run(cx, async move {
+                    let steam = steam.ok_or_else(|| anyhow::anyhow!("Steam is not available"))?;
+                    if close_steam {
+                        steam.close_steam().await?;
+                    }
+                    steam.set_launch_options(&app_id, line).await?;
+                    if relaunch_silent {
+                        let _ = steam.relaunch_steam_silent().await;
+                    }
+                    Ok(())
+                })
+            },
+        )),
     }
 }
 

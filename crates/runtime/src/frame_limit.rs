@@ -57,7 +57,21 @@ pub fn parse_fps(value: &str) -> Option<u32> {
 
 /// The limit `settings` ask for in `cx`, and through what.
 pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> {
-    if !settings.enable_dxvk_fps_limit {
+    resolve_with_hud_limit(settings, cx, None)
+}
+
+/// Same as [`resolve`], also honoring an explicit `MangoHudProfile.fps_limit`
+/// set in Performance Studio when Heroic's `enable_dxvk_fps_limit` is off.
+pub fn resolve_with_hud_limit(
+    settings: &GameSettings,
+    cx: LimitContext,
+    hud_fps_limit: Option<u32>,
+) -> Option<FrameLimit> {
+    let fps = if settings.enable_dxvk_fps_limit {
+        parse_fps(&settings.dxvk_fps_cap)?
+    } else if let Some(fps) = hud_fps_limit.filter(|&n| n > 0) {
+        fps
+    } else {
         // Backwards-compatible fallback for Heroic/legacy configs that only
         // stored a gamescope limiter without the unified switch.
         if cx.linux
@@ -71,8 +85,7 @@ pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> 
             });
         }
         return None;
-    }
-    let fps = parse_fps(&settings.dxvk_fps_cap)?;
+    };
     let limiter = if !cx.linux {
         Limiter::Dxvk
     } else {
@@ -89,12 +102,11 @@ pub fn resolve(settings: &GameSettings, cx: LimitContext) -> Option<FrameLimit> 
         };
         match chosen.filter(|l| can(*l)) {
             Some(limiter) => limiter,
-            None if cx.gamescope => Limiter::Gamescope,
-            None if cx.mangohud && (cx.mangohud_shown || settings.show_mangohud) => {
-                Limiter::MangoHud
-            }
-            None if cx.wine => Limiter::Dxvk,
+            // Prefer MangoHud / mangoapp under Auto so FPS limits can change live
+            // on the fly via inotify even when running inside Gamescope.
             None if cx.mangohud => Limiter::MangoHud,
+            None if cx.gamescope => Limiter::Gamescope,
+            None if cx.wine => Limiter::Dxvk,
             None => return None,
         }
     };
@@ -148,7 +160,7 @@ mod tests {
     };
 
     #[test]
-    fn automatic_picks_gamescope_then_a_shown_mangohud_then_dxvk() {
+    fn automatic_prefers_live_mangohud_then_gamescope_then_dxvk() {
         let auto = limited("60", FpsLimiter::Auto);
         let at = |cx| resolve(&auto, cx).map(|l| l.limiter);
         let all = LimitContext {
@@ -157,31 +169,21 @@ mod tests {
             wine: true,
             ..LINUX
         };
-        assert_eq!(at(all), Some(Limiter::Gamescope));
-        let no_scope = LimitContext {
-            gamescope: false,
+        // MangoHud / mangoapp is preferred so FPS caps can change live on the fly.
+        assert_eq!(at(all), Some(Limiter::MangoHud));
+        // Without MangoHud, Gamescope takes over, then DXVK.
+        let no_mango = LimitContext {
+            mangohud: false,
             ..all
         };
-        // MangoHud installed but not shown: DXVK limits a Windows game.
-        assert_eq!(at(no_scope), Some(Limiter::Dxvk));
-        let shown = GameSettings {
-            show_mangohud: true,
-            ..auto.clone()
+        assert_eq!(at(no_mango), Some(Limiter::Gamescope));
+        let wine_only = LimitContext {
+            gamescope: false,
+            mangohud: false,
+            ..all
         };
-        assert_eq!(
-            resolve(&shown, no_scope).map(|l| l.limiter),
-            Some(Limiter::MangoHud)
-        );
-        // MangoHud shown by resolved HUD mode (without legacy show_mangohud): picks MangoHud.
-        let shown_by_hud = LimitContext {
-            mangohud_shown: true,
-            ..no_scope
-        };
-        assert_eq!(
-            resolve(&auto, shown_by_hud).map(|l| l.limiter),
-            Some(Limiter::MangoHud)
-        );
-        // A native game: only MangoHud, loaded hidden, can limit it.
+        assert_eq!(at(wine_only), Some(Limiter::Dxvk));
+        // A native game with MangoHud uses MangoHud.
         let native = LimitContext {
             mangohud: true,
             ..LINUX
@@ -189,6 +191,18 @@ mod tests {
         assert_eq!(at(native), Some(Limiter::MangoHud));
         assert_eq!(at(LINUX), None, "nothing to limit with");
         assert_eq!(resolve(&auto, all).map(|l| l.fps), Some(60));
+        // Explicit HUD profile FPS limit applies even when Heroic's DXVK cap toggle is off.
+        let hud_only = GameSettings {
+            enable_dxvk_fps_limit: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_with_hud_limit(&hud_only, all, Some(90)),
+            Some(FrameLimit {
+                limiter: Limiter::MangoHud,
+                fps: 90,
+            })
+        );
     }
 
     #[test]
@@ -205,8 +219,18 @@ mod tests {
         let native = LimitContext { wine: false, ..cx };
         assert_eq!(
             at(FpsLimiter::Dxvk, native),
+            Some(Limiter::MangoHud),
+            "no DXVK for a native game: automatic prefers live MangoHud"
+        );
+        let native_no_mango = LimitContext {
+            wine: false,
+            mangohud: false,
+            ..cx
+        };
+        assert_eq!(
+            at(FpsLimiter::Dxvk, native_no_mango),
             Some(Limiter::Gamescope),
-            "no DXVK for a native game: automatic"
+            "without MangoHud, falls back to Gamescope"
         );
         // Off, unreadable or 0: no limit at all.
         let mut off = limited("90", FpsLimiter::MangoHud);

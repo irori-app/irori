@@ -284,6 +284,10 @@ impl GameWatch for SteamGameWatch {
         let pids: Vec<u32> = self.pids.lock().iter().map(|p| p.as_u32()).collect();
         irori_core::process::wait_pids_exit(&pids, timeout)
     }
+
+    fn live_pids(&self) -> Vec<u32> {
+        self.find(false).into_iter().map(|p| p.as_u32()).collect()
+    }
 }
 
 /// Whether `cmd` is the command line of the reaper Steam runs a game under

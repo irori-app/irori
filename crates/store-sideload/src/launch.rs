@@ -394,6 +394,15 @@ impl GameWatch for FolderWatch {
             }
         }
     }
+
+    fn live_pids(&self) -> Vec<u32> {
+        self.processes()
+            .processes()
+            .values()
+            .filter(|p| self.runs_here(p))
+            .map(|p| p.pid().as_u32())
+            .collect()
+    }
 }
 
 #[cfg(test)]

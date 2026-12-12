@@ -249,6 +249,7 @@ enum Command {
         url: String,
         capture_nexus_key: bool,
     },
+    Pointer(crate::pointer::PointerCommand),
     Close,
 }
 
@@ -256,6 +257,9 @@ fn parse_command(line: &str) -> Option<Command> {
     let value: Value = serde_json::from_str(line).ok()?;
     if value.get("close").and_then(Value::as_bool) == Some(true) {
         return Some(Command::Close);
+    }
+    if let Some(ptr) = crate::pointer::parse_pointer_command(&value) {
+        return Some(Command::Pointer(ptr));
     }
     let url = value.get("open")?.as_str()?;
     let capture_nexus_key = value
@@ -290,6 +294,7 @@ enum StoreEvent {
     },
     DownloadDone,
     NexusApiKey(String),
+    Pointer(crate::pointer::PointerCommand),
     Close,
 }
 
@@ -330,65 +335,6 @@ fn is_nexus_api_keys_page(url: &str) -> bool {
         || host.eq_ignore_ascii_case("nexusmods.com");
     host_ok && url.to_ascii_lowercase().contains("/settings/api-keys")
 }
-
-/// Helper script injected only on `nexusmods.com/settings/api-keys` when
-/// Irori is waiting to capture the user's Personal API Key: scrolls directly
-/// to the "Personal API Key" section and watches it via `MutationObserver`
-/// so an existing or freshly requested key connects automatically in 1 click.
-const NEXUS_KEY_CAPTURE_JS: &str = r#"(() => {
-  if (window.__iroriKeyWatcher) return;
-  window.__iroriKeyWatcher = true;
-  let sent = false;
-  let scrolled = false;
-  const looksLikeKey = (s) => {
-    if (!s || typeof s !== "string") return false;
-    const t = s.trim();
-    return t.length >= 28 && t.length <= 256 && !/\s/.test(t) && !t.startsWith("http");
-  };
-  const findPersonalSection = () => {
-    const candidates = document.querySelectorAll("h1,h2,h3,h4,h5,p,span,div,label");
-    for (const el of candidates) {
-      if (el.children.length > 2) continue;
-      const txt = (el.textContent || "").trim().toLowerCase();
-      if (txt === "personal api key") {
-        let box = el.closest("section,article,form") || el.parentElement;
-        while (box && box.parentElement && !box.querySelector("input,textarea,[data-clipboard-text],button")) {
-          box = box.parentElement;
-        }
-        return box || el;
-      }
-    }
-    return null;
-  };
-  const scan = () => {
-    if (sent) return;
-    const sec = findPersonalSection();
-    if (!sec) return;
-    if (!scrolled) {
-      scrolled = true;
-      try {
-        sec.scrollIntoView({ behavior: "smooth", block: "center" });
-        sec.style.outline = "2px solid #f0be5b";
-        sec.style.outlineOffset = "6px";
-        sec.style.borderRadius = "8px";
-      } catch (_) {}
-    }
-    const fields = sec.querySelectorAll("input, textarea, [data-clipboard-text]");
-    for (const f of fields) {
-      const val = f.getAttribute("data-clipboard-text") || f.value || f.textContent || "";
-      if (looksLikeKey(val)) {
-        sent = true;
-        try { window.ipc.postMessage("nexus_key:" + val.trim()); } catch (_) {}
-        return;
-      }
-    }
-  };
-  scan();
-  const obs = new MutationObserver(() => scan());
-  if (document.body) {
-    obs.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
-  }
-})();"#;
 
 #[cfg(target_os = "linux")]
 fn format_download_status(name: &str, received: u64, total: u64, percent: u8) -> String {
@@ -793,12 +739,19 @@ fn handle(
             toolbar.evaluate_script(&format!("irori.setAddress({url})"))
         }),
         StoreEvent::PageFinished => {
-            if *capture_nexus_key && page.url().is_ok_and(|u| is_nexus_api_keys_page(&u)) {
-                page.evaluate_script(NEXUS_KEY_CAPTURE_JS)
+            if let Ok(url) = page.url() {
+                if *capture_nexus_key && is_nexus_api_keys_page(&url) {
+                    page.evaluate_script(crate::pointer::NEXUS_KEY_CAPTURE_JS)
+                } else if crate::pointer::is_nexus_download_page(&url) {
+                    page.evaluate_script(crate::pointer::NEXUS_SCROLL_DOWNLOAD_JS)
+                } else {
+                    Ok(())
+                }
             } else {
                 Ok(())
             }
         }
+        StoreEvent::Pointer(cmd) => page.evaluate_script(&crate::pointer::pointer_js(cmd)),
         StoreEvent::DownloadStatus { text, percent } => {
             let text_js = Value::String(text).to_string();
             toolbar.evaluate_script(&format!("irori.setDownload({text_js}, {percent})"))
@@ -862,6 +815,7 @@ fn listen_for_commands(proxy: EventLoopProxy<StoreEvent>) {
                     url,
                     capture_nexus_key,
                 },
+                Some(Command::Pointer(ptr)) => StoreEvent::Pointer(ptr),
                 Some(Command::Close) => StoreEvent::Close,
                 None => continue,
             };

@@ -381,6 +381,13 @@ impl Backend {
         wiki::cached_compat(&ids).await
     }
 
+    /// Read locally cached full [`WikiInfo`] (HLTB milestones, PCGamingWiki,
+    /// ProtonDB, Steam Deck) with zero network calls.
+    pub async fn cached_wiki_info(&self, game: &GameInfo) -> Option<Arc<WikiInfo>> {
+        let ids = self.wiki_ids(game);
+        wiki::cached(&ids).await
+    }
+
     /// Fetch ProtonDB and Steam Deck compatibility for `game` using only the
     /// lightweight compatibility lookup (`wiki::fetch_compat`, never HLTB or
     /// umu), persisting both positive and negative results on disk.

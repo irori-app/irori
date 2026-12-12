@@ -9,18 +9,18 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, div, rems,
 };
 use irori_ui::components::BrandMark;
 use irori_ui::i18n::{t, t_args};
 use irori_ui::models;
-use irori_ui::style::{ICON_CONTRAST, TEXT_CONTRAST, legible};
 
+pub(super) use super::glyphs::{active_kind, glyph};
 use super::{
     BigPictureView, Colors, HomeFocus, LibraryFocus, Overlay, Tab, clock_text, uses_shelf_rail,
 };
-use crate::gamepad::{self, ControllerKind, GamepadInput};
+use crate::gamepad::{self, GamepadInput};
 use crate::layout::Metrics;
 use crate::model::{Chip, GameAction, main_action};
 use crate::osk::OskLayer;
@@ -29,7 +29,7 @@ use crate::osk::OskLayer;
 type Hint = (Vec<GamepadInput>, SharedString);
 
 impl BigPictureView {
-    pub(super) fn downloads_summary(cx: &App) -> Option<SharedString> {
+    pub(crate) fn downloads_summary(cx: &App) -> Option<SharedString> {
         let m = models(cx);
         let dl = m.downloads.read(cx);
         let queue = &dl.queue;
@@ -167,143 +167,260 @@ impl BigPictureView {
     ) -> impl IntoElement {
         let kind = active_kind(cx);
         let controller = gamepad::model(cx).and_then(|p| p.read(cx).primary().cloned());
+        let is_dark = c.background.l < 0.5;
+        let capsule_bg = if irori_ui::theme::reduce_transparency(cx) {
+            c.popover
+        } else {
+            c.background.opacity(if is_dark { 0.58 } else { 0.78 })
+        };
+        let capsule_border = c.foreground.opacity(if is_dark { 0.10 } else { 0.12 });
+        let backend = irori_ui::backend(cx);
+        let running = backend.running_games();
+        let offline = !backend.is_online() || backend.working_offline();
+
+        let media_pill = self.render_top_media_pill(c, capsule_bg, capsule_border, cx);
+
+        let running_pill = (!running.is_empty()).then(|| {
+            let count = running.len();
+            let first = running[0].clone();
+            let label: SharedString = if count == 1 {
+                self.find_game(&first)
+                    .map(|g| g.title.clone().into())
+                    .unwrap_or_else(|| first.app_name.to_string().into())
+            } else {
+                t_args(
+                    "bigpicture.top.running_count",
+                    &[("count", count.to_string().as_str())],
+                )
+            };
+            h_flex()
+                .id("bp-running-pill")
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .flex_shrink_0()
+                .h(rems(2.3))
+                .max_w(rems(14.0))
+                .px_3()
+                .gap_2()
+                .items_center()
+                .rounded_full()
+                .bg(c.primary.opacity(if is_dark { 0.22 } else { 0.14 }))
+                .border_1()
+                .border_color(c.primary.opacity(0.6))
+                .cursor_pointer()
+                .text_sm()
+                .font_semibold()
+                .text_color(c.foreground)
+                .child(
+                    div()
+                        .w(rems(0.45))
+                        .h(rems(0.45))
+                        .rounded_full()
+                        .flex_shrink_0()
+                        .bg(c.primary),
+                )
+                .child(div().min_w_0().truncate().child(label))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if count == 1 {
+                        this.resume_running_game(first.clone(), window, cx);
+                    } else {
+                        this.open_menu(cx);
+                    }
+                    this.focus.focus(window, cx);
+                }))
+        });
+
+        let menu_pill = h_flex()
+            .id("bp-brand-menu")
+            .role(Role::Button)
+            .aria_label(t("bigpicture.menu.title"))
+            .flex_shrink_0()
+            .h(rems(2.4))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .rounded_full()
+            .bg(capsule_bg)
+            .border_1()
+            .border_color(capsule_border)
+            .cursor_pointer()
+            .hover(|s| s.bg(c.foreground.opacity(0.10)))
+            .child(BrandMark::new(rems(1.4)))
+            .child(div().text_sm().font_bold().child("Irori"))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_menu(cx);
+                this.focus.focus(window, cx);
+            }));
+
         h_flex()
             .w_full()
             .flex_shrink_0()
             .h(rems(metrics.top_bar))
             .px(rems(metrics.gutter))
-            .gap_5()
+            .gap_3()
             .items_center()
-            .map(|d| {
-                if self.page.is_some() {
-                    // On a game page, LB/RB switch the right-hand info tabs rather
-                    // than top-level Home/Library tabs, so show Back + breadcrumb.
-                    d.child(
-                        h_flex()
-                            .flex_shrink_0()
-                            .gap_3()
-                            .items_center()
-                            .child(
-                                Button::new("bp-page-back")
-                                    .ghost()
-                                    .large()
-                                    .flex_shrink_0()
-                                    .icon(IconName::ArrowLeft)
-                                    .label(t("bigpicture.hint.back"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        if this.settings.is_some() {
-                                            this.close_settings(window, cx);
-                                            return;
-                                        }
-                                        this.overlay = None;
-                                        this.page = None;
-                                        this.after_focus_change(cx);
-                                        this.focus.focus(window, cx);
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(c.muted_foreground.opacity(0.6))
-                                    .child("/"),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_semibold()
-                                    .text_color(c.muted_foreground)
-                                    .child(self.tab.label()),
-                            ),
-                    )
-                } else {
-                    let is_dark = c.background.l < 0.5;
-                    let capsule_bg = if irori_ui::theme::reduce_transparency(cx) {
-                        c.popover
-                    } else {
-                        c.background.opacity(if is_dark { 0.58 } else { 0.78 })
-                    };
-                    d.child(BrandMark::new(rems(2.15))).child(
-                        h_flex()
-                            .id("bp-tabs")
-                            .role(Role::TabList)
-                            .flex_shrink_0()
-                            .h(rems(2.6))
-                            .px_2()
-                            .gap_1p5()
-                            .items_center()
-                            .rounded_full()
-                            .bg(capsule_bg)
-                            .border_1()
-                            .border_color(c.foreground.opacity(if is_dark { 0.09 } else { 0.12 }))
-                            .child(
-                                div()
-                                    .px_1()
-                                    .child(glyph(GamepadInput::PrevPage, kind, c, cx)),
-                            )
-                            .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
-                            .child(
-                                div()
-                                    .px_1()
-                                    .child(glyph(GamepadInput::NextPage, kind, c, cx)),
-                            ),
-                    )
-                }
-            })
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .gap_2p5()
+                    .items_center()
+                    .child(menu_pill)
+                    .when(self.page.is_some(), |d| {
+                        d.child(
+                            Button::new("bp-page-back")
+                                .ghost()
+                                .large()
+                                .flex_shrink_0()
+                                .icon(IconName::ArrowLeft)
+                                .label(t("bigpicture.hint.back"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.overlay = None;
+                                    this.page = None;
+                                    this.after_focus_change(cx);
+                                    this.focus.focus(window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(c.muted_foreground.opacity(0.6))
+                                .child("/"),
+                        )
+                        .child(
+                            div()
+                                .text_base()
+                                .font_semibold()
+                                .text_color(c.muted_foreground)
+                                .child(self.tab.label()),
+                        )
+                    })
+                    .when_some(running_pill, |d, pill| d.child(pill)),
+            )
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
+                    .justify_start()
+                    .gap_2()
+                    .items_center()
+                    .when(self.page.is_none(), |d| {
+                        d.child(
+                            h_flex()
+                                .id("bp-tabs")
+                                .role(Role::TabList)
+                                .flex_shrink_0()
+                                .h(rems(2.5))
+                                .px_2()
+                                .gap_1p5()
+                                .items_center()
+                                .rounded_full()
+                                .bg(capsule_bg)
+                                .border_1()
+                                .border_color(capsule_border)
+                                .child(div().px_1().child(glyph(
+                                    GamepadInput::PrevPage,
+                                    kind,
+                                    c,
+                                    cx,
+                                )))
+                                .children(Tab::ALL.map(|tab| self.render_tab(tab, c, cx)))
+                                .child(div().px_1().child(glyph(
+                                    GamepadInput::NextPage,
+                                    kind,
+                                    c,
+                                    cx,
+                                ))),
+                        )
+                    }),
+            )
+            .child(
+                h_flex()
+                    .flex_shrink_0()
                     .justify_end()
-                    .gap_6()
+                    .gap_4()
+                    .items_center()
                     .text_base()
+                    .when(offline, |d| {
+                        d.child(
+                            h_flex()
+                                .id("bp-offline-pill")
+                                .role(Role::Button)
+                                .aria_label(t("bigpicture.status.offline"))
+                                .flex_shrink_0()
+                                .h(rems(2.1))
+                                .px_2p5()
+                                .gap_1p5()
+                                .items_center()
+                                .rounded_full()
+                                .bg(c.danger.opacity(0.18))
+                                .border_1()
+                                .border_color(c.danger.opacity(0.5))
+                                .cursor_pointer()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(c.danger)
+                                .child(Icon::new(IconName::WifiOff).small())
+                                .child(t("bigpicture.status.offline"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_offline_mode(cx);
+                                    this.focus.focus(window, cx);
+                                })),
+                        )
+                    })
+                    .when_some(media_pill, |d, pill| d.child(pill))
                     .when_some(Self::downloads_summary(cx), |d, s| {
                         d.child(
                             h_flex()
                                 .id("bp-downloads")
                                 .role(Role::Status)
+                                .max_w(rems(13.0))
                                 .min_w_0()
                                 .gap_2()
+                                .cursor_pointer()
                                 .text_color(c.muted_foreground)
+                                .hover(|s| s.text_color(c.foreground))
                                 .child(Icon::new(IconName::Download))
-                                .child(div().min_w_0().truncate().child(s)),
+                                .child(div().min_w_0().truncate().child(s))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_menu(cx);
+                                    this.focus.focus(window, cx);
+                                })),
                         )
                     })
                     .when_some(self.render_output_control(c, cx), |d, control| {
                         d.child(control)
                     })
-                    .when_some(controller, |d, info| {
-                        let battery_icon = match info.battery {
-                            gamepad::Battery::Charging(_) => Some(IconName::BatteryCharging),
-                            gamepad::Battery::Full => Some(IconName::BatteryFull),
-                            b if b.is_low() => Some(IconName::BatteryLow),
-                            gamepad::Battery::Discharging(_) => Some(IconName::BatteryMedium),
-                            _ => None,
-                        };
-                        let name = info.kind.label();
-                        let aria = match info.battery.label() {
-                            Some(battery) => t_args(
+                    .when_some(
+                        controller.filter(|info| info.battery.label().is_some()),
+                        |d, info| {
+                            let battery_icon = match info.battery {
+                                gamepad::Battery::Charging(_) => Some(IconName::BatteryCharging),
+                                gamepad::Battery::Full => Some(IconName::BatteryFull),
+                                b if b.is_low() => Some(IconName::BatteryLow),
+                                gamepad::Battery::Discharging(_) => Some(IconName::BatteryMedium),
+                                _ => None,
+                            };
+                            let name = info.kind.label();
+                            let battery = info.battery.label().unwrap_or_default();
+                            let aria = t_args(
                                 "bigpicture.controller.connected_battery",
                                 &[("controller", name.as_str()), ("battery", battery.as_str())],
-                            ),
-                            None => t_args(
-                                "bigpicture.controller.connected",
-                                &[("controller", name.as_str())],
-                            ),
-                        };
-                        let low = info.battery.is_low();
-                        d.child(
-                            h_flex()
-                                .id("bp-controller")
-                                .role(Role::Status)
-                                .aria_label(aria)
-                                .flex_shrink_0()
-                                .gap_2()
-                                .text_color(if low { c.danger } else { c.muted_foreground })
-                                .child(Icon::new(IconName::Gamepad2))
-                                .when_some(battery_icon, |d, icon| d.child(Icon::new(icon)))
-                                .when_some(info.battery.label(), |d, l| d.child(l)),
-                        )
-                    })
+                            );
+                            let low = info.battery.is_low();
+                            d.child(
+                                h_flex()
+                                    .id("bp-controller")
+                                    .role(Role::Status)
+                                    .aria_label(aria)
+                                    .flex_shrink_0()
+                                    .gap_2()
+                                    .text_color(if low { c.danger } else { c.muted_foreground })
+                                    .child(Icon::new(IconName::Gamepad2))
+                                    .when_some(battery_icon, |d, icon| d.child(Icon::new(icon)))
+                                    .child(battery),
+                            )
+                        },
+                    )
                     .child({
                         let clock = clock_text();
                         div()
@@ -315,20 +432,7 @@ impl BigPictureView {
                             .text_xl()
                             .font_semibold()
                             .child(clock)
-                    })
-                    .child(
-                        Button::new("bp-exit")
-                            .ghost()
-                            .large()
-                            .flex_shrink_0()
-                            .icon(IconName::X)
-                            .tooltip(t("bigpicture.exit"))
-                            .accessibility_label(t("bigpicture.exit"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.overlay = None;
-                                crate::exit_big_picture(cx);
-                            })),
-                    ),
+                    }),
             )
     }
 
@@ -370,8 +474,9 @@ impl BigPictureView {
         }
         if let Some((_, osk)) = self.active_osk() {
             let layer_key = match osk.layer {
-                OskLayer::Alpha => "bigpicture.osk.symbols",
-                OskLayer::Symbols => "bigpicture.osk.letters",
+                OskLayer::Alpha | OskLayer::Upper => "bigpicture.osk.symbols",
+                OskLayer::Symbols => "bigpicture.osk.accents",
+                OskLayer::Accents => "bigpicture.osk.letters",
             };
             return vec![
                 one(Confirm, "bigpicture.osk.type"),
@@ -384,16 +489,12 @@ impl BigPictureView {
         if self.library.searching || self.home_search.searching || self.log_filter.editing {
             return vec![one(Confirm, "bigpicture.hint.done")];
         }
-        if self.settings.is_some() {
-            return vec![
-                (vec![Up, Down], t("bigpicture.hint.choose")),
-                one(Confirm, "bigpicture.hint.select"),
-                one(Back, "bigpicture.hint.back"),
-            ];
-        }
         match &self.overlay {
             Some(
-                Overlay::Uninstall { .. } | Overlay::DeleteTheme { .. } | Overlay::Power { .. },
+                Overlay::Uninstall { .. }
+                | Overlay::DeleteTheme { .. }
+                | Overlay::Power { .. }
+                | Overlay::PowerMenu { .. },
             ) => {
                 return vec![
                     one(Confirm, "bigpicture.hint.select"),
@@ -407,14 +508,137 @@ impl BigPictureView {
                     one(Back, "bigpicture.hint.cancel"),
                 ];
             }
+            Some(Overlay::InstallSheet { .. } | Overlay::ManageGame { .. }) => {
+                return vec![
+                    one(Confirm, "bigpicture.hint.select"),
+                    (vec![Left, Right], t("bigpicture.hint.change")),
+                    one(Back, "bigpicture.hint.close"),
+                ];
+            }
+            Some(Overlay::FilePicker) => {
+                return vec![
+                    one(Confirm, "bigpicture.hint.select"),
+                    one(Alt, "bigpicture.picker.select_folder"),
+                    one(Back, "bigpicture.hint.back"),
+                ];
+            }
+            Some(Overlay::ModStore) => {
+                let Some(ms) = self.mod_store.as_ref() else {
+                    return vec![one(Back, "bigpicture.hint.close")];
+                };
+                if ms.detail.is_some() || ms.confirm_remove.is_some() {
+                    return vec![
+                        one(Confirm, "bigpicture.hint.select"),
+                        one(Back, "bigpicture.hint.back"),
+                    ];
+                }
+                if ms.focus == super::mod_store::ModStoreFocus::Games {
+                    return vec![
+                        one(Confirm, "bigpicture.mods.browse_mods"),
+                        one(Search, "bigpicture.mods.filter_games"),
+                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                        one(Back, "bigpicture.hint.close"),
+                    ];
+                }
+                let back_key = if ms.opened_from_menu {
+                    "bigpicture.mods.change_game"
+                } else {
+                    "bigpicture.hint.close"
+                };
+                if ms.tab == super::mod_store::ModSourceTab::Installed {
+                    return vec![
+                        one(Confirm, "bigpicture.mods.toggle_hint"),
+                        one(Alt, "bigpicture.mods.remove"),
+                        one(Search, "bigpicture.hint.search"),
+                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                        one(Back, back_key),
+                    ];
+                }
+                return vec![
+                    one(Confirm, "bigpicture.hint.details"),
+                    one(Alt, "bigpicture.action.install"),
+                    one(Search, "bigpicture.hint.search"),
+                    (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                    one(Back, back_key),
+                ];
+            }
+            Some(Overlay::MediaActivity) => {
+                let Some(st) = self.media_activity.as_ref() else {
+                    return vec![one(Back, "bigpicture.hint.close")];
+                };
+                if st.lightbox.is_some() {
+                    return vec![
+                        (vec![Left, Right], t("bigpicture.activity.hint.step")),
+                        one(Alt, "bigpicture.activity.open_game"),
+                        one(Back, "bigpicture.hint.back"),
+                    ];
+                }
+                if st.note_reader.is_some() {
+                    return vec![
+                        one(Confirm, "bigpicture.activity.open_game"),
+                        one(Back, "bigpicture.hint.back"),
+                    ];
+                }
+                return match st.tab {
+                    super::media_activity::MediaActivityTab::Activity => vec![
+                        one(Confirm, "bigpicture.activity.open_game"),
+                        one(Alt, "bigpicture.activity.hint.period"),
+                        one(Search, "bigpicture.activity.hint.filter"),
+                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                        one(Back, "bigpicture.hint.close"),
+                    ],
+                    super::media_activity::MediaActivityTab::Media => vec![
+                        one(Confirm, "bigpicture.activity.hint.view"),
+                        one(Alt, "bigpicture.activity.hint.filter"),
+                        one(Search, "bigpicture.mods.filter_games"),
+                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                        one(Back, "bigpicture.hint.close"),
+                    ],
+                    super::media_activity::MediaActivityTab::Achievements => vec![
+                        one(Confirm, "bigpicture.activity.open_game"),
+                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                        one(Back, "bigpicture.hint.close"),
+                    ],
+                    super::media_activity::MediaActivityTab::JournalBacklog => vec![
+                        one(Confirm, "bigpicture.hint.select"),
+                        one(Alt, "bigpicture.activity.hint.filter"),
+                        (vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")),
+                        one(Back, "bigpicture.hint.close"),
+                    ],
+                };
+            }
+            Some(Overlay::PerfStudio) => {
+                let mut out = vec![one(Confirm, "bigpicture.hint.select")];
+                let rows = self.perf_studio_rows(cx);
+                let ix = self
+                    .perf_studio
+                    .as_ref()
+                    .map_or(0, |s| s.ix)
+                    .min(rows.len().saturating_sub(1));
+                if rows.get(ix).is_some_and(|r| r.is_stepper()) {
+                    out.push((vec![Left, Right], t("bigpicture.hint.change")));
+                }
+                if self
+                    .perf_studio
+                    .as_ref()
+                    .is_some_and(|s| s.candidate_game.is_some())
+                {
+                    out.push(one(Search, "bigpicture.perf.scope"));
+                }
+                out.push((vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")));
+                out.push(one(Back, "bigpicture.hint.close"));
+                return out;
+            }
             Some(Overlay::Menu { ix }) => {
                 let mut out = vec![one(Confirm, "bigpicture.hint.select")];
-                let items = self.menu(cx);
-                if items.get((*ix).min(items.len().saturating_sub(1)))
-                    == Some(&crate::model::MenuItem::SoundOutput)
+                let rows = self.quick_rows(cx);
+                if rows
+                    .get((*ix).min(rows.len().saturating_sub(1)))
+                    .is_some_and(|r| r.has_value())
                 {
                     out.push((vec![Left, Right], t("bigpicture.hint.change")));
                 }
+                out.push((vec![PrevPage, NextPage], t("bigpicture.hint.switch_tab")));
                 out.push(one(Back, "bigpicture.hint.close"));
                 return out;
             }
@@ -569,171 +793,4 @@ impl BigPictureView {
                 )
             })
     }
-}
-
-/// The family of the controller in hand, `None` for the keyboard.
-pub(super) fn active_kind(cx: &App) -> Option<ControllerKind> {
-    gamepad::model(cx).and_then(|m| m.read(cx).active_kind())
-}
-
-/// A button as printed on the controller of `kind`, or a key without one.
-pub(super) fn glyph(
-    input: GamepadInput,
-    kind: Option<ControllerKind>,
-    c: Colors,
-    cx: &App,
-) -> AnyElement {
-    let size = rems(1.75);
-    let Some(kind) = kind else {
-        return keycap(input, c);
-    };
-    let button = gamepad::bindings::current().button_for(input, kind);
-    let face = matches!(
-        button,
-        Some(
-            gamepad::PadButton::South
-                | gamepad::PadButton::East
-                | gamepad::PadButton::West
-                | gamepad::PadButton::North
-        )
-    );
-    if !face {
-        return match input {
-            GamepadInput::Left | GamepadInput::Right | GamepadInput::Up | GamepadInput::Down => {
-                arrow(input, c)
-            }
-            _ => {
-                let playstation = matches!(
-                    kind,
-                    ControllerKind::PlayStation4 | ControllerKind::PlayStation5
-                );
-                let label = if button == Some(gamepad::PadButton::Start)
-                    && !playstation
-                    && kind != ControllerKind::Nintendo
-                {
-                    "Start"
-                } else {
-                    kind.glyph(input)
-                };
-                div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .h(rems(1.5))
-                    .min_w(rems(2.25))
-                    .px_1p5()
-                    .rounded(c.radius)
-                    .bg(c.foreground.opacity(0.14))
-                    .text_xs()
-                    .font_bold()
-                    .text_color(c.foreground)
-                    .child(label)
-                    .into_any_element()
-            }
-        };
-    }
-    let playstation = matches!(
-        kind,
-        ControllerKind::PlayStation4 | ControllerKind::PlayStation5
-    );
-    let colour = face_colour(input, kind, c);
-    let on = c.foreground.opacity(0.14);
-    // PlayStation prints coloured symbols on dark buttons; Xbox-style pads
-    // colour the button itself; Nintendo's are plain.
-    let (fill, text) = match colour {
-        Some(colour) if playstation => (on, legible(colour, &[c.background], ICON_CONTRAST, cx)),
-        Some(colour) => (colour, legible(c.background, &[colour], TEXT_CONTRAST, cx)),
-        None => (c.foreground.opacity(0.85), c.background),
-    };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .size(size)
-        .rounded_full()
-        .bg(fill)
-        .text_sm()
-        .font_extrabold()
-        .text_color(text)
-        .child(kind.glyph(input))
-        .into_any_element()
-}
-
-/// Colour of a face button, `None` for Nintendo's plain ones.
-fn face_colour(input: GamepadInput, kind: ControllerKind, c: Colors) -> Option<Hsla> {
-    if kind == ControllerKind::Nintendo {
-        return None;
-    }
-    let playstation = matches!(
-        kind,
-        ControllerKind::PlayStation4 | ControllerKind::PlayStation5
-    );
-    // The colour belongs to the button, whichever job the user gave it.
-    use crate::gamepad::PadButton;
-    Some(
-        match gamepad::bindings::current().button_for(input, kind)? {
-            PadButton::South if playstation => c.blue,
-            PadButton::West if playstation => c.magenta,
-            PadButton::North if playstation => c.green,
-            PadButton::South => c.green,
-            PadButton::East => c.red,
-            PadButton::West => c.blue,
-            PadButton::North => c.yellow,
-            _ => return None,
-        },
-    )
-}
-
-fn arrow(input: GamepadInput, c: Colors) -> AnyElement {
-    let icon = match input {
-        GamepadInput::Left => IconName::ChevronLeft,
-        GamepadInput::Right => IconName::ChevronRight,
-        GamepadInput::Up => IconName::ChevronUp,
-        _ => IconName::ChevronDown,
-    };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .size(rems(1.5))
-        .rounded(c.radius)
-        .bg(c.foreground.opacity(0.14))
-        .text_color(c.foreground)
-        .child(Icon::new(icon).small())
-        .into_any_element()
-}
-
-/// A keyboard key for `input` (the keys bound in [`crate::bind_keys`]).
-fn keycap(input: GamepadInput, c: Colors) -> AnyElement {
-    let label = match input {
-        GamepadInput::Confirm => "Enter",
-        GamepadInput::Back => "Esc",
-        GamepadInput::Alt => "Space",
-        GamepadInput::Search => "/",
-        GamepadInput::Menu => "M",
-        GamepadInput::PrevPage => "PgUp",
-        GamepadInput::NextPage => "PgDn",
-        GamepadInput::Guide => "Guide",
-        _ => return arrow(input, c),
-    };
-    div()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .h(rems(1.5))
-        .min_w(rems(1.75))
-        .px_1p5()
-        .rounded(c.radius)
-        .border_1()
-        .border_color(c.foreground.opacity(0.3))
-        .bg(c.foreground.opacity(0.1))
-        .text_xs()
-        .font_bold()
-        .text_color(c.foreground)
-        .child(label)
-        .into_any_element()
 }

@@ -225,6 +225,98 @@ pub struct SessionModel {
     pub exited: VecDeque<ExitedGame>,
 }
 
+/// Active system media player snapshot (MPRIS / SMTC + `ytm-rs`).
+#[derive(Default)]
+pub struct NowPlayingModel {
+    pub state: irori_services::now_playing::NowPlayingState,
+    /// Cache key `(art_url, art_rev)` for [`Self::local_art`].
+    local_art_key: Option<(String, u64)>,
+    /// In-memory thumbnail for local `file://` MPRIS artwork so players that
+    /// overwrite the same temp file in place (e.g. KDE Plasma browser
+    /// integration) always render the current track's cover.
+    local_art: Option<Arc<gpui_kit::Image>>,
+}
+
+fn is_local_art_url(url: &str) -> bool {
+    url.starts_with("file://") || std::path::Path::new(url).is_absolute()
+}
+
+fn load_local_media_art(url: &str) -> Option<Arc<gpui_kit::Image>> {
+    let path = url.strip_prefix("file://").unwrap_or(url);
+    let raw = std::fs::read(path).ok()?;
+    let decoded = image::load_from_memory(&raw).ok()?;
+    let thumb = decoded.thumbnail(128, 128).to_rgb8();
+    let mut out = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut out);
+    thumb.write_to(&mut cursor, image::ImageFormat::Jpeg).ok()?;
+    Some(Arc::new(gpui_kit::Image::from_bytes(
+        gpui_kit::ImageFormat::Jpeg,
+        out,
+    )))
+}
+
+fn sync_now_playing_local_art(
+    b: &irori_services::Backend,
+    entity: &Entity<NowPlayingModel>,
+    cx: &mut App,
+) {
+    let desired = entity
+        .read(cx)
+        .state
+        .active_player()
+        .and_then(|p| p.art_url.as_deref().map(|u| (u.to_string(), p.art_rev)))
+        .filter(|(url, _)| is_local_art_url(url));
+
+    let current_key = entity.read(cx).local_art_key.clone();
+    if current_key == desired {
+        return;
+    }
+
+    let Some((url, rev)) = desired else {
+        entity.update(cx, |np, cx| {
+            np.local_art_key = None;
+            np.local_art = None;
+            cx.notify();
+        });
+        return;
+    };
+
+    entity.update(cx, |np, _| {
+        np.local_art_key = Some((url.clone(), rev));
+    });
+
+    let load_url = url.clone();
+    let job = b.spawn_blocking(move || load_local_media_art(&load_url));
+    let entity = entity.clone();
+    cx.spawn(async move |cx| {
+        let loaded = job.await.ok().flatten();
+        cx.update(|cx| {
+            entity.update(cx, |np, cx| {
+                if np.local_art_key.as_ref() == Some(&(url, rev)) {
+                    np.local_art = loaded;
+                    cx.notify();
+                }
+            });
+        });
+    })
+    .detach();
+}
+
+/// Renderable artwork for the active system media player: fresh in-memory
+/// thumbnail for local `file://` files or cached [`crate::components::art_img`]
+/// for remote URLs.
+pub fn now_playing_art_img(width: u32, cx: &mut App) -> Option<gpui_kit::Img> {
+    let (url, local_img) = {
+        let np = models(cx).now_playing.read(cx);
+        let url = np.state.active_player()?.art_url.clone()?;
+        (url, np.local_art.clone())
+    };
+    if is_local_art_url(&url) {
+        return local_img.map(gpui_kit::img);
+    }
+    crate::components::art_img(&url, width, false, cx)
+}
+
 /// Handles to every model, installed as a global.
 #[derive(Clone)]
 pub struct Models {
@@ -238,6 +330,7 @@ pub struct Models {
     pub app_update: Entity<AppUpdateModel>,
     pub components: Entity<ComponentsModel>,
     pub news: Entity<NewsModel>,
+    pub now_playing: Entity<NowPlayingModel>,
 }
 
 impl Global for Models {}
@@ -344,6 +437,11 @@ pub(crate) fn install(cx: &mut App) {
         report: b.component_updates(),
     });
     let news = cx.new(|_| NewsModel::default());
+    let now_playing = cx.new(|_| NowPlayingModel {
+        state: b.now_playing(),
+        local_art_key: None,
+        local_art: None,
+    });
     cx.set_global(Models {
         library,
         statuses,
@@ -355,7 +453,9 @@ pub(crate) fn install(cx: &mut App) {
         app_update,
         components,
         news,
+        now_playing: now_playing.clone(),
     });
+    sync_now_playing_local_art(&b, &now_playing, cx);
     spawn_pump(cx);
 }
 
@@ -403,6 +503,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
     let mut app_update = resync;
     let mut components = resync;
     let mut news = false;
+    let mut now_playing = resync;
     let mut statuses: Vec<Event> = Vec::new();
     let mut changed_game = None;
 
@@ -431,6 +532,7 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             Event::SunshineChanged => settings = true,
             Event::ComponentUpdatesChanged => components = true,
             Event::NewsChanged => news = true,
+            Event::NowPlayingChanged => now_playing = true,
             Event::GameSettingsChanged(id) => changed_game = Some(id),
             Event::Connectivity(online) => {
                 m.accounts.update(cx, |a, cx| {
@@ -531,6 +633,16 @@ fn apply(batch: Vec<Event>, resync: bool, cx: &mut App) {
             n.revision = n.revision.wrapping_add(1);
             cx.notify();
         });
+    }
+    if now_playing {
+        let state = b.now_playing();
+        m.now_playing.update(cx, |np, cx| {
+            if np.state != state {
+                np.state = state;
+                cx.notify();
+            }
+        });
+        sync_now_playing_local_art(&b, &m.now_playing, cx);
     }
     if app_update {
         let status = b.app_update();

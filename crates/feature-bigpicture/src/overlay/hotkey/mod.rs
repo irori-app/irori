@@ -150,8 +150,8 @@ struct Senders {
 /// Register or give back the shortcuts as the overlay and the screenshot
 /// key are wanted or not.
 fn sync(senders: &Senders, cx: &mut App) {
-    let wanted = super::wanted(cx) || super::is_open(cx);
-    let shots = super::running_game(cx).is_some() && super::prefs(cx).screenshot_key;
+    let wanted = super::running_game(cx).is_some();
+    let shots = wanted && super::prefs(cx).screenshot_key;
     let state = cx.default_global::<HotkeyState>();
     match (shots, state.screenshot.is_some()) {
         (true, false) => match platform::register(SCREENSHOT, senders.screenshot.clone()) {
@@ -188,23 +188,17 @@ fn sync(senders: &Senders, cx: &mut App) {
     }
 }
 
-/// The screenshot key was pressed: a screenshot of the game Irori started
-/// last (the overlay closes first when it is open, so it isn't in it).
+/// The screenshot key was pressed: a screenshot of the game Irori started last.
 fn screenshot(cx: &mut App) {
     let Some(game) = super::running_game(cx) else {
         return;
     };
-    if super::is_open(cx) {
-        super::close(cx);
-    }
     irori_ui::backend(cx).take_screenshot(Some(game));
 }
 
-/// The shortcut was pressed.
+/// The shortcut was pressed: switch directly from the running game to Big Picture.
 fn toggle(cx: &mut App) {
-    if super::is_open(cx) {
-        super::close(cx);
-    } else if super::wanted(cx) {
-        super::open(cx);
+    if let Some(game) = super::running_game(cx) {
+        super::switch_to_big_picture_from_game(game, cx);
     }
 }

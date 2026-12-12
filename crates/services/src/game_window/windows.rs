@@ -8,10 +8,10 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GetForegroundWindow, GetWindow, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    IsWindowVisible, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow, ShowWindowAsync,
 };
 
-use super::{Raised, first_window_of};
+use super::{Minimized, Raised, first_window_of};
 use crate::audio::{GameProcess, session_pids};
 use crate::follow::Proc;
 
@@ -32,6 +32,7 @@ fn game_pids(game: &GameProcess) -> HashSet<u32> {
         .collect();
     let mut pids = session_pids(&table, game.pid, game.since);
     pids.insert(game.pid);
+    pids.extend(game.extra_pids.iter().copied());
     if let Some(handoff) = &game.handoff {
         pids.extend(handoff.pids());
     }
@@ -102,6 +103,26 @@ fn raise_now(game: &GameProcess) -> Raised {
 
 pub(super) async fn raise(game: GameProcess) -> Result<Raised> {
     irori_core::task::spawn_blocking(move || raise_now(&game))
+        .await
+        .context("The game's window couldn't be looked for")
+}
+
+fn minimize_now(game: &GameProcess) -> Minimized {
+    let pids = game_pids(game);
+    let Some(window) = first_window_of(&top_windows(), &pids) else {
+        return Minimized::NoWindow;
+    };
+    // `ShowWindowAsync` never blocks if the game's message pump is stalled.
+    // SAFETY: `window` came from `EnumWindows` just now.
+    if unsafe { ShowWindowAsync(window as HWND, SW_MINIMIZE) } != 0 {
+        Minimized::Minimized
+    } else {
+        Minimized::NoWindow
+    }
+}
+
+pub(super) async fn minimize(game: GameProcess) -> Result<Minimized> {
+    irori_core::task::spawn_blocking(move || minimize_now(&game))
         .await
         .context("The game's window couldn't be looked for")
 }

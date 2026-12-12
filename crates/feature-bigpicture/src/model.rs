@@ -702,6 +702,10 @@ pub enum PageRow {
     Action(GameAction),
     /// ‹ Windows › — the platform Install picks, for games with several.
     Platform,
+    /// ‹ Playing › — inline play status cycler (synced with `irori_ui::play_status`).
+    PlayStatus,
+    /// Opens Performance Studio directly scoped to this game.
+    Performance,
     /// 1-click Mods toggle (`On`/`Off`) or profile cycler (`‹ Profile ›` / `Off`),
     /// expandable with Confirm to toggle individual mods inline.
     Mods,
@@ -709,7 +713,6 @@ pub enum PageRow {
     /// shown directly under `Mods` when expanded.
     ModItem(usize),
     Favourite,
-    Settings,
     /// Show the game's log beside the rows, in place of its details.
     Log,
     /// Under Show log while the log shows: only its errors and warnings.
@@ -717,6 +720,8 @@ pub enum PageRow {
     /// Under Show log while the log shows: keep the lines with some text.
     LogFilter,
     Hidden,
+    /// Opens the 10-foot Manage Game sheet (Play status, Repair, Move, Import, Diagnostics, Mods).
+    Manage,
 }
 
 impl PageRow {
@@ -743,14 +748,16 @@ impl PageRow {
             PageRow::Action(GameAction::Uninstall) => SharedString::new_static("bp-row-uninstall"),
             PageRow::Action(GameAction::SyncRomm) => SharedString::new_static("bp-row-sync-romm"),
             PageRow::Platform => SharedString::new_static("bp-row-platform"),
+            PageRow::PlayStatus => SharedString::new_static("bp-row-play-status"),
+            PageRow::Performance => SharedString::new_static("bp-row-performance"),
             PageRow::Mods => SharedString::new_static("bp-row-mods"),
             PageRow::ModItem(ix) => SharedString::from(format!("bp-row-mod-{ix}")),
             PageRow::Favourite => SharedString::new_static("bp-row-favourite"),
-            PageRow::Settings => SharedString::new_static("bp-row-settings"),
             PageRow::Log => SharedString::new_static("bp-row-log"),
             PageRow::LogErrors => SharedString::new_static("bp-row-log-errors"),
             PageRow::LogFilter => SharedString::new_static("bp-row-log-filter"),
             PageRow::Hidden => SharedString::new_static("bp-row-hidden"),
+            PageRow::Manage => SharedString::new_static("bp-row-manage"),
         }
     }
 
@@ -767,6 +774,7 @@ impl PageRow {
         matches!(
             self,
             PageRow::Platform
+                | PageRow::PlayStatus
                 | PageRow::Mods
                 | PageRow::ModItem(_)
                 | PageRow::Favourite
@@ -805,6 +813,15 @@ impl PagePaneTab {
         })
     }
 
+    pub fn icon(self) -> IconName {
+        match self {
+            PagePaneTab::Overview => IconName::LayoutGrid,
+            PagePaneTab::Achievements => IconName::Trophy,
+            PagePaneTab::Compatibility => IconName::ShieldCheck,
+            PagePaneTab::Details => IconName::Info,
+        }
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             PagePaneTab::Overview => "bp-pane-overview",
@@ -826,7 +843,7 @@ impl PagePaneTab {
 /// The game page's rows: the main command (with Play, Play with logs),
 /// Update and Cancel download when they apply, the install platform,
 /// 1-click Mods toggle (when the installed game has mods, plus inline
-/// per-mod sub-rows while `mods_expanded`), Favourite, Game settings,
+/// per-mod sub-rows while `mods_expanded`), Favourite,
 /// Show log (for installed games, which have run or can) with the log's
 /// filters under it while `log_shown`, then the "Manage" group (Uninstall,
 /// Hidden). `platforms` is how many platforms the game installs for.
@@ -863,13 +880,17 @@ pub fn page_rows(
     if state.sync_romm {
         out.push(PageRow::Action(GameAction::SyncRomm));
     }
+    out.push(PageRow::PlayStatus);
+    if state.installed {
+        out.push(PageRow::Performance);
+    }
     if mods_count > 0 && state.installed && !state.playing {
         out.push(PageRow::Mods);
         if mods_expanded {
             out.extend((0..mods_count).map(PageRow::ModItem));
         }
     }
-    out.extend([PageRow::Favourite, PageRow::Settings]);
+    out.push(PageRow::Favourite);
     if state.installed || state.playing {
         out.push(PageRow::Log);
         if log_shown {
@@ -1066,11 +1087,14 @@ pub fn sounds_label(sounds: NavSounds) -> SharedString {
 
 /// The navigation sounds after `current`: off, soft, classic, off.
 pub fn next_sounds(current: NavSounds) -> NavSounds {
-    match current {
-        NavSounds::Off => NavSounds::Soft,
-        NavSounds::Soft => NavSounds::Classic,
-        NavSounds::Classic => NavSounds::Off,
-    }
+    step_sounds(current, 1)
+}
+
+/// Step navigation sounds by `step` (`-1` Left, `+1` Right), wrapping cleanly.
+pub fn step_sounds(current: NavSounds, step: isize) -> NavSounds {
+    const ALL: [NavSounds; 3] = [NavSounds::Off, NavSounds::Soft, NavSounds::Classic];
+    let ix = ALL.iter().position(|s| *s == current).unwrap_or(0) as isize;
+    ALL[(ix + step).rem_euclid(ALL.len() as isize) as usize]
 }
 
 /// Quick menu entries given the download queue state, whether RomM is
@@ -1152,6 +1176,18 @@ pub fn next_scale(current: u32) -> u32 {
         .copied()
         .find(|s| *s > current)
         .unwrap_or(BIG_PICTURE_SCALES[0])
+}
+
+/// Step the interface size in [`BIG_PICTURE_SCALES`] by `step` (`-1` Left to
+/// decrease, `+1` Right to increase), clamping cleanly at the smallest and
+/// largest supported scales.
+pub fn step_scale(current: u32, step: isize) -> u32 {
+    let ix = BIG_PICTURE_SCALES
+        .iter()
+        .position(|s| *s >= current)
+        .unwrap_or(BIG_PICTURE_SCALES.len().saturating_sub(1));
+    let target = (ix as isize + step).clamp(0, BIG_PICTURE_SCALES.len().saturating_sub(1) as isize);
+    BIG_PICTURE_SCALES[target as usize]
 }
 
 /// Platform to install when the user picks no options (see
