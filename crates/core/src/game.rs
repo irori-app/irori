@@ -592,6 +592,28 @@ impl LaunchOption {
     }
 }
 
+/// Category of an achievement (RetroAchievements progression, win condition, or missable).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AchievementKind {
+    Progression,
+    WinCondition,
+    Missable,
+}
+
+/// Backend that produced an [`Achievement`] record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AchievementSource {
+    Steam,
+    Gog,
+    Epic,
+    Xbox,
+    RetroAchievements,
+    Psn,
+    LocalFile,
+}
+
 /// An achievement of a game: GOG, Epic, Steam, or RetroAchievements for
 /// the ROM library.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -624,6 +646,17 @@ pub struct Achievement {
     /// (Steam's Achievement Sets: the base game, each DLC); `None` for the
     /// rest, and in answers cached before sets were read.
     pub group: Option<AchievementGroup>,
+    /// Category of the achievement (progression, win condition, or missable),
+    /// when reported by the backend (RetroAchievements `type`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<AchievementKind>,
+    /// Rarity-weighted score (RetroAchievements TrueRatio / RetroPoints);
+    /// 0 when unavailable.
+    #[serde(default)]
+    pub true_points: u32,
+    /// Backend that produced this achievement record, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<AchievementSource>,
 }
 
 /// A named group of a game's achievements, such as the base game's or a

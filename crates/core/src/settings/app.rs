@@ -317,6 +317,11 @@ serde_flat::define_app_settings! {
     /// lines. Irori-only.
     #[serde(rename = "iroriAchievementToast")]
     pub achievement_toast: AchievementToastPrefs,
+    /// Suppress emulator-native RetroAchievements on-screen display (OSD)
+    /// notifications when Irori configures emulators so only Irori's own
+    /// achievement toast appears. Off by default. Irori-only.
+    #[serde(rename = "iroriSuppressEmulatorRaOsd", default)]
+    pub suppress_emulator_ra_osd: bool,
     /// Read the achievements that Steam API emulators (Goldberg, gbe_fork,
     /// CODEX-style) keep in a game's own files, for games Irori starts from
     /// their own executable. Irori-only.
@@ -478,6 +483,7 @@ impl Default for AppSettings {
             notification_emoji: true,
             notification_time: NotificationTime::Seconds15,
             achievement_toast: AchievementToastPrefs::default(),
+            suppress_emulator_ra_osd: false,
             file_achievements: false,
             igdb: false,
             vndb: false,

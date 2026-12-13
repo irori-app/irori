@@ -1282,3 +1282,40 @@ fn aurelia_steam_mode_round_trips_and_overrides() {
         assert_eq!(serialized["iroriAureliaSteamMode"], serde_json::json!(raw));
     }
 }
+
+#[test]
+fn ra_game_id_and_suppress_emulator_ra_osd_round_trip() {
+    let defaults = GameSettings::default();
+    assert_eq!(defaults.ra_game_id, None);
+    let parsed: GameSettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(parsed.ra_game_id, None);
+
+    let mut ov = GameSettingsOverrides::default();
+    assert_eq!(ov.ra_game_id(), None);
+    ov.set_ra_game_id(Some(0));
+    assert_eq!(ov.ra_game_id(), None);
+    assert!(!ov.is_overridden(RA_GAME_ID_KEY));
+
+    ov.set_ra_game_id(Some(14402));
+    assert_eq!(ov.ra_game_id(), Some(14402));
+    let effective = ov.apply(&defaults);
+    assert_eq!(effective.ra_game_id, Some(14402));
+    let serialized = serde_json::to_value(&effective).unwrap();
+    assert_eq!(serialized[RA_GAME_ID_KEY], serde_json::json!(14402));
+    let diff = GameSettingsOverrides::diff(&defaults, &effective);
+    assert_eq!(diff.ra_game_id(), Some(14402));
+
+    ov.set_ra_game_id(None);
+    assert_eq!(ov.ra_game_id(), None);
+    assert_eq!(ov.apply(&defaults).ra_game_id, None);
+
+    let app_default = AppSettings::default();
+    assert!(!app_default.suppress_emulator_ra_osd);
+    let from_empty: AppSettings = serde_json::from_str("{}").unwrap();
+    assert!(!from_empty.suppress_emulator_ra_osd);
+    let enabled: AppSettings =
+        serde_json::from_str(r#"{"iroriSuppressEmulatorRaOsd": true}"#).unwrap();
+    assert!(enabled.suppress_emulator_ra_osd);
+    let json = serde_json::to_value(&enabled).unwrap();
+    assert_eq!(json["iroriSuppressEmulatorRaOsd"], Value::Bool(true));
+}

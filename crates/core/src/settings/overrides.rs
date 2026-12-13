@@ -12,6 +12,10 @@ use crate::merged_lists;
 
 use super::GameSettings;
 
+/// Override key for per-game manual RetroAchievements game ID
+/// ([`GameSettings::ra_game_id`]).
+pub const RA_GAME_ID_KEY: &str = "iroriRaGameId";
+
 /// Sparse per-game settings: only the keys a user changed for that game.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Map<String, Value>", into = "Map<String, Value>")]
@@ -118,6 +122,22 @@ impl GameSettingsOverrides {
 
     pub fn reset(&mut self, key: &str) {
         self.0.remove(key);
+    }
+
+    /// Manual RetroAchievements game ID override (`iroriRaGameId`), if set to a positive ID.
+    pub fn ra_game_id(&self) -> Option<u64> {
+        self.0
+            .get(RA_GAME_ID_KEY)
+            .and_then(Value::as_u64)
+            .filter(|id| *id > 0)
+    }
+
+    /// Set or clear the manual RetroAchievements game ID override (`iroriRaGameId`).
+    pub fn set_ra_game_id(&mut self, id: Option<u64>) {
+        match id.filter(|id| *id > 0) {
+            Some(id) => self.set(RA_GAME_ID_KEY, Value::from(id)),
+            None => self.reset(RA_GAME_ID_KEY),
+        }
     }
 }
 
