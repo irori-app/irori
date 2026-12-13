@@ -3962,3 +3962,55 @@ fn accounts_importer_detail_exposes_custom_folder_change_and_reset(cx: &mut Test
         });
     });
 }
+
+#[gpui_kit::test]
+fn steam_detail_toggles_silent_launch_setting(cx: &mut TestAppContext) {
+    setup_with(cx, || vec![TestStore::signed_in(Runner::Steam, "gordon")]);
+    let _settings_guard = SHARED_SETTINGS_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+    cx.update(|cx| {
+        irori_ui::backend(cx)
+            .settings
+            .update_app(|s| s.steam_silent_launch = true);
+    });
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, _view) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| AccountsView::new(window, cx))
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        let _ = window.draw(cx);
+    });
+    vcx.run_until_parked();
+
+    click(&mut vcx, "account-steam");
+    assert!(
+        vcx.debug_bounds("steam-silent-launch-switch").is_some(),
+        "Stores > Steam renders the silent launch switch"
+    );
+    assert!(cx.update(|cx| irori_ui::backend(cx).settings.app().steam_silent_launch));
+
+    click(&mut vcx, "steam-silent-launch-switch");
+    assert!(
+        !cx.update(|cx| irori_ui::backend(cx).settings.app().steam_silent_launch),
+        "clicking the switch disables steam_silent_launch"
+    );
+
+    click(&mut vcx, "steam-silent-launch-switch");
+    assert!(
+        cx.update(|cx| irori_ui::backend(cx).settings.app().steam_silent_launch),
+        "clicking the switch again re-enables steam_silent_launch"
+    );
+}

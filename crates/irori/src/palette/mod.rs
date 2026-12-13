@@ -125,6 +125,9 @@ pub(crate) enum PaletteTarget {
     LutrisScript,
     /// Read the Steam library from the Steam client.
     SteamClientLibrary,
+    /// Start Steam silently in the tray (`true`) or show its window (`false`)
+    /// when launching Steam games.
+    SteamSilentLaunch(bool),
     /// Download LaunchBox's game list for the ROM library's box art.
     LaunchBox,
     /// Set (or with `None` clear) a game's play status.
@@ -1010,6 +1013,13 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
             );
         }
     }
+    let silent_steam = irori_ui::models(cx)
+        .settings
+        .read(cx)
+        .app
+        .steam_silent_launch;
+    let (silent_entry, silent_target) = steam_silent_launch_entry(silent_steam);
+    push_extra(silent_entry, silent_target);
     if irori_manage::steam_client_library_state(cx).is_some_and(|s| s.steam_found && !s.signed_in) {
         push_extra(
             Entry::new()
@@ -1086,6 +1096,24 @@ fn command_rows(_window: &mut Window, cx: &mut App) -> Vec<Row> {
     rows
 }
 
+/// Command row that toggles Steam's `-silent` launch flag from the Command Palette.
+fn steam_silent_launch_entry(active: bool) -> (Entry, PaletteTarget) {
+    let key = if active {
+        "shell.palette.steam_silent_launch_off"
+    } else {
+        "shell.palette.steam_silent_launch_on"
+    };
+    let entry = Entry::new()
+        .label(t(key))
+        .english_label(english(key))
+        .keywords([
+            t("shell.palette.steam_silent_launch_keywords"),
+            english("shell.palette.steam_silent_launch_keywords").into(),
+        ])
+        .icon(IconName::Settings);
+    (entry, PaletteTarget::SteamSilentLaunch(!active))
+}
+
 pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut App) {
     if irori_ui::models::viewer_mode(cx) && !viewer::allowed_in_viewer_mode(&target) {
         crate::shell::notify_viewer_mode_blocked(window, cx);
@@ -1139,6 +1167,15 @@ pub(crate) fn run_target(target: PaletteTarget, window: &mut Window, cx: &mut Ap
         }
         PaletteTarget::LutrisScript => irori_library::open_lutris_installer(None, window, cx),
         PaletteTarget::SteamClientLibrary => irori_manage::open_steam_library_dialog(window, cx),
+        PaletteTarget::SteamSilentLaunch(on) => {
+            let b = irori_ui::backend(cx);
+            let setter = b.clone();
+            drop(b.spawn_blocking(move || {
+                setter
+                    .settings
+                    .update_app(|app| app.steam_silent_launch = on);
+            }));
+        }
         PaletteTarget::LaunchBox => irori_library::download_launchbox(window, cx),
         PaletteTarget::Play(id) => crate::shell::launch_game(id, window, cx),
         PaletteTarget::CancelLaunch(id) => {

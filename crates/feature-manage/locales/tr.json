@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Kendi sorumluluğunuzda kullanın. Resmi olmayan Steam istemcileri Valve Hizmet Şartları dışındadır; Irori veya Aurelia yazarları hasar, veri kaybı ya da yasaklanan veya askıya alınan hesaplardan sorumlu değildir. VAC veya hile korumalı oyunlarda asla kullanmayın.",
   "manage.steam.intro": "Yüklü Steam oyunları hesap bağlamadan zaten çalışır. Tüm kütüphaneni, oynama süreni, arkadaşlarını ve başarımlarını eklemek için aşağıdaki iki yöntemden birini seç.",
+  "manage.steam.silent_launch.tip": "Steam oyunlarını başlatırken Steam istemcisini sistem tepsisinde (-silent) başlatır, böylece ana pencere açılmaz.",
+  "manage.steam.silent_launch.title": "Steam'i sessiz başlat",
   "manage.steam.tab_api_key": "Steam Web API anahtarı",
   "manage.steam.tab_web": "Steam web sitesi",
   "manage.steam.web.closed": "Steam oturum açma penceresi tamamlanmadan kapatıldı.",

@@ -127,6 +127,7 @@ impl StatusRegistry {
             registry: self.clone(),
             id: id.clone(),
             launch: false,
+            keep_status: false,
         }
     }
 
@@ -151,6 +152,7 @@ impl StatusRegistry {
             registry: self.clone(),
             id: id.clone(),
             launch: true,
+            keep_status: false,
         };
         (guard, token)
     }
@@ -172,11 +174,20 @@ pub struct StatusGuard {
     id: GameId,
     /// Holds the launch token of [`StatusRegistry::launch_guard`].
     launch: bool,
+    /// When true, dropping leaves the current status intact (used when handing
+    /// off directly from `Launching` to `Playing` without flashing `None`).
+    keep_status: bool,
 }
 
 impl StatusGuard {
     pub fn set(&self, kind: StatusKind) {
         self.registry.set(&self.id, kind);
+    }
+
+    /// Release the guard without clearing the status on drop. Still removes any
+    /// active launch cancellation token.
+    pub(crate) fn hand_off(mut self) {
+        self.keep_status = true;
     }
 }
 
@@ -185,7 +196,9 @@ impl Drop for StatusGuard {
         if self.launch {
             self.registry.launches.lock().remove(&self.id);
         }
-        self.registry.clear(&self.id);
+        if !self.keep_status {
+            self.registry.clear(&self.id);
+        }
     }
 }
 

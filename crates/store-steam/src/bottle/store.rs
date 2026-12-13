@@ -5,7 +5,6 @@
 use std::sync::atomic::Ordering;
 
 use anyhow::{Context as _, Result};
-use irori_core::process::CommandSpec;
 use irori_core::{
     ClientAction, InstallPlatform, MacSteamBottleConfig, OpContext, Store as _, WineInstallation,
 };
@@ -151,7 +150,7 @@ impl SteamStore {
         &self,
         app_name: &str,
         args: &[String],
-    ) -> Result<Vec<CommandSpec>> {
+    ) -> Result<Vec<client::HandoverCommand>> {
         let app_settings = (self.settings)();
         let cfg = self.active_mac_bottle_config().context(
             "This game is installed in a Windows Steam bottle that is no longer configured.",

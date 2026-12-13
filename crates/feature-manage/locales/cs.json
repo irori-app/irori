@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Používejte na vlastní riziko. Neoficiální klienti Steam jsou mimo Podmínky služby Valve; Irori ani autoři Aurelia nenesou odpovědnost za poškození, ztrátu dat ani zablokování účtu. Nikdy nepoužívejte u her s VAC nebo anti-cheatem.",
   "manage.steam.intro": "Nainstalované hry ze Steamu fungují i bez připojení účtu. Vyberte jednu ze dvou možností níže pro přidání celé knihovny, odehraného času, přátel a úspěchů.",
+  "manage.steam.silent_launch.tip": "Spustí klienta Steam v oznamovací oblasti (-silent) při spouštění her ze Steamu, aby se neotevíralo jeho hlavní okno.",
+  "manage.steam.silent_launch.title": "Spouštět Steam tiše",
   "manage.steam.tab_api_key": "Klíč Steam Web API",
   "manage.steam.tab_web": "Web Steamu",
   "manage.steam.web.closed": "Přihlašovací okno Steamu bylo zavřeno před dokončením.",
