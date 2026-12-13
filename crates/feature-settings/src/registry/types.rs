@@ -108,6 +108,8 @@ pub enum PanelKind {
     WindowsSandbox,
     /// Per-store default sandbox isolation settings (`iroriStoreSandbox`).
     StoreSandbox,
+    /// Optional cloud debrid provider selector and sealed API key manager.
+    WebDebrid,
 }
 
 /// One-shot maintenance commands listed alongside fields.

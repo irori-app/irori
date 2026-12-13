@@ -15,7 +15,9 @@ use super::http_probe::{
     DirectProbe, fetch_remote_torrent_bytes, journal_path, persist_torrent_bytes, probe_direct_url,
     selected_bytes, unique_file_name,
 };
-use super::model::{PostAction, WebDownload, WebDownloadId, WebDownloadKind, WebDownloadState};
+use super::model::{
+    PostAction, WebDownload, WebDownloadId, WebDownloadKind, WebDownloadState, WebDownloadTransport,
+};
 use super::post_process;
 use super::torrent_meta;
 use super::{RunningWebTask, StopReason, WebDownloadsState};
@@ -164,12 +166,16 @@ impl Backend {
                             }
                             if item.state != WebDownloadState::Queued
                                 || item.user_paused
-                                || (item.kind.is_bittorrent() && !bt_enabled)
+                                || (item.kind.is_bittorrent()
+                                    && !item.transport.is_debrid()
+                                    && !bt_enabled)
                                 || running.contains_key(&item.id)
                             {
                                 continue;
                             }
-                            item.state = if item.kind == WebDownloadKind::Magnet
+                            item.state = if item.transport.is_debrid() {
+                                WebDownloadState::CloudResolving
+                            } else if item.kind == WebDownloadKind::Magnet
                                 && item.stored_torrent.is_none()
                             {
                                 WebDownloadState::FetchingMetadata
@@ -237,9 +243,15 @@ impl Backend {
 
     async fn execute_web_item(&self, item: WebDownload, cancel: CancellationToken) {
         let id = item.id.clone();
-        let transfer_result = match item.kind {
-            WebDownloadKind::DirectUrl => Box::pin(self.run_direct_item(&item, &cancel)).await,
-            WebDownloadKind::TorrentFile | WebDownloadKind::Magnet => {
+        let transfer_result = match (item.kind, item.transport) {
+            (WebDownloadKind::DirectUrl, _) => Box::pin(self.run_direct_item(&item, &cancel)).await,
+            (
+                WebDownloadKind::TorrentFile | WebDownloadKind::Magnet,
+                WebDownloadTransport::Debrid(provider),
+            ) if provider.is_active() => {
+                Box::pin(self.run_debrid_item(&item, provider, &cancel)).await
+            }
+            (WebDownloadKind::TorrentFile | WebDownloadKind::Magnet, _) => {
                 Box::pin(self.run_bt_item(&item, &cancel)).await
             }
         };
@@ -502,7 +514,8 @@ impl Backend {
         let probe = probe_direct_url(&item.source, cancel).await?;
         let (final_url, filename, size) = match probe {
             DirectProbe::RemoteTorrent { bytes } => {
-                if !self.settings.app().web_downloads.bittorrent {
+                let active_debrid = self.active_debrid_provider_cached();
+                if active_debrid.is_none() && !self.settings.app().web_downloads.bittorrent {
                     bail!(
                         "This link points to a .torrent file, and BitTorrent is turned off in Settings -> Downloads"
                     );
@@ -510,8 +523,12 @@ impl Backend {
                 let preview = torrent_meta::parse_torrent(&bytes)?;
                 let stored = persist_torrent_bytes(&item.id, &bytes)?;
                 let bt_output = item.destination.join(&preview.name);
+                let transport = active_debrid
+                    .map(WebDownloadTransport::Debrid)
+                    .unwrap_or(WebDownloadTransport::Local);
                 let mut bt_item = item.clone();
                 bt_item.kind = WebDownloadKind::TorrentFile;
+                bt_item.transport = transport;
                 bt_item.stored_torrent = Some(stored.clone());
                 bt_item.output_path = Some(bt_output.clone());
                 if !bt_item.custom_title {
@@ -522,6 +539,7 @@ impl Backend {
                     let mut state = self.web_downloads.lock();
                     if let Some(entry) = state.active.iter_mut().find(|w| w.id == item.id) {
                         entry.kind = WebDownloadKind::TorrentFile;
+                        entry.transport = transport;
                         entry.stored_torrent = Some(stored);
                         entry.output_path = Some(bt_output);
                         if !entry.custom_title {
@@ -532,6 +550,9 @@ impl Backend {
                     state.save();
                 }
                 self.reconcile_bandwidth_limits();
+                if let Some(provider) = active_debrid {
+                    return Box::pin(self.run_debrid_item(&bt_item, provider, cancel)).await;
+                }
                 return Box::pin(self.run_bt_item(&bt_item, cancel)).await;
             }
             DirectProbe::File {

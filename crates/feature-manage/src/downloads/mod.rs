@@ -4,6 +4,7 @@
 
 mod actions;
 mod add_dialog;
+mod add_dialog_debrid;
 mod add_dialog_parts;
 mod history;
 mod indicator;
@@ -306,7 +307,10 @@ impl DownloadsView {
             .iter()
             .filter(|w| match w.state {
                 WebDownloadState::Extracting | WebDownloadState::Installing => true,
-                WebDownloadState::FetchingMetadata | WebDownloadState::Running => !web.paused,
+                WebDownloadState::FetchingMetadata
+                | WebDownloadState::CloudResolving
+                | WebDownloadState::CloudCaching
+                | WebDownloadState::Running => !web.paused,
                 _ => false,
             })
             .count();

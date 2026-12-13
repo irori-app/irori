@@ -24,9 +24,13 @@ use gpui_kit::{
     IntoElement, ParentElement as _, PathPromptOptions, Render, SharedString, Styled as _,
     Subscription, Task, Window, div, relative,
 };
-use irori_core::{process::CancellationToken, task::spawn_blocking, util::format_bytes};
+use irori_core::{
+    DebridProvider, process::CancellationToken, task::spawn_blocking, util::format_bytes,
+};
 use irori_services::web_downloads::torrent_meta::classify_source;
-use irori_services::{Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest};
+use irori_services::{
+    Aria2Status, DownloadSource, TorrentPreview, WebDownloadRequest, WebDownloadTransport,
+};
 use irori_ui::i18n::{t, t_args};
 use irori_ui::{backend, models};
 
@@ -112,6 +116,8 @@ pub(super) struct AddDownloadDialog {
     pub(super) auto_add_to_library: bool,
     last_bt_enabled: bool,
     last_aria2_path: String,
+    pub(super) active_debrid: Option<DebridProvider>,
+    pub(super) selected_transport: WebDownloadTransport,
     submitting: bool,
     pub(super) error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
@@ -146,6 +152,10 @@ impl AddDownloadDialog {
                     this.on_settings_changed(window, cx);
                 }),
             ];
+        let active_debrid = backend(cx).active_debrid_provider_cached();
+        let selected_transport = active_debrid
+            .map(WebDownloadTransport::Debrid)
+            .unwrap_or(WebDownloadTransport::Local);
         let mut dialog = Self {
             input,
             detected: None,
@@ -167,6 +177,8 @@ impl AddDownloadDialog {
             auto_add_to_library: prefs.auto_add_to_library,
             last_bt_enabled: prefs.bittorrent,
             last_aria2_path: prefs.aria2_path.clone(),
+            active_debrid,
+            selected_transport,
             submitting: false,
             error: None,
             _subscriptions: subscriptions,
@@ -178,7 +190,7 @@ impl AddDownloadDialog {
         dialog
     }
 
-    fn cleanup(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn cleanup(&mut self, cx: &mut Context<Self>) {
         self.preview_task = None;
         self.free_space_task = None;
         self.aria2_check_task = None;
@@ -249,11 +261,41 @@ impl AddDownloadDialog {
         matches!(self.aria2_status, Some(Aria2Status::Ready { .. }))
     }
 
+    pub(super) fn using_debrid(&self) -> bool {
+        self.active_debrid.is_some() && self.selected_transport.is_debrid()
+    }
+
+    pub(super) fn set_transport(
+        &mut self,
+        transport: WebDownloadTransport,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selected_transport == transport {
+            return;
+        }
+        self.selected_transport = transport;
+        if self.using_debrid() {
+            if matches!(self.detected, Some(DownloadSource::Magnet { .. })) {
+                self.cancel_preview(cx);
+            }
+        } else if self.is_bt_source() {
+            if self.aria2_status.is_none() && !self.checking_aria2 {
+                self.check_aria2_status(window, cx);
+            }
+            self.maybe_start_preview(true, window, cx);
+        }
+        cx.notify();
+    }
+
     fn can_submit(&self, cx: &App) -> bool {
         if self.submitting || self.detected.is_none() {
             return false;
         }
-        if self.is_bt_source() && (!self.bittorrent_enabled(cx) || !self.aria2_ready()) {
+        if self.is_bt_source()
+            && !self.using_debrid()
+            && (!self.bittorrent_enabled(cx) || !self.aria2_ready())
+        {
             return false;
         }
         if let PreviewState::Ready { selected, .. } = &self.preview
@@ -268,18 +310,26 @@ impl AddDownloadDialog {
         let prefs = &models(cx).settings.read(cx).app.web_downloads;
         let bt_enabled = prefs.bittorrent;
         let aria2_path = prefs.aria2_path.clone();
+        let next_debrid = backend(cx).active_debrid_provider_cached();
+        let debrid_changed = next_debrid != self.active_debrid;
         let bt_changed = bt_enabled != self.last_bt_enabled;
         let bt_just_enabled = !self.last_bt_enabled && bt_enabled;
         let aria2_path_changed = aria2_path != self.last_aria2_path;
         self.last_bt_enabled = bt_enabled;
         self.last_aria2_path = aria2_path;
-        if !bt_changed && !aria2_path_changed {
+        if debrid_changed {
+            self.active_debrid = next_debrid;
+            self.selected_transport = next_debrid
+                .map(WebDownloadTransport::Debrid)
+                .unwrap_or(WebDownloadTransport::Local);
+        }
+        if !bt_changed && !aria2_path_changed && !debrid_changed {
             return;
         }
         if aria2_path_changed {
             self.aria2_status = None;
         }
-        if self.is_bt_source() && bt_enabled {
+        if self.is_bt_source() && !self.using_debrid() && bt_enabled {
             if aria2_path_changed || (self.aria2_status.is_none() && !self.checking_aria2) {
                 self.check_aria2_status(window, cx);
             } else if bt_just_enabled && self.aria2_ready() {
@@ -311,7 +361,7 @@ impl AddDownloadDialog {
         }
 
         if self.is_bt_source() {
-            if self.aria2_status.is_none() && !self.checking_aria2 {
+            if !self.using_debrid() && self.aria2_status.is_none() && !self.checking_aria2 {
                 self.check_aria2_status(window, cx);
             }
             self.maybe_start_preview(immediate, window, cx);
@@ -384,7 +434,7 @@ impl AddDownloadDialog {
         let is_magnet = match detected {
             DownloadSource::LocalTorrent(_) | DownloadSource::RemoteTorrentUrl(_) => false,
             DownloadSource::Magnet { .. } => {
-                if !self.bittorrent_enabled(cx) || !self.aria2_ready() {
+                if self.using_debrid() || !self.bittorrent_enabled(cx) || !self.aria2_ready() {
                     return;
                 }
                 true
@@ -564,6 +614,7 @@ impl AddDownloadDialog {
             ),
             auto_add_to_library: Some(self.auto_add_to_library),
             total_bytes,
+            transport: self.is_bt_source().then_some(self.selected_transport),
         };
         if matches!(self.preview, PreviewState::Loading { .. }) {
             self.preview_task = None;
@@ -625,6 +676,7 @@ impl AddDownloadDialog {
 impl Render for AddDownloadDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind_pill = self.detected_kind_label();
+        let debrid_card = self.render_debrid_magnet_card(cx);
         let bt_notice = self.render_bt_notice(cx);
         let preview = self.render_preview(cx);
         let after_download = self.render_after_download(cx);
@@ -745,6 +797,7 @@ impl Render for AddDownloadDialog {
                     )
                     .child(source_capsule),
             )
+            .children(debrid_card)
             .children(bt_notice)
             .children(preview)
             .child(

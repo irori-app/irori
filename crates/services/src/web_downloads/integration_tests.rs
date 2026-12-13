@@ -906,3 +906,150 @@ fn pause_all_downloads_skips_empty_queues() {
     b.cancel_download(&GameId::new(Runner::Gog, "store-only"), true);
     assert!(!b.downloads().paused);
 }
+
+#[test]
+fn debrid_magnet_downloads_via_https_without_bittorrent_or_aria2() {
+    let ctx = IsolatedBackend::start();
+    let b = &ctx.backend;
+
+    // Serve the resolved HTTPS payload over local `TestServer`.
+    let payload = b"debrid-game-archive-bytes".to_vec();
+    let cdn = {
+        let _guard = b.runtime().enter();
+        TestServer::start(move |req| {
+            if req.path == "/cdn/demo.bin" {
+                Resp {
+                    status: 200,
+                    headers: vec![("Content-Type".into(), "application/octet-stream".into())],
+                    body: payload.clone(),
+                    ..Default::default()
+                }
+            } else {
+                Resp::status(404)
+            }
+        })
+    };
+    let download_url = cdn.url("/cdn/demo.bin");
+    let deleted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let deleted_c = deleted.clone();
+
+    // Serve a mock Real-Debrid REST API on loopback.
+    let api_base = b.runtime().block_on(async move {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let dl_url = download_url.clone();
+                let del = deleted_c.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = stream.read(&mut buf).await else {
+                        return;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..n]);
+                    let first = head.lines().next().unwrap_or("");
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or("");
+                    let path = parts.next().unwrap_or("");
+                    let (status, body) = match (method, path) {
+                        ("GET", "/user") => (
+                            200,
+                            r#"{"username":"tester","type":"premium","premium":172800}"#.to_string(),
+                        ),
+                        ("POST", "/torrents/addMagnet") => (201, r#"{"id":"RD99"}"#.to_string()),
+                        ("GET", "/torrents/info/RD99") => (
+                            200,
+                            r#"{"filename":"DemoGame","status":"downloaded","progress":100,"files":[{"id":1,"path":"/demo.bin","bytes":25,"selected":1}],"links":["https://rd.example/1"]}"#.to_string(),
+                        ),
+                        ("POST", "/unrestrict/link") => (
+                            200,
+                            format!(
+                                r#"{{"filename":"demo.bin","filesize":25,"download":"{dl_url}"}}"#
+                            ),
+                        ),
+                        ("DELETE", "/torrents/delete/RD99") => {
+                            del.store(true, std::sync::atomic::Ordering::SeqCst);
+                            (204, String::new())
+                        }
+                        _ => (404, String::new()),
+                    };
+                    let reply = format!(
+                        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}")
+    });
+
+    b.set_debrid_base_url_for_test(Some(api_base));
+    b.settings.update_app(|s| {
+        s.web_downloads.bittorrent = false;
+        s.web_downloads.debrid_provider = irori_core::DebridProvider::RealDebrid;
+        s.web_downloads.debrid_clean_remote = true;
+    });
+
+    let account = b
+        .runtime()
+        .block_on(b.verify_and_save_debrid_key(
+            irori_core::DebridProvider::RealDebrid,
+            Some("test-rd-key".into()),
+        ))
+        .unwrap();
+    assert!(account.is_premium);
+    assert_eq!(
+        b.active_debrid_provider_cached(),
+        Some(irori_core::DebridProvider::RealDebrid)
+    );
+
+    let dest = tempfile::tempdir().unwrap();
+    let id = b
+        .enqueue_web_download(WebDownloadRequest {
+            source: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=DemoGame"
+                .into(),
+            destination: Some(dest.path().to_path_buf()),
+            auto_extract: Some(false),
+            auto_add_to_library: Some(false),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // Wait for background worker to resolve & download over HTTPS.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let done = loop {
+        if let Some(entry) = b.web_downloads().finished.into_iter().find(|w| w.id == id) {
+            break entry;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "debrid download did not finish: {:?}",
+            b.web_downloads()
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+
+    assert_eq!(done.state, WebDownloadState::Done, "err={:?}", done.error);
+    assert_eq!(
+        done.transport,
+        super::model::WebDownloadTransport::Debrid(irori_core::DebridProvider::RealDebrid)
+    );
+    let out = done.output_path.unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), b"debrid-game-archive-bytes");
+    assert!(
+        deleted.load(std::sync::atomic::Ordering::SeqCst),
+        "remote cloud slot should be cleaned up when debrid_clean_remote = true"
+    );
+
+    b.runtime()
+        .block_on(b.remove_debrid_key(irori_core::DebridProvider::RealDebrid))
+        .unwrap();
+    assert_eq!(b.active_debrid_provider_cached(), None);
+    b.set_debrid_base_url_for_test(None);
+}

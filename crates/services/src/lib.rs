@@ -22,6 +22,7 @@ pub mod bluetooth;
 pub mod capture;
 pub mod category_file;
 pub mod copies;
+mod debrid;
 mod discord;
 pub mod displays;
 mod download_power;
@@ -207,9 +208,9 @@ pub use updates::{
 };
 pub use userdata::{BulkSnapshot, UserData, UserDataService};
 pub use web_downloads::{
-    Aria2Status, DownloadSource, PostAction, SideloadBridge, SideloadCandidate, TorrentFileEntry,
-    TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind, WebDownloadRequest,
-    WebDownloadSnapshot, WebDownloadState,
+    Aria2Status, DebridAccountInfo, DownloadSource, PostAction, SideloadBridge, SideloadCandidate,
+    TorrentFileEntry, TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind,
+    WebDownloadRequest, WebDownloadSnapshot, WebDownloadState, WebDownloadTransport,
 };
 pub use windows_files::{can_open_windows_files_by_default, opens_windows_files};
 pub use windows_sandbox::SandboxStatus as WindowsSandboxStatus;
@@ -371,6 +372,7 @@ pub struct Inner {
     last_refresh_rev: std::sync::atomic::AtomicU64,
     github: github::GithubState,
     steamgrid: steamgrid::SteamGridState,
+    debrid: debrid::DebridState,
     /// Unix timestamp (seconds) of the most recent external-client install,
     /// uninstall, or verify action (`0` when none is pending). Enables a
     /// lock-free fast path on window activation.
@@ -520,6 +522,7 @@ impl Backend {
             last_refresh_rev: std::sync::atomic::AtomicU64::new(0),
             github: Default::default(),
             steamgrid: Default::default(),
+            debrid: Default::default(),
             last_client_action_at: std::sync::atomic::AtomicU64::new(0),
             last_client_rescan_at: std::sync::atomic::AtomicU64::new(0),
             recent_client_actions: Mutex::new(BTreeMap::new()),
@@ -956,6 +959,8 @@ impl Backend {
                                 w.state,
                                 WebDownloadState::Queued
                                     | WebDownloadState::FetchingMetadata
+                                    | WebDownloadState::CloudResolving
+                                    | WebDownloadState::CloudCaching
                                     | WebDownloadState::Running
                             )
                     })
