@@ -55,6 +55,7 @@ fn is_inline_panel(kind: FieldKind) -> bool {
                 | PanelKind::UserActions
                 | PanelKind::Igdb
                 | PanelKind::LaunchBox
+                | PanelKind::WebDebrid
         )
     )
 }

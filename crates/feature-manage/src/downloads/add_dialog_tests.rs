@@ -194,3 +194,80 @@ fn disk_bar_spans_full_width_of_save_to_card(cx: &mut TestAppContext) {
         "disk bar right edge should align with Change button: bar={bar:?} button={change_btn:?}"
     );
 }
+
+#[gpui_kit::test]
+fn magnet_shows_two_choice_tiles_unconfigured_and_cloud_route_when_debrid_ready(
+    cx: &mut TestAppContext,
+) {
+    crate::ui_tests::setup(cx);
+    cx.update(|cx| {
+        let settings = models(cx).settings.clone();
+        settings.update(cx, |m, cx| {
+            let web = &mut std::sync::Arc::make_mut(&mut m.app).web_downloads;
+            web.bittorrent = false;
+            web.debrid_provider = DebridProvider::Off;
+            cx.notify();
+        });
+    });
+
+    let options = cx.update(|cx| WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1200.), px(900.)),
+            cx,
+        ))),
+        ..Default::default()
+    });
+    let (handle, dialog) = cx.update(|cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                AddDownloadDialog::new(
+                    Some(
+                        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Hades+II"
+                            .into(),
+                    ),
+                    window,
+                    cx,
+                )
+            })
+        })
+        .expect("window opens")
+    });
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.run_until_parked();
+
+    // Unconfigured: both choice tiles render and submit is blocked.
+    assert!(vcx.debug_bounds("add-bt-choice-tiles").is_some());
+    assert!(vcx.debug_bounds("add-bt-setup-debrid").is_some());
+    assert!(vcx.debug_bounds("add-bt-enable").is_some());
+    assert!(!vcx.read(|cx| dialog.read(cx).can_submit(cx)));
+
+    // Simulate a configured cloud debrid provider (no local P2P, no aria2c required).
+    vcx.update(|window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.active_debrid = Some(DebridProvider::RealDebrid);
+            d.selected_transport = WebDownloadTransport::Debrid(DebridProvider::RealDebrid);
+            d.aria2_status = None;
+            cx.notify();
+        });
+        window.refresh();
+        let _ = window.draw(cx);
+    });
+
+    assert!(vcx.debug_bounds("add-debrid-route-card").is_some());
+    assert!(vcx.debug_bounds("add-route-switcher").is_some());
+    assert!(vcx.debug_bounds("add-bt-choice-tiles").is_none());
+    assert!(
+        vcx.read(|cx| dialog.read(cx).can_submit(cx)),
+        "magnet with configured debrid must be submittable without aria2c or local P2P"
+    );
+
+    // Switching to Local P2P disables submit when local P2P is off.
+    let local_btn = vcx
+        .debug_bounds("add-route-local")
+        .expect("local route toggle bounds");
+    vcx.simulate_click(local_btn.center(), gpui_kit::Modifiers::default());
+    vcx.run_until_parked();
+    assert!(!vcx.read(|cx| dialog.read(cx).using_debrid()));
+    assert!(!vcx.read(|cx| dialog.read(cx).can_submit(cx)));
+}

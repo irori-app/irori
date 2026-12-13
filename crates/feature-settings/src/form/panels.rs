@@ -201,6 +201,10 @@ impl SettingsForm {
             }
             PanelKind::StoreSandbox => matches!(self.target, FormTarget::Defaults)
                 .then(|| cx.new(crate::store_sandbox::StoreSandboxPanel::new).into()),
+            PanelKind::WebDebrid => Some(
+                cx.new(|cx| crate::web_debrid::WebDebridPanel::new(window, cx))
+                    .into(),
+            ),
             PanelKind::LaunchBox => crate::stores::emulation(cx).map(|store| {
                 let entity = cx.new(|cx| crate::launchbox::LaunchBoxPanel::new(store, cx));
                 self.launchbox_visible = entity.read(cx).has_visible_content(cx);
