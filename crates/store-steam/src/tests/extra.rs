@@ -180,22 +180,6 @@ async fn lists_and_launches_installed_games() {
             .await
             .is_err()
     );
-
-    // Turning silent launch off restores the `steam://rungameid` opener path
-    // when no launch arguments are set.
-    let s_loud = store(
-        &steam,
-        AppSettings {
-            steam_silent_launch: false,
-            ..Default::default()
-        },
-    );
-    s_loud.init().await.unwrap();
-    s_loud
-        .launch("620", &plain, OpContext::detached())
-        .await
-        .unwrap();
-    assert_eq!(opened(&s_loud).last().unwrap(), "steam://rungameid/620");
 }
 
 #[tokio::test]

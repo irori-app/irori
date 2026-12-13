@@ -9,7 +9,7 @@ use irori_core::log_cap;
 use irori_core::process::{self, CancellationToken};
 use irori_core::{
     Event, GameId, GameInfo, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
-    SaveDownloadFailed, StatusKind, SyncDirection, util,
+    SaveDownloadFailed, SyncDirection, util,
 };
 use irori_runtime::Target;
 use serde_json::Value;
@@ -545,133 +545,55 @@ impl Backend {
         let discord = app
             .discord_application()
             .filter(|_| settings.discord_presence && !self.concealed(id));
-        let max_recent_games = app.max_recent_games as usize;
         let discord_active = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        if !defer_playing {
-            self.statuses.set(id, StatusKind::Playing);
-            self.userdata.record_launch(id, max_recent_games);
-            if let Some(application) = discord.clone() {
-                let presence = self.presence.clone();
-                let started_ms = (util::unix_now() as i64).saturating_mul(1000);
-                let shown = crate::discord::Shown::new(application, id, &game, started_ms);
-                let id = id.clone();
-                discord_active.store(true, std::sync::atomic::Ordering::Relaxed);
-                self.spawn(async move { presence.playing(id, shown) });
-            }
-        }
+        let started_timing = Arc::new(parking_lot::Mutex::new((started, started_at)));
+        let play_start = super::watch_start::DeferredPlayStart {
+            backend: self.clone(),
+            id: id.clone(),
+            game: game.clone(),
+            discord,
+            discord_active: discord_active.clone(),
+            started_timing: started_timing.clone(),
+            max_recent_games: app.max_recent_games as usize,
+            guard: launch_guard,
+        };
+        let deferred_start = if defer_playing {
+            Some(play_start)
+        } else {
+            play_start.activate(false);
+            None
+        };
 
         // A third-party launcher's games are followed by their own processes;
         // a store whose client starts the game says how to follow it.
-        let (probe, started_probe, wait): (
-            Option<crate::follow::Probe>,
-            Option<crate::follow::Probe>,
-            Option<crate::follow::WaitFn>,
-        ) = match &plan.watch {
-            Some(watch) => {
-                let w1 = watch.clone();
-                let w2 = watch.clone();
-                let w3 = watch.clone();
-                (
-                    Some(Arc::new(move || w1.running())),
-                    Some(Arc::new(move || w2.started())),
-                    Some(Arc::new(move |timeout| w3.wait_for_exit(timeout))),
-                )
-            }
-            None => match (id.runner == irori_core::Runner::Launchers)
-                .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
-                .flatten()
-                .filter(|p| !p.is_empty())
-            {
-                Some(folder) => {
-                    let (probe, wait) = crate::follow::folder_watch(folder);
-                    (Some(probe), None, wait)
-                }
-                None => (None, None, None),
-            },
-        };
+        let (probe, started_probe, wait) =
+            super::watch_start::session_watch_probes(plan.watch.as_ref(), id, &game);
         let b = self.clone();
         let id = id.clone();
         self.spawn(async move {
             let _open = open;
-            let started_timing = Arc::new(parking_lot::Mutex::new((started, started_at)));
-            let mut launch_guard = launch_guard;
-            let (status, record_session) = match (probe, &mut child) {
-                (Some(probe), LaunchedChild::Regular(c)) => {
-                    let on_started: Option<Box<dyn FnOnce() + Send>> = defer_playing.then(|| {
-                        let b_start = b.clone();
-                        let id_start = id.clone();
-                        let game_start = game.clone();
-                        let discord_start = discord.clone();
-                        let discord_active_start = discord_active.clone();
-                        let timing_start = started_timing.clone();
-                        let mut guard_slot = launch_guard.take();
-                        Box::new(move || {
-                            let now = Instant::now();
-                            let now_rfc3339 = util::now_rfc3339();
-                            *timing_start.lock() = (now, now_rfc3339);
-                            if let Some(running) = b_start.running.lock().get_mut(&id_start) {
-                                running.started = now;
-                            }
-                            b_start.statuses.set(&id_start, StatusKind::Playing);
-                            if let Some(guard) = guard_slot.take() {
-                                guard.hand_off();
-                            }
-                            b_start.userdata.record_launch(&id_start, max_recent_games);
-                            if let Some(application) = discord_start {
-                                let presence = b_start.presence.clone();
-                                let started_ms = (util::unix_now() as i64).saturating_mul(1000);
-                                let shown = crate::discord::Shown::new(
-                                    application,
-                                    &id_start,
-                                    &game_start,
-                                    started_ms,
-                                );
-                                let presence_id = id_start.clone();
-                                discord_active_start
-                                    .store(true, std::sync::atomic::Ordering::Relaxed);
-                                b_start.spawn(async move { presence.playing(presence_id, shown) });
-                            }
-                        }) as Box<dyn FnOnce() + Send>
-                    });
-                    let outcome = crate::follow::follow_with_start(
-                        c,
-                        probe,
-                        started_probe,
-                        wait,
-                        defer_playing.then_some(cancel),
-                        on_started,
-                    )
-                    .await;
-                    (outcome.exit, !defer_playing || outcome.started)
-                }
-                _ => {
-                    let status = child.wait().await;
-                    // A launcher that handed over: the game it started is
-                    // the session.
-                    if let Some(handoff) = handoff {
-                        let h = handoff.clone();
-                        let left = irori_core::task::spawn_blocking(move || h.running())
-                            .await
-                            .unwrap_or(false);
-                        if left {
-                            append_log(
-                                &log_file,
-                                "\nThe started program exited and left the game running; following it.\n",
-                            );
-                            crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn())
-                                .await;
-                        }
-                    }
-                    (status, true)
-                }
-            };
-            drop(launch_guard);
+            let (status, record_session) =
+                super::watch_start::wait_for_session(super::watch_start::SessionFollow {
+                    child: &mut child,
+                    probe,
+                    started_probe,
+                    wait,
+                    handoff,
+                    defer_playing,
+                    cancel,
+                    deferred_start,
+                    log_file: &log_file,
+                })
+                .await;
             cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
                 let ended = irori_core::task::spawn_blocking(move || hidden.end()).await;
                 if let Ok(Err(e)) = ended {
                     tracing::warn!("hidden graphics card: {e:#}");
-                    append_log(&log_file, &format!("\n{e:#}; Irori tries again at its next start.\n"));
+                    append_log(
+                        &log_file,
+                        &format!("\n{e:#}; Irori tries again at its next start.\n"),
+                    );
                 }
             }
             if let Some(bound) = bound {

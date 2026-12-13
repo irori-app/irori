@@ -564,4 +564,42 @@ async fn sealed_unreadable_session_keeps_cached_library_and_local_scan() {
     assert!(!locked.game("70").unwrap().is_installed);
 }
 
+#[tokio::test]
+async fn disabling_steam_silent_launch_restores_rungameid_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("Steam");
+    write_manifest(&steam, "620", "Portal 2");
+    let s = store(
+        &steam,
+        AppSettings {
+            steam_silent_launch: false,
+            ..Default::default()
+        },
+    );
+    s.init().await.unwrap();
+    let request = LaunchRequest {
+        settings: Default::default(),
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: dir.path().join("log"),
+    };
+    s.launch("620", &request, OpContext::detached())
+        .await
+        .unwrap();
+    let last = s
+        .opener
+        .opened()
+        .last()
+        .unwrap()
+        .args
+        .last()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(last, "steam://rungameid/620");
+}
+
 mod extra;

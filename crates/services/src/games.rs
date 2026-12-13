@@ -22,6 +22,7 @@ mod sandbox_spawn;
 mod saves;
 #[cfg(test)]
 mod tests;
+mod watch_start;
 mod windows_elevate;
 
 pub use executables::{
