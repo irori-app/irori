@@ -31,11 +31,11 @@ use crate::view::{AchievementFilter, BigPictureView, Colors, PageFocus};
 use cache::{ACH_ROW_REMS, ACH_SET_REMS, AchRow, RarityTier};
 
 /// Achievement icon side in rem.
-const ACH_ICON_REM: f32 = 2.65;
+const ACH_ICON_REM: f32 = 2.45;
 
 fn kind_badge(kind: AchievementKind, c: Colors) -> (SharedString, Hsla) {
     match kind {
-        AchievementKind::Progression => (t("bigpicture.ach.kind_progression"), c.blue),
+        AchievementKind::Progression => (t("bigpicture.ach.kind_progression"), c.info),
         AchievementKind::WinCondition => (t("bigpicture.ach.kind_win_condition"), c.green),
         AchievementKind::Missable => (t("bigpicture.ach.kind_missable"), c.danger),
     }
@@ -94,6 +94,7 @@ impl BigPictureView {
             points_total,
             counts,
             active_filter,
+            active_sort,
             rows_empty,
             sizes,
             ach_scroll,
@@ -110,6 +111,7 @@ impl BigPictureView {
                 page.ach_cache.points_total,
                 page.ach_cache.rarity_counts,
                 page.ach_filter,
+                page.ach_sort,
                 page.ach_cache.rows.is_empty(),
                 page.ach_cache.sizes.clone(),
                 page.ach_scroll.clone(),
@@ -124,110 +126,100 @@ impl BigPictureView {
         let pct = SharedString::from(format!("{}%", (fraction * 100.0).round() as u32));
         let is_dark = c.background.l < 0.5;
 
-        let tiers_row = h_flex()
-            .gap_2p5()
-            .items_center()
-            .children(counts.into_iter().map(|(tier, u, tot)| {
-                let col_accent = tier.color(c);
-                v_flex()
-                    .items_center()
-                    .gap_0p5()
-                    .px_2p5()
-                    .py_1p5()
-                    .rounded(rems(0.6))
-                    .bg(c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }))
-                    .child(
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_bold()
-                                    .text_color(c.foreground)
-                                    .child(format!("{u}/{tot}")),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(rems(0.68))
-                            .text_color(c.muted_foreground)
-                            .child(tier.label()),
-                    )
-            }));
+        let tiers_row =
+            h_flex()
+                .flex_shrink_0()
+                .gap_1p5()
+                .items_center()
+                .children(counts.into_iter().map(|(tier, u, tot)| {
+                    let col_accent = tier.color(c);
+                    h_flex()
+                        .gap_1()
+                        .items_center()
+                        .px_2()
+                        .py_0p5()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(col_accent.opacity(if is_dark { 0.24 } else { 0.18 }))
+                        .bg(c.foreground.opacity(if is_dark { 0.05 } else { 0.04 }))
+                        .child(Icon::new(IconName::Trophy).xsmall().text_color(col_accent))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_bold()
+                                .text_color(c.foreground)
+                                .child(format!("{u}/{tot}")),
+                        )
+                        .child(
+                            div()
+                                .text_size(rems(0.66))
+                                .text_color(c.muted_foreground)
+                                .child(tier.label()),
+                        )
+                }));
 
         let summary_card = card_box(c)
-            .p_4()
-            .gap_3()
+            .px_3p5()
+            .py_2p5()
+            .gap_2()
             .child(
                 h_flex()
                     .w_full()
                     .justify_between()
                     .items_center()
-                    .gap_4()
+                    .gap_3()
                     .child(
-                        v_flex()
-                            .gap_1()
+                        h_flex()
+                            .min_w_0()
+                            .gap_2()
+                            .items_center()
                             .child(
-                                h_flex()
-                                    .gap_2p5()
-                                    .items_baseline()
-                                    .child(
-                                        div()
-                                            .text_2xl()
-                                            .font_extrabold()
-                                            .text_color(c.primary)
-                                            .child(pct),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_semibold()
-                                            .text_color(c.foreground)
-                                            .child(t_args(
-                                                "bigpicture.overlay.achievements_progress",
-                                                &[
-                                                    ("unlocked", &unlocked_count.to_string()),
-                                                    ("total", &total.to_string()),
-                                                ],
-                                            )),
-                                    ),
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xl()
+                                    .font_extrabold()
+                                    .text_color(c.primary)
+                                    .child(pct),
                             )
-                            .when(points_total > 0 || hardcore_count > 0, |d| {
-                                d.child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .when(points_total > 0, |r| {
-                                            r.child(
-                                                div()
-                                                    .text_xs()
-                                                    .font_semibold()
-                                                    .text_color(c.muted_foreground)
-                                                    .child(t_args(
-                                                        "bigpicture.ach.summary_points",
-                                                        &[
-                                                            (
-                                                                "unlocked",
-                                                                &points_unlocked.to_string(),
-                                                            ),
-                                                            ("total", &points_total.to_string()),
-                                                        ],
-                                                    )),
-                                            )
-                                        })
-                                        .when(hardcore_count > 0, |r| {
-                                            r.child(small_pill(
-                                                t_args(
-                                                    "bigpicture.ach.summary_hardcore",
-                                                    &[("count", &hardcore_count.to_string())],
-                                                ),
-                                                c.yellow,
-                                                is_dark,
-                                            ))
-                                        }),
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(c.foreground)
+                                    .child(t_args(
+                                        "bigpicture.overlay.achievements_progress",
+                                        &[
+                                            ("unlocked", &unlocked_count.to_string()),
+                                            ("total", &total.to_string()),
+                                        ],
+                                    )),
+                            )
+                            .when(points_total > 0, |r| {
+                                r.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(c.muted_foreground)
+                                        .child(t_args(
+                                            "bigpicture.ach.summary_points",
+                                            &[
+                                                ("unlocked", &points_unlocked.to_string()),
+                                                ("total", &points_total.to_string()),
+                                            ],
+                                        )),
                                 )
+                            })
+                            .when(hardcore_count > 0, |r| {
+                                r.child(small_pill(
+                                    t_args(
+                                        "bigpicture.ach.summary_hardcore",
+                                        &[("count", &hardcore_count.to_string())],
+                                    ),
+                                    c.primary,
+                                    is_dark,
+                                ))
                             }),
                     )
                     .child(tiers_row),
@@ -235,7 +227,7 @@ impl BigPictureView {
             .child(
                 div()
                     .w_full()
-                    .h(rems(0.5))
+                    .h(rems(0.35))
                     .rounded_full()
                     .bg(c.foreground.opacity(0.14))
                     .overflow_hidden()
@@ -286,31 +278,73 @@ impl BigPictureView {
                 }))
         };
 
+        let sort_label = t_args(
+            "bigpicture.ach.sort_by",
+            &[("order", active_sort.label().as_str())],
+        );
+        let sort_pill = h_flex()
+            .id("bp-ach-sort-cycle")
+            .flex_shrink_0()
+            .px_3()
+            .py_1()
+            .gap_1p5()
+            .items_center()
+            .rounded_full()
+            .border_1()
+            .cursor_pointer()
+            .text_xs()
+            .font_bold()
+            .bg(c.foreground.opacity(if is_dark { 0.08 } else { 0.06 }))
+            .border_color(c.foreground.opacity(0.10))
+            .text_color(c.foreground.opacity(0.88))
+            .hover(|s| s.bg(c.foreground.opacity(0.14)))
+            .child(
+                Icon::new(IconName::ArrowDownUp)
+                    .xsmall()
+                    .text_color(c.muted_foreground),
+            )
+            .child(sort_label)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if let Some(page) = &mut this.page {
+                    page.focus = PageFocus::Pane;
+                    page.cycle_ach_sort();
+                }
+                this.focus.focus(window, cx);
+                cx.notify();
+            }));
+
         let filters = h_flex()
             .w_full()
             .items_center()
+            .justify_between()
             .gap_2()
-            .child(filter_pill(
-                AchievementFilter::All,
-                t_args(
-                    "bigpicture.ach.filter_all",
-                    &[("count", &total.to_string())],
-                ),
-            ))
-            .child(filter_pill(
-                AchievementFilter::Unlocked,
-                t_args(
-                    "bigpicture.ach.filter_unlocked",
-                    &[("count", &unlocked_count.to_string())],
-                ),
-            ))
-            .child(filter_pill(
-                AchievementFilter::Locked,
-                t_args(
-                    "bigpicture.ach.filter_locked",
-                    &[("count", &locked_count.to_string())],
-                ),
-            ));
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(filter_pill(
+                        AchievementFilter::All,
+                        t_args(
+                            "bigpicture.ach.filter_all",
+                            &[("count", &total.to_string())],
+                        ),
+                    ))
+                    .child(filter_pill(
+                        AchievementFilter::Unlocked,
+                        t_args(
+                            "bigpicture.ach.filter_unlocked",
+                            &[("count", &unlocked_count.to_string())],
+                        ),
+                    ))
+                    .child(filter_pill(
+                        AchievementFilter::Locked,
+                        t_args(
+                            "bigpicture.ach.filter_locked",
+                            &[("count", &locked_count.to_string())],
+                        ),
+                    )),
+            )
+            .child(sort_pill);
 
         let list_el: AnyElement = if rows_empty {
             card_box(c)
@@ -339,7 +373,7 @@ impl BigPictureView {
             .w_full()
             .h_full()
             .min_h_0()
-            .gap_3()
+            .gap_2()
             .child(summary_card)
             .child(filters)
             .child(list_el)
@@ -395,7 +429,7 @@ impl BigPictureView {
         let badge = if set.unearnable() {
             Some((t("bigpicture.ach.set_not_owned"), c.muted_foreground))
         } else if is_dlc {
-            Some((t("bigpicture.ach.set_dlc"), c.blue))
+            Some((t("bigpicture.ach.set_dlc"), c.info))
         } else {
             None
         };
@@ -553,7 +587,7 @@ impl BigPictureView {
             })
             .border_1()
             .border_color(if hardcore {
-                c.yellow.opacity(0.70)
+                c.primary.opacity(0.80)
             } else if unlocked {
                 c.primary.opacity(0.42)
             } else {
@@ -648,7 +682,7 @@ impl BigPictureView {
                                     .when(hardcore, |d| {
                                         d.child(small_pill(
                                             t("bigpicture.ach.hardcore"),
-                                            c.yellow,
+                                            c.primary,
                                             is_dark,
                                         ))
                                     })
@@ -700,11 +734,7 @@ impl BigPictureView {
                                     div()
                                         .text_xs()
                                         .font_bold()
-                                        .text_color(if hardcore {
-                                            c.yellow
-                                        } else {
-                                            c.foreground.opacity(0.88)
-                                        })
+                                        .text_color(c.foreground.opacity(0.90))
                                         .child(pts),
                                 )
                             })

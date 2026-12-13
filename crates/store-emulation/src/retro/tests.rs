@@ -419,3 +419,39 @@ async fn achievement_summaries_uses_batch_completion_progress_without_per_game_c
     assert!(s_romm.beaten);
     assert!(!s_romm.mastered);
 }
+
+#[tokio::test]
+async fn search_games_ranks_cached_titles_from_game_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = TestServer::start(|req| {
+        let p = req.path.as_str();
+        if p.starts_with("/API/API_GetUserProfile.php") {
+            Resp::json(json!({"User": "Player"}))
+        } else if p.starts_with("/API/API_GetGameList.php") && p.contains("i=3") {
+            Resp::json(json!([
+                {"ID": 146, "Title": "Chrono Trigger", "NumAchievements": 108, "Hashes": ["a"]},
+                {"ID": 19517, "Title": "~Hack~ Chrono Trigger: Crimson Echoes", "NumAchievements": 42, "Hashes": ["b"]},
+                {"ID": 21104, "Title": "~Hack~ Chrono Trigger: Flames of Eternity", "NumAchievements": 37, "Hashes": ["c"]},
+                {"ID": 300, "Title": "Super Metroid", "NumAchievements": 80, "Hashes": ["d"]}
+            ]))
+        } else {
+            Resp::status(404)
+        }
+    });
+    let retro = Retro::new(
+        &dir.path().join("config"),
+        &dir.path().join("cache"),
+        Endpoints {
+            site: server.base(),
+        },
+    );
+    retro.login(&login_input("player", KEY)).await.unwrap();
+
+    let hits = retro.search_games("snes", "Chrono Trigger").await;
+    assert_eq!(hits.len(), 3);
+    assert_eq!(hits[0].id, 146);
+    assert_eq!(hits[0].title, "Chrono Trigger");
+    assert_eq!(hits[0].achievements, 108);
+    assert!(hits.iter().any(|c| c.id == 19517));
+    assert!(hits.iter().all(|c| c.id != 300));
+}

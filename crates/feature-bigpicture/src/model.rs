@@ -14,7 +14,8 @@ use irori_core::{
     StatusKind,
 };
 use irori_services::{
-    CategoryIndex, CategoryRef, LibrarySnapshot, PlayStatus, PowerAction, UserData,
+    AchievementIndex, CategoryIndex, CategoryRef, LibrarySnapshot, PlayStatus, PowerAction,
+    UserData,
 };
 use irori_ui::i18n::{t, t_args};
 
@@ -345,6 +346,8 @@ pub enum Show {
     #[default]
     All,
     Favourites,
+    /// Games that have tracked achievements (Steam, GOG, RetroAchievements, local trophies).
+    Achievements,
     Store(Runner),
     /// Games the user hid, so they can be found and shown again.
     Hidden,
@@ -355,6 +358,7 @@ impl Show {
         match self {
             Show::All => t("bigpicture.show.all"),
             Show::Favourites => t("bigpicture.show.favourites"),
+            Show::Achievements => t("bigpicture.show.achievements"),
             Show::Store(runner) => store_name(runner),
             Show::Hidden => t("bigpicture.show.hidden"),
         }
@@ -475,10 +479,25 @@ pub struct LibraryFilter {
     pub query: String,
 }
 
-/// What the Show chip offers for this library: every game, favourites, each
-/// store when there are several, and hidden games when there are any.
-pub fn show_options(library: &LibrarySnapshot, user: &UserData) -> Vec<Show> {
+/// What the Show chip offers for this library: every game, favourites,
+/// games with tracked achievements (when any exist), each store when there
+/// are several, and hidden games when there are any.
+pub fn show_options(
+    library: &LibrarySnapshot,
+    user: &UserData,
+    achievements: &AchievementIndex,
+) -> Vec<Show> {
     let mut out = vec![Show::All, Show::Favourites];
+    if library.games.iter().any(|g| {
+        let key = g.id().key();
+        !user.hidden.contains(&key)
+            && achievements
+                .games
+                .get(&key)
+                .is_some_and(|summary| summary.total > 0)
+    }) {
+        out.push(Show::Achievements);
+    }
     let stores: Vec<Runner> = Runner::ALL
         .into_iter()
         .filter(|r| library.games.iter().any(|g| g.runner() == *r))
@@ -530,6 +549,7 @@ pub fn filter_row_games(games: &[Arc<GameInfo>], query: &str) -> Vec<Arc<GameInf
 pub fn library_games(
     library: &LibrarySnapshot,
     user: &UserData,
+    achievements: &AchievementIndex,
     filter: &LibraryFilter,
 ) -> Vec<Arc<GameInfo>> {
     let words: Vec<String> = filter
@@ -546,6 +566,9 @@ pub fn library_games(
             let shown = match filter.show {
                 Show::All => !hidden,
                 Show::Favourites => !hidden && user.favourites.contains(&key),
+                Show::Achievements => {
+                    !hidden && achievements.games.get(&key).is_some_and(|s| s.total > 0)
+                }
                 Show::Store(runner) => !hidden && g.runner() == runner,
                 Show::Hidden => hidden && !library.hidden_locked,
             };

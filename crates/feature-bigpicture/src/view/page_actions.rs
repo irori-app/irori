@@ -7,7 +7,8 @@ use irori_core::{GameId, GameInfo};
 use irori_ui::models;
 
 use super::{
-    AchievementFilter, BigPictureView, GamePage, HERO_DELAY, OverviewFocus, PageFocus, page,
+    AchievementFilter, AchievementSort, BigPictureView, GamePage, HERO_DELAY, OverviewFocus,
+    PageFocus, page,
 };
 use crate::model::{
     GameAction, PagePaneTab, PageRow, cover_action, disabled_reason, install_platforms,
@@ -66,6 +67,7 @@ impl BigPictureView {
             screenshot_lightbox: None,
             related_ix: 0,
             ach_filter: AchievementFilter::All,
+            ach_sort: AchievementSort::Suggested,
             ach_list_rev: 0,
             ach_cache: page::AchCache::default(),
             ach_ix: 0,
@@ -486,6 +488,9 @@ impl BigPictureView {
                                 page.overview_focus = OverviewFocus::Screenshots;
                                 page.screenshot_ix = page.screenshot_ix.min(shots - 1);
                             }
+                            GamepadInput::Search => {
+                                page.cycle_ach_sort();
+                            }
                             GamepadInput::Confirm => {
                                 if let Some(rel) = page.extras.related.get(page.related_ix) {
                                     open_related = Some(rel.game.id());
@@ -521,6 +526,9 @@ impl BigPictureView {
                         GamepadInput::Down if len > 0 => {
                             page.ach_ix = (page.ach_ix + 1).min(len - 1);
                             page.scroll_to_ach();
+                        }
+                        GamepadInput::Search => {
+                            page.cycle_ach_sort();
                         }
                         GamepadInput::Confirm => {
                             if let Some(ach) = page.ach_cache.achievement_at(

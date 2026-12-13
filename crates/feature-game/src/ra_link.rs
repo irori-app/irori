@@ -6,14 +6,19 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{
+    ActiveTheme as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div,
+    AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Window, div, rems,
 };
-use irori_core::GameId;
+use irori_core::{AchievementGameCandidate, GameId};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::surface::hairline_color;
 use irori_ui::{backend, models, run};
 
 /// Parse a positive RetroAchievements game ID from either a bare integer
@@ -44,6 +49,31 @@ pub(crate) fn describe(ra_game_id: Option<u64>) -> SharedString {
         Some(id) => t_args("game.ra_link.chosen", &[("id", &id.to_string())]),
         None => t("game.ra_link.unlinked"),
     }
+}
+
+/// Full Details card row for an emulated game's manual RetroAchievements link,
+/// keeping the `"RetroAchievements"` brand label on a single line.
+pub(crate) fn render_detail_row(id: &GameId, ra_game_id: Option<u64>, muted: Hsla) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap_3()
+        .py_1p5()
+        .text_sm()
+        .child(
+            div()
+                .flex_shrink_0()
+                .whitespace_nowrap()
+                .text_color(muted)
+                .child("RetroAchievements"),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(render_detail_value(id, ra_game_id)),
+        )
+        .into_any_element()
 }
 
 /// Inline Details card value + Link/Change button for an emulated game's
@@ -93,8 +123,9 @@ pub fn open_ra_link_dialog(id: GameId, window: &mut Window, cx: &mut App) {
         return;
     };
     let title = game.title.clone();
-    let dialog = cx.new(|cx| RaLinkDialog::new(id, window, cx));
-    let width = window.rem_size() * 30.;
+    let system = game.system.clone();
+    let dialog = cx.new(|cx| RaLinkDialog::new(id, system, title.clone(), window, cx));
+    let width = window.rem_size() * 34.;
     let heading = t_args("game.ra_link.title", &[("title", &title)]);
     window.open_dialog(cx, move |d, _, _| {
         d.title(heading.clone()).width(width).child(dialog.clone())
@@ -103,7 +134,11 @@ pub fn open_ra_link_dialog(id: GameId, window: &mut Window, cx: &mut App) {
 
 struct RaLinkDialog {
     id: GameId,
+    system: Option<String>,
+    game_title: String,
     current: Option<u64>,
+    candidates: Vec<AchievementGameCandidate>,
+    search_seq: u64,
     input: Entity<InputState>,
     error: Option<SharedString>,
     saving: bool,
@@ -111,7 +146,13 @@ struct RaLinkDialog {
 }
 
 impl RaLinkDialog {
-    fn new(id: GameId, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        id: GameId,
+        system: Option<String>,
+        game_title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("game.ra_link.placeholder")));
         let subscriptions = vec![cx.subscribe_in(
@@ -119,7 +160,12 @@ impl RaLinkDialog {
             window,
             |this, _, e: &InputEvent, window, cx| match e {
                 InputEvent::PressEnter { .. } => this.submit(window, cx),
-                InputEvent::Change if this.error.take().is_some() => cx.notify(),
+                InputEvent::Change => {
+                    this.error = None;
+                    let q = this.input.read(cx).value().to_string();
+                    this.refresh_candidates(q, window, cx);
+                    cx.notify();
+                }
                 _ => {}
             },
         )];
@@ -145,14 +191,50 @@ impl RaLinkDialog {
             });
         })
         .detach();
-        Self {
+        let mut this = Self {
             id,
+            system,
+            game_title: game_title.clone(),
             current: None,
+            candidates: Vec::new(),
+            search_seq: 0,
             input,
             error: None,
             saving: false,
             _subscriptions: subscriptions,
-        }
+        };
+        this.refresh_candidates(game_title, window, cx);
+        this
+    }
+
+    fn refresh_candidates(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(system) = self.system.clone() else {
+            return;
+        };
+        // If the user typed a raw numeric ID or RA URL, search using the game title instead.
+        let effective = if query.trim().is_empty() || parse_ra_game_id(&query).is_some() {
+            self.game_title.clone()
+        } else {
+            query
+        };
+        self.search_seq = self.search_seq.wrapping_add(1);
+        let seq = self.search_seq;
+        let b = backend(cx);
+        let task = irori_ui::state::run_infallible(cx, async move {
+            b.search_ra_games(&system, &effective).await
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(found) = task.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.search_seq == seq {
+                    this.candidates = found;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -198,8 +280,105 @@ impl RaLinkDialog {
 impl Render for RaLinkDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let danger = theme.danger;
+        let (muted, danger, primary, fg, bg) = (
+            theme.muted_foreground,
+            theme.danger,
+            theme.primary,
+            theme.foreground,
+            theme.background,
+        );
+        let hairline = hairline_color(cx);
+        let capsule_input = h_flex()
+            .w_full()
+            .h(rems(2.1))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .rounded_full()
+            .bg(bg)
+            .border_1()
+            .border_color(hairline)
+            .child(Icon::new(IconName::Search).xsmall().text_color(muted))
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.input)
+                        .appearance(false)
+                        .small()
+                        .cleanable(true),
+                ),
+            );
+
+        let candidates = self.candidates.clone();
+        let current = self.current;
+        let list_el = (!candidates.is_empty()).then(|| {
+            let shown = candidates.len().min(6);
+            let list_h = (shown as f32 * 3.35).min(11.5);
+            div().w_full().h(rems(list_h)).overflow_hidden().child(
+                v_flex()
+                    .id("ra-candidate-list")
+                    .size_full()
+                    .pr_1p5()
+                    .gap_1()
+                    .overflow_y_scrollbar()
+                    .children(candidates.into_iter().take(6).enumerate().map(|(ix, c)| {
+                        let active = current == Some(c.id);
+                        let ra_id = c.id;
+                        let sub = if c.achievements > 0 {
+                            t_args(
+                                "game.ra_link.candidate_meta",
+                                &[
+                                    ("id", &c.id.to_string()),
+                                    ("count", &c.achievements.to_string()),
+                                ],
+                            )
+                        } else {
+                            t_args("game.ra_link.game_id", &[("id", &c.id.to_string())])
+                        };
+                        h_flex()
+                            .id(("ra-candidate", ix))
+                            .w_full()
+                            .px_3()
+                            .py_1p5()
+                            .gap_2()
+                            .items_center()
+                            .justify_between()
+                            .rounded(theme.radius)
+                            .border_1()
+                            .cursor_pointer()
+                            .border_color(if active { primary } else { hairline })
+                            .bg(if active {
+                                primary.opacity(0.14)
+                            } else {
+                                bg.opacity(0.6)
+                            })
+                            .hover(|s| s.bg(fg.opacity(0.08)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.save(Some(ra_id), window, cx);
+                            }))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div().text_xs().font_semibold().truncate().child(c.title),
+                                    )
+                                    .child(div().text_xs().text_color(muted).truncate().child(sub)),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .text_xs()
+                                    .font_semibold()
+                                    .text_color(if active { primary } else { muted })
+                                    .child(t("game.ra_link.link")),
+                            )
+                    })),
+            )
+        });
+
         v_flex()
             .gap_3()
             .child(
@@ -214,7 +393,8 @@ impl Render for RaLinkDialog {
                             .child(t("game.ra_link.explain")),
                     ),
             )
-            .child(Input::new(&self.input).small().cleanable(true))
+            .child(capsule_input)
+            .children(list_el)
             .when_some(self.error.clone(), |el, msg| {
                 el.child(div().text_xs().text_color(danger).child(msg))
             })

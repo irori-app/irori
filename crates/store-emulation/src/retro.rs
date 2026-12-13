@@ -111,6 +111,9 @@ struct GameIndex {
     /// Game id to total achievement count (from `API_GetGameList`).
     #[serde(default)]
     counts: BTreeMap<u64, u64>,
+    /// Game id to RetroAchievements title (from `API_GetGameList`).
+    #[serde(default)]
+    titles: BTreeMap<u64, String>,
 }
 
 /// RetroAchievements state of the ROM library store.
@@ -283,10 +286,16 @@ impl Retro {
             .iter()
             .map(|g| (g.id, g.num_achievements))
             .collect::<BTreeMap<_, _>>();
+        let titles = list
+            .iter()
+            .filter(|g| !g.title.trim().is_empty())
+            .map(|g| (g.id, g.title.clone()))
+            .collect::<BTreeMap<_, _>>();
         let index = GameIndex {
             at: util::unix_now(),
             games: hash_index(&list),
             counts,
+            titles,
         };
         let to_save = index.clone();
         let _ = irori_core::task::spawn_blocking(move || json_store::write(&path, &to_save)).await;
@@ -297,6 +306,76 @@ impl Retro {
     async fn game_id(&self, account: &Account, console: u32, hash: &str) -> Result<Option<u64>> {
         let index = self.game_index(account, console).await?;
         Ok(index.games.get(hash).copied())
+    }
+
+    /// Search cached RetroAchievements games for `system` matching `query`
+    /// (fetches the console list once when signed in and titles are absent).
+    pub async fn search_games(
+        &self,
+        system: &str,
+        query: &str,
+    ) -> Vec<irori_core::AchievementGameCandidate> {
+        let Some(console) = console_for(system) else {
+            return Vec::new();
+        };
+        let path = self.cache_dir.join(format!("games-{}.json", console.id));
+        let read = path.clone();
+        let cached: Option<GameIndex> = irori_core::task::spawn_blocking(move || {
+            json_store::read::<GameIndex>(&read).ok().flatten()
+        })
+        .await
+        .ok()
+        .flatten();
+        let index = match cached {
+            Some(idx) if !idx.titles.is_empty() => idx,
+            _ => {
+                let account = self.account.read().clone();
+                match account {
+                    Some(account) => match self.game_index(&account, console.id).await {
+                        Ok(idx) => idx,
+                        Err(_) => return Vec::new(),
+                    },
+                    None => return Vec::new(),
+                }
+            }
+        };
+        let needle = query.trim().to_ascii_lowercase();
+        let words: Vec<&str> = needle.split_whitespace().collect();
+        let mut ranked: Vec<(u8, irori_core::AchievementGameCandidate)> = index
+            .titles
+            .iter()
+            .filter_map(|(&id, title)| {
+                let lower = title.to_ascii_lowercase();
+                let rank = if needle.is_empty() {
+                    2
+                } else if lower == needle {
+                    0
+                } else if lower.starts_with(&needle) {
+                    1
+                } else if lower.contains(&needle) {
+                    2
+                } else if !words.is_empty() && words.iter().all(|w| lower.contains(w)) {
+                    3
+                } else {
+                    return None;
+                };
+                Some((
+                    rank,
+                    irori_core::AchievementGameCandidate {
+                        id,
+                        title: title.clone(),
+                        achievements: index.counts.get(&id).copied().unwrap_or(0),
+                    },
+                ))
+            })
+            .collect();
+        irori_core::util::sort_by(&mut ranked, |(ra, a), (rb, b)| {
+            ra.cmp(rb)
+                .then_with(|| b.achievements.cmp(&a.achievements))
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        ranked.truncate(12);
+        ranked.into_iter().map(|(_, c)| c).collect()
     }
 
     /// Achievements of `entry`: checks local PS3/PS4 emulator trophy sets first,

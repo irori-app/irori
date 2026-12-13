@@ -105,6 +105,16 @@ pub struct AchievementGroup {
     pub completed_at: Option<String>,
 }
 
+/// One candidate RetroAchievements game returned when searching a console's
+/// cached game index for manual linking.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AchievementGameCandidate {
+    pub id: u64,
+    pub title: String,
+    pub achievements: u64,
+}
+
 impl AchievementGroup {
     /// Whether the store said the player can't earn it (a DLC they don't
     /// own).

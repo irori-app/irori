@@ -360,7 +360,8 @@ impl BigPictureView {
                     let lib = models(cx).library.read(cx);
                     (lib.snapshot.clone(), lib.user.clone())
                 };
-                let options = self.show_options(&snapshot, &user);
+                let achievements = irori_ui::backend(cx).cached_achievement_index();
+                let options = self.show_options(&snapshot, &user, &achievements);
                 let filter = &mut self.library.filter;
                 filter.show = cycle(&options, filter.show);
             }

@@ -594,7 +594,8 @@ impl LaunchOption {
 
 mod achievements;
 pub use achievements::{
-    Achievement, AchievementGroup, AchievementKind, AchievementSource, AchievementSummary,
+    Achievement, AchievementGameCandidate, AchievementGroup, AchievementKind, AchievementSource,
+    AchievementSummary,
 };
 
 /// User account of a store.

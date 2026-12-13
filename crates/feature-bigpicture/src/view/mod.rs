@@ -151,6 +151,42 @@ impl AchievementFilter {
     }
 }
 
+/// Sort order applied to the full Achievements list in the Big Picture Game Page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum AchievementSort {
+    #[default]
+    Suggested,
+    Rarest,
+    Common,
+    Points,
+    Name,
+}
+
+impl AchievementSort {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Suggested,
+        Self::Rarest,
+        Self::Common,
+        Self::Points,
+        Self::Name,
+    ];
+
+    pub(crate) fn next(self) -> Self {
+        let ix = Self::ALL.iter().position(|s| *s == self).unwrap_or(0);
+        Self::ALL[(ix + 1) % Self::ALL.len()]
+    }
+
+    pub(crate) fn label(self) -> SharedString {
+        t(match self {
+            Self::Suggested => "bigpicture.ach.sort_suggested",
+            Self::Rarest => "bigpicture.ach.sort_rarest",
+            Self::Common => "bigpicture.ach.sort_common",
+            Self::Points => "bigpicture.ach.sort_points",
+            Self::Name => "bigpicture.ach.sort_name",
+        })
+    }
+}
+
 /// The game page over the tabs.
 pub(crate) struct GamePage {
     id: GameId,
@@ -168,6 +204,8 @@ pub(crate) struct GamePage {
     related_ix: usize,
     /// Active filter in the Achievements tab.
     ach_filter: AchievementFilter,
+    /// Active sort order in the Achievements tab.
+    ach_sort: AchievementSort,
     /// Monotonic revision bumped whenever `extras.achievement_list` is replaced.
     ach_list_rev: u64,
     /// Cached filtered/grouped rows and summary counts for `v_virtual_list`.
@@ -199,11 +237,20 @@ impl GamePage {
             self.ach_list_rev,
             self.extras.achievement_list.as_ref(),
             self.ach_filter,
+            self.ach_sort,
         );
     }
 
     pub(crate) fn set_ach_filter(&mut self, filter: AchievementFilter) {
         self.ach_filter = filter;
+        self.ach_ix = 0;
+        self.sync_ach_cache();
+        self.ach_scroll
+            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+    }
+
+    pub(crate) fn cycle_ach_sort(&mut self) {
+        self.ach_sort = self.ach_sort.next();
         self.ach_ix = 0;
         self.sync_ach_cache();
         self.ach_scroll
@@ -328,7 +375,7 @@ struct HomeSearch {
 struct LibraryTab {
     filter: LibraryFilter,
     games: Vec<Arc<GameInfo>>,
-    key: Option<(u64, usize, LibraryFilter)>,
+    key: Option<(u64, usize, usize, LibraryFilter)>,
     focus: LibraryFocus,
     ix: usize,
     search: Entity<InputState>,
@@ -426,7 +473,7 @@ pub struct BigPictureView {
 }
 
 /// A library revision and the user data it was read with, by identity.
-type ShowKey = (u64, usize);
+type ShowKey = (u64, usize, usize);
 
 /// Where the focus is and what is open, for the navigation sounds.
 type NavKey = (
@@ -719,6 +766,21 @@ impl BigPictureView {
         this.load_user_themes(window, cx);
         this.refresh_power(cx);
         this.refresh_outputs(cx);
+        // Warm the cached achievement index off the UI thread so the Library
+        // "With achievements" filter and focused game trophy badges populate
+        // immediately without blocking render frames.
+        let ach_backend = irori_ui::backend(cx);
+        let ach_task = irori_ui::state::run_infallible(cx, async move {
+            let _ = ach_backend.achievement_index().await;
+        });
+        cx.spawn(async move |this, cx| {
+            let _ = ach_task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
         if let Some(saved) = crate::session::load(cx) {
             this.tab = saved.tab;
             this.grid = saved.grid;
@@ -1016,16 +1078,18 @@ impl BigPictureView {
             self.sync_home_search(cx);
         }
 
-        let options = self.show_options(&snapshot, &user);
+        let achievements = irori_ui::backend(cx).cached_achievement_index();
+        let ach_ptr = Arc::as_ptr(&achievements) as usize;
+        let options = self.show_options(&snapshot, &user, &achievements);
         let lib = &mut self.library;
         lib.filter.query = lib.search.read(cx).value().trim().to_string();
         if !options.contains(&lib.filter.show) {
             lib.filter.show = Default::default();
         }
-        let key = (snapshot.revision, user_ptr, lib.filter.clone());
+        let key = (snapshot.revision, user_ptr, ach_ptr, lib.filter.clone());
         if lib.key.as_ref() != Some(&key) {
             let previous = lib.games.get(lib.ix).map(|g| g.id());
-            lib.games = library_games(&snapshot, &user, &lib.filter);
+            lib.games = library_games(&snapshot, &user, &achievements, &lib.filter);
             lib.key = Some(key);
             lib.ix = previous
                 .and_then(|id| lib.games.iter().position(|g| g.id() == id))
@@ -1038,14 +1102,23 @@ impl BigPictureView {
     }
 
     /// The Library tab's Show choices for this library.
-    fn show_options(&mut self, snapshot: &LibrarySnapshot, user: &Arc<UserData>) -> Rc<Vec<Show>> {
-        let key = (snapshot.revision, Arc::as_ptr(user) as usize);
+    fn show_options(
+        &mut self,
+        snapshot: &LibrarySnapshot,
+        user: &Arc<UserData>,
+        achievements: &Arc<irori_services::AchievementIndex>,
+    ) -> Rc<Vec<Show>> {
+        let key = (
+            snapshot.revision,
+            Arc::as_ptr(user) as usize,
+            Arc::as_ptr(achievements) as usize,
+        );
         if let Some((k, options)) = &self.show_options
             && *k == key
         {
             return options.clone();
         }
-        let options = Rc::new(show_options(snapshot, user));
+        let options = Rc::new(show_options(snapshot, user, achievements));
         self.show_options = Some((key, options.clone()));
         self.show_option_computes += 1;
         options

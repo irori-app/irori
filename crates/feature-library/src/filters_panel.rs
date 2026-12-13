@@ -7,10 +7,13 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -140,6 +143,14 @@ pub(crate) fn apply_pending(model: &Entity<FilterModel>, cx: &mut App) {
     }
 }
 
+/// Cached tracked-achievement totals keyed by `(library_revision, achievement_index_ptr)`.
+#[derive(Clone, Copy)]
+struct AchCountsCache {
+    key: (u64, usize),
+    tracked: usize,
+    per_status: [usize; 4],
+}
+
 /// Content of the Filters popover. Re-renders when the model changes.
 pub struct FiltersPanel {
     model: Entity<FilterModel>,
@@ -151,6 +162,8 @@ pub struct FiltersPanel {
     has_developers: crate::filter::PerRevision<bool>,
     /// Distinct release years present in the library, newest first.
     present_years: crate::filter::PerRevision<Vec<i32>>,
+    /// Cached `(tracked_games, [per-AchievementStatus counts])`.
+    ach_counts: Option<AchCountsCache>,
     /// Bottom edge of the Filters trigger button in window coordinates,
     /// updated during trigger prepaint so the panel sizes to the room below
     /// the button on the very first frame without measuring itself.
@@ -215,6 +228,7 @@ impl FiltersPanel {
             systems: Default::default(),
             has_developers: Default::default(),
             present_years: Default::default(),
+            ach_counts: None,
             anchor_bottom: Rc::new(Cell::new(None)),
             search: None,
             values: ValueCache::default(),
@@ -577,31 +591,139 @@ impl FiltersPanel {
             .into_any_element()
     }
 
-    /// Achievements filter section: `Has achievements` toggle plus
-    /// `Not started`, `In progress`, `Perfect`, and `Mastered` status chips.
-    fn render_achievements(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
+    /// Count games in the library with tracked achievements and per-status totals,
+    /// cached by `(library.revision, achievement_index_ptr)` so frames stay cheap.
+    fn achievement_counts(&mut self, cx: &App) -> (usize, [usize; 4]) {
+        let lib = models(cx).library.read(cx);
+        let ach = backend(cx).cached_achievement_index();
+        let key = (lib.snapshot.revision, Arc::as_ptr(&ach) as usize);
+        if let Some(cached) = self.ach_counts
+            && cached.key == key
+        {
+            return (cached.tracked, cached.per_status);
+        }
+        let mut tracked = 0usize;
+        let mut per_status = [0usize; 4];
+        if !ach.games.is_empty() {
+            for game in &lib.snapshot.games {
+                let game_key = game.id().key();
+                if lib.user.hidden.contains(&game_key) {
+                    continue;
+                }
+                let Some(ga) = ach.games.get(&game_key) else {
+                    continue;
+                };
+                if ga.total == 0 {
+                    continue;
+                }
+                tracked += 1;
+                for (ix, status) in AchievementStatus::ALL.into_iter().enumerate() {
+                    if status.matches(ga)
+                        && let Some(slot) = per_status.get_mut(ix)
+                    {
+                        *slot += 1;
+                    }
+                }
+            }
+        }
+        self.ach_counts = Some(AchCountsCache {
+            key,
+            tracked,
+            per_status,
+        });
+        (tracked, per_status)
+    }
+
+    /// Achievements filter section: hidden when no games track achievements and
+    /// no achievement filter is active; otherwise a `Has achievements` switch
+    /// with count plus only the populated (or active) status chips.
+    fn render_achievements(
+        &mut self,
+        f: &ViewFilter,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (tracked, per_status) = self.achievement_counts(cx);
+        let any_active = f.has_achievements_only || !f.achievement_statuses.is_empty();
+        if tracked == 0 && !any_active {
+            return None;
+        }
+
+        let theme = cx.theme();
+        let (fg, muted) = (theme.foreground, theme.muted_foreground);
         let model = self.model.clone();
         let has_model = model.clone();
-        let mut chips: Vec<AnyElement> = Vec::with_capacity(AchievementStatus::ALL.len() + 1);
-        chips.push(filter_chip(
-            "filter-ach-has",
-            Some(IconName::Trophy),
-            t("library.filters.has_achievements"),
-            f.has_achievements_only,
-            move |_, cx| {
-                has_model.update(cx, |m, cx| {
-                    m.update(|f| f.has_achievements_only = !f.has_achievements_only, cx)
-                });
-            },
-            cx,
-        ));
-        for status in AchievementStatus::ALL {
+        let switch_row = h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_1p5()
+                    .child(
+                        Icon::new(IconName::Trophy)
+                            .xsmall()
+                            .flex_shrink_0()
+                            .text_color(if f.has_achievements_only {
+                                active_accent(cx)
+                            } else {
+                                muted
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_xs()
+                            .font_medium()
+                            .text_color(fg)
+                            .child(t("library.filters.has_achievements")),
+                    )
+                    .when(tracked > 0, |row| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(tracked.to_string()),
+                        )
+                    }),
+            )
+            .child(
+                Switch::new("filter-ach-has")
+                    .xsmall()
+                    .checked(f.has_achievements_only)
+                    .on_click(move |on: &bool, _, cx| {
+                        let on = *on;
+                        has_model.update(cx, |m, cx| {
+                            m.update(move |f| f.has_achievements_only = on, cx)
+                        });
+                    }),
+            );
+
+        let mut chips: Vec<AnyElement> = Vec::with_capacity(AchievementStatus::ALL.len());
+        for (ix, status) in AchievementStatus::ALL.into_iter().enumerate() {
+            let count = per_status.get(ix).copied().unwrap_or(0);
+            let selected = f.achievement_statuses.contains(&status);
+            if count == 0 && !selected {
+                continue;
+            }
             let m = model.clone();
+            let base_label = filter::achievement_status_label(status);
+            let label: SharedString = if count > 0 {
+                SharedString::from(format!("{base_label} ({count})"))
+            } else {
+                base_label
+            };
             chips.push(filter_chip(
                 SharedString::from(format!("filter-ach-status-{status:?}")),
                 None,
-                filter::achievement_status_label(status),
-                f.achievement_statuses.contains(&status),
+                label,
+                selected,
                 move |_, cx| {
                     m.update(cx, |m, cx| {
                         m.update(
@@ -617,22 +739,27 @@ impl FiltersPanel {
                 cx,
             ));
         }
-        v_flex()
-            .debug_selector(|| "library-filters-achievements".into())
-            .w_full()
-            .min_w_0()
-            .py_0p5()
-            .gap_2()
-            .child(section(t("library.filters.section.achievements"), cx))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .flex_wrap()
-                    .gap_1p5()
-                    .children(chips),
-            )
-            .into_any_element()
+        Some(
+            v_flex()
+                .debug_selector(|| "library-filters-achievements".into())
+                .w_full()
+                .min_w_0()
+                .py_0p5()
+                .gap_2()
+                .child(section(t("library.filters.section.achievements"), cx))
+                .child(switch_row)
+                .when(!chips.is_empty(), |col| {
+                    col.child(
+                        h_flex()
+                            .w_full()
+                            .min_w_0()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(chips),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     /// Interactive facet pills (`Store ›`, `Collection ›`, `Tags ›`,
@@ -834,8 +961,11 @@ impl Render for FiltersPanel {
                     let achievements = self.render_achievements(&f, cx);
                     let facets = self.render_facets(&f, &offered_stores, cx);
                     let hidden = render_hidden(&model, &f, cx);
-                    let mut groups: Vec<AnyElement> =
-                        vec![install_and_quick, statuses, achievements, facets];
+                    let mut groups: Vec<AnyElement> = vec![install_and_quick, statuses];
+                    if let Some(ach) = achievements {
+                        groups.push(ach);
+                    }
+                    groups.push(facets);
                     if let Some(acc) = accounts {
                         groups.push(acc);
                     }

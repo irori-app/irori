@@ -313,9 +313,9 @@ impl GamePage {
             steam.extend(self.steam_rows(muted));
         }
         if self.id.runner == irori_core::Runner::Emulation {
-            steam.push(row(
-                "RetroAchievements",
-                crate::ra_link::render_detail_value(&self.id, self.ra_game_id),
+            steam.push(crate::ra_link::render_detail_row(
+                &self.id,
+                self.ra_game_id,
                 muted,
             ));
         }

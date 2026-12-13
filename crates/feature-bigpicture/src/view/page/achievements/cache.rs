@@ -14,12 +14,12 @@ use irori_core::util::{parse_rfc3339, sort_by};
 use irori_core::{Achievement, AchievementGroup};
 use irori_ui::i18n::t;
 
-use crate::view::{AchievementFilter, Colors};
+use crate::view::{AchievementFilter, AchievementSort, Colors};
 
 /// Height of one achievement row, in rem.
-pub(crate) const ACH_ROW_REMS: f32 = 5.25;
+pub(crate) const ACH_ROW_REMS: f32 = 4.65;
 /// Height of a set heading row, in rem.
-pub(crate) const ACH_SET_REMS: f32 = 2.85;
+pub(crate) const ACH_SET_REMS: f32 = 2.65;
 
 /// Global unlock rarity tier, matching console trophy tiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,7 @@ impl RarityTier {
         match self {
             Self::UltraRare => c.yellow,
             Self::Rare => c.primary,
-            Self::Uncommon => c.blue,
+            Self::Uncommon => c.info,
             Self::Common => c.muted_foreground,
         }
     }
@@ -95,9 +95,12 @@ pub(crate) enum AchRow {
     Item { item_ix: usize, ach_ix: usize },
 }
 
-/// Filter and sort achievement indices: unlocked newest-first, then locked by
-/// furthest progress then highest global unlock percentage (most achievable next).
-pub(crate) fn filtered_indices(list: &[Achievement], filter: AchievementFilter) -> Vec<usize> {
+/// Filter and sort achievement indices according to `filter` and `sort`.
+pub(crate) fn filtered_indices(
+    list: &[Achievement],
+    filter: AchievementFilter,
+    sort: AchievementSort,
+) -> Vec<usize> {
     let mut indices: Vec<usize> = list
         .iter()
         .enumerate()
@@ -108,6 +111,7 @@ pub(crate) fn filtered_indices(list: &[Achievement], filter: AchievementFilter) 
         })
         .map(|(ix, _)| ix)
         .collect();
+    let rarity_asc_key = |r: f32| if r > 0.0 { r } else { f32::INFINITY };
     sort_by(&mut indices, |&ia, &ib| {
         let Some(a) = list.get(ia) else {
             return std::cmp::Ordering::Equal;
@@ -115,22 +119,42 @@ pub(crate) fn filtered_indices(list: &[Achievement], filter: AchievementFilter) 
         let Some(b) = list.get(ib) else {
             return std::cmp::Ordering::Equal;
         };
-        b.is_unlocked()
-            .cmp(&a.is_unlocked())
-            .then_with(|| {
-                if a.is_unlocked() {
-                    let ta = a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MIN);
-                    let tb = b.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MIN);
-                    tb.cmp(&ta)
-                } else {
-                    b.rarity.total_cmp(&a.rarity)
-                }
-            })
-            .then_with(|| {
-                a.name
-                    .to_ascii_lowercase()
-                    .cmp(&b.name.to_ascii_lowercase())
-            })
+        let by_name = || {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        };
+        match sort {
+            AchievementSort::Suggested => b
+                .is_unlocked()
+                .cmp(&a.is_unlocked())
+                .then_with(|| {
+                    if a.is_unlocked() {
+                        let ta = a.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MIN);
+                        let tb = b.unlock_time().and_then(parse_rfc3339).unwrap_or(i64::MIN);
+                        tb.cmp(&ta)
+                    } else {
+                        b.rarity.total_cmp(&a.rarity)
+                    }
+                })
+                .then_with(by_name),
+            AchievementSort::Rarest => rarity_asc_key(a.rarity)
+                .total_cmp(&rarity_asc_key(b.rarity))
+                .then_with(|| b.is_unlocked().cmp(&a.is_unlocked()))
+                .then_with(by_name),
+            AchievementSort::Common => b
+                .rarity
+                .total_cmp(&a.rarity)
+                .then_with(|| b.is_unlocked().cmp(&a.is_unlocked()))
+                .then_with(by_name),
+            AchievementSort::Points => b
+                .points
+                .cmp(&a.points)
+                .then_with(|| b.true_points.cmp(&a.true_points))
+                .then_with(|| b.is_unlocked().cmp(&a.is_unlocked()))
+                .then_with(by_name),
+            AchievementSort::Name => by_name(),
+        }
     });
     indices
 }
@@ -141,8 +165,9 @@ pub(crate) fn build_rows(
     list: &[Achievement],
     set_list: &[SetProgress],
     filter: AchievementFilter,
+    sort: AchievementSort,
 ) -> (Vec<AchRow>, Vec<(usize, usize)>) {
-    let order = filtered_indices(list, filter);
+    let order = filtered_indices(list, filter, sort);
     if set_list.is_empty() {
         let mut rows = Vec::with_capacity(order.len());
         let mut items = Vec::with_capacity(order.len());
@@ -192,6 +217,7 @@ pub(crate) struct AchCache {
     list_ptr: usize,
     list_len: usize,
     filter: Option<AchievementFilter>,
+    sort: Option<AchievementSort>,
     pub(crate) total_count: usize,
     pub(crate) unlocked_count: usize,
     pub(crate) hardcore_count: usize,
@@ -213,6 +239,7 @@ impl Default for AchCache {
             list_ptr: 0,
             list_len: 0,
             filter: None,
+            sort: None,
             total_count: 0,
             unlocked_count: 0,
             hardcore_count: 0,
@@ -234,12 +261,13 @@ impl Default for AchCache {
 }
 
 impl AchCache {
-    /// Recompute cached rows and summary counts only when the list or filter changed.
+    /// Recompute cached rows and summary counts only when the list, filter, or sort changed.
     pub(crate) fn sync(
         &mut self,
         rev: u64,
         list: Option<&Arc<Vec<Achievement>>>,
         filter: AchievementFilter,
+        sort: AchievementSort,
     ) {
         let (ptr, len) = match list {
             Some(arc) => (Arc::as_ptr(arc) as usize, arc.len()),
@@ -249,6 +277,7 @@ impl AchCache {
             && self.list_ptr == ptr
             && self.list_len == len
             && self.filter == Some(filter)
+            && self.sort == Some(sort)
         {
             return;
         }
@@ -257,6 +286,7 @@ impl AchCache {
         self.list_ptr = ptr;
         self.list_len = len;
         self.filter = Some(filter);
+        self.sort = Some(sort);
         self.sizes_rem = px(0.);
 
         let Some(slice) = list.map(|arc| arc.as_slice()).filter(|s| !s.is_empty()) else {
@@ -295,7 +325,7 @@ impl AchCache {
             self.sets = Rc::new(sets(slice));
         }
 
-        let (rows, items) = build_rows(slice, &self.sets, filter);
+        let (rows, items) = build_rows(slice, &self.sets, filter, sort);
         self.rows = Rc::new(rows);
         self.items = items;
     }
@@ -396,7 +426,12 @@ mod tests {
         ]);
 
         let mut cache = AchCache::default();
-        cache.sync(1, Some(&list), AchievementFilter::All);
+        cache.sync(
+            1,
+            Some(&list),
+            AchievementFilter::All,
+            AchievementSort::Suggested,
+        );
         assert_eq!(cache.total_count, 3);
         assert_eq!(cache.unlocked_count, 1);
         assert_eq!(cache.hardcore_count, 1);
@@ -433,7 +468,12 @@ mod tests {
         );
 
         // Filtering to Unlocked omits the empty DLC set heading.
-        cache.sync(1, Some(&list), AchievementFilter::Unlocked);
+        cache.sync(
+            1,
+            Some(&list),
+            AchievementFilter::Unlocked,
+            AchievementSort::Suggested,
+        );
         assert_eq!(
             cache.rows.as_slice(),
             &[
@@ -455,7 +495,12 @@ mod tests {
             mk("h1", "Common Locked", 14.0, None),
         ]);
         let mut cache = AchCache::default();
-        cache.sync(1, Some(&list), AchievementFilter::Locked);
+        cache.sync(
+            1,
+            Some(&list),
+            AchievementFilter::Locked,
+            AchievementSort::Suggested,
+        );
         assert!(cache.sets.is_empty());
         // Locked sorted by rarity descending: h1 (14.0) before l1 (4.2).
         assert_eq!(
@@ -474,6 +519,63 @@ mod tests {
         assert_eq!(
             cache.achievement_at(0, Some(&list)).map(|a| a.id.as_str()),
             Some("h1")
+        );
+    }
+
+    #[test]
+    fn cache_sorts_by_rarest_points_and_name() {
+        let list = Arc::new(vec![
+            Achievement {
+                points: 10,
+                ..mk("a", "Zeta", 40.0, Some("2026-12-01T10:00:00Z"))
+            },
+            Achievement {
+                points: 50,
+                ..mk("b", "Alpha", 4.5, None)
+            },
+            Achievement {
+                points: 25,
+                ..mk("c", "Mid", 12.0, None)
+            },
+        ]);
+        let mut cache = AchCache::default();
+        cache.sync(
+            1,
+            Some(&list),
+            AchievementFilter::All,
+            AchievementSort::Rarest,
+        );
+        assert_eq!(
+            cache.achievement_at(0, Some(&list)).map(|a| a.id.as_str()),
+            Some("b")
+        );
+        cache.sync(
+            1,
+            Some(&list),
+            AchievementFilter::All,
+            AchievementSort::Points,
+        );
+        assert_eq!(
+            cache.achievement_at(0, Some(&list)).map(|a| a.id.as_str()),
+            Some("b")
+        );
+        assert_eq!(
+            cache.achievement_at(1, Some(&list)).map(|a| a.id.as_str()),
+            Some("c")
+        );
+        cache.sync(
+            1,
+            Some(&list),
+            AchievementFilter::All,
+            AchievementSort::Name,
+        );
+        assert_eq!(
+            cache.achievement_at(0, Some(&list)).map(|a| a.id.as_str()),
+            Some("b")
+        );
+        assert_eq!(
+            cache.achievement_at(2, Some(&list)).map(|a| a.id.as_str()),
+            Some("a")
         );
     }
 }

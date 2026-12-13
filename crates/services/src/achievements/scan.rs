@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use irori_core::util::unix_now;
-use irori_core::{Achievement, AchievementSummary, GameId, Runner, json_store};
+use irori_core::{
+    Achievement, AchievementGameCandidate, AchievementSummary, GameId, Runner, json_store,
+};
 
 use super::{AchievementIndex, AchievementStore, GameAchievements};
 use crate::Backend;
@@ -146,5 +148,18 @@ impl Backend {
             .record_batch_with_summaries(batch, summaries)
             .await;
         found
+    }
+
+    /// Search cached RetroAchievements games for `system` matching `query`
+    /// (used by the manual RA link dialog for 1-click selection).
+    pub async fn search_ra_games(
+        &self,
+        system: &str,
+        query: &str,
+    ) -> Vec<AchievementGameCandidate> {
+        let Some(store) = self.store(Runner::Emulation) else {
+            return Vec::new();
+        };
+        store.search_achievement_games(system, query).await
     }
 }
