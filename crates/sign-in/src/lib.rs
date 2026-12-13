@@ -27,6 +27,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::{PageLoadEvent, WebViewBuilder};
 
+pub mod gamejolt;
 pub mod microsoft;
 mod pointer;
 pub mod steam;
@@ -281,6 +282,13 @@ pub fn main(args: impl IntoIterator<Item = String>) -> u8 {
     if args.peek().is_some_and(|a| a == steam::STEAM_ACCOUNT_FLAG) {
         args.next();
         return steam::main(args);
+    }
+    if args
+        .peek()
+        .is_some_and(|a| a == gamejolt::GAMEJOLT_ACCOUNT_FLAG)
+    {
+        args.next();
+        return gamejolt::main(args);
     }
     let args = match parse_args(args) {
         Ok(args) => args,

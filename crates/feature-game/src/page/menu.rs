@@ -314,7 +314,10 @@ pub(crate) fn build_menu(
                     ops::prepare_game(&i, window, cx).detach();
                 },
             ));
-            if matches!(id.runner, Runner::Itch | Runner::Zoom | Runner::Sideload) {
+            if matches!(
+                id.runner,
+                Runner::Itch | Runner::GameJolt | Runner::Zoom | Runner::Sideload
+            ) {
                 let i = id.clone();
                 manage.push(
                     item("game.menu.bundled_prerequisites", IconName::Package)
@@ -345,7 +348,10 @@ pub(crate) fn build_menu(
                         .on_click(move |_, _, cx| ops::queue_update(&i, cx)),
                 );
             }
-            if matches!(id.runner, Runner::Legendary | Runner::Gog | Runner::Itch) {
+            if matches!(
+                id.runner,
+                Runner::Legendary | Runner::Gog | Runner::Itch | Runner::GameJolt
+            ) {
                 let i = id.clone();
                 manage.push(
                     item("game.menu.modify", IconName::Layers)

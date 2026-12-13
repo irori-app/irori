@@ -1,0 +1,25 @@
+[package]
+name = "irori-gamejolt-api"
+description = "Game Jolt site-api protocol client: cookie session, library collections, builds, sync, tokens and trophies"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+futures.workspace = true
+once_cell.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+irori-depot = { workspace = true, features = ["test-server"] }
+tokio.workspace = true
+
+[lints]
+workspace = true

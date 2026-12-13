@@ -198,7 +198,12 @@ pub(super) fn hidden_for_launch_runner(spec: &FieldSpec, runner: Runner) -> bool
         "offlineMode" => runner != Runner::Legendary,
         "ignoreGameUpdates" => !matches!(
             runner,
-            Runner::Legendary | Runner::Gog | Runner::Nile | Runner::Zoom | Runner::Itch
+            Runner::Legendary
+                | Runner::Gog
+                | Runner::Nile
+                | Runner::Zoom
+                | Runner::Itch
+                | Runner::GameJolt
         ),
         _ => false,
     }

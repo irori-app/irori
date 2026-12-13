@@ -275,6 +275,12 @@ fn store_capability_tags(runner: Runner) -> Vec<(IconName, SharedString)> {
             (IconName::Sparkles, t("manage.accounts.cap.indies")),
             (IconName::Download, t("manage.accounts.cap.installers")),
         ],
+        Runner::GameJolt => vec![
+            (IconName::Users, t("manage.accounts.cap.multi_account")),
+            (IconName::Sparkles, t("manage.accounts.cap.indies")),
+            (IconName::Trophy, t("manage.accounts.cap.achievements")),
+            (IconName::Download, t("manage.accounts.cap.installers")),
+        ],
         Runner::Zoom => vec![
             (IconName::Users, t("manage.accounts.cap.multi_account")),
             (IconName::ShieldCheck, t("manage.accounts.cap.drm_free")),

@@ -44,10 +44,12 @@ irori-epic-api = { path = "crates/epic" }
 irori-gog-api = { path = "crates/gog" }
 irori-gog-galaxy = { path = "crates/gog-galaxy" }
 irori-itch-api = { path = "crates/itch" }
+irori-gamejolt-api = { path = "crates/gamejolt" }
 irori-steam-api = { path = "crates/steam" }
 irori-retroachievements-api = { path = "crates/retroachievements" }
 irori-xbox-api = { path = "crates/xbox" }
 irori-itch = { path = "crates/store-itch" }
+irori-gamejolt = { path = "crates/store-gamejolt" }
 irori-launchers-data = { path = "crates/launchers" }
 irori-services = { path = "crates/services" }
 irori-extras = { path = "crates/extras" }

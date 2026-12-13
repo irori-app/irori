@@ -88,7 +88,7 @@ pub(super) fn native_installer_platform_on(
         Runner::Gog => {
             (name.ends_with(".sh") && !name.starts_with("patch_")).then_some(InstallPlatform::Linux)
         }
-        Runner::Zoom | Runner::Itch | Runner::Recomp => {
+        Runner::Zoom | Runner::Itch | Runner::GameJolt | Runner::Recomp => {
             if host == HostPlatform::Mac
                 && platform == InstallPlatform::Mac
                 && (name.ends_with(".dmg") || is_archive_name(&name))
@@ -354,7 +354,10 @@ pub(super) fn target_exe_value(folder: &Path, executable: &Path) -> String {
 /// Whether `runner` benefits from a fallback `targetExe` override when its
 /// `import` call registered the folder without detecting an executable.
 pub(super) fn uses_target_exe_fallback(runner: Runner) -> bool {
-    matches!(runner, Runner::Zoom | Runner::Itch | Runner::Recomp)
+    matches!(
+        runner,
+        Runner::Zoom | Runner::Itch | Runner::GameJolt | Runner::Recomp
+    )
 }
 
 fn has_any_entry(dir: &Path) -> bool {

@@ -155,7 +155,10 @@ impl Backend {
         let needs_prepare = self.needs_prepare(id).await;
         let matched_bundled: Vec<BundledRedist> = if matches!(
             id.runner,
-            irori_core::Runner::Itch | irori_core::Runner::Zoom | irori_core::Runner::Sideload
+            irori_core::Runner::Itch
+                | irori_core::Runner::GameJolt
+                | irori_core::Runner::Zoom
+                | irori_core::Runner::Sideload
         ) {
             self.bundled_redists(id)
                 .await
