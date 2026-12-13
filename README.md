@@ -30,7 +30,7 @@
 
 Irori unifies your PC library across Steam, Xbox / PC Game Pass, GOG, Epic Games, Amazon Games, itch.io, ZOOM Platform, Battle.net, EA app, Ubisoft Connect, Rockstar, PlayStation Network, and self-hosted RomM libraries, alongside 1,700+ native PC ports and recompilations and 34 emulators covering 67 consoles. Switch between multiple accounts without logging out, download games directly from stores or via HTTP/HTTPS, `.torrent`, and magnet links, track achievements with live in-game popups, install PC mods, and launch into Big Picture mode without keeping separate launchers running.
 
-Built in Rust for Windows, Linux, and macOS with no Electron or bundled browser, Irori [stays light on your PC](#performance) (`0.00%` idle CPU and `0 MiB` VRAM in the system tray). It imports existing Heroic (with 15-minute auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite libraries in one click without touching your current setup, and ships everything under GPL-3.0 with zero paid tiers, zero ads, zero telemetry, and logins encrypted locally with your system password vault ([SECURITY.md](SECURITY.md)).
+Built in Rust for Windows, Linux, and macOS with no Electron or bundled browser, Irori [stays light on your PC](#performance) (`0.23%` idle CPU and `145.5 MiB` RAM on a 1,431-game library). It imports existing Heroic (with 15-minute auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite libraries in one click without touching your current setup, and ships everything under GPL-3.0 with zero paid tiers, zero ads, zero telemetry, and logins encrypted locally with your system password vault ([SECURITY.md](SECURITY.md)).
 
 ## Download
 
