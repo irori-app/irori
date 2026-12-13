@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Úsalo bajo tu propia responsabilidad. Los clientes no oficiales de Steam están fuera de los Términos de servicio de Valve; ni Irori ni los autores de Aurelia se hacen responsables de daños, pérdida de datos ni cuentas bloqueadas o suspendidas. Nunca lo uses en juegos con VAC o antitrampas.",
   "manage.steam.intro": "Los juegos instalados de Steam ya funcionan sin conectar tu cuenta. Elige una de las dos opciones siguientes para añadir toda tu biblioteca, tiempo de juego, amigos y logros.",
+  "manage.steam.silent_launch.tip": "Inicia el cliente de Steam en la bandeja del sistema (-silent) al abrir juegos de Steam para que no aparezca su ventana principal.",
+  "manage.steam.silent_launch.title": "Iniciar Steam en silencio",
   "manage.steam.tab_api_key": "Clave de Web API de Steam",
   "manage.steam.tab_web": "Sitio web de Steam",
   "manage.steam.web.closed": "La ventana de inicio de sesión de Steam se cerró antes de terminar.",

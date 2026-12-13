@@ -8,14 +8,14 @@
 //! words after `%command%` are passed as game arguments.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use irori_core::process::{CommandSpec, is_secret_var, split_args};
 use irori_core::{
     AppSettings, AureliaSteamMode, FrameGenLayer, GameHudMode, GameInfo, GameSettings, HudBackend,
-    InstallPlatform, LaunchRequest, Paths, ResolvedHud,
+    InstallPlatform, LaunchRequest, Paths, ResolvedHud, WineInstallation, WineKind,
 };
 use irori_runtime::env::{EnvMap, HostEnv};
 use irori_runtime::hud::launch_env::steam_launch_snippet;
@@ -29,9 +29,114 @@ use super::types::AureliaLaunchTarget;
 pub struct ResolvedLaunchTarget {
     /// Flags appended to `aurelia play <app_id>` (e.g. `--platform windows --steam-mode host`).
     pub flags: Vec<String>,
-    /// Whether `--proton <name>` is valid for this target. False for native Linux
+    /// Whether `--proton <path>` is valid for this target. False for native Linux
     /// and macOS targets because Aurelia treats `--proton` as forcing Windows.
     pub is_windows: bool,
+}
+
+/// Resolve Irori's configured [`WineInstallation`] to the on-disk runner root
+/// directory (or binary path) that `aurelia play --proton` expects.
+///
+/// Aurelia's `--proton` flag is Linux-only and rejects non-Linux hosts. Passing
+/// only the display name (e.g. `GE-Proton11-17`, `GE-Proton-latest (11-17)`, or
+/// `Custom Proton - /path/proton`) fails whenever the runtime lives outside
+/// Aurelia's search paths (such as Irori's own `tools/proton/`, Heroic,
+/// Bottles, custom folders, or `irori-*` VDF registrations in Steam's
+/// `compatibilitytools.d`). Passing the absolute on-disk root directory
+/// short-circuits Aurelia's search-path lookup, classifies the build accurately
+/// as Proton (`<dir>/proton`) or Wine (`<dir>/bin/wine[64]`), and feeds
+/// `build_runner_command`, `proton_bundled_bare_wine`, and `PROTONPATH`.
+///
+/// Returns `None` when not on Linux, for macOS-only runtimes, when no binary is
+/// configured, or when the configured path does not exist on disk (letting
+/// Aurelia fall back to its own default runner).
+pub fn resolve_aurelia_runner(
+    wine: &WineInstallation,
+    is_linux: bool,
+    on_host_from_flatpak: bool,
+) -> Option<PathBuf> {
+    if !is_linux {
+        return None;
+    }
+    match wine.kind {
+        WineKind::Proton | WineKind::Wine => {}
+        WineKind::Crossover | WineKind::Toolkit => return None,
+    }
+
+    let raw = wine.bin.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let unquoted = irori_runtime::discovery::unquote(raw);
+    let trimmed = unquoted.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let expanded = irori_core::paths::expand_home(trimmed);
+    let path = if expanded.is_absolute() {
+        expanded
+    } else {
+        std::path::absolute(&expanded).ok()?
+    };
+
+    if on_host_from_flatpak && path.starts_with("/app") {
+        // `/app` only exists inside the Flatpak sandbox and is unreachable from
+        // an Aurelia binary running on the host via `flatpak-spawn --host`.
+        return None;
+    }
+    if !path.exists() {
+        return None;
+    }
+
+    match wine.kind {
+        WineKind::Proton => resolve_proton_root(&path),
+        WineKind::Wine => resolve_wine_root(&path),
+        WineKind::Crossover | WineKind::Toolkit => None,
+    }
+}
+
+fn is_proton_dir(dir: &Path) -> bool {
+    dir.join("proton").is_file()
+        || dir.join("files/bin/wine").is_file()
+        || dir.join("files/bin/wine64").is_file()
+}
+
+fn resolve_proton_root(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() {
+        return is_proton_dir(path).then(|| path.to_path_buf());
+    }
+    if !path.is_file() {
+        return None;
+    }
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    if path.file_name().and_then(|n| n.to_str()) == Some("proton")
+        || parent.is_some_and(is_proton_dir)
+    {
+        return parent.map(Path::to_path_buf);
+    }
+    Some(path.to_path_buf())
+}
+
+fn is_wine_dir(dir: &Path) -> bool {
+    dir.join("bin/wine").is_file() || dir.join("bin/wine64").is_file()
+}
+
+fn resolve_wine_root(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() {
+        return is_wine_dir(path).then(|| path.to_path_buf());
+    }
+    if !path.is_file() {
+        return None;
+    }
+    let file_name = path.file_name().and_then(|n| n.to_str());
+    if matches!(file_name, Some("wine" | "wine64"))
+        && let Some(bin_dir) = path.parent()
+        && bin_dir.file_name().and_then(|n| n.to_str()) == Some("bin")
+        && let Some(root) = bin_dir.parent().filter(|p| !p.as_os_str().is_empty())
+    {
+        return Some(root.to_path_buf());
+    }
+    Some(path.to_path_buf())
 }
 
 /// Host tool probes cached across launches so `try_aurelia_launch` avoids

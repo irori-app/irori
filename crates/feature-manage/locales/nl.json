@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Gebruik op eigen risico. Onofficiële Steam-clients vallen buiten de gebruiksvoorwaarden van Valve; noch Irori noch de makers van Aurelia zijn aansprakelijk voor schade, gegevensverlies of geschorste of geblokkeerde accounts. Gebruik nooit bij spellen met VAC of anti-cheat.",
   "manage.steam.intro": "Geïnstalleerde Steam-games werken al zonder koppeling. Kies een van de twee manieren hieronder om je volledige bibliotheek, speeltijd, vrienden en prestaties toe te voegen.",
+  "manage.steam.silent_launch.tip": "Start de Steam-client in het systeemvak (-silent) bij het starten van Steam-games, zodat het hoofdvenster niet verschijnt.",
+  "manage.steam.silent_launch.title": "Steam stil starten",
   "manage.steam.tab_api_key": "Steam Web API-sleutel",
   "manage.steam.tab_web": "Steam-website",
   "manage.steam.web.closed": "Het Steam-aanmeldvenster is gesloten voordat het klaar was.",

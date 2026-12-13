@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "自己責任で使用してください。非公式 Steam クライアントは Valve の利用規約外であり、Irori および Aurelia の作者は破損、データ損失、アカウントの停止や BAN について責任を負いません。VAC やアンチチート搭載ゲームでは使用しないでください。",
   "manage.steam.intro": "インストール済みの Steam ゲームは接続しなくてもそのまま動作します。ライブラリ全体、プレイ時間、フレンド、実績を追加するには下の 2 つの方法から選んでください。",
+  "manage.steam.silent_launch.tip": "Steamゲームを起動するときにSteamクライアントをシステムトレイで起動し(-silent)、メインウィンドウが開かないようにします。",
+  "manage.steam.silent_launch.title": "Steamをサイレント起動",
   "manage.steam.tab_api_key": "Steam Web API キー",
   "manage.steam.tab_web": "Steam ウェブサイト",
   "manage.steam.web.closed": "完了する前に Steam サインインウィンドウが閉じられました。",

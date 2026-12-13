@@ -1419,6 +1419,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Use at your own risk. Unofficial Steam clients are outside Valve's Terms of Service; neither Irori nor Aurelia's authors accept liability for installation damage, data loss, or banned or suspended accounts. Never use with VAC or anti-cheat games.",
   "manage.steam.intro": "Installed Steam games already work without connecting. Choose one of the two ways below to add your full library, playtime, friends and achievements.",
+  "manage.steam.silent_launch.tip": "Start the Steam client in the system tray (-silent) when launching Steam games so its main window does not pop up.",
+  "manage.steam.silent_launch.title": "Start Steam silently",
   "manage.steam.tab_api_key": "Steam Web API key",
   "manage.steam.tab_web": "Steam website",
   "manage.steam.web.closed": "The Steam sign-in window was closed before finishing.",

@@ -971,3 +971,23 @@ fn hidden_games_toggle_has_library_shortcut_in_preview() {
     );
     assert!(preview::shortcut(&PaletteTarget::Hidden(HiddenMode::Only)).is_none());
 }
+
+#[test]
+fn steam_silent_launch_palette_entry_toggles_and_matches_keywords() {
+    irori_ui::i18n::register(crate::strings::CATALOGS);
+    let (on_entry, on_target) = steam_silent_launch_entry(false);
+    let on_entry = on_entry.finish();
+    assert!(matches!(on_target, PaletteTarget::SteamSilentLaunch(true)));
+    assert_eq!(on_entry.label.as_ref(), "Start Steam silently");
+    assert!(on_entry.matches_text("silent"));
+    assert!(on_entry.matches_text("steam tray"));
+
+    let (off_entry, off_target) = steam_silent_launch_entry(true);
+    let off_entry = off_entry.finish();
+    assert!(matches!(
+        off_target,
+        PaletteTarget::SteamSilentLaunch(false)
+    ));
+    assert_eq!(off_entry.label.as_ref(), "Show Steam window on launch");
+    assert!(off_entry.matches_text("silent"));
+}

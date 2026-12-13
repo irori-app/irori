@@ -73,6 +73,10 @@ impl AureliaClient {
         &self.program
     }
 
+    pub fn runs_on_host(&self) -> bool {
+        self.on_host
+    }
+
     fn base_spec(&self, args: impl IntoIterator<Item = OsString>) -> CommandSpec {
         let spec = CommandSpec::new(&self.program).arg("--json").args(args);
         if self.on_host {
@@ -95,18 +99,18 @@ impl AureliaClient {
         } else {
             Vec::new()
         };
-        self.play_command_with_flags(app_id, &flags, proton)
+        self.play_command_with_flags(app_id, &flags, proton.map(Path::new))
     }
 
     /// Build a `CommandSpec` for launching a game via `aurelia play` with
     /// explicit launch-target flags (from `aurelia --json launch-targets`) and
-    /// an optional Proton runner name (only passed for Windows targets).
+    /// an optional Proton/Wine runner path (only passed for Windows targets on Linux).
     /// Never includes credentials in arguments.
     pub fn play_command_with_flags(
         &self,
         app_id: u32,
         target_flags: &[String],
-        proton: Option<&str>,
+        proton: Option<&Path>,
     ) -> CommandSpec {
         let mut spec = CommandSpec::new(&self.program)
             .arg("play")
@@ -117,8 +121,10 @@ impl AureliaClient {
                 spec = spec.arg(trimmed);
             }
         }
-        if let Some(runner) = proton.filter(|s| !s.trim().is_empty()) {
-            spec = spec.arg("--proton").arg(runner);
+        if let Some(runner) = proton.filter(|p| {
+            !p.as_os_str().is_empty() && p.to_str().is_none_or(|s| !s.trim().is_empty())
+        }) {
+            spec = spec.arg("--proton").arg(runner.as_os_str());
         }
         if self.on_host {
             host::flatpak_spawn(spec, true)
