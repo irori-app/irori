@@ -85,6 +85,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.5" date="2026-12-12">
+      <description>
+        <p>Delivers the controller-first Big Picture console shell revamp, unified Global and Game Settings overhaul, 67 emulated platforms across 34 emulators, opt-in self-hosted RomM support, and a standalone Linux Wayland gaming session.</p>
+        <ul>
+          <li>Rebuilt Big Picture with an animated bonfire startup splash, 12-cue soundscape, Cinema default layout, 4-tab Quick Access with MPRIS controls, Select + Start game switching, 10-foot Performance Studio (MangoHud, MAKO, LSFG-VK, AFMF, vkBasalt, Gamescope, OptiScaler, 1-click Steam sync), Media &amp; Activity, Mod Hub, and upgraded Game Page</li>
+          <li>Unified Global Settings across 12 responsive sections with Highlight changed amber indicators, MangoHud config global mode, revamped Wine &amp; Proton and Emulators managers, streamlined Controller Hub, and unified Steam Launch Options</li>
+          <li>Expanded emulation to 67 platforms and 34 emulators (adding Xenia Xbox 360, Ymir Saturn, BigPEmu, ares, RMG, SameBoy, openMSX, ES-DE folder names, MAME arcade naming, Libretro Thumbnails and web image fallback) plus opt-in self-hosted RomM sync</li>
+          <li>Added the optional irori-session Linux Wayland gaming session, smart collection rules with eXo filters and search exclusions, unified Play split menu, revamped Activity heatmap and Discord Rich Presence, Aurelia QR login, and headless CLI keyring skip</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-10">
       <description>
         <p>Introduces the Bento per-game Settings revamp, unified Diagnostics, 52 emulated platforms, PlayStation Network read-only library support, and three rounds of memory, VRAM, and binary size reductions.</p>
