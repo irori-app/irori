@@ -83,11 +83,87 @@ pub struct RaAchievement {
     #[serde(deserialize_with = "lenient_u64")]
     pub num_awarded_hardcore: u64,
     /// `progression`, `win_condition`, `missable` or none.
-    #[serde(rename = "type")]
+    #[serde(rename = "type", alias = "Type")]
     pub kind: Option<String>,
     /// `YYYY-MM-DD HH:MM:SS` (UTC), when unlocked.
     pub date_earned: Option<String>,
     pub date_earned_hardcore: Option<String>,
+}
+
+/// Paginated response of `API_GetUserCompletionProgress.php`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct CompletionProgressPage {
+    #[serde(deserialize_with = "lenient_u64")]
+    pub count: u64,
+    #[serde(deserialize_with = "lenient_u64")]
+    pub total: u64,
+    pub results: Vec<CompletionProgressEntry>,
+}
+
+/// One game's summary in `API_GetUserCompletionProgress.php`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct CompletionProgressEntry {
+    #[serde(rename = "GameID", deserialize_with = "lenient_u64")]
+    pub game_id: u64,
+    pub title: String,
+    pub image_icon: String,
+    #[serde(rename = "ConsoleID", deserialize_with = "lenient_u64")]
+    pub console_id: u64,
+    pub console_name: String,
+    #[serde(deserialize_with = "lenient_u64")]
+    pub max_possible: u64,
+    #[serde(deserialize_with = "lenient_u64")]
+    pub num_awarded: u64,
+    #[serde(deserialize_with = "lenient_u64")]
+    pub num_awarded_hardcore: u64,
+    pub most_recent_awarded_date: Option<String>,
+    /// `"mastered"`, `"completed"`, `"beaten-hardcore"`, `"beaten-softcore"`, or `None`.
+    pub highest_award_kind: Option<String>,
+    pub highest_award_date: Option<String>,
+}
+
+/// One recently unlocked achievement from `API_GetUserRecentAchievements.php`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct RecentAchievement {
+    #[serde(alias = "date")]
+    pub date: String,
+    #[serde(alias = "hardcoreMode", deserialize_with = "lenient_bool")]
+    pub hardcore_mode: bool,
+    #[serde(
+        rename = "AchievementID",
+        alias = "achievementId",
+        deserialize_with = "lenient_u64"
+    )]
+    pub achievement_id: u64,
+    #[serde(alias = "title")]
+    pub title: String,
+    #[serde(alias = "description")]
+    pub description: String,
+    #[serde(alias = "badgeName")]
+    pub badge_name: String,
+    #[serde(alias = "points", deserialize_with = "lenient_u64")]
+    pub points: u64,
+    #[serde(alias = "trueRatio", deserialize_with = "lenient_u64")]
+    pub true_ratio: u64,
+    #[serde(rename = "Type", alias = "type")]
+    pub kind: Option<String>,
+    #[serde(alias = "author")]
+    pub author: String,
+    #[serde(rename = "GameID", alias = "gameId", deserialize_with = "lenient_u64")]
+    pub game_id: u64,
+    #[serde(alias = "gameTitle")]
+    pub game_title: String,
+    #[serde(alias = "gameIcon")]
+    pub game_icon: String,
+    #[serde(alias = "consoleName")]
+    pub console_name: String,
+    #[serde(rename = "BadgeURL", alias = "badgeUrl")]
+    pub badge_url: String,
+    #[serde(rename = "GameURL", alias = "gameUrl")]
+    pub game_url: String,
 }
 
 /// What the emulators' login answers. The token signs emulators in, so
@@ -132,6 +208,15 @@ pub(crate) fn lenient_u64<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Err
             .unwrap_or(0),
         Value::String(s) => s.trim().parse().unwrap_or(0),
         _ => 0,
+    })
+}
+
+pub(crate) fn lenient_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Bool(b) => b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => matches!(s.trim(), "1" | "true" | "True" | "TRUE"),
+        _ => false,
     })
 }
 
@@ -193,6 +278,54 @@ mod tests {
         let empty: GameProgress =
             serde_json::from_value(json!({"ID": 2, "Achievements": []})).unwrap();
         assert!(empty.achievements.is_empty());
+    }
+
+    #[test]
+    fn reads_completion_progress_and_recent_achievements() {
+        let page: CompletionProgressPage = serde_json::from_value(json!({
+            "Count": 1,
+            "Total": 42,
+            "Results": [{
+                "GameID": 6316,
+                "Title": "WWF King of the Ring",
+                "ConsoleID": "4",
+                "ConsoleName": "Game Boy",
+                "MaxPossible": 50,
+                "NumAwarded": 45,
+                "NumAwardedHardcore": "45",
+                "HighestAwardKind": "mastered",
+                "HighestAwardDate": "2023-05-23 22:32:24"
+            }]
+        }))
+        .unwrap();
+        assert_eq!(page.total, 42);
+        assert_eq!(page.results.len(), 1);
+        assert_eq!(page.results[0].game_id, 6316);
+        assert_eq!(page.results[0].console_id, 4);
+        assert_eq!(
+            page.results[0].highest_award_kind.as_deref(),
+            Some("mastered")
+        );
+
+        let recent: Vec<RecentAchievement> = serde_json::from_value(json!([
+            {
+                "Date": "2023-05-23 22:32:24",
+                "HardcoreMode": 1,
+                "AchievementID": 51214,
+                "Title": "Champ",
+                "Points": "25",
+                "TrueRatio": 42,
+                "Type": "win_condition",
+                "GameID": 6316,
+                "GameTitle": "WWF"
+            }
+        ]))
+        .unwrap();
+        assert_eq!(recent.len(), 1);
+        assert!(recent[0].hardcore_mode);
+        assert_eq!(recent[0].achievement_id, 51214);
+        assert_eq!(recent[0].true_ratio, 42);
+        assert_eq!(recent[0].kind.as_deref(), Some("win_condition"));
     }
 
     #[test]
