@@ -7,6 +7,8 @@
 
 mod connection;
 mod sections;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
 
