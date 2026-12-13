@@ -4,6 +4,7 @@
 //! game, and the usual ROM folders found on this computer. Every change
 //! emits [`Event::EnginesChanged`].
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -130,6 +131,46 @@ impl Backend {
     ) -> Result<Vec<Release>> {
         let manifest = irori_engines::engine(engine).context("unknown emulator")?;
         releases::list_with_kind(&manifest, refresh, check).await
+    }
+
+    /// Load pre-resolved downloadable releases for every engine supported on
+    /// this host using a single conditional fetch of `releases-index.v2.json`.
+    /// Falls back to direct per-engine forge fetches only on manual `refresh`
+    /// or when the user placed a local manifest override (`<config>/engines/<id>.json`).
+    pub async fn all_engine_releases(&self, refresh: bool) -> HashMap<String, Vec<Release>> {
+        let host = Host::current();
+        let allow_network = !self.isolated && self.is_online();
+        let index = if allow_network {
+            match irori_engines::catalog::fetch_releases_index(refresh).await {
+                Ok(index) => Some(index),
+                Err(e) => {
+                    tracing::debug!("releases-index.v2.json unavailable: {e:#}");
+                    irori_engines::catalog::cached_releases_index()
+                }
+            }
+        } else {
+            irori_engines::catalog::cached_releases_index()
+        };
+        let mut out = HashMap::new();
+        for m in irori_engines::engines()
+            .iter()
+            .filter(|m| m.downloadable_on(host))
+        {
+            let overridden = irori_engines::catalog::has_user_override(&m.id);
+            if allow_network
+                && (refresh || overridden)
+                && let Ok(list) = self.engine_releases(&m.id, refresh).await
+            {
+                out.insert(m.id.clone(), list);
+                continue;
+            }
+            if let Some(list) = index.as_ref().and_then(|idx| idx.releases_for(&m.id, host)) {
+                out.insert(m.id.clone(), list.to_vec());
+            } else if let Some(list) = releases::cached(&m.id) {
+                out.insert(m.id.clone(), list);
+            }
+        }
+        out
     }
 
     /// Install `release` (the newest when `None`). With `make_default`, games

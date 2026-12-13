@@ -243,3 +243,90 @@ fn recommendation_reason_and_recommended_systems_helpers() {
         crate::RecommendationReason::Default
     );
 }
+
+#[test]
+fn validates_gitlab_forgejo_channels_https_and_tag_patterns() {
+    let valid_gl = EngineManifest::parse(
+        &json!({
+            "id": "gl-emu",
+            "name": "GL Emu",
+            "license": "GPL-3.0-only",
+            "homepage": "https://gitlab.com/team/gl-emu",
+            "trackOnly": true,
+            "systems": ["psx"],
+            "sources": [{
+                "type": "gitlab",
+                "project": "team/sub/gl-emu",
+                "channel": "prerelease",
+                "tagPattern": "^v\\d+\\.\\d+",
+                "checksums": "^SHA256SUMS$",
+                "assets": { "linux-x86_64": "^gl-emu\\.AppImage$" }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(valid_gl.track_only);
+    assert!(valid_gl.sources[0].is_managed());
+    assert!(valid_gl.downloadable_on(Host {
+        os: Os::Linux,
+        arch: "x86_64"
+    }));
+
+    let valid_fj = EngineManifest::parse(
+        &json!({
+            "id": "fj-emu",
+            "name": "FJ Emu",
+            "license": "MIT",
+            "systems": ["nes"],
+            "sources": [{
+                "type": "forgejo",
+                "host": "codeberg.org",
+                "repo": "team/fj-emu",
+                "channel": "rolling",
+                "tagPattern": "^continuous$",
+                "assets": { "linux-x86_64": "^fj\\.tar\\.gz$" }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(valid_fj.sources[0].is_managed());
+
+    // Reject non-HTTPS URLs and invalid tagPattern regexes.
+    for bad in [
+        json!({
+            "id": "bad-http-gl", "name": "Bad", "license": "MIT", "systems": ["nes"],
+            "sources": [{
+                "type": "gitlab", "host": "http://gitlab.com", "project": "a/b",
+                "assets": { "linux-x86_64": "a" }
+            }]
+        }),
+        json!({
+            "id": "bad-http-fj", "name": "Bad", "license": "MIT", "systems": ["nes"],
+            "sources": [{
+                "type": "forgejo", "host": "http://codeberg.org", "repo": "a/b",
+                "assets": { "linux-x86_64": "a" }
+            }]
+        }),
+        json!({
+            "id": "bad-tag-re", "name": "Bad", "license": "MIT", "systems": ["nes"],
+            "sources": [{
+                "type": "github", "repo": "a/b", "tagPattern": "[unclosed",
+                "assets": { "linux-x86_64": "a" }
+            }]
+        }),
+        json!({
+            "id": "bad-page-http", "name": "Bad", "license": "MIT", "systems": ["nes"],
+            "sources": [{
+                "type": "page", "url": "http://example.org/dl",
+                "assets": { "linux-x86_64": "a" }
+            }]
+        }),
+    ] {
+        assert!(
+            EngineManifest::parse(&bad.to_string()).is_err(),
+            "expected validation error for {bad}"
+        );
+    }
+}
