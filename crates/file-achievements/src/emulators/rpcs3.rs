@@ -16,7 +16,7 @@ use quick_xml::events::Event;
 
 use super::{
     EmulatorTrophySet, MAX_TROPHY_FILE_BYTES, TrophyGrade, find_child_ci, find_trophy_icon,
-    normalize_title, ps_timestamp_to_rfc3339, read_psf_string,
+    normalize_title, ps_timestamp_to_rfc3339, read_bounded_file, read_psf_string,
 };
 
 const TROPUSR_MAGIC: u32 = 0x818F_54AD;
@@ -269,18 +269,15 @@ pub fn parse_tropusr(bytes: &[u8]) -> Result<HashMap<u32, TropUsrUnlock>> {
 pub fn load_trophy_dir(dir: &Path) -> Result<EmulatorTrophySet> {
     let conf_path = find_child_ci(dir, "TROPCONF.SFM")
         .with_context(|| format!("no TROPCONF.SFM in {}", dir.display()))?;
-    let conf_bytes =
-        std::fs::read(&conf_path).with_context(|| format!("reading {}", conf_path.display()))?;
+    let conf_bytes = read_bounded_file(&conf_path)?;
     let conf = parse_tropconf(&conf_bytes)?;
 
     let usr_path = find_child_ci(dir, "TROPUSR.DAT").unwrap_or_else(|| dir.join("TROPUSR.DAT"));
     let unlocks = if usr_path.is_file() {
-        match std::fs::read(&usr_path).and_then(|b| {
-            parse_tropusr(&b).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-        }) {
+        match read_bounded_file(&usr_path).and_then(|b| parse_tropusr(&b)) {
             Ok(map) => map,
             Err(e) => {
-                tracing::debug!("reading {}: {e}", usr_path.display());
+                tracing::debug!("reading {}: {e:#}", usr_path.display());
                 HashMap::new()
             }
         }

@@ -10,8 +10,11 @@
 pub mod rpcs3;
 pub mod shadps4;
 
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context as _, Result, bail};
 use irori_core::Achievement;
 
 /// Microseconds between `0001-01-01T00:00:00Z` (PS3/PS4 RTC epoch) and
@@ -237,6 +240,34 @@ pub(crate) fn find_trophy_icon(dirs: &[&Path], trophy_id: u32) -> String {
     String::new()
 }
 
+/// Read a local trophy file enforcing [`MAX_TROPHY_FILE_BYTES`] before
+/// allocating (metadata check plus bounded `Read::take`).
+pub(crate) fn read_bounded_file(path: &Path) -> Result<Vec<u8>> {
+    read_bounded_file_with_limit(path, MAX_TROPHY_FILE_BYTES)
+}
+
+fn read_bounded_file_with_limit(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let meta = std::fs::metadata(path).with_context(|| format!("inspecting {}", path.display()))?;
+    if meta.len() > limit {
+        bail!(
+            "{} exceeds maximum trophy file size ({limit} bytes)",
+            path.display()
+        );
+    }
+    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut buf = Vec::with_capacity(meta.len().min(64 * 1024) as usize);
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut buf)
+        .with_context(|| format!("reading {}", path.display()))?;
+    if buf.len() as u64 > limit {
+        bail!(
+            "{} exceeds maximum trophy file size ({limit} bytes)",
+            path.display()
+        );
+    }
+    Ok(buf)
+}
+
 /// Minimal pure-Rust PSF (`PARAM.SFO`) UTF-8 string value reader for extracting
 /// `TITLE` or `TITLE_ID` from PS3/PS4 game folders.
 pub(crate) fn read_psf_string(path: &Path, want_key: &str) -> Option<String> {
@@ -280,4 +311,22 @@ pub(crate) fn read_psf_string(path: &Path, want_key: &str) -> Option<String> {
         return (!text.is_empty()).then_some(text);
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_bounded_file_rejects_files_exceeding_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let ok_path = dir.path().join("small.xml");
+        std::fs::write(&ok_path, b"hello").unwrap();
+        assert_eq!(read_bounded_file_with_limit(&ok_path, 5).unwrap(), b"hello");
+
+        let big_path = dir.path().join("oversized.xml");
+        std::fs::write(&big_path, b"123456").unwrap();
+        let err = read_bounded_file_with_limit(&big_path, 5).unwrap_err();
+        assert!(format!("{err:#}").contains("exceeds maximum trophy file size"));
+    }
 }

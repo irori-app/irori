@@ -12,7 +12,7 @@ use quick_xml::events::Event;
 
 use super::{
     EmulatorTrophySet, MAX_TROPHY_FILE_BYTES, TrophyGrade, find_child_ci, find_trophy_icon,
-    normalize_title, ps_timestamp_to_rfc3339, read_psf_string,
+    normalize_title, ps_timestamp_to_rfc3339, read_bounded_file, read_psf_string,
 };
 
 #[derive(Debug, Clone)]
@@ -219,8 +219,7 @@ fn parse_trophy_attrs(e: &quick_xml::events::BytesStart<'_>) -> Option<RawTrophy
 /// Load a shadPS4 trophy XML file from disk, searching its parent and sibling
 /// `Icons` directories for `TROP*.PNG` artwork.
 pub fn load_xml_file(xml_path: &Path) -> Result<EmulatorTrophySet> {
-    let bytes =
-        std::fs::read(xml_path).with_context(|| format!("reading {}", xml_path.display()))?;
+    let bytes = read_bounded_file(xml_path)?;
     let mut icon_dirs_owned = Vec::new();
     if let Some(parent) = xml_path.parent() {
         icon_dirs_owned.push(parent.to_path_buf());

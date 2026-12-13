@@ -29,6 +29,7 @@ const RVZ_MAGIC: &[u8; 4] = b"RVZ\x01";
 const WIA_FILE_HEAD_LEN: usize = 72;
 const WIA_DISC_MIN_LEN: usize = 0xD4;
 const MAX_CHUNK_SIZE: u32 = 4 * 1024 * 1024;
+const MAX_COMPRESSED_TABLE_BYTES: u32 = 32 * 1024 * 1024;
 const MAX_RAW_DATA_ENTRIES: u32 = 4096;
 const MAX_GROUPS: u32 = 2_000_000;
 const MAX_CACHED_CHUNKS: usize = 4;
@@ -225,6 +226,9 @@ impl RvzDisc {
             vec![0u8; expected_len]
         } else {
             let stored = g.stored_size as usize;
+            if stored > (MAX_CHUNK_SIZE as usize) * 2 {
+                bail!("RVZ/WIA group {group_idx} stored size {stored} exceeds limit");
+            }
             if g.data_offset.saturating_add(stored as u64) > self.file_len {
                 bail!("RVZ/WIA group {group_idx} lies past end of file");
             }
@@ -357,6 +361,9 @@ fn read_zlib_table(
     compressed_size: u32,
     expected_len: usize,
 ) -> Result<Vec<u8>> {
+    if compressed_size > MAX_COMPRESSED_TABLE_BYTES {
+        bail!("RVZ/WIA metadata table size {compressed_size} exceeds limit");
+    }
     if offset.saturating_add(u64::from(compressed_size)) > file_len {
         bail!("RVZ/WIA metadata table lies past end of file");
     }
@@ -708,5 +715,17 @@ mod tests {
         let path = dir.path().join("wii.iso");
         std::fs::write(&path, &wii).unwrap();
         assert!(hash_file(Method::GameCube, &path).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_rvz_metadata_table_before_allocating() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("crafted.rvz");
+        let mut f = File::create(&path).unwrap();
+        f.write_all(&[0u8; 64]).unwrap();
+        let mut f = File::open(&path).unwrap();
+        let err =
+            read_zlib_table(&mut f, u64::MAX, 0, MAX_COMPRESSED_TABLE_BYTES + 1, 24).unwrap_err();
+        assert!(format!("{err:#}").contains("exceeds limit"));
     }
 }
