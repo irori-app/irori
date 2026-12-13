@@ -14,9 +14,8 @@ use irori_core::process::CommandSpec;
 use serde_json::Value;
 
 use crate::discovery::{Installation, Origin};
-use crate::launch::{
-    Vars, flatpak_sandbox_dirs, program_of, sync_portable_marker, xdg_config, xdg_data,
-};
+use crate::host::Os;
+use crate::launch::{Vars, flatpak_sandbox_dirs, program_of, xdg_config, xdg_data};
 use crate::manifest::{EngineKind, EngineManifest};
 
 /// Whether `manifest` has a window of its own to open. Engines that only
@@ -83,7 +82,15 @@ pub fn command(
             crate::retroarch::cores_dir(),
         ]);
     } else {
-        sync_portable_marker(manifest, installation, &engine_dir, own_settings)?;
+        let portable_args = crate::portable::prepare(
+            manifest,
+            installation,
+            &engine_dir,
+            &home,
+            own_settings,
+            Os::current(),
+        )?;
+        args.extend(portable_args);
     }
 
     let mut spec = match installation.origin {

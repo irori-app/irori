@@ -555,3 +555,65 @@ fn flatpak_launch_links_bios_with_layout_and_grants_only_used_source_dir_ro() {
         "unused BIOS root must not be shared: {args:?}"
     );
 }
+
+#[test]
+fn managed_dolphin_passes_isolated_user_dir_arg() {
+    let root = crate::test_root("launch-dolphin-portable");
+    let rom = root.join("gc/Metroid.iso");
+    std::fs::create_dir_all(rom.parent().unwrap()).unwrap();
+    std::fs::write(&rom, b"x").unwrap();
+    let m = crate::engine("dolphin").unwrap();
+    let dir = root.join("managed/dolphin/2509");
+    std::fs::create_dir_all(&dir).unwrap();
+    let inst = Installation {
+        engine: "dolphin".into(),
+        origin: Origin::Managed,
+        version: Some("2509".into()),
+        program: dir.join("dolphin-emu"),
+        flatpak: None,
+        dir: Some(dir),
+        size: 0,
+    };
+    let values = m.option_values(&BTreeMap::new());
+    let spec = command(&LaunchInput {
+        manifest: &m,
+        installation: &inst,
+        game: &GameFile {
+            path: rom.clone(),
+            system: "gamecube".into(),
+        },
+        core: None,
+        values: &values,
+        bios: &BiosIndex::default(),
+        own_settings: false,
+    })
+    .unwrap();
+    let args: Vec<String> = spec
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let expected_u = format!("-u={}", crate::dirs::home("dolphin").display());
+    assert_eq!(args.first().map(String::as_str), Some(expected_u.as_str()));
+
+    // With `own_settings: true`, `-u=` is omitted.
+    let own_spec = command(&LaunchInput {
+        manifest: &m,
+        installation: &inst,
+        game: &GameFile {
+            path: rom,
+            system: "gamecube".into(),
+        },
+        core: None,
+        values: &values,
+        bios: &BiosIndex::default(),
+        own_settings: true,
+    })
+    .unwrap();
+    assert!(
+        !own_spec
+            .args
+            .iter()
+            .any(|a| a.to_string_lossy().starts_with("-u="))
+    );
+}

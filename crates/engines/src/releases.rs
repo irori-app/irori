@@ -46,6 +46,11 @@ pub struct Release {
     /// Download size in bytes, when the source says.
     #[serde(default)]
     pub size: Option<u64>,
+    /// Expected SHA-256 hex digest of the main download, when known inline
+    /// (for example from GitHub's `asset.digest` or the pre-resolved release
+    /// catalog). Takes priority over [`Self::checksum_url`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
     /// Where the expected digest is published, fetched at install time.
     #[serde(default)]
     pub checksum_url: Option<String>,
@@ -63,6 +68,8 @@ pub struct ReleaseFile {
     pub file_name: String,
     #[serde(default)]
     pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -316,6 +323,7 @@ fn from_github(
                         url: a.browser_download_url.clone(),
                         file_name: a.name.clone(),
                         size: (a.size > 0).then_some(a.size),
+                        sha256: None,
                     })
             })
             .collect::<Option<Vec<_>>>()
@@ -336,6 +344,7 @@ fn from_github(
             url: asset.browser_download_url.clone(),
             file_name: asset.name.clone(),
             size: (asset.size > 0).then_some(asset.size),
+            sha256: None,
             checksum_url: sums_re.as_ref().and_then(|re| {
                 r.assets
                     .iter()
@@ -377,6 +386,7 @@ fn from_buildbot(
                 version,
                 date: None,
                 size: None,
+                sha256: None,
                 checksum_url: None,
                 extras: Vec::new(),
             })
@@ -402,6 +412,7 @@ fn from_page(body: &str, pattern: &str, base: &str) -> Result<Vec<Release>> {
                 version,
                 date: None,
                 size: None,
+                sha256: None,
                 checksum_url: None,
                 extras: Vec::new(),
             })
@@ -501,6 +512,7 @@ mod tests {
                 url: "https://x/p3".into(),
                 file_name: "prx-linux-v0.1.3.tar.gz".into(),
                 size: Some(100),
+                sha256: None,
             }]
         );
     }

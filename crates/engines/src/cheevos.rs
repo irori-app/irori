@@ -9,6 +9,7 @@
 //! - Dolphin: `[Achievements]` in `Config/RetroAchievements.ini`.
 //! - DuckStation keeps its token encrypted with a key of this computer, so
 //!   Irori only turns achievements on and the user signs in there.
+//! - Flycast: `[achievements]` in `emu.cfg`.
 //!
 //! The token is the one RetroAchievements gives emulators at sign-in (not
 //! the Web API key). Existing settings are kept; only these keys change.
@@ -22,7 +23,14 @@ use crate::host::Os;
 use irori_core::json_store;
 
 /// Engines Irori can sign in or turn achievements on for.
-pub const SUPPORTED: [&str; 5] = ["retroarch", "pcsx2", "ppsspp", "dolphin", "duckstation"];
+pub const SUPPORTED: [&str; 6] = [
+    "retroarch",
+    "pcsx2",
+    "ppsspp",
+    "dolphin",
+    "duckstation",
+    "flycast",
+];
 
 /// The account an emulator signs in with.
 #[derive(Clone, PartialEq, Eq)]
@@ -41,6 +49,15 @@ impl std::fmt::Debug for Login {
             .field("hardcore", &self.hardcore)
             .finish_non_exhaustive()
     }
+}
+
+/// Optional behaviour overrides when signing an emulator in to
+/// RetroAchievements.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SignInOptions {
+    /// Turn off the emulator's native RetroAchievements on-screen popups when
+    /// true (default `false` leaves native notifications untouched).
+    pub suppress_osd: bool,
 }
 
 /// What signing an engine in did.
@@ -64,6 +81,8 @@ pub struct Roots {
     pub documents: PathBuf,
     /// Irori's folder for RetroArch's settings.
     pub retroarch_home: PathBuf,
+    /// Base directory for isolated portable engine homes (`<data>/engines/home`).
+    pub engine_homes: PathBuf,
 }
 
 impl Roots {
@@ -78,8 +97,14 @@ impl Roots {
             documents: dirs::document_dir().unwrap_or_else(|| home.join("Documents")),
             xdg_config,
             retroarch_home: crate::retroarch::home(),
+            engine_homes: irori_core::Paths::get().data.join("engines").join("home"),
             home,
         }
+    }
+
+    /// Persistent isolated home folder for `engine` (`<data>/engines/home/<id>`).
+    pub fn engine_home(&self, engine: &str) -> PathBuf {
+        self.engine_homes.join(engine)
     }
 
     /// A Flatpak's `~/.config`.
@@ -88,8 +113,19 @@ impl Roots {
     }
 }
 
-/// Whether a managed Windows install runs in portable mode (its settings
-/// beside the program), as Irori sets them up.
+/// If `install` is a managed installation whose manifest declares an active
+/// [`crate::portable::PortableLayout`] on `roots.os`, return its isolated
+/// `<data>/engines/home/<id>` directory.
+fn isolated_home(engine: &str, install: &Installation, roots: &Roots) -> Option<PathBuf> {
+    if install.origin != Origin::Managed {
+        return None;
+    }
+    let manifest = crate::engine(engine)?;
+    crate::portable::active_layout(&manifest, roots.os).map(|_| roots.engine_home(engine))
+}
+
+/// Whether a managed Windows install runs in legacy portable mode (its
+/// settings beside the program).
 fn portable_dir(install: &Installation, roots: &Roots) -> Option<PathBuf> {
     (roots.os == Os::Windows && install.origin == Origin::Managed)
         .then(|| install.dir.clone())
@@ -98,6 +134,9 @@ fn portable_dir(install: &Installation, roots: &Roots) -> Option<PathBuf> {
 
 /// Settings folder of PCSX2 (holding `inis/`).
 fn pcsx2_root(install: &Installation, roots: &Roots) -> PathBuf {
+    if let Some(dir) = isolated_home("pcsx2", install, roots) {
+        return dir;
+    }
     if let Some(dir) = portable_dir(install, roots) {
         return dir;
     }
@@ -111,7 +150,9 @@ fn pcsx2_root(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// PPSSPP's `PSP/SYSTEM` folder.
 fn ppsspp_system(install: &Installation, roots: &Roots) -> PathBuf {
-    let root = if let Some(dir) = portable_dir(install, roots) {
+    let root = if let Some(dir) = isolated_home("ppsspp", install, roots) {
+        dir.join("memstick")
+    } else if let Some(dir) = portable_dir(install, roots) {
         dir.join("memstick")
     } else {
         match (roots.os, install.origin) {
@@ -127,6 +168,9 @@ fn ppsspp_system(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// Dolphin's folder of `.ini` files.
 fn dolphin_config(install: &Installation, roots: &Roots) -> PathBuf {
+    if let Some(dir) = isolated_home("dolphin", install, roots) {
+        return dir.join("Config");
+    }
     if let Some(dir) = portable_dir(install, roots) {
         return dir.join("User").join("Config");
     }
@@ -144,6 +188,9 @@ fn dolphin_config(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// DuckStation's `settings.ini`.
 fn duckstation_settings(install: &Installation, roots: &Roots) -> PathBuf {
+    if let Some(dir) = isolated_home("duckstation", install, roots) {
+        return dir.join("settings.ini");
+    }
     if let Some(dir) = portable_dir(install, roots) {
         return dir.join("settings.ini");
     }
@@ -165,6 +212,23 @@ fn duckstation_settings(install: &Installation, roots: &Roots) -> PathBuf {
     root.join("settings.ini")
 }
 
+/// Flycast's `emu.cfg`.
+fn flycast_config(install: &Installation, roots: &Roots) -> PathBuf {
+    if let Some(dir) = isolated_home("flycast", install, roots) {
+        return dir.join("emu.cfg");
+    }
+    if let Some(dir) = portable_dir(install, roots) {
+        return dir.join("emu.cfg");
+    }
+    let root = match (roots.os, install.origin) {
+        (Os::Linux, Origin::Flatpak) => roots.flatpak_config("org.flycast.Flycast").join("flycast"),
+        (Os::Linux, _) => roots.xdg_config.join("flycast"),
+        (Os::Macos, _) => roots.home.join("Library/Application Support/Flycast"),
+        (Os::Windows, _) => roots.home.join("AppData/Roaming/Flycast"),
+    };
+    root.join("emu.cfg")
+}
+
 /// Set `key = value` in `[section]` of an INI text, keeping everything
 /// else; the section is added when missing.
 pub fn set_ini(text: &str, section: &str, pairs: &[(&str, String)]) -> String {
@@ -181,21 +245,28 @@ pub fn set_ini(text: &str, section: &str, pairs: &[(&str, String)]) -> String {
         }
     };
     for (key, value) in pairs {
-        let end = lines[start + 1..]
-            .iter()
-            .position(|l| l.trim_start().starts_with('['))
+        let end = lines
+            .get(start + 1..)
+            .and_then(|rest| rest.iter().position(|l| l.trim_start().starts_with('[')))
             .map_or(lines.len(), |p| start + 1 + p);
         let line = format!("{key} = {value}");
-        let found = lines[start + 1..end].iter().position(|l| {
-            l.split_once('=')
-                .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        let found = lines.get(start + 1..end).and_then(|section_lines| {
+            section_lines.iter().position(|l| {
+                l.split_once('=')
+                    .is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+            })
         });
         match found {
-            Some(i) => lines[start + 1 + i] = line,
+            Some(i) => {
+                if let Some(slot) = lines.get_mut(start + 1 + i) {
+                    *slot = line;
+                }
+            }
             None => {
                 // After the section's last setting, before blank lines.
                 let mut at = end;
-                while at > start + 1 && lines[at - 1].trim().is_empty() {
+                while at > start + 1 && lines.get(at - 1).is_some_and(|prev| prev.trim().is_empty())
+                {
                     at -= 1;
                 }
                 lines.insert(at, line);
@@ -223,6 +294,8 @@ fn flag(on: bool, style: Bool) -> String {
         (Bool::Lower, false) => "false".into(),
         (Bool::Title, true) => "True".into(),
         (Bool::Title, false) => "False".into(),
+        (Bool::YesNo, true) => "yes".into(),
+        (Bool::YesNo, false) => "no".into(),
     }
 }
 
@@ -230,6 +303,7 @@ fn flag(on: bool, style: Bool) -> String {
 enum Bool {
     Lower,
     Title,
+    YesNo,
 }
 
 /// Sign the engine `engine` (installed as `install`) in with `login`.
@@ -240,6 +314,18 @@ pub fn sign_in(
     login: &Login,
     roots: &Roots,
 ) -> Result<Outcome> {
+    sign_in_with_options(engine, install, login, &SignInOptions::default(), roots)
+}
+
+/// Sign the engine `engine` (installed as `install`) in with `login` and
+/// optional [`SignInOptions`]. Blocking: writes files.
+pub fn sign_in_with_options(
+    engine: &str,
+    install: &Installation,
+    login: &Login,
+    options: &SignInOptions,
+    roots: &Roots,
+) -> Result<Outcome> {
     let now = irori_core::util::unix_now().to_string();
     let user = login.username.trim().to_string();
     match engine {
@@ -248,36 +334,51 @@ pub fn sign_in(
             if let Some(dir) = cfg.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            crate::retroarch::write_config(
-                &cfg,
-                &[
-                    ("cheevos_enable", "true".into()),
-                    ("cheevos_username", user),
-                    ("cheevos_token", login.token.clone()),
-                    // RetroArch signs in with the token; a stale password
-                    // would replace it.
-                    ("cheevos_password", String::new()),
-                    (
-                        "cheevos_hardcore_mode_enable",
-                        flag(login.hardcore, Bool::Lower),
-                    ),
-                ],
-            )?;
+            let mut pairs = vec![
+                ("cheevos_enable", "true".into()),
+                ("cheevos_username", user),
+                ("cheevos_token", login.token.clone()),
+                // RetroArch signs in with the token; a stale password
+                // would replace it.
+                ("cheevos_password", String::new()),
+                (
+                    "cheevos_hardcore_mode_enable",
+                    flag(login.hardcore, Bool::Lower),
+                ),
+            ];
+            if options.suppress_osd {
+                pairs.extend([
+                    ("cheevos_visibility_unlock", "false".into()),
+                    ("cheevos_visibility_mastery", "false".into()),
+                    ("cheevos_visibility_account", "false".into()),
+                    ("cheevos_visibility_lboard_start", "false".into()),
+                    ("cheevos_visibility_lboard_submit", "false".into()),
+                    ("cheevos_visibility_lboard_cancel", "false".into()),
+                    ("cheevos_visibility_lboard_trackers", "false".into()),
+                    ("cheevos_visibility_progress_tracker", "false".into()),
+                    ("cheevos_visibility_summary", "0".into()),
+                ]);
+            }
+            crate::retroarch::write_config(&cfg, &pairs)?;
             Ok(Outcome::SignedIn(cfg))
         }
         "pcsx2" => {
             let inis = pcsx2_root(install, roots).join("inis");
             let main = inis.join("PCSX2.ini");
-            update_ini(
-                &main,
-                "Achievements",
-                &[
-                    ("Enabled", flag(true, Bool::Lower)),
-                    ("ChallengeMode", flag(login.hardcore, Bool::Lower)),
-                    ("Username", user),
-                    ("LoginTimestamp", now),
-                ],
-            )?;
+            let mut pairs = vec![
+                ("Enabled", flag(true, Bool::Lower)),
+                ("ChallengeMode", flag(login.hardcore, Bool::Lower)),
+                ("Username", user),
+                ("LoginTimestamp", now),
+            ];
+            if options.suppress_osd {
+                pairs.extend([
+                    ("Notifications", flag(false, Bool::Lower)),
+                    ("LeaderboardNotifications", flag(false, Bool::Lower)),
+                    ("Overlays", flag(false, Bool::Lower)),
+                ]);
+            }
+            update_ini(&main, "Achievements", &pairs)?;
             update_ini(
                 &inis.join("secrets.ini"),
                 "Achievements",
@@ -288,18 +389,25 @@ pub fn sign_in(
         "ppsspp" => {
             let system = ppsspp_system(install, roots);
             let ini = system.join("ppsspp.ini");
-            update_ini(
-                &ini,
-                "Achievements",
-                &[
-                    ("AchievementsEnable", flag(true, Bool::Title)),
-                    (
-                        "AchievementsChallengeMode",
-                        flag(login.hardcore, Bool::Title),
-                    ),
-                    ("AchievementsUserName", user),
-                ],
-            )?;
+            let mut pairs = vec![
+                ("AchievementsEnable", flag(true, Bool::Title)),
+                (
+                    "AchievementsChallengeMode",
+                    flag(login.hardcore, Bool::Title),
+                ),
+                ("AchievementsUserName", user),
+            ];
+            if options.suppress_osd {
+                pairs.extend([
+                    ("AchievementsUnlockPos", "-1".into()),
+                    ("AchievementsLeaderboardTrackerPos", "-1".into()),
+                    ("AchievementsLeaderboardStartedOrFailedPos", "-1".into()),
+                    ("AchievementsLeaderboardSubmittedPos", "-1".into()),
+                    ("AchievementsProgressPos", "-1".into()),
+                    ("AchievementsChallengePos", "-1".into()),
+                ]);
+            }
+            update_ini(&ini, "Achievements", &pairs)?;
             json_store::write_bytes(
                 &system.join("ppsspp_retroachievements.dat"),
                 login.token.as_bytes(),
@@ -308,29 +416,47 @@ pub fn sign_in(
         }
         "dolphin" => {
             let ini = dolphin_config(install, roots).join("RetroAchievements.ini");
-            update_ini(
-                &ini,
-                "Achievements",
-                &[
-                    ("Enabled", flag(true, Bool::Title)),
-                    ("HardcoreEnabled", flag(login.hardcore, Bool::Title)),
-                    ("Username", user),
-                    ("ApiToken", login.token.clone()),
-                ],
-            )?;
+            let mut pairs = vec![
+                ("Enabled", flag(true, Bool::Title)),
+                ("HardcoreEnabled", flag(login.hardcore, Bool::Title)),
+                ("Username", user),
+                ("ApiToken", login.token.clone()),
+            ];
+            if options.suppress_osd {
+                pairs.push(("ProgressEnabled", flag(false, Bool::Title)));
+            }
+            update_ini(&ini, "Achievements", &pairs)?;
             Ok(Outcome::SignedIn(ini))
         }
         "duckstation" => {
             let ini = duckstation_settings(install, roots);
+            let mut pairs = vec![
+                ("Enabled", flag(true, Bool::Lower)),
+                ("ChallengeMode", flag(login.hardcore, Bool::Lower)),
+            ];
+            if options.suppress_osd {
+                pairs.extend([
+                    ("Notifications", flag(false, Bool::Lower)),
+                    ("LeaderboardNotifications", flag(false, Bool::Lower)),
+                    ("Overlays", flag(false, Bool::Lower)),
+                ]);
+            }
+            update_ini(&ini, "Cheevos", &pairs)?;
+            Ok(Outcome::Enabled(ini))
+        }
+        "flycast" => {
+            let cfg = flycast_config(install, roots);
             update_ini(
-                &ini,
-                "Cheevos",
+                &cfg,
+                "achievements",
                 &[
-                    ("Enabled", flag(true, Bool::Lower)),
-                    ("ChallengeMode", flag(login.hardcore, Bool::Lower)),
+                    ("Enabled", flag(true, Bool::YesNo)),
+                    ("HardcoreMode", flag(login.hardcore, Bool::YesNo)),
+                    ("UserName", user),
+                    ("Token", login.token.clone()),
                 ],
             )?;
-            Ok(Outcome::Enabled(ini))
+            Ok(Outcome::SignedIn(cfg))
         }
         other => anyhow::bail!("Irori can't sign {other} in to RetroAchievements"),
     }
@@ -359,6 +485,7 @@ mod tests {
             xdg_config: tmp.join("home/.config"),
             documents: tmp.join("home/Documents"),
             retroarch_home: tmp.join("irori/retroarch"),
+            engine_homes: tmp.join("irori/engines/home"),
         }
     }
 
@@ -391,6 +518,7 @@ mod tests {
 
     #[test]
     fn writes_each_emulator_where_it_reads() {
+        let _ = crate::test_root("cheevos-paths");
         let tmp = tempfile::tempdir().unwrap();
         let r = roots(tmp.path(), Os::Linux);
         let sys = install(Origin::System, None);
@@ -444,24 +572,101 @@ mod tests {
             sign_in("duckstation", &flatpak, &login(), &r).unwrap(),
             Outcome::Enabled(_)
         ));
+
+        let Outcome::SignedIn(flycast_cfg) = sign_in("flycast", &sys, &login(), &r).unwrap() else {
+            panic!()
+        };
+        assert_eq!(flycast_cfg, tmp.path().join("home/.config/flycast/emu.cfg"));
+        let fc = std::fs::read_to_string(&flycast_cfg).unwrap();
+        assert!(fc.contains("[achievements]"));
+        assert!(fc.contains("Enabled = yes"));
+        assert!(fc.contains("HardcoreMode = yes"));
+        assert!(fc.contains("UserName = player"));
+        assert!(fc.contains("Token = TOKEN"));
+
+        let Outcome::SignedIn(fc_fp) = sign_in("flycast", &flatpak, &login(), &r).unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            fc_fp,
+            tmp.path()
+                .join("home/.var/app/org.flycast.Flycast/config/flycast/emu.cfg")
+        );
+
         assert!(sign_in("mgba", &sys, &login(), &r).is_err());
     }
 
     #[test]
-    fn portable_windows_installs_keep_settings_beside_the_program() {
+    fn portable_layout_managed_installs_write_to_isolated_engine_home() {
+        let _ = crate::test_root("cheevos-portable");
         let tmp = tempfile::tempdir().unwrap();
         let r = roots(tmp.path(), Os::Windows);
         let dir = tmp.path().join("engines/dolphin/2509");
-        let managed = install(Origin::Managed, Some(dir.clone()));
+        let managed = install(Origin::Managed, Some(dir));
+
         let Outcome::SignedIn(ini) = sign_in("dolphin", &managed, &login(), &r).unwrap() else {
             panic!()
         };
-        assert_eq!(ini, dir.join("User/Config/RetroAchievements.ini"));
+        assert_eq!(
+            ini,
+            r.engine_home("dolphin")
+                .join("Config/RetroAchievements.ini")
+        );
+
+        let Outcome::SignedIn(pcsx2_ini) = sign_in("pcsx2", &managed, &login(), &r).unwrap() else {
+            panic!()
+        };
+        assert_eq!(pcsx2_ini, r.engine_home("pcsx2").join("inis/PCSX2.ini"));
+
+        let Outcome::Enabled(ds_ini) = sign_in("duckstation", &managed, &login(), &r).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(ds_ini, r.engine_home("duckstation").join("settings.ini"));
+
         let other = install(Origin::Windows, None);
         let Outcome::SignedIn(ini) = sign_in("pcsx2", &other, &login(), &r).unwrap() else {
             panic!()
         };
         assert!(ini.starts_with(tmp.path().join("home/Documents/PCSX2")));
         assert!(!format!("{:?}", login()).contains("TOKEN"));
+    }
+
+    #[test]
+    fn suppress_osd_option_turns_off_native_notifications_only_when_enabled() {
+        let _ = crate::test_root("cheevos-osd");
+        let tmp = tempfile::tempdir().unwrap();
+        let r = roots(tmp.path(), Os::Linux);
+        let sys = install(Origin::System, None);
+
+        // Default leaves OSD keys untouched.
+        let Outcome::SignedIn(ra_cfg) = sign_in("retroarch", &sys, &login(), &r).unwrap() else {
+            panic!()
+        };
+        let default_ra = std::fs::read_to_string(&ra_cfg).unwrap();
+        assert!(!default_ra.contains("cheevos_visibility_unlock"));
+
+        let opts = SignInOptions { suppress_osd: true };
+        sign_in_with_options("retroarch", &sys, &login(), &opts, &r).unwrap();
+        let suppressed_ra = std::fs::read_to_string(&ra_cfg).unwrap();
+        assert!(suppressed_ra.contains("cheevos_visibility_unlock = \"false\""));
+        assert!(suppressed_ra.contains("cheevos_visibility_summary = \"0\""));
+
+        let Outcome::SignedIn(pcsx2_ini) =
+            sign_in_with_options("pcsx2", &sys, &login(), &opts, &r).unwrap()
+        else {
+            panic!()
+        };
+        let pcsx2_text = std::fs::read_to_string(pcsx2_ini).unwrap();
+        assert!(pcsx2_text.contains("Notifications = false"));
+        assert!(pcsx2_text.contains("Overlays = false"));
+
+        let Outcome::SignedIn(ppsspp_ini) =
+            sign_in_with_options("ppsspp", &sys, &login(), &opts, &r).unwrap()
+        else {
+            panic!()
+        };
+        let ppsspp_text = std::fs::read_to_string(ppsspp_ini).unwrap();
+        assert!(ppsspp_text.contains("AchievementsUnlockPos = -1"));
     }
 }

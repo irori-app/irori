@@ -40,6 +40,7 @@ pub mod iso9660;
 pub mod launch;
 pub mod manifest;
 pub mod open;
+pub mod portable;
 pub mod releases;
 pub mod relink;
 pub mod retroarch;
@@ -61,6 +62,7 @@ pub use discovery::{Installation, Origin};
 pub use host::{Host, Os};
 pub use launch::{BiosMissing, EngineMissing, EngineUnavailable, GameFile, Unavailable};
 pub use manifest::{BiosLayout, EngineKind, EngineManifest, EngineOption, OptionKind};
+pub use portable::PortableLayout;
 pub use systems::{RecommendationReason, System};
 
 /// The manifests shipped with Irori, by id.

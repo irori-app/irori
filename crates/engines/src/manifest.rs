@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::host::{Host, Os};
+use crate::portable::PortableLayout;
 use crate::systems::BiosSpec;
 
 /// How an engine is driven beyond its launch template.
@@ -324,6 +325,10 @@ pub struct EngineManifest {
     /// settings in its own folder, per OS.
     #[serde(default)]
     pub portable_marker: PerOs<Option<String>>,
+    /// How managed installations isolate persistent user data in
+    /// `<data>/engines/home/<id>/` across upgrades and removals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portable_layout: Option<PortableLayout>,
     /// The key or buttons that leave a game, shown once per engine.
     #[serde(default)]
     pub exit_hotkey: String,
@@ -463,6 +468,9 @@ impl EngineManifest {
                     })?;
                 }
             }
+        }
+        if let Some(layout) = &self.portable_layout {
+            layout.validate(&self.id)?;
         }
         Ok(())
     }

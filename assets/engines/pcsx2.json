@@ -79,5 +79,21 @@
   "portableMarker": {
     "windows": "portable.ini"
   },
+  "portableLayout": {
+    "kind": "markerAndLink",
+    "marker": "portable.ini",
+    "linkDirs": [
+      "bios",
+      "cheats",
+      "cheats_ws",
+      "covers",
+      "gamesettings",
+      "inis",
+      "memcards",
+      "patches",
+      "sstates",
+      "textures"
+    ]
+  },
   "exitHotkey": "Esc"
 }

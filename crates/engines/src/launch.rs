@@ -315,6 +315,15 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
             shared_ro.extend(report.source_dirs);
         }
         _ => {
+            let portable_args = crate::portable::prepare(
+                manifest,
+                installation,
+                &engine_dir,
+                &home,
+                own_settings,
+                os,
+            )?;
+            args.extend(portable_args);
             if let Some(dir) = resolve_bios_dir(manifest, installation, os, &vars) {
                 let report =
                     crate::bios::link_with_layout(system, bios, &dir, &manifest.bios_layout)?;
@@ -328,7 +337,6 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
                     shared_ro.extend(report.source_dirs);
                 }
             }
-            sync_portable_marker(manifest, installation, &engine_dir, own_settings)?;
         }
     }
 
@@ -434,29 +442,6 @@ pub fn command(input: &LaunchInput) -> Result<CommandSpec> {
         rom_dir
     });
     Ok(spec)
-}
-
-/// A managed version keeps its settings beside itself (the manifest's
-/// portable marker) while Irori manages them, and in the engine's usual
-/// place when the user keeps their own.
-pub(crate) fn sync_portable_marker(
-    manifest: &EngineManifest,
-    installation: &Installation,
-    engine_dir: &Path,
-    own_settings: bool,
-) -> Result<()> {
-    if installation.origin == Origin::Managed
-        && let Some(marker) = manifest.portable_marker.get(Os::current())
-    {
-        let marker = engine_dir.join(marker);
-        if !own_settings && !marker.exists() {
-            std::fs::write(&marker, b"")
-                .with_context(|| format!("creating {}", marker.display()))?;
-        } else if own_settings && marker.exists() {
-            let _ = std::fs::remove_file(&marker);
-        }
-    }
-    Ok(())
 }
 
 /// `$XDG_DATA_HOME`, else `~/.local/share`.

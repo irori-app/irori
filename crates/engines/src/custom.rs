@@ -150,6 +150,7 @@ pub fn manifest(id: &str, def: &CustomEngine) -> Result<EngineManifest> {
         flatpak_bios_dir: None,
         bios_layout: Default::default(),
         portable_marker: Default::default(),
+        portable_layout: None,
         exit_hotkey: String::new(),
         experimental: false,
         closed_source: false,

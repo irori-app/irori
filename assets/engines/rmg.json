@@ -67,5 +67,15 @@
   "portableMarker": {
     "windows": "portable.txt"
   },
+  "portableLayout": {
+    "kind": "markerAndLink",
+    "marker": "portable.txt",
+    "linkDirs": [
+      "Config",
+      "Data",
+      "Save",
+      "Screenshots"
+    ]
+  },
   "exitHotkey": "Alt+F4"
 }
