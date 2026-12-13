@@ -555,12 +555,31 @@ impl SteamStore {
         }
 
         let proton = if resolved.is_windows {
-            let name = request.settings.wine_version.name.as_str();
-            (!name.trim().is_empty()).then_some(name)
+            let resolved_runner = super::launch::resolve_aurelia_runner(
+                &request.settings.wine_version,
+                cfg!(target_os = "linux"),
+                client.runs_on_host(),
+            );
+            if resolved_runner.is_none()
+                && cfg!(target_os = "linux")
+                && !request.settings.wine_version.bin.trim().is_empty()
+                && matches!(
+                    request.settings.wine_version.kind,
+                    irori_core::WineKind::Proton | irori_core::WineKind::Wine
+                )
+            {
+                let msg = format!(
+                    "Aurelia: configured compatibility layer '{}' ({}) was not found on disk; letting Aurelia pick its default runner\n",
+                    request.settings.wine_version.name, request.settings.wine_version.bin,
+                );
+                tracing::warn!(app_id, "{msg}");
+                append_launch_log(&request.log_file, &msg);
+            }
+            resolved_runner
         } else {
             None
         };
-        let command = client.play_command_with_flags(app_id, &resolved.flags, proton);
+        let command = client.play_command_with_flags(app_id, &resolved.flags, proton.as_deref());
         Ok(Some(LaunchPlan {
             command,
             track_wineserver: false,

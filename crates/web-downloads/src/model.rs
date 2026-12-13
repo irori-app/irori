@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use irori_core::{GameId, InstallPlatform};
+use irori_core::{DebridProvider, GameId, InstallPlatform};
 use serde::{Deserialize, Serialize};
 
 /// Unique identifier for a direct-link or BitTorrent download item.
@@ -56,6 +56,29 @@ impl WebDownloadKind {
     }
 }
 
+/// Delivery transport for a web download (`Local` direct/aria2c vs cloud debrid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebDownloadTransport {
+    #[default]
+    Local,
+    Debrid(DebridProvider),
+}
+
+impl WebDownloadTransport {
+    /// Active cloud debrid provider, if this download uses one.
+    pub fn debrid_provider(self) -> Option<DebridProvider> {
+        match self {
+            Self::Debrid(provider) if provider.is_active() => Some(provider),
+            _ => None,
+        }
+    }
+
+    pub fn is_debrid(self) -> bool {
+        self.debrid_provider().is_some()
+    }
+}
+
 /// Lifecycle state of a web download.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -63,6 +86,10 @@ pub enum WebDownloadState {
     #[default]
     Queued,
     FetchingMetadata,
+    /// Submitting a torrent/magnet to a cloud debrid provider or unrestricting links.
+    CloudResolving,
+    /// Waiting for a cloud debrid provider to finish caching an uncached torrent.
+    CloudCaching,
     Running,
     Extracting,
     Installing,
@@ -79,6 +106,8 @@ impl WebDownloadState {
             self,
             Self::Queued
                 | Self::FetchingMetadata
+                | Self::CloudResolving
+                | Self::CloudCaching
                 | Self::Running
                 | Self::Extracting
                 | Self::Installing
@@ -90,13 +119,21 @@ impl WebDownloadState {
     pub fn is_busy(self) -> bool {
         matches!(
             self,
-            Self::FetchingMetadata | Self::Running | Self::Extracting | Self::Installing
+            Self::FetchingMetadata
+                | Self::CloudResolving
+                | Self::CloudCaching
+                | Self::Running
+                | Self::Extracting
+                | Self::Installing
         )
     }
 
     /// Whether the item is currently transferring over the network.
     pub fn is_network_active(self) -> bool {
-        matches!(self, Self::FetchingMetadata | Self::Running)
+        matches!(
+            self,
+            Self::FetchingMetadata | Self::CloudResolving | Self::CloudCaching | Self::Running
+        )
     }
 
     /// Whether the item is in a terminal state.
@@ -128,6 +165,10 @@ pub struct WebDownload {
     pub id: WebDownloadId,
     pub title: String,
     pub kind: WebDownloadKind,
+    /// Whether this download transfers locally or via a cloud debrid provider.
+    pub transport: WebDownloadTransport,
+    /// Provider-assigned remote torrent identifier for resume and cleanup.
+    pub remote_id: Option<String>,
     /// Original URL, magnet URI, or `.torrent` filename.
     pub source: String,
     /// Persisted copy of the `.torrent` file under `state/web-downloads/<id>.torrent`
@@ -179,6 +220,9 @@ pub struct WebDownload {
     /// Active aria2 GID while running (not persisted).
     #[serde(skip)]
     pub aria2_gid: Option<String>,
+    /// Cloud provider caching progress (`0.0..=100.0`, not persisted).
+    #[serde(skip)]
+    pub cloud_progress: Option<f32>,
 }
 
 impl WebDownload {
@@ -222,6 +266,8 @@ pub struct WebDownloadRequest {
     pub auto_add_to_library: Option<bool>,
     /// Optional pre-known total byte size (e.g. from [`TorrentPreview`]).
     pub total_bytes: u64,
+    /// Optional explicit transport override (`None` uses configured default).
+    pub transport: Option<WebDownloadTransport>,
 }
 
 /// Read-only snapshot of the web download manager for the UI.

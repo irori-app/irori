@@ -18,6 +18,7 @@ mod overrides;
 mod prefs;
 mod ui;
 mod vkbasalt;
+mod web_downloads;
 
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ pub use overrides::*;
 pub use prefs::*;
 pub use ui::*;
 pub use vkbasalt::*;
+pub use web_downloads::*;
 
 fn ser_false_or_string<S: Serializer>(v: &Option<String>, s: S) -> Result<S::Ok, S::Error> {
     match v {

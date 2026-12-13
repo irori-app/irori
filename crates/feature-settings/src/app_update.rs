@@ -119,7 +119,17 @@ fn channel_label(status: &AppUpdateStatus) -> SharedString {
         InstallKind::Scoop => "Scoop".into(),
         InstallKind::Winget => "winget".into(),
         InstallKind::Manual => match status.self_update_channel {
-            Some(SelfUpdateChannel::AppImage) => "AppImage".into(),
+            Some(SelfUpdateChannel::AppImage) => {
+                if irori_core::paths::is_portable() {
+                    format!(
+                        "AppImage ({})",
+                        t("settings.about.update.channel.windows_portable")
+                    )
+                    .into()
+                } else {
+                    "AppImage".into()
+                }
+            }
             Some(SelfUpdateChannel::Tarball) => t("settings.about.update.channel.tarball"),
             Some(SelfUpdateChannel::MacApp) => "macOS".into(),
             Some(SelfUpdateChannel::WindowsZip) => t("settings.about.update.channel.windows_zip"),

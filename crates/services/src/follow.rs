@@ -22,6 +22,9 @@ use tokio::process::Child;
 
 /// How often the game's processes are looked for when kernel exit events aren't available.
 const POLL: Duration = Duration::from_secs(3);
+/// How often to check for the game to appear while waiting for an external
+/// client (such as Steam starting silently) to spawn it.
+const START_POLL: Duration = Duration::from_secs(1);
 /// Maximum time a single kernel `pidfd_open` wait blocks before re-checking.
 const KERNEL_WAIT: Duration = Duration::from_secs(60);
 /// How long the launcher gets to start the game before the session is the
@@ -285,7 +288,7 @@ impl Handoff {
         descendants(&table, &mut self.known.lock(), self.since)
     }
 
-    /// A probe for [`follow`] and [`wait_while`].
+    /// A probe for [`follow_with_start`] and [`wait_while_with`].
     pub(crate) fn probe(self: &Arc<Self>) -> Probe {
         let handoff = self.clone();
         Arc::new(move || handoff.running())
@@ -444,19 +447,35 @@ pub(crate) async fn wait_while_with(probe: Probe, wait: Option<WaitFn>) {
     }
 }
 
+/// Outcome of following a launcher-owned game session.
+pub(crate) struct FollowOutcome {
+    pub exit: Option<ExitStatus>,
+    /// Whether an actual game process was observed starting.
+    pub started: bool,
+}
+
 /// Wait for the followed game to end: once `probe` saw it and no longer
-/// does, or — when it never shows up — once the launcher exits or the grace
-/// period passes. Returns the launcher's exit status when it ended.
-pub(crate) async fn follow(
+/// does, or (when it never shows up) once the launcher exits or the grace
+/// period passes. Invokes `on_started` once when `started_probe` (or `probe`
+/// when `None`) first observes the game process. If `cancel` fires before the
+/// game starts, stops waiting immediately.
+pub(crate) async fn follow_with_start(
     child: &mut Child,
     probe: Probe,
+    started_probe: Option<Probe>,
     wait: Option<WaitFn>,
-) -> Option<ExitStatus> {
+    cancel: Option<irori_core::process::CancellationToken>,
+    mut on_started: Option<Box<dyn FnOnce() + Send>>,
+) -> FollowOutcome {
     let started = Instant::now();
     let mut seen = false;
+    let mut game_started = false;
     let mut launcher: Option<Option<ExitStatus>> = None;
     loop {
-        if seen && let Some(wait) = &wait {
+        if seen
+            && game_started
+            && let Some(wait) = &wait
+        {
             let w = wait.clone();
             let waited = irori_core::task::spawn_blocking(move || w(KERNEL_WAIT))
                 .await
@@ -473,9 +492,27 @@ pub(crate) async fn follow(
                 }
             }
         } else {
-            tokio::select! {
-                status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
-                _ = tokio::time::sleep(POLL) => {}
+            let poll = if game_started { POLL } else { START_POLL };
+            match &cancel {
+                Some(token) if !game_started => {
+                    tokio::select! {
+                        biased;
+                        _ = token.cancelled() => {
+                            return FollowOutcome {
+                                exit: launcher.flatten(),
+                                started: false,
+                            };
+                        }
+                        status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
+                        _ = tokio::time::sleep(poll) => {}
+                    }
+                }
+                _ => {
+                    tokio::select! {
+                        status = child.wait(), if launcher.is_none() => launcher = Some(status.ok()),
+                        _ = tokio::time::sleep(poll) => {}
+                    }
+                }
             }
         }
         let p = probe.clone();
@@ -484,6 +521,23 @@ pub(crate) async fn follow(
             .unwrap_or(false);
         if running {
             seen = true;
+            if !game_started {
+                let is_started = match &started_probe {
+                    Some(sp) => {
+                        let sp = sp.clone();
+                        irori_core::task::spawn_blocking(move || sp())
+                            .await
+                            .unwrap_or(false)
+                    }
+                    None => true,
+                };
+                if is_started {
+                    game_started = true;
+                    if let Some(cb) = on_started.take() {
+                        cb();
+                    }
+                }
+            }
             continue;
         }
         if seen {
@@ -492,7 +546,10 @@ pub(crate) async fn follow(
             {
                 launcher = Some(Some(status));
             }
-            return launcher.flatten();
+            return FollowOutcome {
+                exit: launcher.flatten(),
+                started: game_started,
+            };
         }
         if let Some(status) = launcher
             && started.elapsed() >= POLL * 2
@@ -500,11 +557,17 @@ pub(crate) async fn follow(
             // The launcher closed without starting the game: let the
             // failed-start checks judge its exit.
             if started.elapsed() >= START_GRACE || status.is_some_and(|s| !s.success()) {
-                return status;
+                return FollowOutcome {
+                    exit: status,
+                    started: false,
+                };
             }
         }
         if started.elapsed() >= START_GRACE {
-            return launcher.flatten();
+            return FollowOutcome {
+                exit: launcher.flatten(),
+                started: false,
+            };
         }
     }
 }
@@ -512,8 +575,85 @@ pub(crate) async fn follow(
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-    use super::{Proc, descendants};
+    use super::{Proc, descendants, follow_with_start};
+
+    #[tokio::test]
+    async fn follow_with_start_defers_callback_until_started_probe_is_true() {
+        let mut child = tokio::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                &["/d", "/c", "exit 0"][..]
+            } else {
+                &[][..]
+            })
+            .spawn()
+            .unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let started_flag = Arc::new(AtomicBool::new(false));
+        let callback_fired = Arc::new(AtomicBool::new(false));
+
+        // Probe 1: preparing (running=true, started=false);
+        // Probe 2: game live (running=true, started=true);
+        // Probe 3: game exited (running=false).
+        let c = calls.clone();
+        let s = started_flag.clone();
+        let probe: super::Probe = Arc::new(move || match c.fetch_add(1, Ordering::SeqCst) {
+            0 => true,
+            1 => {
+                s.store(true, Ordering::SeqCst);
+                true
+            }
+            _ => false,
+        });
+        let s2 = started_flag.clone();
+        let started_probe: super::Probe = Arc::new(move || s2.load(Ordering::SeqCst));
+        let cb_flag = callback_fired.clone();
+        let outcome = follow_with_start(
+            &mut child,
+            probe,
+            Some(started_probe),
+            None,
+            None,
+            Some(Box::new(move || {
+                cb_flag.store(true, Ordering::SeqCst);
+            })),
+        )
+        .await;
+        assert!(outcome.started);
+        assert!(callback_fired.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn follow_with_start_stops_immediately_when_cancelled_before_start() {
+        let mut child = tokio::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                &["/d", "/c", "exit 0"][..]
+            } else {
+                &[][..]
+            })
+            .spawn()
+            .unwrap();
+        let cancel = irori_core::process::CancellationToken::new();
+        cancel.cancel();
+        let callback_fired = Arc::new(AtomicBool::new(false));
+        let cb_flag = callback_fired.clone();
+        let probe: super::Probe = Arc::new(|| false);
+        let outcome = follow_with_start(
+            &mut child,
+            probe,
+            None,
+            None,
+            Some(cancel),
+            Some(Box::new(move || {
+                cb_flag.store(true, Ordering::SeqCst);
+            })),
+        )
+        .await;
+        assert!(!outcome.started);
+        assert!(!callback_fired.load(Ordering::SeqCst));
+    }
 
     fn proc(pid: u32, parent: u32, start: u64) -> Proc {
         Proc {

@@ -7,7 +7,8 @@
 //! with zero post-completion seeding.
 
 use irori_web_downloads::http_probe;
-pub use irori_web_downloads::{aria2, aria2_download, model, torrent_meta};
+pub use irori_web_downloads::{aria2, aria2_download, debrid, model, torrent_meta};
+mod debrid_runner;
 pub mod post_process;
 mod setup_cleanup;
 mod worker;
@@ -22,13 +23,14 @@ use irori_core::{Event, Paths, json_store, util};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+pub use debrid::DebridAccountInfo;
 use http_probe::{
     fetch_remote_torrent_bytes, journal_path, prepare_enqueued_source, torrent_copy_path,
 };
 pub use model::{
     Aria2Status, DownloadSource, PostAction, SideloadBridge, SideloadCandidate, TorrentFileEntry,
     TorrentPreview, WebDownload, WebDownloadId, WebDownloadKind, WebDownloadRequest,
-    WebDownloadSnapshot, WebDownloadState,
+    WebDownloadSnapshot, WebDownloadState, WebDownloadTransport,
 };
 
 use crate::Backend;
@@ -101,6 +103,7 @@ impl WebDownloadsState {
             item.peers = None;
             item.seeders = None;
             item.aria2_gid = None;
+            item.cloud_progress = None;
             if item.state == WebDownloadState::Installing
                 && matches!(item.post_action, PostAction::InstallSetup { .. })
             {
@@ -175,15 +178,16 @@ impl WebDownloadsState {
     }
 
     pub(crate) fn has_running_direct(&self) -> bool {
-        self.active
-            .iter()
-            .any(|w| w.kind == WebDownloadKind::DirectUrl && w.state.is_network_active())
+        self.active.iter().any(|w| {
+            (w.kind == WebDownloadKind::DirectUrl || w.transport.is_debrid())
+                && w.state.is_network_active()
+        })
     }
 
     pub(crate) fn has_running_bt(&self) -> bool {
-        self.active
-            .iter()
-            .any(|w| w.kind.is_bittorrent() && w.state.is_network_active())
+        self.active.iter().any(|w| {
+            w.kind.is_bittorrent() && !w.transport.is_debrid() && w.state.is_network_active()
+        })
     }
 
     pub(super) fn move_to_finished(
@@ -209,6 +213,7 @@ impl WebDownloadsState {
         item.peers = None;
         item.seeders = None;
         item.aria2_gid = None;
+        item.cloud_progress = None;
         let cloned = item.clone();
         self.finished.insert(0, item);
         self.finished.truncate(FINISHED_LIMIT);
@@ -337,8 +342,32 @@ impl Backend {
                 | DownloadSource::RemoteTorrentUrl(_)
                 | DownloadSource::Magnet { .. }
         );
-        if is_bt && !prefs.bittorrent {
-            bail!("BitTorrent support is turned off. Enable it in Settings -> Downloads.");
+        let transport = if is_bt {
+            match req.transport {
+                Some(explicit) => explicit,
+                None => self
+                    .active_debrid_provider_cached()
+                    .map(WebDownloadTransport::Debrid)
+                    .unwrap_or(WebDownloadTransport::Local),
+            }
+        } else {
+            WebDownloadTransport::Local
+        };
+        if is_bt {
+            match transport {
+                WebDownloadTransport::Local => {
+                    if !prefs.bittorrent {
+                        bail!(
+                            "BitTorrent support is turned off. Enable it in Settings -> Downloads."
+                        );
+                    }
+                }
+                WebDownloadTransport::Debrid(provider) => {
+                    if !provider.is_active() {
+                        bail!("Select a cloud debrid provider in Settings -> Downloads.");
+                    }
+                }
+            }
         }
 
         let id = WebDownloadId::new();
@@ -364,6 +393,8 @@ impl Backend {
             id: id.clone(),
             title,
             kind: prepared.kind,
+            transport,
+            remote_id: None,
             source: prepared.source,
             stored_torrent: prepared.stored_torrent,
             selected_files: req.selected_files,
@@ -391,6 +422,7 @@ impl Backend {
             user_paused: false,
             custom_title,
             aria2_gid: None,
+            cloud_progress: None,
         };
 
         {
@@ -416,6 +448,8 @@ impl Backend {
                     item.state,
                     WebDownloadState::Queued
                         | WebDownloadState::FetchingMetadata
+                        | WebDownloadState::CloudResolving
+                        | WebDownloadState::CloudCaching
                         | WebDownloadState::Running
                 ) {
                     return false;
@@ -491,6 +525,8 @@ impl Backend {
                     WebDownloadState::Queued
                         | WebDownloadState::Running
                         | WebDownloadState::FetchingMetadata
+                        | WebDownloadState::CloudResolving
+                        | WebDownloadState::CloudCaching
                 );
                 if is_net {
                     if user_initiated {
@@ -676,6 +712,7 @@ impl Backend {
                 } = &mut *state;
                 for item in active.iter_mut() {
                     if item.kind.is_bittorrent()
+                        && !item.transport.is_debrid()
                         && matches!(
                             item.state,
                             WebDownloadState::Queued

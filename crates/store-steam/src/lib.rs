@@ -1000,7 +1000,7 @@ impl SteamStore {
         let Some(steam) = client::steam_program(&self.steam_dir()).await else {
             return Ok(());
         };
-        self.opener.open(&steam.arg("-silent")).await
+        self.opener.open_direct(&steam.arg("-silent")).await
     }
 
     /// Whether any Steam account is signed in to Irori, which friends need.
@@ -1668,6 +1668,7 @@ impl Store for SteamStore {
             cfg!(windows) || windows_build,
         );
         let install_path = game.install.as_ref().map(|i| i.install_path.clone());
+        let silent = (self.settings)().steam_silent_launch;
         let commands = if in_bottle {
             self.prepare_bottle_launch_commands(&game.app_name, &args)
                 .await?
@@ -1676,7 +1677,7 @@ impl Store for SteamStore {
             // Steam is handed the game here, detached, rather than started as the
             // session's program: a Steam this starts must not end with the
             // session or depend on Irori.
-            client::launch_commands(&self.steam_dir(), &game.app_name, &args).await
+            client::launch_commands(&self.steam_dir(), &game.app_name, &args, silent).await
         };
         let command = self
             .opener

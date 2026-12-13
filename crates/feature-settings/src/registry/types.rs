@@ -108,6 +108,8 @@ pub enum PanelKind {
     WindowsSandbox,
     /// Per-store default sandbox isolation settings (`iroriStoreSandbox`).
     StoreSandbox,
+    /// Optional cloud debrid provider selector and sealed API key manager.
+    WebDebrid,
 }
 
 /// One-shot maintenance commands listed alongside fields.
@@ -460,8 +462,13 @@ impl FieldSpec {
         if self.path == "allowInstallationBrokenAnticheat" {
             return host == HostPlatform::Linux;
         }
-        // A portable Irori never adds itself to the Start menu.
-        if self.path == "addStartMenuShortcuts" && irori_core::paths::is_portable() {
+        // A portable Irori never adds itself to the Start/app menu or registers
+        // host file-type associations pointing at a movable executable.
+        if matches!(
+            self.path,
+            "addStartMenuShortcuts" | "action.open-windows-files"
+        ) && irori_core::paths::is_portable()
+        {
             return false;
         }
         // gpu-screen-recorder, which the replay buffer runs, is Linux only.

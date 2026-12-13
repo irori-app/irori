@@ -306,6 +306,18 @@ fn steam_local_defaults_on_for_legacy_configs_and_round_trips() {
 }
 
 #[test]
+fn steam_silent_launch_defaults_on_and_round_trips() {
+    assert!(AppSettings::default().steam_silent_launch);
+    let legacy: AppSettings = serde_json::from_str("{}").expect("empty config parses");
+    assert!(legacy.steam_silent_launch);
+    let off: AppSettings = serde_json::from_str(r#"{"iroriSteamSilentLaunch":false}"#)
+        .expect("steam_silent_launch parses");
+    assert!(!off.steam_silent_launch);
+    let serialized = serde_json::to_string(&off).expect("serializes");
+    assert!(serialized.contains(r#""iroriSteamSilentLaunch":false"#));
+}
+
+#[test]
 fn a_click_opens_the_drawer_unless_turned_off() {
     assert!(UiPrefs::default().library_open_details_on_select);
     let ui: UiPrefs = serde_json::from_str(r#"{"libraryOpenDetailsOnSelect":false}"#).unwrap();
@@ -1318,4 +1330,20 @@ fn ra_game_id_and_suppress_emulator_ra_osd_round_trip() {
     assert!(enabled.suppress_emulator_ra_osd);
     let json = serde_json::to_value(&enabled).unwrap();
     assert_eq!(json["iroriSuppressEmulatorRaOsd"], Value::Bool(true));
+}
+
+#[test]
+fn default_folders_use_portable_root_when_present() {
+    let home = std::path::Path::new("/home/user");
+    let dl = std::path::PathBuf::from("/home/user/Downloads");
+    let portable = std::path::PathBuf::from("/portable/Irori");
+
+    let (games, extras) = super::app::types::default_folders_for(home, Some(dl.clone()), None);
+    assert_eq!(games, home.join("Games").join("Irori"));
+    assert_eq!(extras, dl.join("Irori"));
+
+    let (p_games, p_extras) =
+        super::app::types::default_folders_for(home, Some(dl), Some(portable.clone()));
+    assert_eq!(p_games, portable.join("Games"));
+    assert_eq!(p_extras, portable.join("Downloads"));
 }

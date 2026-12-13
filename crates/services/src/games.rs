@@ -22,6 +22,7 @@ mod sandbox_spawn;
 mod saves;
 #[cfg(test)]
 mod tests;
+mod watch_start;
 mod windows_elevate;
 
 pub use executables::{
@@ -129,6 +130,9 @@ pub(crate) struct SessionEnd {
     pub exit: Option<Option<std::process::ExitStatus>>,
     /// Mods were applied for it and are taken out after.
     pub mods: bool,
+    /// Whether the game actually started (false when a deferred launcher watch
+    /// was cancelled or timed out before any game process appeared).
+    pub record_session: bool,
     pub log_file: PathBuf,
 }
 

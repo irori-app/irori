@@ -137,8 +137,24 @@ impl<'de> Deserialize<'de> for NotificationTime {
     }
 }
 
-/// A named folder games can be installed into (`iroriLibraryFolders`)
-/// beside the default install folder: another drive, an SD card.
+/// Resolve the default games and extras folders for `AppSettings::default()`.
+/// When running with a Windows `portable` root, both stay inside that root.
+pub(crate) fn default_folders_for(
+    home: &std::path::Path,
+    download_dir: Option<std::path::PathBuf>,
+    portable_root: Option<std::path::PathBuf>,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    if let Some(root) = portable_root {
+        return (root.join("Games"), root.join("Downloads"));
+    }
+    let games = home.join("Games").join("Irori");
+    let extras = download_dir
+        .unwrap_or_else(|| home.join("Downloads"))
+        .join("Irori");
+    (games, extras)
+}
+
+/// Another folder games can install into beside `defaultInstallPath`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LibraryFolder {
@@ -188,7 +204,6 @@ pub fn library_folder_of(folders: &[LibraryFolder], install: &std::path::Path) -
         .max_by_key(|(_, root)| root.components().count())
         .map(|(i, _)| i)
 }
-
 /// Whether a store's games get a folder of the store's own with
 /// `iroriInstallPerStore`: the stores Irori downloads games from.
 pub(super) fn installs_per_store(runner: crate::Runner) -> bool {

@@ -110,7 +110,7 @@ impl DownloadsView {
             _ => {
                 let icon = match item.post_action {
                     PostAction::InstallSetup { .. } => IconName::PackageOpen,
-                    _ => web_icon(item.kind),
+                    _ => web_icon(item),
                 };
                 div()
                     .size(rems(2.5))

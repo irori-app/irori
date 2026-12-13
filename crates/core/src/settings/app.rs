@@ -20,7 +20,7 @@ use super::{
 };
 
 mod serde_flat;
-mod types;
+pub(super) mod types;
 use types::installs_per_store;
 pub use types::{
     DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryFolder, LibraryTopSection,
@@ -145,6 +145,11 @@ serde_flat::define_app_settings! {
     /// Steam in onboarding, Stores, or Accounts. Irori-only.
     #[serde(rename = "iroriSteamLocal")]
     pub steam_local: bool,
+    /// Start the Steam client silently in the system tray (`-silent`) when
+    /// launching Steam games so the main Steam window does not pop up.
+    /// Defaults to `true`. Irori-only.
+    #[serde(rename = "iroriSteamSilentLaunch")]
+    pub steam_silent_launch: bool,
     /// Optional external Aurelia backend for Steam installs, updates, cloud
     /// saves, and Steam Workshop (off by default). Irori-only.
     #[serde(rename = "iroriSteamUseAurelia")]
@@ -445,10 +450,8 @@ serde_flat::define_app_settings! {
 impl Default for AppSettings {
     fn default() -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let games = home.join("Games").join("Irori");
-        let extras = dirs::download_dir()
-            .unwrap_or_else(|| home.join("Downloads"))
-            .join("Irori");
+        let (games, extras) =
+            types::default_folders_for(&home, dirs::download_dir(), crate::paths::portable_root());
         Self {
             extras_path: extras.to_string_lossy().into_owned(),
             crossover_bottles_path: String::new(),
@@ -568,6 +571,7 @@ impl Default for AppSettings {
             psn: false,
             xbox_market: String::new(),
             steam_local: true,
+            steam_silent_launch: true,
             steam_use_aurelia: false,
             steam_aurelia_launch: false,
             aurelia_path: None,

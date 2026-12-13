@@ -35,6 +35,7 @@ pub use platform::HostPlatform;
 pub mod prefix_profiles;
 pub mod process;
 pub mod program_kind;
+pub mod relocation;
 pub mod review_scores;
 pub mod runner;
 pub mod settings;

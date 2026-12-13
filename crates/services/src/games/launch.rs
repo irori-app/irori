@@ -9,7 +9,7 @@ use irori_core::log_cap;
 use irori_core::process::{self, CancellationToken};
 use irori_core::{
     Event, GameId, GameInfo, InstallPlatform, LaunchOption, LaunchRequest, Paths, SaveConflict,
-    SaveDownloadFailed, StatusKind, SyncDirection, util,
+    SaveDownloadFailed, SyncDirection, util,
 };
 use irori_runtime::Target;
 use serde_json::Value;
@@ -479,8 +479,15 @@ impl Backend {
                 background: Default::default(),
             },
         );
-        // The game runs: no launch is left to cancel.
-        drop(guard);
+        // For client-owned launches (such as Steam starting silently), keep
+        // `Launching` until the game's watch observes an actual game process.
+        let defer_playing = plan.watch.is_some() && matches!(child, LaunchedChild::Regular(_));
+        let launch_guard = if defer_playing {
+            Some(guard)
+        } else {
+            guard.hand_off();
+            None
+        };
         // Kept on disk, so an Irori that closes or crashes before the game
         // ends follows it again when it starts. A game another program owns
         // is that program's to follow, and a browser is no game's.
@@ -534,81 +541,59 @@ impl Backend {
             self.spawn(async move { b.watch_achievements_while_playing(id, title, until).await });
             stop
         });
-        self.statuses.set(id, StatusKind::Playing);
-        self.userdata
-            .record_launch(id, app.max_recent_games as usize);
-
         // A hidden game behind the PIN isn't announced to friends either.
         let discord = app
             .discord_application()
             .filter(|_| settings.discord_presence && !self.concealed(id));
-        if let Some(application) = discord.clone() {
-            let presence = self.presence.clone();
-            let started_ms = (util::unix_now() as i64).saturating_mul(1000);
-            let shown = crate::discord::Shown::new(application, id, &game, started_ms);
-            let id = id.clone();
-            self.spawn(async move { presence.playing(id, shown) });
-        }
+        let discord_active = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let started_timing = Arc::new(parking_lot::Mutex::new((started, started_at)));
+        let play_start = super::watch_start::DeferredPlayStart {
+            backend: self.clone(),
+            id: id.clone(),
+            game: game.clone(),
+            discord,
+            discord_active: discord_active.clone(),
+            started_timing: started_timing.clone(),
+            max_recent_games: app.max_recent_games as usize,
+            guard: launch_guard,
+        };
+        let deferred_start = if defer_playing {
+            Some(play_start)
+        } else {
+            play_start.activate(false);
+            None
+        };
 
         // A third-party launcher's games are followed by their own processes;
         // a store whose client starts the game says how to follow it.
-        let (probe, wait): (Option<crate::follow::Probe>, Option<crate::follow::WaitFn>) =
-            match &plan.watch {
-                Some(watch) => {
-                    let w1 = watch.clone();
-                    let w2 = watch.clone();
-                    (
-                        Some(Arc::new(move || w1.running())),
-                        Some(Arc::new(move |timeout| w2.wait_for_exit(timeout))),
-                    )
-                }
-                None => match (id.runner == irori_core::Runner::Launchers)
-                    .then(|| game.install.as_ref().map(|i| i.install_path.clone()))
-                    .flatten()
-                    .filter(|p| !p.is_empty())
-                {
-                    Some(folder) => {
-                        let (probe, wait) = crate::follow::folder_watch(folder);
-                        (Some(probe), wait)
-                    }
-                    None => (None, None),
-                },
-            };
+        let (probe, started_probe, wait) =
+            super::watch_start::session_watch_probes(plan.watch.as_ref(), id, &game);
         let b = self.clone();
         let id = id.clone();
         self.spawn(async move {
             let _open = open;
-            let status = match (probe, &mut child) {
-                (Some(probe), LaunchedChild::Regular(c)) => {
-                    crate::follow::follow(c, probe, wait).await
-                }
-                _ => {
-                    let status = child.wait().await;
-                    // A launcher that handed over: the game it started is
-                    // the session.
-                    if let Some(handoff) = handoff {
-                        let h = handoff.clone();
-                        let left = irori_core::task::spawn_blocking(move || h.running())
-                            .await
-                            .unwrap_or(false);
-                        if left {
-                            append_log(
-                                &log_file,
-                                "\nThe started program exited and left the game running; following it.\n",
-                            );
-                            crate::follow::wait_while_with(handoff.probe(), handoff.wait_fn())
-                                .await;
-                        }
-                    }
-                    status
-                }
-            };
+            let (status, record_session) =
+                super::watch_start::wait_for_session(super::watch_start::SessionFollow {
+                    child: &mut child,
+                    probe,
+                    started_probe,
+                    wait,
+                    handoff,
+                    defer_playing,
+                    cancel,
+                    deferred_start,
+                    log_file: &log_file,
+                })
+                .await;
             cleanup_firewall(windows_sandbox_firewall, &log_file).await;
             if let Some(hidden) = hidden_gpu {
                 let ended = irori_core::task::spawn_blocking(move || hidden.end()).await;
                 if let Ok(Err(e)) = ended {
                     tracing::warn!("hidden graphics card: {e:#}");
-                    append_log(&log_file, &format!("\n{e:#}; Irori tries again at its next start.\n"));
+                    append_log(
+                        &log_file,
+                        &format!("\n{e:#}; Irori tries again at its next start.\n"),
+                    );
                 }
             }
             if let Some(bound) = bound {
@@ -618,7 +603,7 @@ impl Backend {
             if let Ok(Some(awake)) = awake.await {
                 awake.release().await;
             }
-            if discord.is_some() {
+            if discord_active.load(std::sync::atomic::Ordering::Relaxed) {
                 b.presence.ended(&id);
             }
             let install_path = game
@@ -655,6 +640,7 @@ impl Backend {
                 stop.cancel();
                 let _ = task.await;
             }
+            let (started, started_at) = started_timing.lock().clone();
             b.finish_session(SessionEnd {
                 id,
                 game: Some(game),
@@ -663,6 +649,7 @@ impl Backend {
                 started_at,
                 exit: Some(status),
                 mods,
+                record_session,
                 log_file,
             })
             .await;
@@ -682,21 +669,26 @@ impl Backend {
             started_at,
             exit,
             mods,
+            record_session,
             log_file,
         } = end;
         crate::running::forget(&id);
         // MangoHud's file for the session; the next launch writes another.
         irori_runtime::mangohud::remove_session(&id);
         let removed = self.running.lock().remove(&id);
-        let seconds = removed
-            .as_ref()
-            .map(|r| r.active_elapsed().as_secs())
-            .unwrap_or_else(|| started.elapsed().as_secs());
+        let seconds = if record_session {
+            removed
+                .as_ref()
+                .map(|r| r.active_elapsed().as_secs())
+                .unwrap_or_else(|| started.elapsed().as_secs())
+        } else {
+            0
+        };
         let stopped = removed.is_some_and(|r| r.stopping);
         // A session followed again after a restart has no exit status to
         // judge, and has run for longer than a failed start anyway.
         let status = exit.flatten();
-        let crashed = exit.is_some() && failed_start(status, seconds, stopped);
+        let crashed = record_session && exit.is_some() && failed_start(status, seconds, stopped);
         let exit_code = status.and_then(|s| s.code());
         if crashed {
             self.last_prepare_reports.lock().remove(&id);
@@ -704,7 +696,7 @@ impl Backend {
         self.troubleshoot
             .record_exit(&id, exit_code.filter(|_| crashed));
         self.statuses.clear(&id);
-        {
+        if record_session {
             // Sync sees both or neither.
             let _playtime = self.sync.playtime_guard();
             let session = crate::sessions::Session {

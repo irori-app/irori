@@ -76,6 +76,7 @@ mod user_actions;
 pub mod value;
 mod view;
 mod vkbasalt_panel;
+mod web_debrid;
 mod widgets;
 mod windows_sandbox;
 mod winetricks;
