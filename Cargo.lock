@@ -5278,6 +5278,7 @@ dependencies = [
  "irori-depot",
  "irori-engines",
  "irori-extras",
+ "irori-file-achievements",
  "irori-retroachievements-api",
  "irori-romm-api",
  "irori-secrets",
@@ -5423,6 +5424,7 @@ dependencies = [
  "dirs 6.0.0",
  "irori-core",
  "irori-steam-api",
+ "quick-xml 0.42.0",
  "serde_json",
  "tempfile",
  "tracing",
@@ -5893,15 +5895,19 @@ name = "irori-retroachievements-api"
 version = "1.6.5"
 dependencies = [
  "anyhow",
+ "flate2",
  "irori-depot",
  "md-5",
  "reqwest",
  "serde",
  "serde_json",
+ "sevenz-rust2",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "zip",
+ "zstd",
 ]
 
 [[package]]

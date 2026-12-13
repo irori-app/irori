@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! Achievements that games keep in their own files: the unlocks Steam API
 //! emulators (Goldberg, gbe_fork, CODEX and RUNE) record for DRM-free and
-//! offline copies.
+//! offline copies, plus local trophy sets written by PlayStation console
+//! emulators ([`emulators`]: RPCS3 and shadPS4).
 
 pub mod discover;
+pub mod emulators;
 pub mod formats;
 
 use std::path::{Path, PathBuf};

@@ -1,0 +1,258 @@
+use super::*;
+use irori_depot::test_server::{Resp, TestServer};
+use serde_json::json;
+
+const KEY: &str = "AbCdEf0123456789AbCdEf0123456789";
+
+#[test]
+fn login_input_round_trips_and_checks_the_key() {
+    let a = parse_login_input(&login_input(" player ", KEY)).unwrap();
+    assert_eq!(a.username, "player");
+    assert!(!format!("{a:?}").contains(KEY));
+    assert!(parse_login_input(&login_input("player", "short")).is_err());
+    assert!(parse_login_input(&login_input("", KEY)).is_err());
+}
+
+#[tokio::test]
+async fn matches_a_rom_by_hash_and_maps_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let rom = dir.path().join("game.gb");
+    std::fs::write(&rom, b"a game boy game").unwrap();
+    let rom_hash = hash::hash_file(hash::Method::Whole, &rom).unwrap();
+    let games = rom_hash.clone();
+    let server = TestServer::start(move |req| {
+        let p = req.path.as_str();
+        if !p.contains(KEY) {
+            return Resp::status(401);
+        }
+        if p.starts_with("/API/API_GetUserProfile.php") {
+            Resp::json(json!({"User": "Player"}))
+        } else if p.starts_with("/API/API_GetGameList.php") && p.contains("i=4") {
+            Resp::json(json!([{"ID": 77, "Title": "Game", "Hashes": [games.to_uppercase()]}]))
+        } else if p.starts_with("/API/API_GetGameInfoAndUserProgress.php") && p.contains("g=77") {
+            Resp::json(
+                json!({"ID": 77, "NumDistinctPlayers": 200, "Achievements": {
+                    "5": {"ID": 5, "Title": "First", "Description": "d", "Points": 10,
+                          "TrueRatio": 24, "BadgeName": "123", "DisplayOrder": 1, "NumAwarded": 150,
+                          "type": "progression",
+                          "DateEarned": "2024-02-03 04:05:06",
+                          "DateEarnedHardcore": "2024-02-03 04:05:06"},
+                    "6": {"ID": 6, "Title": "Second", "Points": 25, "BadgeName": "124",
+                          "DisplayOrder": 2, "NumAwarded": 10}
+                }}),
+            )
+        } else {
+            Resp::status(404)
+        }
+    });
+    let retro = Retro::new(
+        &dir.path().join("config"),
+        &dir.path().join("cache"),
+        Endpoints {
+            site: server.base(),
+        },
+    );
+    assert!(
+        retro
+            .achievements("g", "gb", &rom)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let user = retro.login(&login_input("player", KEY)).await.unwrap();
+    assert_eq!(user.display_name, "Player");
+    let list = retro.achievements("g", "gb", &rom).await.unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].rarity, 75.0);
+    assert_eq!(list[0].points, 10);
+    assert_eq!(list[0].true_points, 24);
+    assert_eq!(list[0].kind, Some(AchievementKind::Progression));
+    assert_eq!(list[0].source, Some(AchievementSource::RetroAchievements));
+    assert_eq!(list[0].unlocked_at.as_deref(), Some("2024-02-03T04:05:06Z"));
+    assert!(list[0].hardcore_unlocked_at.is_some());
+    assert!(!list[1].is_unlocked());
+    assert!(list[1].image_locked.ends_with("/Badge/124_lock.png"));
+    // A system RetroAchievements doesn't cover has none.
+    assert!(
+        retro
+            .achievements("d", "dos", &rom)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // The sign-in survives a restart and goes on sign-out.
+    let again = Retro::new(
+        &dir.path().join("config"),
+        &dir.path().join("cache"),
+        Endpoints::default(),
+    );
+    again.load().await;
+    assert_eq!(again.user().unwrap().display_name, "Player");
+    again.logout().await.unwrap();
+    assert!(again.user().is_none());
+    again.load().await;
+    assert!(again.user().is_none());
+}
+
+#[test]
+fn hashes_chd_discs_for_retroachievements() {
+    use irori_engines::chd::{SECTOR, TrackKind, builder};
+    let dir = tempfile::tempdir().unwrap();
+    let mut sectors = vec![[0u8; SECTOR]; 4];
+    sectors[0][..16].copy_from_slice(b"SEGA SEGASATURN ");
+    sectors[0][16..32].copy_from_slice(b"SATURN TEST DISC");
+    let meta = b"TRACK:1 TYPE:MODE1_RAW SUBTYPE:NONE FRAMES:4 PAD:0 PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0\0";
+    let chd_path = dir.path().join("nights.chd");
+    std::fs::write(
+        &chd_path,
+        builder::build_cd_chd(&sectors, TrackKind::Mode1Raw, *b"cdzl", &[(*b"CHT2", meta)]),
+    )
+    .unwrap();
+
+    let raw_head = dir.path().join("head.bin");
+    std::fs::write(&raw_head, &sectors[0][..512]).unwrap();
+    let expected_hash = hash::hash_file(hash::Method::Whole, &raw_head).unwrap();
+    let got = hash_game_file(hash::Method::SegaCd, &chd_path).unwrap();
+    assert_eq!(got, expected_hash);
+}
+
+#[tokio::test]
+async fn emulator_sign_in_needs_the_right_password() {
+    let server = TestServer::start(|_| {
+        Resp::json(json!({"Success": false, "Error": "Invalid username/password."}))
+    });
+    let e = sign_in_emulators_at(
+        Endpoints {
+            site: server.base(),
+        },
+        "player",
+        "wrong",
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert!(format!("{e:#}").contains("Invalid username/password"));
+}
+
+#[tokio::test]
+async fn resolves_uninstalled_romm_ra_id_manual_override_and_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = TestServer::start(|req| {
+        let p = req.path.as_str();
+        if p.starts_with("/API/API_GetUserProfile.php") {
+            Resp::json(json!({"User": "Player"}))
+        } else if p.starts_with("/API/API_GetGameInfoAndUserProgress.php") && p.contains("g=901") {
+            Resp::json(json!({
+                "ID": 901,
+                "NumDistinctPlayers": 100,
+                "Achievements": {
+                    "1": {
+                        "ID": 1,
+                        "Title": "Boss Clear",
+                        "Description": "Defeat final boss",
+                        "Points": 25,
+                        "TrueRatio": 64,
+                        "BadgeName": "500",
+                        "DisplayOrder": 1,
+                        "NumAwarded": 10,
+                        "type": "win_condition",
+                        "DateEarned": "2024-05-01 12:00:00"
+                    },
+                    "2": {
+                        "ID": 2,
+                        "Title": "Secret Item",
+                        "Points": 10,
+                        "TrueRatio": 20,
+                        "BadgeName": "501",
+                        "DisplayOrder": 2,
+                        "NumAwarded": 50,
+                        "type": "missable"
+                    }
+                }
+            }))
+        } else if p.starts_with("/API/API_GetGameInfoAndUserProgress.php") && p.contains("g=999") {
+            Resp::json(json!({
+                "ID": 999,
+                "NumDistinctPlayers": 10,
+                "Achievements": {
+                    "7": {
+                        "ID": 7,
+                        "Title": "Manual Override",
+                        "Points": 5,
+                        "TrueRatio": 8,
+                        "BadgeName": "999",
+                        "DisplayOrder": 1,
+                        "NumAwarded": 5,
+                        "type": "progression"
+                    }
+                }
+            }))
+        } else {
+            Resp::status(404)
+        }
+    });
+    let retro = Retro::new(
+        &dir.path().join("config"),
+        &dir.path().join("cache"),
+        Endpoints {
+            site: server.base(),
+        },
+    );
+    retro.login(&login_input("player", KEY)).await.unwrap();
+
+    let uninstalled_romm = RomEntry {
+        app_name: "romm:42".into(),
+        system: "snes".into(),
+        title: "Chrono Trigger".into(),
+        tags: Vec::new(),
+        path: PathBuf::new(),
+        discs: Vec::new(),
+        size: 0,
+        stem: "Chrono Trigger".into(),
+        root: PathBuf::new(),
+        exo: None,
+        romm: Some(crate::romm::RommMeta {
+            rom_id: 42,
+            platform_id: 1,
+            platform_name: "SNES".into(),
+            fs_name: "ct.sfc".into(),
+            fs_extension: "sfc".into(),
+            remote_size_bytes: 4_000_000,
+            multi: false,
+            cover_source: None,
+            local_cover: None,
+            summary: None,
+            genres: Vec::new(),
+            release_date: None,
+            developer: None,
+            installed: false,
+            installed_files: Vec::new(),
+            owned_dir: None,
+            ra_id: Some(901),
+            md5_hash: None,
+        }),
+    };
+
+    // Uninstalled RomM game resolves via RommMeta::ra_id and populates kind/true_points/source.
+    let list = retro
+        .achievements_for(&uninstalled_romm, None)
+        .await
+        .unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].kind, Some(AchievementKind::WinCondition));
+    assert_eq!(list[0].true_points, 64);
+    assert_eq!(list[0].source, Some(AchievementSource::RetroAchievements));
+    assert_eq!(list[1].kind, Some(AchievementKind::Missable));
+    assert_eq!(list[1].true_points, 20);
+
+    // Explicit manual ra_game_id override beats RomM ra_id and works on any entry.
+    let overridden = retro
+        .achievements_for(&uninstalled_romm, Some(999))
+        .await
+        .unwrap();
+    assert_eq!(overridden.len(), 1);
+    assert_eq!(overridden[0].name, "Manual Override");
+    assert_eq!(overridden[0].kind, Some(AchievementKind::Progression));
+    assert_eq!(overridden[0].true_points, 8);
+}

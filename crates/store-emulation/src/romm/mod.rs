@@ -76,6 +76,13 @@ pub struct RommMeta {
     /// Dedicated folder owned exclusively by a multi-file ROM, if created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owned_dir: Option<PathBuf>,
+    /// RetroAchievements game ID advertised by RomM (`Rom::ra_id`), usable even
+    /// before the ROM is downloaded locally.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ra_id: Option<u64>,
+    /// MD5 hash advertised by RomM (`Rom::md5_hash`), if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub md5_hash: Option<String>,
 }
 
 /// Store-page metadata for a RomM catalog entry.

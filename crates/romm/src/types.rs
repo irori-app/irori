@@ -18,6 +18,29 @@ where
     Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+fn lenient_opt_u64<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    let parsed = match val {
+        Some(serde_json::Value::Number(n)) => n
+            .as_u64()
+            .or_else(|| n.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64)),
+        Some(serde_json::Value::String(s)) => s.trim().parse::<u64>().ok(),
+        _ => None,
+    };
+    Ok(parsed.filter(|&id| id > 0))
+}
+
+fn lenient_opt_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<String>::deserialize(deserializer)?;
+    Ok(val.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+}
+
 /// Percent-encode a single URL path segment (RFC 3986 unreserved characters are
 /// kept literal so filenames with spaces, `#`, `?`, `%`, or brackets never
 /// break path resolution).
@@ -160,6 +183,10 @@ pub struct Rom {
     pub multi: bool,
     #[serde(deserialize_with = "null_as_default")]
     pub has_multiple_files: bool,
+    #[serde(default, deserialize_with = "lenient_opt_u64")]
+    pub ra_id: Option<u64>,
+    #[serde(default, deserialize_with = "lenient_opt_string")]
+    pub md5_hash: Option<String>,
     #[serde(deserialize_with = "null_as_default")]
     pub files: Vec<RomFile>,
     #[serde(deserialize_with = "null_as_default")]
