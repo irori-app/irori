@@ -168,10 +168,14 @@ pub(crate) struct GamePage {
     related_ix: usize,
     /// Active filter in the Achievements tab.
     ach_filter: AchievementFilter,
+    /// Monotonic revision bumped whenever `extras.achievement_list` is replaced.
+    ach_list_rev: u64,
+    /// Cached filtered/grouped rows and summary counts for `v_virtual_list`.
+    ach_cache: page::AchCache,
     /// Focused achievement row index in the filtered Achievements list.
     ach_ix: usize,
     /// Scroll handle keeping the focused achievement row inside the viewport.
-    ach_scroll: gpui_kit::ScrollHandle,
+    ach_scroll: gpui_kit::component::VirtualListScrollHandle,
     /// Hidden achievement IDs explicitly revealed by the user in this session.
     ach_revealed: HashSet<String>,
     /// Platform the Install row installs for, when chosen.
@@ -187,6 +191,40 @@ pub(crate) struct GamePage {
     extras: page::PageExtras,
     /// Background loader cancelled automatically when the page closes or switches.
     _load_task: Option<Task<()>>,
+}
+
+impl GamePage {
+    pub(crate) fn sync_ach_cache(&mut self) {
+        self.ach_cache.sync(
+            self.ach_list_rev,
+            self.extras.achievement_list.as_ref(),
+            self.ach_filter,
+        );
+    }
+
+    pub(crate) fn set_ach_filter(&mut self, filter: AchievementFilter) {
+        self.ach_filter = filter;
+        self.ach_ix = 0;
+        self.sync_ach_cache();
+        self.ach_scroll
+            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+    }
+
+    pub(crate) fn scroll_to_ach(&self) {
+        let target = self.ach_cache.scroll_target(self.ach_ix);
+        let strategy = if self.ach_ix == 0 {
+            gpui_kit::ScrollStrategy::Top
+        } else {
+            gpui_kit::ScrollStrategy::Nearest
+        };
+        self.ach_scroll.scroll_to_item(target, strategy);
+    }
+
+    fn set_extras(&mut self, extras: page::PageExtras) {
+        self.ach_list_rev = self.ach_list_rev.wrapping_add(1);
+        self.extras = extras;
+        self.sync_ach_cache();
+    }
 }
 
 /// What covers the screen above the tabs and pages.

@@ -449,7 +449,9 @@ impl BigPictureView {
                 };
                 page.pane_tab = page.pane_tab.step(step);
                 page.ach_ix = 0;
-                page.ach_scroll.scroll_to_item(0);
+                page.sync_ach_cache();
+                page.ach_scroll
+                    .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
                 cx.notify();
             }
             return;
