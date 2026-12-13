@@ -469,12 +469,21 @@ mod tests {
     fn onboarding_install_path_keeps_default_prefix_dir_synced_and_preserves_custom() {
         let mut app = irori_core::AppSettings {
             default_install_path: "/home/me/Games/Irori".into(),
-            default_wine_prefix_dir: "/home/me/Games/Irori/Prefixes".into(),
+            default_wine_prefix_dir: std::path::Path::new("/home/me/Games/Irori")
+                .join("Prefixes")
+                .to_string_lossy()
+                .into_owned(),
             ..Default::default()
         };
         update_onboarding_install_path(&mut app, "/mnt/usb/Games".into());
         assert_eq!(app.default_install_path, "/mnt/usb/Games");
-        assert_eq!(app.default_wine_prefix_dir, "/mnt/usb/Games/Prefixes");
+        assert_eq!(
+            app.default_wine_prefix_dir,
+            std::path::Path::new("/mnt/usb/Games")
+                .join("Prefixes")
+                .to_string_lossy()
+                .as_ref()
+        );
 
         app.default_wine_prefix_dir = "/nvme/custom-prefixes".into();
         update_onboarding_install_path(&mut app, "/mnt/sd/Games".into());

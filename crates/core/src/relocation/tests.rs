@@ -101,7 +101,8 @@ fn relocates_appimage_home_across_config_mods_and_vulkan_layers() {
     std::fs::create_dir_all(&new_base).unwrap();
     std::fs::rename(&old_roots.home, &new_roots.home).unwrap();
 
-    let (report, history) = relocate_in(&new_paths, &new_roots, None, false, |p| p.exists());
+    let (report, history) =
+        relocate_in(&new_paths, &new_roots, None, cfg!(windows), |p| p.exists());
     assert_eq!(report.failed_writes, 0);
     assert_eq!(report.rewritten_files, 4);
     assert_eq!(history.previous_homes, vec![old_home.clone()]);
@@ -212,7 +213,7 @@ fn conditional_appimage_dir_heals_moved_sibling_games_without_touching_unrelated
     std::fs::create_dir_all(new_container.join("Games/Celeste")).unwrap();
     std::fs::rename(&old_roots.home, &new_roots.home).unwrap();
 
-    let (report, _) = relocate_in(&new_paths, &new_roots, None, false, |p| p.exists());
+    let (report, _) = relocate_in(&new_paths, &new_roots, None, cfg!(windows), |p| p.exists());
     assert_eq!(report.rewritten_files, 1);
 
     let gog: Value = json_store::read(&new_paths.config.join("stores/gog/installed.json"))
@@ -247,23 +248,23 @@ fn chained_moves_and_persisted_previous_homes_survive_restarts() {
     .unwrap();
 
     // Launch 1 in a/: writes initial roots.json.
-    let (rep1, _) = relocate_in(&p1, &r1, None, false, |p| p.exists());
+    let (rep1, _) = relocate_in(&p1, &r1, None, cfg!(windows), |p| p.exists());
     assert_eq!(rep1.rewritten_files, 0);
 
     // Move a -> b and launch.
     std::fs::create_dir_all(tmp.path().join("b")).unwrap();
     std::fs::rename(&r1.home, &r2.home).unwrap();
-    let (rep2, _) = relocate_in(&p2, &r2, None, false, |p| p.exists());
+    let (rep2, _) = relocate_in(&p2, &r2, None, cfg!(windows), |p| p.exists());
     assert_eq!(rep2.rewritten_files, 1);
 
     // Move b -> c without editing settings, launch again.
     std::fs::create_dir_all(tmp.path().join("c")).unwrap();
     std::fs::rename(&r2.home, &r3.home).unwrap();
-    let (rep3, _) = relocate_in(&p3, &r3, None, false, |p| p.exists());
+    let (rep3, _) = relocate_in(&p3, &r3, None, cfg!(windows), |p| p.exists());
     assert_eq!(rep3.rewritten_files, 1);
 
     // Second launch in c/ (no move): history still remembers both a and b!
-    let (rep4, history) = relocate_in(&p3, &r3, None, false, |p| p.exists());
+    let (rep4, history) = relocate_in(&p3, &r3, None, cfg!(windows), |p| p.exists());
     assert_eq!(rep4.rewritten_files, 0);
     assert_eq!(
         history.previous_homes,
@@ -276,7 +277,7 @@ fn chained_moves_and_persisted_previous_homes_survive_restarts() {
             &from_a,
             &history.previous_homes,
             &history.current_home,
-            false
+            cfg!(windows)
         ),
         Some(PathBuf::from(&r3.home).join("Documents"))
     );
@@ -306,7 +307,8 @@ fn bootstrap_inference_heals_already_moved_and_version_renamed_appimage_home() {
     .unwrap();
 
     // No `state/roots.json` exists yet, simulating a user who moved before updating.
-    let (report, history) = relocate_in(&new_paths, &new_roots, None, false, |p| p.exists());
+    let (report, history) =
+        relocate_in(&new_paths, &new_roots, None, cfg!(windows), |p| p.exists());
     assert_eq!(report.rewritten_files, 1);
     assert_eq!(history.previous_homes, vec![old_home.to_string()]);
 
@@ -396,7 +398,7 @@ fn symlinks_inside_config_are_never_followed() {
     std::fs::write(&outside, &original).unwrap();
     std::os::unix::fs::symlink(&outside, new_paths.config.join("link.json")).unwrap();
 
-    let (report, _) = relocate_in(&new_paths, &new_roots, None, false, |p| p.exists());
+    let (report, _) = relocate_in(&new_paths, &new_roots, None, cfg!(windows), |p| p.exists());
     assert_eq!(report.rewritten_files, 0);
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), original);
 }
