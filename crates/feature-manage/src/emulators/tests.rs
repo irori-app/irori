@@ -3,7 +3,7 @@ use gpui_kit::{
     WindowOptions, px, rems, size,
 };
 use irori_engines::bios::{FileState, FileStatus, SystemBios, SystemState};
-use irori_engines::{EngineManifest, Os};
+use irori_engines::{EngineManifest, Host, Os};
 use irori_ui::components::SystemLogo;
 
 use super::*;

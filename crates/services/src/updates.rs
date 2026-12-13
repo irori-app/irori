@@ -87,6 +87,8 @@ enum Target {
     Tool(DxTool),
     Wine(Box<manager::Release>),
     Engine(String, Box<releases::Release>),
+    /// User-scope Flathub app installed by Irori (`flatpak update --user -y`).
+    ManagedFlatpak(String),
     Runtime(runtimes::RuntimeName),
     Aurelia,
     Cores(Vec<String>),
@@ -223,6 +225,60 @@ fn parse_flatpak_updates(text: &str) -> HashMap<String, String> {
             Some((app.to_string(), columns.next().unwrap_or("").to_string()))
         })
         .collect()
+}
+
+fn flatpak_update_entry(
+    app: &str,
+    name: &str,
+    version: &str,
+    managed_by_irori: bool,
+    track_only: bool,
+) -> ComponentUpdate {
+    let one_click = managed_by_irori && !track_only;
+    ComponentUpdate {
+        id: format!("flatpak:{app}"),
+        kind: ComponentKind::Emulator,
+        name: name.to_string(),
+        installed: String::new(),
+        latest: version.to_string(),
+        skip_key: version.to_string(),
+        skipped: false,
+        external: !one_click,
+        in_place: one_click,
+        notes_url: None,
+        target: if one_click {
+            Target::ManagedFlatpak(app.to_string())
+        } else {
+            Target::External
+        },
+    }
+}
+
+fn engine_update_entry(
+    id: &str,
+    name: &str,
+    installed: String,
+    newest: releases::Release,
+    track_only: bool,
+) -> ComponentUpdate {
+    let latest = newest.version.clone();
+    ComponentUpdate {
+        id: format!("engine:{id}"),
+        kind: ComponentKind::Emulator,
+        name: name.to_string(),
+        installed,
+        latest: latest.clone(),
+        skip_key: latest,
+        skipped: false,
+        external: track_only,
+        in_place: false,
+        notes_url: None,
+        target: if track_only {
+            Target::External
+        } else {
+            Target::Engine(id.to_string(), Box::new(newest))
+        },
+    }
 }
 
 /// Apps Flatpak has updates for. Empty where it can't say: not installed, or
@@ -667,19 +723,14 @@ impl Backend {
                 let Some(version) = flatpak.get(app) else {
                     continue;
                 };
-                found.push(ComponentUpdate {
-                    id: format!("flatpak:{app}"),
-                    kind: ComponentKind::Emulator,
-                    name: status.manifest.name.clone(),
-                    installed: String::new(),
-                    latest: version.clone(),
-                    skip_key: version.clone(),
-                    skipped: false,
-                    external: true,
-                    in_place: false,
-                    notes_url: None,
-                    target: Target::External,
-                });
+                let managed = status.managed_flatpak.as_deref() == Some(app);
+                found.push(flatpak_update_entry(
+                    app,
+                    &status.manifest.name,
+                    version,
+                    managed,
+                    status.manifest.track_only,
+                ));
             }
             match retroarch::check_core_updates(&status.cores).await {
                 Ok(Some(update)) => found.push(ComponentUpdate {
@@ -713,19 +764,13 @@ impl Backend {
                     else {
                         continue;
                     };
-                    found.push(ComponentUpdate {
-                        id: format!("engine:{id}"),
-                        kind: ComponentKind::Emulator,
-                        name: status.manifest.name.clone(),
-                        installed: have,
-                        latest: newest.version.clone(),
-                        skip_key: newest.version.clone(),
-                        skipped: false,
-                        external: false,
-                        in_place: false,
-                        notes_url: None,
-                        target: Target::Engine(id, Box::new(newest)),
-                    });
+                    found.push(engine_update_entry(
+                        &id,
+                        &status.manifest.name,
+                        have,
+                        newest,
+                        status.manifest.track_only,
+                    ));
                 }
                 Err(e) => record_err(e),
             }
@@ -875,6 +920,13 @@ impl Backend {
                 .install_engine(engine, Some((**release).clone()), true, &ctx)
                 .await
                 .map(|_| ()),
+            Target::ManagedFlatpak(app_id) => {
+                let updated = irori_engines::flatpak::update(app_id, &update.name, &ctx).await?;
+                if updated {
+                    self.bus.emit(Event::EnginesChanged);
+                }
+                Ok(())
+            }
             Target::Runtime(name) => runtimes::download(*name, &ctx).await,
             Target::Aurelia => irori_runtime::aurelia::install(&progress, &cancel)
                 .await

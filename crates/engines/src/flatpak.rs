@@ -68,6 +68,11 @@ pub fn uninstall_args(app_id: &str) -> [&str; 5] {
     ["uninstall", "--user", "-y", "--noninteractive", app_id]
 }
 
+/// Arguments for updating `app_id` in the user installation.
+pub fn update_args(app_id: &str) -> [&str; 5] {
+    ["update", "--user", "-y", "--noninteractive", app_id]
+}
+
 /// Extract a percentage (`0.0..=100.0`) from a line of `flatpak` output.
 pub fn parse_progress_percent(chunk: &str) -> Option<f32> {
     let pct_idx = chunk.rfind('%')?;
@@ -229,6 +234,104 @@ pub async fn install(manifest: &EngineManifest, app_id: &str, ctx: &OpContext) -
     }
 }
 
+/// Update a user-scope Flatpak (`flatpak update --user -y --noninteractive <app_id>`).
+/// Returns `Ok(true)` when updated, `Ok(false)` when cancelled.
+pub async fn update(app_id: &str, name: &str, ctx: &OpContext) -> Result<bool> {
+    if !is_valid_app_id(app_id) {
+        bail!("invalid Flatpak application ID: {app_id}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (name, ctx);
+        bail!("Flathub updates are only supported on Linux");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use tokio::io::AsyncReadExt as _;
+        use tokio::process::Command;
+
+        if !is_available() {
+            bail!("Flatpak is not installed on this computer");
+        }
+        if ctx.cancel.is_cancelled() {
+            return Ok(false);
+        }
+
+        let step_msg = format!("Updating {name} from Flathub…");
+        (ctx.step)(&step_msg);
+        let mut cmd = Command::new("flatpak");
+        cmd.args(update_args(app_id))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = cmd
+            .spawn()
+            .with_context(|| format!("Could not start flatpak to update {name}"))?;
+
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        let progress = ctx.progress.clone();
+        let stdout_task = irori_core::task::spawn(async move {
+            let mut buf = [0u8; 512];
+            if let Some(out) = stdout.as_mut() {
+                while let Ok(n) = out.read(&mut buf).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let text = String::from_utf8_lossy(&buf[..n]);
+                    if let Some(pct) = parse_progress_percent(&text) {
+                        progress(irori_core::InstallProgress {
+                            percent: Some(pct),
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        });
+        let stderr_task = irori_core::task::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(err) = stderr.as_mut() {
+                let mut tmp = [0u8; 512];
+                while let Ok(n) = err.read(&mut tmp).await {
+                    if n == 0 {
+                        break;
+                    }
+                    let take = n.min(4096usize.saturating_sub(buf.len()));
+                    buf.extend_from_slice(&tmp[..take]);
+                }
+            }
+            String::from_utf8_lossy(&buf).trim().to_string()
+        });
+
+        let status = tokio::select! {
+            _ = ctx.cancel.cancelled() => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                stdout_task.abort();
+                stderr_task.abort();
+                return Ok(false);
+            }
+            status = child.wait() => {
+                status.with_context(|| format!("Flatpak update of {name} failed"))?
+            }
+        };
+        let _ = stdout_task.await;
+        let stderr_text = stderr_task.await.unwrap_or_default();
+        if !status.success() {
+            bail!(
+                "Flathub update of {name} failed: {}",
+                if stderr_text.is_empty() {
+                    status.to_string()
+                } else {
+                    stderr_text
+                }
+            );
+        }
+        Ok(true)
+    }
+}
+
 /// Uninstall a user-scope Flatpak that Irori installed.
 pub async fn uninstall(engine: &str, app_id: &str) -> Result<()> {
     if !is_valid_app_id(app_id) {
@@ -321,6 +424,16 @@ mod tests {
             uninstall_args("org.zdoom.GZDoom"),
             [
                 "uninstall",
+                "--user",
+                "-y",
+                "--noninteractive",
+                "org.zdoom.GZDoom",
+            ]
+        );
+        assert_eq!(
+            update_args("org.zdoom.GZDoom"),
+            [
+                "update",
                 "--user",
                 "-y",
                 "--noninteractive",

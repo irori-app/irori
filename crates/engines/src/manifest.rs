@@ -9,10 +9,13 @@
 //! option is on (`"unless"` while it is off). Nothing else is evaluated: a
 //! manifest cannot run code.
 
+mod validate;
+pub use validate::normalize_https_host;
+
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -40,6 +43,33 @@ pub enum EngineKind {
     Relinker,
 }
 
+/// Which upstream release stream a managed source tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseChannel {
+    /// Stable releases only (skips drafts and pre-releases).
+    #[default]
+    Stable,
+    /// Includes pre-release builds alongside stable releases.
+    Prerelease,
+    /// Continuous/rolling tags (dated by build timestamp).
+    Rolling,
+}
+
+impl ReleaseChannel {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Stable
+    }
+}
+
+fn default_gitlab_host() -> String {
+    "gitlab.com".to_string()
+}
+
+fn default_forgejo_host() -> String {
+    "codeberg.org".to_string()
+}
+
 /// One way to get or find an engine, in priority order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -50,6 +80,11 @@ pub enum Source {
     Github {
         repo: String,
         assets: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "ReleaseChannel::is_default")]
+        channel: ReleaseChannel,
+        /// Optional regex that release tags must match.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag_pattern: Option<String>,
         /// Regex of an asset holding SHA-256 sums, when the project
         /// publishes one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -59,6 +94,34 @@ pub enum Source {
         /// folder; a release missing one is skipped.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         extra_assets: BTreeMap<String, Vec<String>>,
+    },
+    /// Releases on GitLab (`gitlab.com` or self-hosted HTTPS instance).
+    #[serde(rename_all = "camelCase")]
+    Gitlab {
+        #[serde(default = "default_gitlab_host")]
+        host: String,
+        project: String,
+        assets: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "ReleaseChannel::is_default")]
+        channel: ReleaseChannel,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag_pattern: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checksums: Option<String>,
+    },
+    /// Releases on Forgejo / Gitea (`codeberg.org` or self-hosted HTTPS instance).
+    #[serde(rename_all = "camelCase")]
+    Forgejo {
+        #[serde(default = "default_forgejo_host")]
+        host: String,
+        repo: String,
+        assets: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "ReleaseChannel::is_default")]
+        channel: ReleaseChannel,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag_pattern: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checksums: Option<String>,
     },
     /// The libretro buildbot: versions are the folders of `index` matching
     /// `version_pattern`; `assets` maps a host key to a path template under
@@ -94,7 +157,11 @@ impl Source {
     pub fn is_managed(&self) -> bool {
         matches!(
             self,
-            Source::Github { .. } | Source::Buildbot { .. } | Source::Page { .. }
+            Source::Github { .. }
+                | Source::Gitlab { .. }
+                | Source::Forgejo { .. }
+                | Source::Buildbot { .. }
+                | Source::Page { .. }
         )
     }
 
@@ -102,6 +169,8 @@ impl Source {
     pub fn asset_for(&self, host: Host) -> Option<&str> {
         let assets = match self {
             Source::Github { assets, .. }
+            | Source::Gitlab { assets, .. }
+            | Source::Forgejo { assets, .. }
             | Source::Buildbot { assets, .. }
             | Source::Page { assets, .. } => assets,
             _ => return None,
@@ -339,6 +408,10 @@ pub struct EngineManifest {
     /// open source code). Shown with a clear indicator in the UI.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub closed_source: bool,
+    /// When `true`, Irori tracks upstream releases and notifies of updates
+    /// without running 1-click managed downloads or updates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub track_only: bool,
     /// x86-64 processor features the engine's games use without checking
     /// (`avx2`, `bmi2`, …). A game doesn't start on a processor lacking one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -362,117 +435,7 @@ impl EngineManifest {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.id.is_empty()
-            || !self
-                .id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
-            bail!(
-                "engine id {:?} must be lower-case letters, digits and dashes",
-                self.id
-            );
-        }
-        let ids: Vec<&str> = self.options.iter().map(|o| o.id.as_str()).collect();
-        for option in &self.options {
-            if option.kind == OptionKind::Choice && option.choices.is_empty() {
-                bail!("{}: choice option {} has no choices", self.id, option.id);
-            }
-            if let Some(other) = &option.visible_when.option
-                && !ids.contains(&other.as_str())
-            {
-                bail!(
-                    "{}: option {} depends on unknown option {other}",
-                    self.id,
-                    option.id
-                );
-            }
-        }
-        fn check(args: &[Arg], ids: &[&str], engine: &str) -> Result<()> {
-            for arg in args {
-                match arg {
-                    Arg::Plain(_) => {}
-                    Arg::When { when: id, args } | Arg::Unless { unless: id, args } => {
-                        if !ids.contains(&id.as_str()) {
-                            bail!("{engine}: launch template uses unknown option {id}");
-                        }
-                        check(args, ids, engine)?;
-                    }
-                }
-            }
-            Ok(())
-        }
-        check(&self.launch.args, &ids, &self.id)?;
-        for source in &self.sources {
-            let patterns: Vec<&String> = match source {
-                Source::Github {
-                    assets,
-                    extra_assets,
-                    ..
-                } => assets
-                    .values()
-                    .chain(extra_assets.values().flatten())
-                    .collect(),
-                Source::Page { assets, .. } => assets.values().collect(),
-                Source::Buildbot {
-                    version_pattern, ..
-                } => vec![version_pattern],
-                _ => Vec::new(),
-            };
-            for pattern in patterns {
-                regex::Regex::new(pattern)
-                    .with_context(|| format!("{}: bad pattern {pattern}", self.id))?;
-            }
-        }
-        for (sys, sub) in &self.bios_layout.system_subdirs {
-            if !sub.is_empty() && !is_safe_relative_path(sub) {
-                bail!(
-                    "{}: biosLayout.systemSubdirs[{sys:?}] has unsafe path {sub:?}",
-                    self.id
-                );
-            }
-        }
-        for (src, dst) in &self.bios_layout.file_names {
-            if !is_safe_relative_path(dst) {
-                bail!(
-                    "{}: biosLayout.fileNames[{src:?}] has unsafe path {dst:?}",
-                    self.id
-                );
-            }
-        }
-        for (sys, spec) in &self.bios_layout.system_bios {
-            for file in &spec.files {
-                if file.pattern.is_none() && !is_safe_relative_path(&file.name) {
-                    bail!(
-                        "{}: biosLayout.systemBios[{sys:?}] file {:?} has unsafe name",
-                        self.id,
-                        file.name
-                    );
-                }
-                if let Some(sub) = file.subdir.as_deref()
-                    && !sub.is_empty()
-                    && !is_safe_relative_path(sub)
-                {
-                    bail!(
-                        "{}: biosLayout.systemBios[{sys:?}] file {:?} has unsafe subdir {sub:?}",
-                        self.id,
-                        file.name
-                    );
-                }
-                if let Some(pattern) = file.pattern.as_deref() {
-                    regex::Regex::new(pattern).with_context(|| {
-                        format!(
-                            "{}: biosLayout.systemBios[{sys:?}] bad pattern {pattern}",
-                            self.id
-                        )
-                    })?;
-                }
-            }
-        }
-        if let Some(layout) = &self.portable_layout {
-            layout.validate(&self.id)?;
-        }
-        Ok(())
+        validate::validate_manifest(self)
     }
 
     pub fn option(&self, id: &str) -> Option<&EngineOption> {

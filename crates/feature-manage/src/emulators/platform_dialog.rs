@@ -213,9 +213,10 @@ impl PlatformDialog {
         }
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
+            let mut all = b.all_engine_releases(false).await;
             let mut out = Vec::new();
             for id in ids {
-                if let Ok(list) = b.engine_releases(&id, false).await {
+                if let Some(list) = all.remove(&id) {
                     out.push((id, list));
                 }
             }

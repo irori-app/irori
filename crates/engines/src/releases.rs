@@ -1,7 +1,8 @@
 //! Downloadable versions of an engine for this computer, from the managed
-//! sources of its manifest (GitHub releases, the libretro buildbot or a
-//! download page). Lists are cached per engine, so the Emulators page opens
-//! instantly and works offline; [`list`] refreshes a list older than a day.
+//! sources of its manifest (GitHub, GitLab, Forgejo, the libretro buildbot,
+//! or a download page). Lists are cached per engine, so the Emulators page
+//! opens instantly and works offline; [`list`] refreshes a list older than a
+//! day.
 //!
 //! Download links are never pinned in a manifest: each source says where
 //! versions are listed and how to recognise this computer's build, so new
@@ -11,12 +12,11 @@ use std::cmp::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
-use irori_core::github_releases::{self, CheckKind, GuardedFetch};
+use irori_core::github_releases::CheckKind;
 use irori_core::json_store;
-use once_cell::sync::Lazy;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::forges::{buildbot, forgejo, github, gitlab, page};
 use crate::host::Host;
 use crate::manifest::{EngineManifest, Source};
 
@@ -141,8 +141,9 @@ pub async fn list_with_kind(
             Ok(releases)
         }
         Ok(None) => {
-            // Atom feed or ETag confirmed no new release: bump `fetched_at` so
-            // repeated checks stay fresh without spending API calls.
+            // Atom feed or ETag/Last-Modified confirmed no new release: bump
+            // `fetched_at` so repeated checks stay fresh without spending
+            // API calls.
             let releases = cached.map(|c| c.releases).unwrap_or_default();
             let list = CachedList {
                 fetched_at: now(),
@@ -175,8 +176,8 @@ pub async fn fetch(manifest: &EngineManifest, host: Host) -> Result<Vec<Release>
 }
 
 /// Ask the first managed source with a build for `host`. Returns `Ok(None)`
-/// when a cached list exists and GitHub's Atom feed or ETag confirms nothing
-/// changed (consuming zero API quota).
+/// when a cached list exists and the upstream Atom feed or conditional HTTP
+/// validator confirms nothing changed.
 async fn fetch_checked(
     manifest: &EngineManifest,
     host: Host,
@@ -192,52 +193,101 @@ async fn fetch_checked(
     };
     let pattern = source.asset_for(host).unwrap_or_default();
     let extras = source.extras_for(host);
-    let mut releases = match source {
+    let fetched = match source {
         Source::Github {
-            repo, checksums, ..
+            repo,
+            channel,
+            tag_pattern,
+            checksums,
+            ..
         } => {
-            let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100");
-            let cache_key = format!("engine:{}:{}", manifest.id, host.key());
-            let body =
-                match github_releases::fetch_guarded_json(&url, &cache_key, has_cached, check)
-                    .await
-                    .with_context(|| format!("listing {} releases", manifest.name))?
-                {
-                    GuardedFetch::Unchanged => return Ok(None),
-                    GuardedFetch::NotFound => "[]".to_string(),
-                    GuardedFetch::Updated(body) => body,
-                };
-            let mut found = from_github(&body, pattern, extras, checksums.as_deref())?;
-            // Projects publishing nightly pre-releases (PCSX2) can push every
-            // stable release off the list; GitHub's "latest" is the newest
-            // stable one.
-            if found.is_empty() {
-                let latest = format!("https://api.github.com/repos/{repo}/releases/latest");
-                let latest_key = format!("engine-latest:{}:{}", manifest.id, host.key());
-                if let GuardedFetch::Updated(body) =
-                    github_releases::fetch_guarded_json(&latest, &latest_key, false, check)
-                        .await
-                        .with_context(|| format!("listing {} latest release", manifest.name))?
-                {
-                    found =
-                        from_github(&format!("[{body}]"), pattern, extras, checksums.as_deref())?;
-                }
-            }
-            found
+            github::fetch(
+                &manifest.id,
+                &manifest.name,
+                repo,
+                host,
+                pattern,
+                extras,
+                checksums.as_deref(),
+                *channel,
+                tag_pattern.as_deref(),
+                has_cached,
+                check,
+            )
+            .await?
+        }
+        Source::Gitlab {
+            host: gl_host,
+            project,
+            channel,
+            tag_pattern,
+            checksums,
+            ..
+        } => {
+            gitlab::fetch(
+                &manifest.id,
+                gl_host,
+                project,
+                host,
+                pattern,
+                checksums.as_deref(),
+                *channel,
+                tag_pattern.as_deref(),
+                has_cached,
+            )
+            .await?
+        }
+        Source::Forgejo {
+            host: fj_host,
+            repo,
+            channel,
+            tag_pattern,
+            checksums,
+            ..
+        } => {
+            forgejo::fetch(
+                &manifest.id,
+                fj_host,
+                repo,
+                host,
+                pattern,
+                checksums.as_deref(),
+                *channel,
+                tag_pattern.as_deref(),
+                has_cached,
+            )
+            .await?
         }
         Source::Buildbot {
             index,
             version_pattern,
             ..
         } => {
-            let body = get_text(index).await?;
-            from_buildbot(&body, index, version_pattern, pattern)?
+            buildbot::fetch(
+                &manifest.id,
+                index,
+                version_pattern,
+                pattern,
+                host,
+                has_cached,
+            )
+            .await?
         }
         Source::Page { url, base, .. } => {
-            let body = get_text(url).await?;
-            from_page(&body, pattern, base.as_deref().unwrap_or(""))?
+            page::fetch(
+                &manifest.id,
+                url,
+                pattern,
+                base.as_deref(),
+                host,
+                has_cached,
+            )
+            .await?
         }
         _ => unreachable!("only managed sources have assets"),
+    };
+    let Some(mut releases) = fetched else {
+        return Ok(None);
     };
     irori_core::util::sort_by(&mut releases, |a, b| {
         compare_versions(&b.version, &a.version)
@@ -248,176 +298,6 @@ async fn fetch_checked(
         bail!("{} lists no download for {host} right now", manifest.name);
     }
     Ok(Some(releases))
-}
-
-async fn get_text(url: &str) -> Result<String> {
-    let host = url::Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_default();
-    irori_core::http::client()
-        .get(url)
-        .send()
-        .await
-        .with_context(|| format!("could not reach {host}"))?
-        .error_for_status()
-        .with_context(|| format!("{host} refused the request"))?
-        .text()
-        .await
-        .with_context(|| format!("unexpected answer from {host}"))
-}
-
-#[derive(Deserialize)]
-struct GhRelease {
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
-    published_at: Option<String>,
-    #[serde(default)]
-    assets: Vec<GhAsset>,
-}
-
-#[derive(Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
-    #[serde(default)]
-    size: u64,
-    #[serde(default)]
-    updated_at: Option<String>,
-}
-
-fn date_of(stamp: Option<&str>) -> Option<String> {
-    stamp.and_then(|s| s.get(..10)).map(str::to_string)
-}
-
-fn from_github(
-    body: &str,
-    pattern: &str,
-    extras: &[String],
-    checksums: Option<&str>,
-) -> Result<Vec<Release>> {
-    let list: Vec<GhRelease> =
-        irori_core::json_store::from_str(body).context("unexpected answer from GitHub")?;
-    let asset_re = Regex::new(pattern)?;
-    let extra_res = extras
-        .iter()
-        .map(|p| Regex::new(p))
-        .collect::<Result<Vec<_>, _>>()?;
-    let sums_re = checksums.map(Regex::new).transpose()?;
-    let mut out = Vec::new();
-    for r in list.into_iter().filter(|r| !r.draft && !r.prerelease) {
-        let Some(asset) = r.assets.iter().find(|a| asset_re.is_match(&a.name)) else {
-            continue;
-        };
-        let Some(extras) = extra_res
-            .iter()
-            .map(|re| {
-                r.assets
-                    .iter()
-                    .find(|a| re.is_match(&a.name))
-                    .map(|a| ReleaseFile {
-                        url: a.browser_download_url.clone(),
-                        file_name: a.name.clone(),
-                        size: (a.size > 0).then_some(a.size),
-                        sha256: None,
-                    })
-            })
-            .collect::<Option<Vec<_>>>()
-        else {
-            continue;
-        };
-        // Rolling releases ("latest") are told apart by their build date.
-        let version = if r.tag_name.chars().any(|c| c.is_ascii_digit()) {
-            r.tag_name.trim_start_matches(['v', 'V', '.']).to_string()
-        } else {
-            date_of(asset.updated_at.as_deref())
-                .or_else(|| date_of(r.published_at.as_deref()))
-                .unwrap_or(r.tag_name.clone())
-        };
-        out.push(Release {
-            version,
-            date: date_of(asset.updated_at.as_deref().or(r.published_at.as_deref())),
-            url: asset.browser_download_url.clone(),
-            file_name: asset.name.clone(),
-            size: (asset.size > 0).then_some(asset.size),
-            sha256: None,
-            checksum_url: sums_re.as_ref().and_then(|re| {
-                r.assets
-                    .iter()
-                    .find(|a| re.is_match(&a.name))
-                    .map(|a| a.browser_download_url.clone())
-            }),
-            extras,
-        });
-    }
-    Ok(out)
-}
-
-static HREF: Lazy<Regex> = Lazy::new(|| Regex::new(r#"href="([^"]+)""#).expect("valid regex"));
-
-fn from_buildbot(
-    body: &str,
-    index: &str,
-    version_pattern: &str,
-    template: &str,
-) -> Result<Vec<Release>> {
-    let version_re = Regex::new(version_pattern)?;
-    let base = if index.ends_with('/') {
-        index.to_string()
-    } else {
-        format!("{index}/")
-    };
-    Ok(HREF
-        .captures_iter(body)
-        .filter_map(|c| {
-            let href = c.get(1)?.as_str();
-            let href = href.rsplit_once(&base).map_or(href, |(_, rest)| rest);
-            let href = href.trim_start_matches('/');
-            let href = href.strip_prefix("stable/").unwrap_or(href);
-            let version = version_re.captures(href)?.get(1)?.as_str().to_string();
-            let path = template.replace("{version}", &version);
-            Some(Release {
-                file_name: path.rsplit('/').next().unwrap_or(&path).to_string(),
-                url: format!("{base}{path}"),
-                version,
-                date: None,
-                size: None,
-                sha256: None,
-                checksum_url: None,
-                extras: Vec::new(),
-            })
-        })
-        .collect())
-}
-
-fn from_page(body: &str, pattern: &str, base: &str) -> Result<Vec<Release>> {
-    let re = Regex::new(pattern)?;
-    Ok(re
-        .captures_iter(body)
-        .filter_map(|c| {
-            let link = c.get(0)?.as_str().replace('\\', "/");
-            let version = c.name("version")?.as_str().replace('_', ".");
-            let url = if link.starts_with("http") {
-                link
-            } else {
-                format!("{base}{link}")
-            };
-            Some(Release {
-                file_name: url.rsplit('/').next().unwrap_or(&url).to_string(),
-                url,
-                version,
-                date: None,
-                size: None,
-                sha256: None,
-                checksum_url: None,
-                extras: Vec::new(),
-            })
-        })
-        .collect())
 }
 
 /// Compare versions by their numeric parts (`1.21.0` < `1.22`,
@@ -435,6 +315,7 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::ReleaseChannel;
 
     #[test]
     fn versions_compare_numerically() {
@@ -446,7 +327,7 @@ mod tests {
     #[test]
     fn from_page_normalizes_backslash_links_for_dreamm() {
         let html = r#"<a href='releases\dreamm-4.0-linux-x64.tgz'>Linux</a>"#;
-        let found = from_page(
+        let found = page::parse_page(
             html,
             r"releases[/\\]dreamm-(?P<version>[\d.]+)-linux-x64\.tgz",
             "https://aarongiles.com/dreamm/",
@@ -476,14 +357,24 @@ mod tests {
             ]}
         ])
         .to_string();
-        let r = from_github(&body, "^DuckStation-x64\\.AppImage$", &[], None).unwrap();
+        let r = github::parse_releases(
+            &body,
+            "^DuckStation-x64\\.AppImage$",
+            &[],
+            None,
+            ReleaseChannel::Stable,
+            None,
+        )
+        .unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].version, "2025-10-01");
         assert_eq!(r[0].size, Some(10));
-        let r = from_github(
+        let r = github::parse_releases(
             &body,
             "^dosbox-staging-linux-x86_64-v[\\d.]+\\.tar\\.xz$",
             &[],
+            None,
+            ReleaseChannel::Stable,
             None,
         )
         .unwrap();
@@ -503,7 +394,15 @@ mod tests {
         ])
         .to_string();
         let extras = ["^prx-linux-v[\\d.]+\\.tar\\.gz$".to_string()];
-        let r = from_github(&body, "^relinker-v[\\d.]+$", &extras, None).unwrap();
+        let r = github::parse_releases(
+            &body,
+            "^relinker-v[\\d.]+$",
+            &extras,
+            None,
+            ReleaseChannel::Stable,
+            None,
+        )
+        .unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].version, "0.1.3");
         assert_eq!(
@@ -520,7 +419,7 @@ mod tests {
     #[test]
     fn buildbot_reads_the_directory_listing() {
         let body = r#"<a href="/stable/1.20.0/">1.20.0/</a> <a href="/stable/1.21.0/">1.21.0/</a> <a href="/stable/nightly-x/">x</a>"#;
-        let r = from_buildbot(
+        let r = buildbot::parse_index(
             body,
             "https://buildbot.libretro.com/stable/",
             "^(\\d+\\.\\d+\\.\\d+)/$",
@@ -539,7 +438,7 @@ mod tests {
     #[test]
     fn pages_yield_links_with_versions() {
         let body = r#"<a href="/files/1_19_3/ppsspp_win.zip">Win</a><a href="/files/1_18_1/ppsspp_win.zip">old</a>"#;
-        let r = from_page(
+        let r = page::parse_page(
             body,
             "/files/(?P<version>\\d+_\\d+(?:_\\d+)?)/ppsspp_win\\.zip",
             "https://www.ppsspp.org",
@@ -588,7 +487,15 @@ mod tests {
             ),
         ] {
             let pattern = uz_source.asset_for(host).unwrap();
-            let list = from_github(&uzdoom_body, pattern, &[], None).unwrap();
+            let list = github::parse_releases(
+                &uzdoom_body,
+                pattern,
+                &[],
+                None,
+                ReleaseChannel::Stable,
+                None,
+            )
+            .unwrap();
             assert_eq!(list.len(), 1);
             assert_eq!(list[0].version, "5.0.3");
             assert_eq!(list[0].file_name, expected_file);
@@ -620,7 +527,15 @@ mod tests {
             ),
         ] {
             let pattern = gz_source.asset_for(host).unwrap();
-            let list = from_github(&gzdoom_body, pattern, &[], None).unwrap();
+            let list = github::parse_releases(
+                &gzdoom_body,
+                pattern,
+                &[],
+                None,
+                ReleaseChannel::Stable,
+                None,
+            )
+            .unwrap();
             assert_eq!(list.len(), 1);
             assert_eq!(list[0].file_name, expected_file);
         }

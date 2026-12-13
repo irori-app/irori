@@ -154,6 +154,7 @@ pub fn manifest(id: &str, def: &CustomEngine) -> Result<EngineManifest> {
         exit_hotkey: String::new(),
         experimental: false,
         closed_source: false,
+        track_only: false,
         cpu_features: Vec::new(),
         cores: Vec::new(),
         custom: true,
