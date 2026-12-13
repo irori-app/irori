@@ -137,3 +137,40 @@ fn announces_only_new_unlocks() {
     );
     assert!(n.args.contains(&("more", "2".into())));
 }
+
+#[test]
+fn tracks_beaten_and_mastered_flags() {
+    let prog = Achievement {
+        kind: Some(irori_core::AchievementKind::Progression),
+        hardcore_unlocked_at: Some("2026-01-01T00:00:00Z".into()),
+        ..a("p1", Some("2026-01-01T00:00:00Z"), 50.0, 5)
+    };
+    let win = Achievement {
+        kind: Some(irori_core::AchievementKind::WinCondition),
+        hardcore_unlocked_at: Some("2026-01-02T00:00:00Z".into()),
+        ..a("w1", Some("2026-01-02T00:00:00Z"), 20.0, 25)
+    };
+    let missable_locked = Achievement {
+        kind: Some(irori_core::AchievementKind::Missable),
+        ..a("m1", None, 10.0, 10)
+    };
+    let missable_hc = Achievement {
+        kind: Some(irori_core::AchievementKind::Missable),
+        hardcore_unlocked_at: Some("2026-01-03T00:00:00Z".into()),
+        ..a("m1", Some("2026-01-03T00:00:00Z"), 10.0, 10)
+    };
+
+    // All progression + win unlocked, missable still locked -> beaten but not mastered.
+    let beaten_only = GameAchievements::from_list(&[prog.clone(), win.clone(), missable_locked]);
+    assert!(beaten_only.beaten);
+    assert!(!beaten_only.mastered);
+    assert!(!beaten_only.is_mastered());
+    assert!(!beaten_only.is_perfect());
+
+    // All unlocked in hardcore -> both beaten and mastered.
+    let mastered = GameAchievements::from_list(&[prog, win, missable_hc]);
+    assert!(mastered.beaten);
+    assert!(mastered.mastered);
+    assert!(mastered.is_mastered());
+    assert!(mastered.is_perfect());
+}

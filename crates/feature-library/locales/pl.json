@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Pobierz brakujące oceny ({count} gier, ~{minutes} min)",
   "library.scores.loading_any_progress": "Pobieranie ocen ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Okładki",
-  "library.look.focus_sidebar_rows": "Wiersze"
+  "library.look.focus_sidebar_rows": "Wiersze",
+  "library.achievements.status.in_progress": "W trakcie",
+  "library.achievements.status.mastered": "Mistrzostwo",
+  "library.achievements.status.not_started": "Nierozpoczęte",
+  "library.achievements.status.perfect": "100%",
+  "library.filters.has_achievements": "Ma osiągnięcia",
+  "library.filters.section.achievements": "Osiągnięcia",
+  "library.smart.has_achievements_hint": "Gry ze śledzonymi osiągnięciami",
+  "library.smart.ra_supported_hint": "Emulowane gry na systemach obsługiwanych przez RetroAchievements",
+  "library.smart.rule.achievement_status": "Status osiągnięć",
+  "library.smart.rule.has_achievements": "Ma osiągnięcia",
+  "library.smart.rule.ra_supported": "Obsługa RetroAchievements"
 }

@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Ontbrekende scores laden ({count} games, ~{minutes} min)",
   "library.scores.loading_any_progress": "Scores laden ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Covers",
-  "library.look.focus_sidebar_rows": "Rijen"
+  "library.look.focus_sidebar_rows": "Rijen",
+  "library.achievements.status.in_progress": "Bezig",
+  "library.achievements.status.mastered": "Meester",
+  "library.achievements.status.not_started": "Niet gestart",
+  "library.achievements.status.perfect": "Perfect",
+  "library.filters.has_achievements": "Heeft prestaties",
+  "library.filters.section.achievements": "Prestaties",
+  "library.smart.has_achievements_hint": "Games met bijgehouden prestaties",
+  "library.smart.ra_supported_hint": "Geëmuleerde games op door RetroAchievements ondersteunde systemen",
+  "library.smart.rule.achievement_status": "Prestatiestatus",
+  "library.smart.rule.has_achievements": "Heeft prestaties",
+  "library.smart.rule.ra_supported": "RetroAchievements ondersteund"
 }

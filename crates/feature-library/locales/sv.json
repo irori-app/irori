@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Hämta saknade betyg ({count} spel, ~{minutes} min)",
   "library.scores.loading_any_progress": "Hämtar betyg ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Omslag",
-  "library.look.focus_sidebar_rows": "Rader"
+  "library.look.focus_sidebar_rows": "Rader",
+  "library.achievements.status.in_progress": "Pågående",
+  "library.achievements.status.mastered": "Mästrad",
+  "library.achievements.status.not_started": "Ej påbörjad",
+  "library.achievements.status.perfect": "Perfekt",
+  "library.filters.has_achievements": "Har prestationer",
+  "library.filters.section.achievements": "Prestationer",
+  "library.smart.has_achievements_hint": "Spel med spårade prestationer",
+  "library.smart.ra_supported_hint": "Emulerade spel på system som stöds av RetroAchievements",
+  "library.smart.rule.achievement_status": "Prestationsstatus",
+  "library.smart.rule.has_achievements": "Har prestationer",
+  "library.smart.rule.ra_supported": "Stöds av RetroAchievements"
 }

@@ -136,3 +136,70 @@ impl<'de> Deserialize<'de> for NotificationTime {
         })
     }
 }
+
+/// A named folder games can be installed into (`iroriLibraryFolders`)
+/// beside the default install folder: another drive, an SD card.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LibraryFolder {
+    /// What the user calls it; empty only for the default install folder.
+    pub name: String,
+    /// As the user chose it (`~` unexpanded).
+    pub path: String,
+}
+
+impl LibraryFolder {
+    /// Whether this is the default install folder (`defaultInstallPath`).
+    pub fn is_default(&self) -> bool {
+        self.name.is_empty()
+    }
+}
+
+/// Whether two folders as the user wrote them are one folder.
+pub fn same_folder(a: &str, b: &str) -> bool {
+    let normal = |p: &str| {
+        crate::paths::expand_home(p.trim())
+            .components()
+            .collect::<std::path::PathBuf>()
+    };
+    normal(a) == normal(b)
+}
+
+/// A folder's own name (`SD card` for `/run/media/me/SD card`), for a
+/// library folder the user gave no name.
+pub fn folder_name(path: &str) -> String {
+    let path = path.trim().trim_end_matches(['/', '\\']);
+    path.rsplit(['/', '\\'])
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or(path)
+        .to_string()
+}
+
+/// The library folder holding `install` (an installed game's folder): the
+/// one whose folder is the longest start of it.
+pub fn library_folder_of(folders: &[LibraryFolder], install: &std::path::Path) -> Option<usize> {
+    folders
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !f.path.trim().is_empty())
+        .map(|(i, f)| (i, crate::paths::expand_home(f.path.trim())))
+        .filter(|(_, root)| install.starts_with(root))
+        .max_by_key(|(_, root)| root.components().count())
+        .map(|(i, _)| i)
+}
+
+/// Whether a store's games get a folder of the store's own with
+/// `iroriInstallPerStore`: the stores Irori downloads games from.
+pub(super) fn installs_per_store(runner: crate::Runner) -> bool {
+    matches!(
+        runner,
+        crate::Runner::Legendary
+            | crate::Runner::Gog
+            | crate::Runner::Nile
+            | crate::Runner::Zoom
+            | crate::Runner::Itch
+            | crate::Runner::Xbox
+            | crate::Runner::Recomp
+    )
+}

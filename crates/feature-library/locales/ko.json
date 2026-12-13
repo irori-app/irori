@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "누락된 점수 불러오기 ({count}개 게임, 약 {minutes}분)",
   "library.scores.loading_any_progress": "점수 불러오는 중 ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "커버",
-  "library.look.focus_sidebar_rows": "행"
+  "library.look.focus_sidebar_rows": "행",
+  "library.achievements.status.in_progress": "진행 중",
+  "library.achievements.status.mastered": "마스터",
+  "library.achievements.status.not_started": "시작 안 함",
+  "library.achievements.status.perfect": "완벽 달성",
+  "library.filters.has_achievements": "도전 과제 있음",
+  "library.filters.section.achievements": "도전 과제",
+  "library.smart.has_achievements_hint": "추적된 도전 과제가 있는 게임",
+  "library.smart.ra_supported_hint": "RetroAchievements 지원 시스템의 에뮬레이션 게임",
+  "library.smart.rule.achievement_status": "도전 과제 상태",
+  "library.smart.rule.has_achievements": "도전 과제 있음",
+  "library.smart.rule.ra_supported": "RetroAchievements 지원"
 }

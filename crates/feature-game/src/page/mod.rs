@@ -244,6 +244,8 @@ pub struct GamePage {
     /// The game's Steam app as of the last library change; when it changes
     /// the store details and compatibility data are read again.
     steam_link: irori_services::SteamLink,
+    /// Cached per-game manual RetroAchievements game ID override (`iroriRaGameId`).
+    ra_game_id: Option<u64>,
     /// EOS overlay controls (Epic Windows installs with a store handle).
     overlay: Option<Entity<EosOverlayPanel>>,
     /// What the game's settings change, from the settings feature (an
@@ -393,6 +395,7 @@ impl GamePage {
                 this.sandbox = sandbox::configured(&this.id, cx);
                 this.possible_copies = backend(cx).possible_copies(&this.id);
                 this.load_install_state(window, cx);
+                this.load_ra_game_id(true, window, cx);
                 cx.notify()
             }),
             cx.observe(&art_store(cx), |_, _, cx| cx.notify()),
@@ -450,6 +453,7 @@ impl GamePage {
             this_pc: None,
             pc_check: None,
             steam_link,
+            ra_game_id: None,
             overlay: None,
             setup: None,
             mods: None,
@@ -541,6 +545,7 @@ impl GamePage {
         self.load_reception(window, cx);
         self.load_this_pc(window, cx);
         self.load_install_state(window, cx);
+        self.load_ra_game_id(false, window, cx);
         self.load_timeline(window, cx);
     }
 

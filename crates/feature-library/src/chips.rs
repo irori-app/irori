@@ -280,6 +280,8 @@ pub enum FilterChipKind {
     HideThirdParty,
     Updates,
     HideUnavailable,
+    HasAchievements,
+    AchievementStatuses,
     Released,
     ReleaseYears,
     Systems,
@@ -309,6 +311,8 @@ impl FilterChipKind {
             FilterChipKind::HideThirdParty => "hide-third-party",
             FilterChipKind::Updates => "updates",
             FilterChipKind::HideUnavailable => "hide-unavailable",
+            FilterChipKind::HasAchievements => "has-achievements",
+            FilterChipKind::AchievementStatuses => "achievement-statuses",
             FilterChipKind::Released => "released",
             FilterChipKind::ReleaseYears => "release-years",
             FilterChipKind::Systems => "systems",
@@ -441,6 +445,26 @@ pub fn active_filter_chips(
             &mut out,
             FilterChipKind::HideUnavailable,
             t("library.filter.describe.missing_hidden").to_string(),
+        );
+    }
+    if filter.has_achievements_only {
+        push(
+            &mut out,
+            FilterChipKind::HasAchievements,
+            t("library.filters.has_achievements").to_string(),
+        );
+    }
+    if !filter.achievement_statuses.is_empty() {
+        let sep = t("library.filter.list_separator");
+        let names: Vec<String> = filter
+            .achievement_statuses
+            .iter()
+            .map(|s| filter::achievement_status_label(*s).to_string())
+            .collect();
+        push(
+            &mut out,
+            FilterChipKind::AchievementStatuses,
+            names.join(&sep),
         );
     }
     if filter.released != ReleaseWindow::Any {
@@ -595,6 +619,8 @@ pub fn remove_filter_chip(filter: &mut ViewFilter, kind: FilterChipKind) {
         FilterChipKind::HideThirdParty => filter.hide_third_party = false,
         FilterChipKind::Updates => filter.updates_only = false,
         FilterChipKind::HideUnavailable => filter.hide_unavailable = false,
+        FilterChipKind::HasAchievements => filter.has_achievements_only = false,
+        FilterChipKind::AchievementStatuses => filter.achievement_statuses.clear(),
         FilterChipKind::Released => filter.released = ReleaseWindow::Any,
         FilterChipKind::ReleaseYears => filter.release_years.clear(),
         FilterChipKind::Systems => filter.systems.clear(),

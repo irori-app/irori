@@ -70,6 +70,7 @@ fn typed_values_read_back_as_they_were_written() {
                 | Kind::Installed
                 | Kind::Controller
                 | Kind::Status
+                | Kind::AchievementStatus
                 | Kind::Mode
                 | Kind::AgeRating
                 | Kind::System

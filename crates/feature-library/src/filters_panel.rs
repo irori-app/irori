@@ -20,9 +20,9 @@ use gpui_kit::{
     rems,
 };
 use irori_core::{InstallPlatform, Runner};
-use irori_services::EffectiveStatus;
+use irori_services::{AchievementStatus, EffectiveStatus};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::{models, play_status};
+use irori_ui::{backend, models, play_status};
 
 mod drilldown;
 mod drilldown_rows;
@@ -201,6 +201,15 @@ fn filters_body_height(
 impl FiltersPanel {
     pub fn new(model: Entity<FilterModel>, cx: &mut Context<Self>) -> Self {
         let m = models(cx).clone();
+        let b = backend(cx);
+        let warm_task = irori_ui::state::run_infallible(cx, async move {
+            let _ = b.achievement_index().await;
+        });
+        cx.spawn(async move |this, cx| {
+            warm_task.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
         Self {
             stores_with_games: Default::default(),
             systems: Default::default(),
@@ -568,6 +577,64 @@ impl FiltersPanel {
             .into_any_element()
     }
 
+    /// Achievements filter section: `Has achievements` toggle plus
+    /// `Not started`, `In progress`, `Perfect`, and `Mastered` status chips.
+    fn render_achievements(&self, f: &ViewFilter, cx: &mut Context<Self>) -> AnyElement {
+        let model = self.model.clone();
+        let has_model = model.clone();
+        let mut chips: Vec<AnyElement> = Vec::with_capacity(AchievementStatus::ALL.len() + 1);
+        chips.push(filter_chip(
+            "filter-ach-has",
+            Some(IconName::Trophy),
+            t("library.filters.has_achievements"),
+            f.has_achievements_only,
+            move |_, cx| {
+                has_model.update(cx, |m, cx| {
+                    m.update(|f| f.has_achievements_only = !f.has_achievements_only, cx)
+                });
+            },
+            cx,
+        ));
+        for status in AchievementStatus::ALL {
+            let m = model.clone();
+            chips.push(filter_chip(
+                SharedString::from(format!("filter-ach-status-{status:?}")),
+                None,
+                filter::achievement_status_label(status),
+                f.achievement_statuses.contains(&status),
+                move |_, cx| {
+                    m.update(cx, |m, cx| {
+                        m.update(
+                            move |f| {
+                                if !f.achievement_statuses.remove(&status) {
+                                    f.achievement_statuses.insert(status);
+                                }
+                            },
+                            cx,
+                        )
+                    });
+                },
+                cx,
+            ));
+        }
+        v_flex()
+            .debug_selector(|| "library-filters-achievements".into())
+            .w_full()
+            .min_w_0()
+            .py_0p5()
+            .gap_2()
+            .child(section(t("library.filters.section.achievements"), cx))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .flex_wrap()
+                    .gap_1p5()
+                    .children(chips),
+            )
+            .into_any_element()
+    }
+
     /// Interactive facet pills (`Store ›`, `Collection ›`, `Tags ›`,
     /// `Developer ›`, `Release year ›`, `System ›`, plus conditional
     /// `Hide missing`) that open dedicated drill-down views inside the popover.
@@ -764,9 +831,11 @@ impl Render for FiltersPanel {
                 FiltersTab::Filters => {
                     let install_and_quick = render_install_and_quick(&model, &f, has_updates, cx);
                     let statuses = self.render_statuses(&f, cx);
+                    let achievements = self.render_achievements(&f, cx);
                     let facets = self.render_facets(&f, &offered_stores, cx);
                     let hidden = render_hidden(&model, &f, cx);
-                    let mut groups: Vec<AnyElement> = vec![install_and_quick, statuses, facets];
+                    let mut groups: Vec<AnyElement> =
+                        vec![install_and_quick, statuses, achievements, facets];
                     if let Some(acc) = accounts {
                         groups.push(acc);
                     }

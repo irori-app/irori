@@ -9,6 +9,7 @@
 //! syncing it never strips what a newer Irori wrote. What this version can't
 //! read counts as *unknown* when the category is evaluated ([`eval`]).
 
+mod achievements;
 pub mod eval;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ use serde_json::{Map, Value};
 
 use crate::play_status::EffectiveStatus;
 
+pub use achievements::{AchievementStatus, is_retroachievements_supported_system};
 pub use eval::{
     CategoryIndex, HltbTimes, IndexKey, Inputs, Truth, count_matches, days_ago, matches_rules_only,
     rule_matches,
@@ -349,6 +351,14 @@ pub enum Rule {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         full: bool,
     },
+    /// Has tracked achievements (`total > 0` in the achievement index).
+    HasAchievements {},
+    /// Matches any of these achievement completion statuses.
+    AchievementStatus {
+        statuses: BTreeSet<AchievementStatus>,
+    },
+    /// Emulated game on a system supported by RetroAchievements.
+    RetroAchievementsSupported {},
 }
 
 impl Rule {
@@ -387,6 +397,9 @@ impl Rule {
             Rule::Developer { .. } => "developer",
             Rule::Publisher { .. } => "publisher",
             Rule::Copies {} => "copies",
+            Rule::HasAchievements {} => "hasAchievements",
+            Rule::AchievementStatus { .. } => "achievementStatus",
+            Rule::RetroAchievementsSupported {} => "retroAchievementsSupported",
         }
     }
 }
@@ -715,6 +728,7 @@ impl crate::Backend {
             hltb: self.hltb_times(),
             plays: crate::sessions::stats(),
             updates: self.updates(),
+            achievements: self.cached_achievement_index(),
         }
     }
 

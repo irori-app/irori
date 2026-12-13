@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Eksik puanları yükle ({count} oyun, ~{minutes} dk)",
   "library.scores.loading_any_progress": "Puanlar yükleniyor ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Kapaklar",
-  "library.look.focus_sidebar_rows": "Satırlar"
+  "library.look.focus_sidebar_rows": "Satırlar",
+  "library.achievements.status.in_progress": "Devam ediyor",
+  "library.achievements.status.mastered": "Ustalaşıldı",
+  "library.achievements.status.not_started": "Başlanmadı",
+  "library.achievements.status.perfect": "Mükemmel",
+  "library.filters.has_achievements": "Başarımları var",
+  "library.filters.section.achievements": "Başarımlar",
+  "library.smart.has_achievements_hint": "İzlenen başarımlara sahip oyunlar",
+  "library.smart.ra_supported_hint": "RetroAchievements destekli sistemlerdeki öykünülmüş oyunlar",
+  "library.smart.rule.achievement_status": "Başarım durumu",
+  "library.smart.rule.has_achievements": "Başarımları var",
+  "library.smart.rule.ra_supported": "RetroAchievements destekli"
 }

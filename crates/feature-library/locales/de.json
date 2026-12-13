@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Fehlende Bewertungen laden ({count} Spiele, ~{minutes} Min.)",
   "library.scores.loading_any_progress": "Bewertungen werden geladen ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Cover",
-  "library.look.focus_sidebar_rows": "Zeilen"
+  "library.look.focus_sidebar_rows": "Zeilen",
+  "library.achievements.status.in_progress": "In Arbeit",
+  "library.achievements.status.mastered": "Gemeistert",
+  "library.achievements.status.not_started": "Nicht begonnen",
+  "library.achievements.status.perfect": "Perfekt",
+  "library.filters.has_achievements": "Hat Erfolge",
+  "library.filters.section.achievements": "Erfolge",
+  "library.smart.has_achievements_hint": "Spiele mit erfassten Erfolgen",
+  "library.smart.ra_supported_hint": "Emulierte Spiele auf von RetroAchievements unterstützten Systemen",
+  "library.smart.rule.achievement_status": "Erfolgsstatus",
+  "library.smart.rule.has_achievements": "Hat Erfolge",
+  "library.smart.rule.ra_supported": "RetroAchievements unterstützt"
 }

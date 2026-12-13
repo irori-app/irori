@@ -1651,5 +1651,16 @@
   "library.romm.sync_done_other": "RomM synced: {count} games",
   "library.romm.sync_failed": "Couldn’t sync RomM",
   "library.bulk.remove_romm_description": "Removes the selected RomM games from your library and excludes them from future RomM syncs. Downloaded ROM files on this computer and files on your RomM server are kept. You can restore excluded games from RomM in Stores.",
-  "library.bulk.remove_romm_note": "RomM games are also excluded from future syncs and can be restored from RomM in Stores."
+  "library.bulk.remove_romm_note": "RomM games are also excluded from future syncs and can be restored from RomM in Stores.",
+  "library.achievements.status.in_progress": "In progress",
+  "library.achievements.status.mastered": "Mastered",
+  "library.achievements.status.not_started": "Not started",
+  "library.achievements.status.perfect": "Perfect",
+  "library.filters.has_achievements": "Has achievements",
+  "library.filters.section.achievements": "Achievements",
+  "library.smart.has_achievements_hint": "Games with tracked achievements",
+  "library.smart.ra_supported_hint": "Emulated games on RetroAchievements-supported systems",
+  "library.smart.rule.achievement_status": "Achievement status",
+  "library.smart.rule.has_achievements": "Has achievements",
+  "library.smart.rule.ra_supported": "RetroAchievements supported"
 }

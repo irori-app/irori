@@ -44,6 +44,7 @@ pub enum Kind {
     Copies,
     System,
     ExoCollection,
+    RetroAchievementsSupported,
     Query,
     Playtime,
     TimesPlayed,
@@ -52,6 +53,8 @@ pub enum Kind {
     FirstPlayed,
     Hltb,
     HltbProgress,
+    HasAchievements,
+    AchievementStatus,
     ReleaseYear,
     Score,
     Genre,
@@ -70,7 +73,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 32] = [
+    pub const ALL: [Kind; 35] = [
         Kind::Store,
         Kind::Installed,
         Kind::Update,
@@ -80,6 +83,7 @@ impl Kind {
         Kind::Copies,
         Kind::System,
         Kind::ExoCollection,
+        Kind::RetroAchievementsSupported,
         Kind::Query,
         Kind::Playtime,
         Kind::TimesPlayed,
@@ -88,6 +92,8 @@ impl Kind {
         Kind::FirstPlayed,
         Kind::Hltb,
         Kind::HltbProgress,
+        Kind::HasAchievements,
+        Kind::AchievementStatus,
         Kind::ReleaseYear,
         Kind::Score,
         Kind::Genre,
@@ -116,6 +122,7 @@ impl Kind {
             | Kind::Copies
             | Kind::System
             | Kind::ExoCollection
+            | Kind::RetroAchievementsSupported
             | Kind::Query => Group::Library,
             Kind::Playtime
             | Kind::TimesPlayed
@@ -123,7 +130,9 @@ impl Kind {
             | Kind::LastPlayed
             | Kind::FirstPlayed
             | Kind::Hltb
-            | Kind::HltbProgress => Group::Play,
+            | Kind::HltbProgress
+            | Kind::HasAchievements
+            | Kind::AchievementStatus => Group::Play,
             Kind::ReleaseYear
             | Kind::Score
             | Kind::Genre
@@ -176,6 +185,9 @@ impl Kind {
             Rule::Publisher { .. } => Kind::Publisher,
             Rule::Copies {} => Kind::Copies,
             Rule::Controller { .. } => Kind::Controller,
+            Rule::HasAchievements {} => Kind::HasAchievements,
+            Rule::AchievementStatus { .. } => Kind::AchievementStatus,
+            Rule::RetroAchievementsSupported {} => Kind::RetroAchievementsSupported,
         }
     }
 
@@ -213,6 +225,9 @@ impl Kind {
             Kind::Publisher => "library.smart.rule.publisher",
             Kind::Copies => "library.smart.rule.copies",
             Kind::Controller => "library.smart.rule.controller",
+            Kind::HasAchievements => "library.smart.rule.has_achievements",
+            Kind::AchievementStatus => "library.smart.rule.achievement_status",
+            Kind::RetroAchievementsSupported => "library.smart.rule.ra_supported",
         })
     }
 
@@ -304,6 +319,11 @@ impl Kind {
             Kind::Publisher => Rule::Publisher { names: Vec::new() },
             Kind::Copies => Rule::Copies {},
             Kind::Controller => Rule::Controller { full: false },
+            Kind::HasAchievements => Rule::HasAchievements {},
+            Kind::AchievementStatus => Rule::AchievementStatus {
+                statuses: BTreeSet::new(),
+            },
+            Kind::RetroAchievementsSupported => Rule::RetroAchievementsSupported {},
         }
     }
 
@@ -363,6 +383,8 @@ impl Kind {
             Kind::Hidden => "library.smart.hidden_hint",
             Kind::Notes => "library.smart.notes_hint",
             Kind::Copies => "library.smart.copies_hint",
+            Kind::HasAchievements => "library.smart.has_achievements_hint",
+            Kind::RetroAchievementsSupported => "library.smart.ra_supported_hint",
             _ => return None,
         }))
     }

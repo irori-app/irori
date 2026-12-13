@@ -264,6 +264,12 @@ pub(super) fn build_manage_submenu(
             move |_, window, cx| crate::steam_match::open_steam_link_dialog(i.clone(), window, cx),
         ));
     }
+    if id.runner == Runner::Emulation {
+        let i = id.clone();
+        sub = sub.item(item("game.menu.ra_link", IconName::Trophy).on_click(
+            move |_, window, cx| crate::ra_link::open_ra_link_dialog(i.clone(), window, cx),
+        ));
+    }
     if irori_ui::copies::of(id, cx).len() > 1 {
         let copy_id = id.clone();
         sub = submenu(

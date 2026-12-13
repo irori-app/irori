@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Načíst chybějící hodnocení ({count} her, ~{minutes} min)",
   "library.scores.loading_any_progress": "Načítání hodnocení ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Obaly",
-  "library.look.focus_sidebar_rows": "Řádky"
+  "library.look.focus_sidebar_rows": "Řádky",
+  "library.achievements.status.in_progress": "Rozpracováno",
+  "library.achievements.status.mastered": "Zvládnuto",
+  "library.achievements.status.not_started": "Nezačato",
+  "library.achievements.status.perfect": "Dokončeno 100 %",
+  "library.filters.has_achievements": "Má úspěchy",
+  "library.filters.section.achievements": "Úspěchy",
+  "library.smart.has_achievements_hint": "Hry se sledovanými úspěchy",
+  "library.smart.ra_supported_hint": "Emulované hry pro systémy podporované RetroAchievements",
+  "library.smart.rule.achievement_status": "Stav úspěchů",
+  "library.smart.rule.has_achievements": "Má úspěchy",
+  "library.smart.rule.ra_supported": "Podpora RetroAchievements"
 }

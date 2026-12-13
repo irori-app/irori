@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "載入缺少的分數 ({count} 款遊戲，約 {minutes} 分鐘)",
   "library.scores.loading_any_progress": "正在載入分數 ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "封面",
-  "library.look.focus_sidebar_rows": "列"
+  "library.look.focus_sidebar_rows": "列",
+  "library.achievements.status.in_progress": "進行中",
+  "library.achievements.status.mastered": "精通",
+  "library.achievements.status.not_started": "未開始",
+  "library.achievements.status.perfect": "全成就",
+  "library.filters.has_achievements": "包含成就",
+  "library.filters.section.achievements": "成就",
+  "library.smart.has_achievements_hint": "包含已追蹤成就的遊戲",
+  "library.smart.ra_supported_hint": "RetroAchievements 支援平台上的模擬遊戲",
+  "library.smart.rule.achievement_status": "成就狀態",
+  "library.smart.rule.has_achievements": "包含成就",
+  "library.smart.rule.ra_supported": "支援 RetroAchievements"
 }

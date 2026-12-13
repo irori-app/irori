@@ -25,8 +25,10 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result};
 use irori_core::util::{parse_rfc3339, unix_now};
 use irori_core::{
-    Achievement, AchievementSignal, Event, GameId, Notice, NoticeLevel, Paths, json_store,
+    Achievement, AchievementKind, AchievementSignal, Event, GameId, Notice, NoticeLevel, Paths,
+    RA_GAME_ID_KEY, json_store,
 };
+use once_cell::sync::Lazy;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +62,12 @@ pub struct GameAchievements {
     pub hardcore: usize,
     pub points_total: u64,
     pub points_unlocked: u64,
+    /// True when the game's progression and win-condition achievements are satisfied.
+    #[serde(default)]
+    pub beaten: bool,
+    /// True when every achievement in the set is unlocked in hardcore mode.
+    #[serde(default)]
+    pub mastered: bool,
     /// Unix time of the answer.
     pub updated: u64,
     /// Every unlocked id, to tell new unlocks from old ones.
@@ -94,15 +102,38 @@ impl GameAchievements {
             .min_by(|a, b| a.rarity.total_cmp(&b.rarity))
             .map(|a| unlock(a));
         let history: Vec<Unlock> = unlocked.iter().map(|a| unlock(a)).collect();
+        let hardcore = list
+            .iter()
+            .filter(|a| a.hardcore_unlocked_at.is_some())
+            .count();
+        let has_progression = list
+            .iter()
+            .any(|a| a.kind == Some(AchievementKind::Progression));
+        let has_win = list
+            .iter()
+            .any(|a| a.kind == Some(AchievementKind::WinCondition));
+        let beaten = if has_progression || has_win {
+            let all_progression = list
+                .iter()
+                .filter(|a| a.kind == Some(AchievementKind::Progression))
+                .all(Achievement::is_unlocked);
+            let any_win = !has_win
+                || list
+                    .iter()
+                    .any(|a| a.kind == Some(AchievementKind::WinCondition) && a.is_unlocked());
+            all_progression && any_win
+        } else {
+            false
+        };
+        let mastered = !list.is_empty() && hardcore == list.len();
         Self {
             total: list.len(),
             unlocked: unlocked.len(),
-            hardcore: list
-                .iter()
-                .filter(|a| a.hardcore_unlocked_at.is_some())
-                .count(),
+            hardcore,
             points_total: list.iter().map(|a| a.points as u64).sum(),
             points_unlocked: unlocked.iter().map(|a| a.points as u64).sum(),
+            beaten,
+            mastered,
             updated: unix_now(),
             unlocked_ids: unlocked.iter().map(|a| a.id.clone()).collect(),
             recent: history.iter().take(RECENT_PER_GAME).cloned().collect(),
@@ -113,6 +144,10 @@ impl GameAchievements {
 
     pub fn is_perfect(&self) -> bool {
         self.total > 0 && self.unlocked == self.total
+    }
+
+    pub fn is_mastered(&self) -> bool {
+        self.mastered || (self.total > 0 && self.hardcore == self.total)
     }
 
     /// Keep what `before` knew that this answer doesn't: unlocks it leaves
@@ -253,7 +288,17 @@ impl Default for AchievementStore {
     }
 }
 
+static EMPTY_ACHIEVEMENT_INDEX: Lazy<Arc<AchievementIndex>> =
+    Lazy::new(|| Arc::new(AchievementIndex::default()));
+
 impl AchievementStore {
+    pub(crate) fn cached(&self) -> Arc<AchievementIndex> {
+        self.index
+            .read()
+            .clone()
+            .unwrap_or_else(|| Arc::clone(&EMPTY_ACHIEVEMENT_INDEX))
+    }
+
     async fn current(&self) -> Arc<AchievementIndex> {
         if let Some(i) = self.index.read().clone() {
             return i;
@@ -354,6 +399,27 @@ impl Backend {
     /// What every game's achievements add up to, as last answered.
     pub async fn achievement_index(&self) -> Arc<AchievementIndex> {
         self.achievement_store.current().await
+    }
+
+    /// Last loaded achievement index snapshot without performing I/O.
+    pub fn cached_achievement_index(&self) -> Arc<AchievementIndex> {
+        self.achievement_store.cached()
+    }
+
+    /// Set or clear a game's manual RetroAchievements game ID override (`iroriRaGameId`),
+    /// invalidating any cached achievement response for that game.
+    pub async fn set_ra_game_id(&self, id: &GameId, ra_game_id: Option<u64>) -> Result<()> {
+        let normalized = ra_game_id.filter(|v| *v > 0);
+        let value = normalized.map(serde_json::Value::from);
+        let settings = self.settings.clone();
+        let save_id = id.clone();
+        self.spawn_blocking(move || settings.set_game_value(&save_id, RA_GAME_ID_KEY, value))
+            .await
+            .context("saving manual RetroAchievements game id")?;
+        if let Some(store) = self.store(id.runner) {
+            store.forget_achievements(&id.app_name).await;
+        }
+        Ok(())
     }
 
     /// How many of a game's achievements are unlocked, of how many, as last

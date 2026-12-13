@@ -599,6 +599,7 @@ fn rules_on_dates_numbers_and_flags_read_their_part() {
             session("steam:2", 600),
         ])),
         updates: Arc::new([GameId::new(Runner::Steam, "2")].into()),
+        ..Default::default()
     };
     let one = |rule: Rule| {
         members_in(
@@ -1081,4 +1082,114 @@ fn exo_collection_rule_includes_excludes_and_round_trips() {
         vec![],
     );
     assert_eq!(members(only_exodos, &lib, &user), ["emulation:2"]);
+}
+
+#[test]
+fn achievement_and_ra_supported_rules_filter_games() {
+    let mut snes = game(Runner::Emulation, "snes1", "Super Mario");
+    snes.system = Some("snes".into());
+    let mut gc = game(Runner::Emulation, "gc1", "Melee");
+    gc.system = Some("gamecube".into());
+    let mut dos = game(Runner::Emulation, "dos1", "Doom");
+    dos.system = Some("dos".into());
+    let pc_perf = game(Runner::Steam, "10", "Perfect PC");
+    let pc_prog = game(Runner::Steam, "11", "In Progress PC");
+    let pc_none = game(Runner::Steam, "12", "No Achievements PC");
+
+    let user = UserData::default();
+    let lib = library(vec![snes, gc, dos, pc_perf, pc_prog, pc_none], &user);
+
+    let mut ach = crate::AchievementIndex::default();
+    ach.games.insert(
+        "emulation:snes1".into(),
+        crate::GameAchievements {
+            total: 10,
+            unlocked: 10,
+            hardcore: 10,
+            mastered: true,
+            ..Default::default()
+        },
+    );
+    ach.games.insert(
+        "emulation:gc1".into(),
+        crate::GameAchievements {
+            total: 5,
+            unlocked: 0,
+            ..Default::default()
+        },
+    );
+    ach.games.insert(
+        "steam:10".into(),
+        crate::GameAchievements {
+            total: 8,
+            unlocked: 8,
+            ..Default::default()
+        },
+    );
+    ach.games.insert(
+        "steam:11".into(),
+        crate::GameAchievements {
+            total: 8,
+            unlocked: 3,
+            ..Default::default()
+        },
+    );
+    let inputs = Inputs {
+        achievements: Arc::new(ach),
+        ..Default::default()
+    };
+    let one = |rule: Rule| {
+        members_in(
+            category(Match::All, vec![rule], vec![]),
+            &lib,
+            &user,
+            &inputs,
+        )
+    };
+
+    assert_eq!(
+        one(Rule::HasAchievements {}),
+        ["emulation:gc1", "emulation:snes1", "steam:10", "steam:11"]
+    );
+    assert_eq!(
+        one(Rule::AchievementStatus {
+            statuses: [AchievementStatus::NotStarted].into(),
+        }),
+        ["emulation:gc1"]
+    );
+    assert_eq!(
+        one(Rule::AchievementStatus {
+            statuses: [AchievementStatus::InProgress].into(),
+        }),
+        ["steam:11"]
+    );
+    assert_eq!(
+        one(Rule::AchievementStatus {
+            statuses: [AchievementStatus::Perfect].into(),
+        }),
+        ["emulation:snes1", "steam:10"]
+    );
+    assert_eq!(
+        one(Rule::AchievementStatus {
+            statuses: [AchievementStatus::Mastered].into(),
+        }),
+        ["emulation:snes1"]
+    );
+    assert_eq!(
+        one(Rule::RetroAchievementsSupported {}),
+        ["emulation:gc1", "emulation:snes1"]
+    );
+
+    // Round-trip serialization for all three new rules.
+    for rule in [
+        Rule::HasAchievements {},
+        Rule::AchievementStatus {
+            statuses: [AchievementStatus::Mastered, AchievementStatus::InProgress].into(),
+        },
+        Rule::RetroAchievementsSupported {},
+    ] {
+        let raw = serde_json::to_value(&rule).unwrap();
+        let back: Rule = serde_json::from_value(raw).unwrap();
+        assert_eq!(back, rule);
+    }
 }

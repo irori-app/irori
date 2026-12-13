@@ -1569,5 +1569,16 @@
   "library.scores.load_any_other_estimated": "Cargar puntuaciones faltantes ({count} juegos, ~{minutes} min)",
   "library.scores.loading_any_progress": "Cargando puntuaciones ({fetched} / {total})",
   "library.look.focus_sidebar_covers": "Portadas",
-  "library.look.focus_sidebar_rows": "Filas"
+  "library.look.focus_sidebar_rows": "Filas",
+  "library.achievements.status.in_progress": "En progreso",
+  "library.achievements.status.mastered": "Dominado",
+  "library.achievements.status.not_started": "Sin empezar",
+  "library.achievements.status.perfect": "Perfecto",
+  "library.filters.has_achievements": "Tiene logros",
+  "library.filters.section.achievements": "Logros",
+  "library.smart.has_achievements_hint": "Juegos con logros registrados",
+  "library.smart.ra_supported_hint": "Juegos emulados en sistemas compatibles con RetroAchievements",
+  "library.smart.rule.achievement_status": "Estado de logros",
+  "library.smart.rule.has_achievements": "Tiene logros",
+  "library.smart.rule.ra_supported": "Compatible con RetroAchievements"
 }
