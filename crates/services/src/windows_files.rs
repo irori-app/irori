@@ -44,7 +44,7 @@ fn opens_windows_files_on(host: HostPlatform, game: &GameInfo) -> bool {
 /// macOS offers Irori through the app bundle (Finder's "Open With"), and
 /// Windows runs the files itself.
 pub fn can_open_windows_files_by_default() -> bool {
-    cfg!(target_os = "linux")
+    cfg!(target_os = "linux") && !irori_core::paths::is_portable()
 }
 
 impl Backend {

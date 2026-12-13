@@ -552,7 +552,8 @@ impl OnboardingView {
                 this.install_path = path.clone();
                 cx.notify();
                 backend_op(cx, move |b| {
-                    b.settings.update_app(|s| s.default_install_path = path)
+                    b.settings
+                        .update_app(|s| folder::update_onboarding_install_path(s, path))
                 });
             });
         })

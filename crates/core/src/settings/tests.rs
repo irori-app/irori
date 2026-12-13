@@ -1294,3 +1294,19 @@ fn aurelia_steam_mode_round_trips_and_overrides() {
         assert_eq!(serialized["iroriAureliaSteamMode"], serde_json::json!(raw));
     }
 }
+
+#[test]
+fn default_folders_use_portable_root_when_present() {
+    let home = std::path::Path::new("/home/user");
+    let dl = std::path::PathBuf::from("/home/user/Downloads");
+    let portable = std::path::PathBuf::from("/portable/Irori");
+
+    let (games, extras) = super::app::types::default_folders_for(home, Some(dl.clone()), None);
+    assert_eq!(games, home.join("Games").join("Irori"));
+    assert_eq!(extras, dl.join("Irori"));
+
+    let (p_games, p_extras) =
+        super::app::types::default_folders_for(home, Some(dl), Some(portable.clone()));
+    assert_eq!(p_games, portable.join("Games"));
+    assert_eq!(p_extras, portable.join("Downloads"));
+}

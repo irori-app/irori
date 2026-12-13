@@ -137,6 +137,23 @@ impl<'de> Deserialize<'de> for NotificationTime {
     }
 }
 
+/// Resolve the default games and extras folders for `AppSettings::default()`.
+/// When running with a Windows `portable` root, both stay inside that root.
+pub(crate) fn default_folders_for(
+    home: &std::path::Path,
+    download_dir: Option<std::path::PathBuf>,
+    portable_root: Option<std::path::PathBuf>,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    if let Some(root) = portable_root {
+        return (root.join("Games"), root.join("Downloads"));
+    }
+    let games = home.join("Games").join("Irori");
+    let extras = download_dir
+        .unwrap_or_else(|| home.join("Downloads"))
+        .join("Irori");
+    (games, extras)
+}
+
 /// Another folder games can install into beside `defaultInstallPath`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

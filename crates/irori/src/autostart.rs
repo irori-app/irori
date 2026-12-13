@@ -269,9 +269,8 @@ fn relocated_root() -> Option<String> {
     if let Some(home) = std::env::var("IRORI_HOME").ok().filter(|h| !h.is_empty()) {
         return Some(home);
     }
-    if irori_core::paths::is_portable() {
-        let exe = std::env::current_exe().ok()?;
-        return Some(exe.parent()?.to_string_lossy().into_owned());
+    if let Some(root) = irori_core::paths::portable_base() {
+        return Some(root.to_string_lossy().into_owned());
     }
     None
 }
