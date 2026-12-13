@@ -423,9 +423,7 @@ impl BigPictureView {
         let b = irori_ui::backend(cx);
         irori_ui::run(cx, async move {
             b.settings.update_app(mutate);
-            let _ = b
-                .sync_global_mangohud_live(fps_limit_update, no_display_update)
-                .await;
+            b.schedule_global_mangohud_live(fps_limit_update, no_display_update);
             Ok::<_, anyhow::Error>(())
         })
         .detach();

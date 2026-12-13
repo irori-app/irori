@@ -566,6 +566,9 @@ pub fn build_aurelia_launch_options(
         let presets = paths.mangohud_presets_file(&conf_name);
         let gamescope_on = cfg!(target_os = "linux") && gamescope_enabled(&settings.gamescope);
         let use_wrapper_bin = host.has_mangohud_bin && mako_wrapper.is_empty() && !gamescope_on;
+        if gamescope_on && hud_active_for_gamescope {
+            push_env("MANGOHUD".into(), "0".into());
+        }
         if let Some(snippet) = steam_launch_snippet(
             host.hud_backend,
             &resolved_hud,

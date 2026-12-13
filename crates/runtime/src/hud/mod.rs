@@ -42,19 +42,64 @@ pub async fn write_config_atomic(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-/// Update `path` for live MangoHud hot-reload: when `path` already exists,
-/// truncates and writes in-place so the file's inode is preserved and
-/// MangoHud's `inotify` (`IN_MODIFY`) watcher reloads immediately in running
-/// games and `vkcube`. When `path` does not exist yet, creates it atomically
-/// via [`write_config_atomic`].
-pub async fn write_config_live(path: &Path, content: &str) -> Result<()> {
-    if tokio::fs::try_exists(path).await.unwrap_or(false) {
-        tokio::fs::write(path, content.as_bytes())
+/// Overwrite an existing file in place from offset 0 without `O_TRUNC`, then
+/// shrink the tail only if the new payload is shorter. Preserves the inode for
+/// MangoHud's `inotify` (`IN_MODIFY`) watcher and avoids exposing an empty
+/// 0-byte file between truncation and write.
+async fn write_in_place_no_trunc(path: &Path, content: &[u8]) -> Result<()> {
+    use tokio::io::AsyncWriteExt as _;
+
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .await
+        .with_context(|| format!("opening live HUD config {}", path.display()))?;
+    let old_len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    file.write_all(content)
+        .await
+        .with_context(|| format!("writing live HUD config {}", path.display()))?;
+    file.flush()
+        .await
+        .with_context(|| format!("flushing live HUD config {}", path.display()))?;
+    if old_len > content.len() as u64 {
+        file.set_len(content.len() as u64)
             .await
-            .with_context(|| format!("updating live HUD config {}", path.display()))?;
-        return Ok(());
+            .with_context(|| format!("truncating tail of live HUD config {}", path.display()))?;
     }
-    write_config_atomic(path, content).await
+    Ok(())
+}
+
+/// Update `path` for live MangoHud hot-reload without truncating before write.
+/// Returns `Ok(false)` without touching the file when `path` already holds the
+/// exact same bytes and `force_notify` is `false`. When `path` does not exist
+/// yet, creates it atomically via [`write_config_atomic`].
+pub async fn write_config_live_if_changed(
+    path: &Path,
+    content: &str,
+    force_notify: bool,
+) -> Result<bool> {
+    if tokio::fs::try_exists(path).await.unwrap_or(false) {
+        if !force_notify
+            && let Ok(existing) = tokio::fs::read(path).await
+            && existing == content.as_bytes()
+        {
+            return Ok(false);
+        }
+        write_in_place_no_trunc(path, content.as_bytes()).await?;
+        return Ok(true);
+    }
+    write_config_atomic(path, content).await?;
+    Ok(true)
+}
+
+/// Update `path` for live MangoHud hot-reload: when `path` already exists,
+/// overwrites in-place without `O_TRUNC` so the file's inode is preserved and
+/// MangoHud's `inotify` (`IN_MODIFY`) watcher reloads immediately in running
+/// games and `vkcube`. Skips writing when the file bytes are unchanged. When
+/// `path` does not exist yet, creates it atomically via [`write_config_atomic`].
+pub async fn write_config_live(path: &Path, content: &str) -> Result<()> {
+    write_config_live_if_changed(path, content, false).await?;
+    Ok(())
 }
 
 /// Merge unified `GameSettings` timing fields (`fps_limit_method`, `vsync`)
@@ -106,8 +151,9 @@ pub(crate) async fn prepare_mangohud_files(
     if write {
         // Write presets before config so MangoHud's IN_MODIFY reload
         // on the config file sees the fresh preset definitions at once.
-        write_config_live(&presets_path, &rendered_presets).await?;
-        write_config_live(&file, &rendered).await?;
+        let presets_changed =
+            write_config_live_if_changed(&presets_path, &rendered_presets, false).await?;
+        write_config_live_if_changed(&file, &rendered, presets_changed).await?;
     }
     Ok((linux_env.mangohud_bin_path, file, presets_path, dir))
 }
@@ -140,8 +186,9 @@ pub async fn write_steam_mangohud_sidecar(
     };
     let rendered_presets = mangohud_conf::render_mangohud_presets(profile);
     let rendered = mangohud_conf::render_mangohud_conf(profile, &ctx);
-    write_config_live(&presets_path, &rendered_presets).await?;
-    write_config_live(&file, &rendered).await?;
+    let presets_changed =
+        write_config_live_if_changed(&presets_path, &rendered_presets, false).await?;
+    write_config_live_if_changed(&file, &rendered, presets_changed).await?;
     Ok((file, presets_path))
 }
 
@@ -202,5 +249,30 @@ mod tests {
             use std::os::unix::fs::MetadataExt as _;
             assert_eq!(std::fs::metadata(&target).unwrap().ino(), inode_before);
         }
+
+        // Identical rewrite without force_notify is skipped cleanly.
+        assert!(
+            !write_config_live_if_changed(&target, "legacy_layout=false\nfps_limit=30\n", false)
+                .await
+                .unwrap()
+        );
+        // Shrinking content truncates tail bytes cleanly while preserving inode.
+        assert!(
+            write_config_live_if_changed(&target, "fps\n", false)
+                .await
+                .unwrap()
+        );
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "fps\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            assert_eq!(std::fs::metadata(&target).unwrap().ino(), inode_before);
+        }
+        // force_notify rewrites even when bytes are identical.
+        assert!(
+            write_config_live_if_changed(&target, "fps\n", true)
+                .await
+                .unwrap()
+        );
     }
 }
