@@ -837,15 +837,15 @@ impl Store for EmulationStore {
         let Some(entry) = self.entry(app_name) else {
             return Ok(Vec::new());
         };
-        if entry.romm.as_ref().is_some_and(|r| !r.installed) {
-            return Ok(Vec::new());
+        let manual = retro::manual_ra_game_id(app_name).await;
+        self.retro.achievements_for(&entry, manual).await
+    }
+
+    async fn achievement_signal(&self, app_name: &str) -> irori_core::AchievementSignal {
+        match self.entry(app_name) {
+            Some(entry) => retro::achievement_signal_for(&entry).await,
+            None => irori_core::AchievementSignal::None,
         }
-        // Multi-disc games are known by their first disc.
-        let file = entry.discs.first().unwrap_or(&entry.path);
-        if file.is_dir() {
-            return Ok(Vec::new());
-        }
-        self.retro.achievements(app_name, &entry.system, file).await
     }
 
     async fn forget_achievements(&self, app_name: &str) {

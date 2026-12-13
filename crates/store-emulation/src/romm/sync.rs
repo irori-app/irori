@@ -503,6 +503,8 @@ fn build_rom_entry(
             installed,
             installed_files,
             owned_dir,
+            ra_id: rom.ra_id.filter(|&id| id > 0),
+            md5_hash: rom.md5_hash.clone(),
         }),
     }
 }

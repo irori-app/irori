@@ -197,12 +197,34 @@ fn models_handle_missing_and_null_fields_and_helpers() {
         "metadatum": null,
         "path_cover_large": "",
         "path_cover_small": "/assets/small.png",
-        "url_cover": "https://cdn.example.com/cover.jpg"
+        "url_cover": "https://cdn.example.com/cover.jpg",
+        "ra_id": "12345",
+        "md5_hash": "  deadbeef  "
     }))
     .unwrap();
     assert_eq!(rom.display_name(), "Super Mario #1");
     assert!(rom.is_multi_file());
     assert_eq!(rom.best_cover(), Some("/assets/small.png"));
+    assert_eq!(rom.ra_id, Some(12345));
+    assert_eq!(rom.md5_hash.as_deref(), Some("deadbeef"));
+
+    let rom_nulls: Rom = serde_json::from_value(json!({
+        "id": 100,
+        "ra_id": null,
+        "md5_hash": null
+    }))
+    .unwrap();
+    assert_eq!(rom_nulls.ra_id, None);
+    assert_eq!(rom_nulls.md5_hash, None);
+
+    let rom_zero: Rom = serde_json::from_value(json!({
+        "id": 101,
+        "ra_id": 0,
+        "md5_hash": "   "
+    }))
+    .unwrap();
+    assert_eq!(rom_zero.ra_id, None);
+    assert_eq!(rom_zero.md5_hash, None);
     assert_eq!(
         rom.content_api_path(),
         "/api/roms/99/content/Super%20Mario%20%231%20%28USA%29.sfc"
