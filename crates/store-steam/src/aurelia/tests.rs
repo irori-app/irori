@@ -1370,9 +1370,15 @@ async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton
         on_host: false,
     }));
 
+    let proton_dir = dir.path().join("tools/proton/GE-Proton11-17");
+    std::fs::create_dir_all(&proton_dir).unwrap();
+    let proton_bin = proton_dir.join("proton");
+    std::fs::write(&proton_bin, "#!/bin/sh\n").unwrap();
+    let proton_dir_str = proton_dir.to_string_lossy().into_owned();
+
     let global_proton = WineInstallation {
-        bin: "/proton/proton".into(),
-        name: "Proton-Wineland Latest".into(),
+        bin: proton_bin.to_string_lossy().into_owned(),
+        name: "GE-Proton11-17".into(),
         kind: WineKind::Proton,
         ..Default::default()
     };
@@ -1410,19 +1416,19 @@ async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    assert_eq!(
-        args_arena,
-        vec![
-            "play",
-            "3771220",
-            "--platform",
-            "windows",
-            "--steam-mode",
-            "host",
-            "--proton",
-            "Proton-Wineland Latest",
-        ]
-    );
+    let mut expected_arena = vec![
+        "play".to_string(),
+        "3771220".to_string(),
+        "--platform".to_string(),
+        "windows".to_string(),
+        "--steam-mode".to_string(),
+        "host".to_string(),
+    ];
+    if cfg!(target_os = "linux") {
+        expected_arena.push("--proton".to_string());
+        expected_arena.push(proton_dir_str.clone());
+    }
+    assert_eq!(args_arena, expected_arena);
     let logged_argv = std::fs::read_to_string(&argv_log).unwrap();
     assert!(
         logged_argv.contains("--json launch-targets 3771220"),
@@ -1464,19 +1470,19 @@ async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    assert_eq!(
-        args_hitman,
-        vec![
-            "play",
-            "1659040",
-            "--platform",
-            "windows",
-            "--steam-mode",
-            "host",
-            "--proton",
-            "Proton-Wineland Latest",
-        ]
-    );
+    let mut expected_hitman = vec![
+        "play".to_string(),
+        "1659040".to_string(),
+        "--platform".to_string(),
+        "windows".to_string(),
+        "--steam-mode".to_string(),
+        "host".to_string(),
+    ];
+    if cfg!(target_os = "linux") {
+        expected_hitman.push("--proton".to_string());
+        expected_hitman.push(proton_dir_str);
+    }
+    assert_eq!(args_hitman, expected_hitman);
     let logged_argv = std::fs::read_to_string(&argv_log).unwrap();
     assert!(
         logged_argv.contains("--json config game 1659040 --no-launch-options"),
@@ -1511,4 +1517,195 @@ async fn try_aurelia_launch_applies_targets_steam_mode_wrappers_and_skips_proton
         args_bs,
         vec!["play", "130", "--platform", "linux", "--steam"]
     );
+
+    // 4. Missing on-disk Proton path -> omit --proton so Aurelia falls back to its default runner
+    let missing_log = dir.path().join("missing-proton.log");
+    let req_missing = LaunchRequest {
+        settings: GameSettings {
+            wine_version: WineInstallation {
+                bin: dir
+                    .path()
+                    .join("deleted/GE-Proton11-17/proton")
+                    .to_string_lossy()
+                    .into_owned(),
+                name: "GE-Proton11-17".into(),
+                kind: WineKind::Proton,
+                ..Default::default()
+            },
+            ..GameSettings::default()
+        },
+        environment: Default::default(),
+        option: None,
+        extra_args: Vec::new(),
+        offline: false,
+        skip_version_check: false,
+        log_file: missing_log.clone(),
+    };
+    let plan_missing = store
+        .launch("3771220", &req_missing, OpContext::detached())
+        .await
+        .unwrap();
+    let args_missing: Vec<String> = plan_missing
+        .command
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        args_missing,
+        vec![
+            "play",
+            "3771220",
+            "--platform",
+            "windows",
+            "--steam-mode",
+            "host",
+        ]
+    );
+    if cfg!(target_os = "linux") {
+        let missing_log_text = std::fs::read_to_string(&missing_log).unwrap();
+        assert!(
+            missing_log_text.contains("was not found on disk; letting Aurelia pick its default"),
+            "{missing_log_text}"
+        );
+    }
+}
+
+#[test]
+fn resolve_aurelia_runner_uses_on_disk_root_dir_and_guards_platforms() {
+    use super::launch::resolve_aurelia_runner;
+    use irori_core::{WineInstallation, WineKind};
+
+    let tmp = TempDir::new().unwrap();
+
+    // Proton build under Irori's tools/proton/ directory (outside Steam's compatibilitytools.d)
+    let proton_dir = tmp.path().join("tools/proton/GE-Proton11-17");
+    std::fs::create_dir_all(&proton_dir).unwrap();
+    let proton_bin = proton_dir.join("proton");
+    std::fs::write(&proton_bin, "#!/bin/sh\n").unwrap();
+
+    let proton = WineInstallation {
+        bin: proton_bin.to_string_lossy().into_owned(),
+        name: "GE-Proton11-17".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_aurelia_runner(&proton, true, false),
+        Some(proton_dir.clone())
+    );
+    // Non-Linux hosts must never receive --proton (Aurelia rejects it on Windows/macOS).
+    assert_eq!(resolve_aurelia_runner(&proton, false, false), None);
+
+    // `-latest` decorated display names and legacy single-quoted paths still resolve cleanly.
+    let quoted_latest = WineInstallation {
+        bin: format!("'{}'", proton_bin.display()),
+        name: "GE-Proton-latest (GE-Proton11-17)".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_aurelia_runner(&quoted_latest, true, false),
+        Some(proton_dir.clone())
+    );
+
+    // Passing the Proton root directory directly in `bin` also resolves to that directory.
+    let proton_dir_cfg = WineInstallation {
+        bin: proton_dir.to_string_lossy().into_owned(),
+        name: "Custom Proton".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_aurelia_runner(&proton_dir_cfg, true, false),
+        Some(proton_dir)
+    );
+
+    // Wine tree (`<root>/bin/wine` and `<root>/bin/wine64`) resolves to `<root>` so Aurelia's
+    // `classify_runner` classifies it as WineTkg/PlainWine instead of Unknown.
+    let wine_root = tmp.path().join("tools/wine/wine-tkg-10.1");
+    std::fs::create_dir_all(wine_root.join("bin")).unwrap();
+    let wine_bin = wine_root.join("bin/wine");
+    std::fs::write(&wine_bin, "").unwrap();
+    let wine = WineInstallation {
+        bin: wine_bin.to_string_lossy().into_owned(),
+        name: "wine-tkg-10.1".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_aurelia_runner(&wine, true, false),
+        Some(wine_root.clone())
+    );
+
+    let wine64_root = tmp.path().join("tools/wine/wine-ge-64");
+    std::fs::create_dir_all(wine64_root.join("bin")).unwrap();
+    let wine64_bin = wine64_root.join("bin/wine64");
+    std::fs::write(&wine64_bin, "").unwrap();
+    let wine64 = WineInstallation {
+        bin: wine64_bin.to_string_lossy().into_owned(),
+        name: "wine-ge-64".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_aurelia_runner(&wine64, true, false),
+        Some(wine64_root)
+    );
+
+    // Standalone Wine binary outside a `bin/` directory falls back to the binary path itself.
+    let custom_wine_bin = tmp.path().join("custom-wine/wine-custom");
+    std::fs::create_dir_all(custom_wine_bin.parent().unwrap()).unwrap();
+    std::fs::write(&custom_wine_bin, "").unwrap();
+    let custom_wine = WineInstallation {
+        bin: custom_wine_bin.to_string_lossy().into_owned(),
+        name: format!("Custom Wine - {}", custom_wine_bin.display()),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    assert_eq!(
+        resolve_aurelia_runner(&custom_wine, true, false),
+        Some(custom_wine_bin)
+    );
+
+    // Missing paths and empty `bin` return None instead of passing an invalid name/path.
+    let missing = WineInstallation {
+        bin: tmp
+            .path()
+            .join("nonexistent/GE-Proton11-17/proton")
+            .to_string_lossy()
+            .into_owned(),
+        name: "GE-Proton11-17".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    assert_eq!(resolve_aurelia_runner(&missing, true, false), None);
+
+    let name_only = WineInstallation {
+        bin: String::new(),
+        name: "GE-Proton11-17".into(),
+        kind: WineKind::Proton,
+        ..Default::default()
+    };
+    assert_eq!(resolve_aurelia_runner(&name_only, true, false), None);
+
+    // macOS-only kinds never pass through Linux --proton.
+    for kind in [WineKind::Crossover, WineKind::Toolkit] {
+        let mac_wine = WineInstallation {
+            bin: wine_bin.to_string_lossy().into_owned(),
+            name: "CrossOver".into(),
+            kind,
+            ..Default::default()
+        };
+        assert_eq!(resolve_aurelia_runner(&mac_wine, true, false), None);
+    }
+
+    // Flatpak sandbox paths under `/app` are never forwarded to a host Aurelia process.
+    let flatpak_app_wine = WineInstallation {
+        bin: "/app/bin/wine".into(),
+        name: "Sandbox Wine".into(),
+        kind: WineKind::Wine,
+        ..Default::default()
+    };
+    assert_eq!(resolve_aurelia_runner(&flatpak_app_wine, true, true), None);
 }
