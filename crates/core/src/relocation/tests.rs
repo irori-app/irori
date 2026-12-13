@@ -32,6 +32,8 @@ fn relocates_appimage_home_across_config_mods_and_vulkan_layers() {
 
     let old_home = &old_roots.home;
     let new_home = &new_roots.home;
+    let old_data = &old_roots.data;
+    let new_data = &new_roots.data;
 
     json_store::write(
         &old_paths.settings_file(),
@@ -44,7 +46,7 @@ fn relocates_appimage_home_across_config_mods_and_vulkan_layers() {
                 "/mnt/external/roms": "gc"
             },
             "wineVersion": {
-                "bin": format!("'{old_home}/.local/share/irori/tools/proton/GE/proton'"),
+                "bin": format!("'{old_data}/tools/proton/GE/proton'"),
                 "name": "GE-Proton"
             },
             "enviromentOptions": [
@@ -71,8 +73,8 @@ fn relocates_appimage_home_across_config_mods_and_vulkan_layers() {
         &old_paths.data.join("mods/gog-1/deployment.json"),
         &serde_json::json!({
             "gameDir": format!("{old_home}/Games/Irori/Hades"),
-            "applied": {"kind": "overlay", "upper": format!("{old_home}/.local/share/irori/mods/gog-1/.written")},
-            "files": [{"rel": "a.pak", "source": format!("{old_home}/.local/share/irori/mods/gog-1/m1/files/a.pak")}]
+            "applied": {"kind": "overlay", "upper": format!("{old_data}/mods/gog-1/.written")},
+            "files": [{"rel": "a.pak", "source": format!("{old_data}/mods/gog-1/m1/files/a.pak")}]
         }),
     )
     .unwrap();
@@ -120,7 +122,7 @@ fn relocates_appimage_home_across_config_mods_and_vulkan_layers() {
     );
     assert_eq!(
         settings["wineVersion"]["bin"],
-        format!("'{new_home}/.local/share/irori/tools/proton/GE/proton'")
+        format!("'{new_data}/tools/proton/GE/proton'")
     );
     assert_eq!(
         settings["enviromentOptions"][0]["value"],
@@ -157,7 +159,7 @@ fn relocates_appimage_home_across_config_mods_and_vulkan_layers() {
     );
     assert_eq!(
         deployment["applied"]["upper"],
-        format!("{new_home}/.local/share/irori/mods/gog-1/.written")
+        format!("{new_data}/mods/gog-1/.written")
     );
 
     let moved_layer: Value = json_store::read(
@@ -307,8 +309,7 @@ fn bootstrap_inference_heals_already_moved_and_version_renamed_appimage_home() {
     .unwrap();
 
     // No `state/roots.json` exists yet, simulating a user who moved before updating.
-    let (report, history) =
-        relocate_in(&new_paths, &new_roots, None, cfg!(windows), |p| p.exists());
+    let (report, history) = relocate_in(&new_paths, &new_roots, None, false, |p| p.exists());
     assert_eq!(report.rewritten_files, 1);
     assert_eq!(history.previous_homes, vec![old_home.to_string()]);
 
