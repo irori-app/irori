@@ -167,7 +167,7 @@ pub async fn install(manifest: &EngineManifest, app_id: &str, ctx: &OpContext) -
                     if n == 0 {
                         break;
                     }
-                    let text = String::from_utf8_lossy(&buf[..n]);
+                    let text = String::from_utf8_lossy(buf.get(..n).unwrap_or_default());
                     if let Some(pct) = parse_progress_percent(&text) {
                         progress(irori_core::InstallProgress {
                             percent: Some(pct),
@@ -190,7 +190,7 @@ pub async fn install(manifest: &EngineManifest, app_id: &str, ctx: &OpContext) -
                         break;
                     }
                     let take = n.min(4096usize.saturating_sub(buf.len()));
-                    buf.extend_from_slice(&tmp[..take]);
+                    buf.extend_from_slice(tmp.get(..take).unwrap_or_default());
                 }
             }
             String::from_utf8_lossy(&buf).trim().to_string()
@@ -279,7 +279,7 @@ pub async fn update(app_id: &str, name: &str, ctx: &OpContext) -> Result<bool> {
                     if n == 0 {
                         break;
                     }
-                    let text = String::from_utf8_lossy(&buf[..n]);
+                    let text = String::from_utf8_lossy(buf.get(..n).unwrap_or_default());
                     if let Some(pct) = parse_progress_percent(&text) {
                         progress(irori_core::InstallProgress {
                             percent: Some(pct),
@@ -298,7 +298,7 @@ pub async fn update(app_id: &str, name: &str, ctx: &OpContext) -> Result<bool> {
                         break;
                     }
                     let take = n.min(4096usize.saturating_sub(buf.len()));
-                    buf.extend_from_slice(&tmp[..take]);
+                    buf.extend_from_slice(tmp.get(..take).unwrap_or_default());
                 }
             }
             String::from_utf8_lossy(&buf).trim().to_string()

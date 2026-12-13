@@ -593,10 +593,10 @@ fn managed_dolphin_passes_isolated_user_dir_arg() {
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    let expected_u = format!("-u={}", crate::dirs::home("dolphin").display());
+    let expected_u = format!("--user={}", crate::dirs::home("dolphin").display());
     assert_eq!(args.first().map(String::as_str), Some(expected_u.as_str()));
 
-    // With `own_settings: true`, `-u=` is omitted.
+    // With `own_settings: true`, `--user=` is omitted.
     let own_spec = command(&LaunchInput {
         manifest: &m,
         installation: &inst,
@@ -614,6 +614,6 @@ fn managed_dolphin_passes_isolated_user_dir_arg() {
         !own_spec
             .args
             .iter()
-            .any(|a| a.to_string_lossy().starts_with("-u="))
+            .any(|a| a.to_string_lossy().starts_with("--user="))
     );
 }

@@ -115,13 +115,18 @@ impl Roots {
 
 /// If `install` is a managed installation whose manifest declares an active
 /// [`crate::portable::PortableLayout`] on `roots.os`, return its isolated
-/// `<data>/engines/home/<id>` directory.
-fn isolated_home(engine: &str, install: &Installation, roots: &Roots) -> Option<PathBuf> {
+/// `<data>/engines/home/<id>` directory together with the layout kind.
+fn isolated_home(
+    engine: &str,
+    install: &Installation,
+    roots: &Roots,
+) -> Option<(PathBuf, crate::portable::PortableLayout)> {
     if install.origin != Origin::Managed {
         return None;
     }
     let manifest = crate::engine(engine)?;
-    crate::portable::active_layout(&manifest, roots.os).map(|_| roots.engine_home(engine))
+    let layout = crate::portable::active_layout(&manifest, roots.os)?.clone();
+    Some((roots.engine_home(engine), layout))
 }
 
 /// Whether a managed Windows install runs in legacy portable mode (its
@@ -134,7 +139,7 @@ fn portable_dir(install: &Installation, roots: &Roots) -> Option<PathBuf> {
 
 /// Settings folder of PCSX2 (holding `inis/`).
 fn pcsx2_root(install: &Installation, roots: &Roots) -> PathBuf {
-    if let Some(dir) = isolated_home("pcsx2", install, roots) {
+    if let Some((dir, _)) = isolated_home("pcsx2", install, roots) {
         return dir;
     }
     if let Some(dir) = portable_dir(install, roots) {
@@ -150,7 +155,7 @@ fn pcsx2_root(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// PPSSPP's `PSP/SYSTEM` folder.
 fn ppsspp_system(install: &Installation, roots: &Roots) -> PathBuf {
-    let root = if let Some(dir) = isolated_home("ppsspp", install, roots) {
+    let root = if let Some((dir, _)) = isolated_home("ppsspp", install, roots) {
         dir.join("memstick")
     } else if let Some(dir) = portable_dir(install, roots) {
         dir.join("memstick")
@@ -168,7 +173,7 @@ fn ppsspp_system(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// Dolphin's folder of `.ini` files.
 fn dolphin_config(install: &Installation, roots: &Roots) -> PathBuf {
-    if let Some(dir) = isolated_home("dolphin", install, roots) {
+    if let Some((dir, _)) = isolated_home("dolphin", install, roots) {
         return dir.join("Config");
     }
     if let Some(dir) = portable_dir(install, roots) {
@@ -188,7 +193,12 @@ fn dolphin_config(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// DuckStation's `settings.ini`.
 fn duckstation_settings(install: &Installation, roots: &Roots) -> PathBuf {
-    if let Some(dir) = isolated_home("duckstation", install, roots) {
+    // DuckStation keeps `settings.ini` at the portable root (not inside a
+    // subdirectory linked by `MarkerAndLink`), so only redirect it into
+    // `engine_home` when a `UserDirArg` layout moves the whole user root.
+    if let Some((dir, crate::portable::PortableLayout::UserDirArg { .. })) =
+        isolated_home("duckstation", install, roots)
+    {
         return dir.join("settings.ini");
     }
     if let Some(dir) = portable_dir(install, roots) {
@@ -214,7 +224,7 @@ fn duckstation_settings(install: &Installation, roots: &Roots) -> PathBuf {
 
 /// Flycast's `emu.cfg`.
 fn flycast_config(install: &Installation, roots: &Roots) -> PathBuf {
-    if let Some(dir) = isolated_home("flycast", install, roots) {
+    if let Some((dir, _)) = isolated_home("flycast", install, roots) {
         return dir.join("emu.cfg");
     }
     if let Some(dir) = portable_dir(install, roots) {
@@ -602,7 +612,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let r = roots(tmp.path(), Os::Windows);
         let dir = tmp.path().join("engines/dolphin/2509");
-        let managed = install(Origin::Managed, Some(dir));
+        let managed = install(Origin::Managed, Some(dir.clone()));
 
         let Outcome::SignedIn(ini) = sign_in("dolphin", &managed, &login(), &r).unwrap() else {
             panic!()
@@ -618,11 +628,13 @@ mod tests {
         };
         assert_eq!(pcsx2_ini, r.engine_home("pcsx2").join("inis/PCSX2.ini"));
 
+        // DuckStation uses MarkerAndLink for subdirectories while keeping
+        // `settings.ini` beside the portable executable.
         let Outcome::Enabled(ds_ini) = sign_in("duckstation", &managed, &login(), &r).unwrap()
         else {
             panic!()
         };
-        assert_eq!(ds_ini, r.engine_home("duckstation").join("settings.ini"));
+        assert_eq!(ds_ini, dir.join("settings.ini"));
 
         let other = install(Origin::Windows, None);
         let Outcome::SignedIn(ini) = sign_in("pcsx2", &other, &login(), &r).unwrap() else {

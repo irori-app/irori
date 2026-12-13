@@ -8,7 +8,7 @@
 //! [`PortableLayout`] keeps all persistent user data under
 //! `<data>/engines/home/<id>/` across upgrades:
 //! - [`PortableLayout::UserDirArg`] passes a user-directory CLI flag expanded
-//!   with `{engine_home}` (for example Dolphin's `-u={engine_home}`).
+//!   with `{engine_home}` (for example Dolphin's `--user={engine_home}`).
 //! - [`PortableLayout::MarkerAndLink`] writes a portable marker beside the
 //!   executable (`portable.txt` / `portable.ini`) and links each configured
 //!   user-data subdirectory into `<data>/engines/home/<id>/<subpath>` using
@@ -36,7 +36,7 @@ use crate::manifest::{EngineManifest, is_safe_relative_path};
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PortableLayout {
     /// Pass a CLI argument expanded with `{engine_home}` (e.g.
-    /// `-u={engine_home}` for Dolphin).
+    /// `--user={engine_home}` for Dolphin).
     #[serde(rename_all = "camelCase")]
     UserDirArg { arg_template: String },
     /// Place `marker` beside the program and link each subdirectory in
@@ -127,7 +127,7 @@ pub fn prepare(
     match layout {
         PortableLayout::UserDirArg { arg_template } => {
             // Remove any legacy portable marker beside the binary so the
-            // engine honours `-u` (or native OS settings when `own_settings`).
+            // engine honours `--user=` (or native OS settings when `own_settings`).
             let legacy_marker = engine_dir.join("portable.txt");
             if legacy_marker.is_file() {
                 let _ = std::fs::remove_file(&legacy_marker);

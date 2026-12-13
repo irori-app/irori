@@ -72,7 +72,7 @@
   ],
   "portableLayout": {
     "kind": "userDirArg",
-    "argTemplate": "-u={engine_home}"
+    "argTemplate": "--user={engine_home}"
   },
   "exitHotkey": "Esc"
 }
