@@ -93,6 +93,59 @@ pub fn prefix_of(install_path: &Path, app_id: &str) -> Option<PathBuf> {
     Some(steamapps.join("compatdata").join(app_id).join("pfx"))
 }
 
+/// Candidate paths for Steam's Proton prefix of `app_id`: first beside the
+/// game's library (`<library>/steamapps/compatdata/<app_id>/pfx`), then under
+/// `steam_dir` when a secondary library keeps `compatdata` in the main Steam
+/// install.
+pub fn prefix_candidates(
+    install_path: Option<&Path>,
+    steam_dir: &Path,
+    app_id: &str,
+) -> Vec<PathBuf> {
+    let mut out = Vec::with_capacity(2);
+    if let Some(prefix) = install_path.and_then(|install| prefix_of(install, app_id)) {
+        out.push(prefix);
+    }
+    let primary = steam_dir
+        .join("steamapps")
+        .join("compatdata")
+        .join(app_id)
+        .join("pfx");
+    if !out.iter().any(|p| p == &primary) {
+        out.push(primary);
+    }
+    out
+}
+
+/// Build the command that runs `program` and `program_args` inside Steam's
+/// Proton prefix for `app_id` via `protontricks-launch`.
+pub fn launch_spec(
+    launcher: Vec<String>,
+    steam_dir: &Path,
+    app_id: &str,
+    program: &Path,
+    program_args: &[String],
+) -> Option<CommandSpec> {
+    let mut it = launcher.into_iter();
+    let bin = it.next()?;
+    let mut args: Vec<String> = it.collect();
+    args.push("--appid".into());
+    args.push(app_id.into());
+    args.push(program.to_string_lossy().into_owned());
+    args.extend(program_args.iter().cloned());
+    let spec = CommandSpec::new(bin)
+        .args(args)
+        .env("STEAM_DIR", steam_dir.to_string_lossy().into_owned());
+    let spec = match program
+        .parent()
+        .filter(|p| program.is_absolute() && !p.as_os_str().is_empty())
+    {
+        Some(dir) => spec.cwd(dir),
+        None => spec,
+    };
+    Some(spec)
+}
+
 /// Run protontricks for a Steam game. `steam_dir` tells protontricks which
 /// Steam installation to use (the one Irori reads).
 pub async fn run(
@@ -191,5 +244,85 @@ mod tests {
             Path::new("/lib/steamapps/compatdata/620/pfx")
         );
         assert_eq!(prefix_of(Path::new("/"), "620"), None);
+    }
+
+    #[test]
+    fn prefix_candidates_checks_library_then_primary_steam_dir() {
+        let steam_dir = Path::new("/home/u/.local/share/Steam");
+        let secondary = Path::new("/mnt/games/SteamLibrary/steamapps/common/HITMAN 3");
+        assert_eq!(
+            prefix_candidates(Some(secondary), steam_dir, "1659040"),
+            vec![
+                PathBuf::from("/mnt/games/SteamLibrary/steamapps/compatdata/1659040/pfx"),
+                PathBuf::from("/home/u/.local/share/Steam/steamapps/compatdata/1659040/pfx"),
+            ]
+        );
+        // Same library deduplicates.
+        let primary_game = steam_dir.join("steamapps/common/Portal 2");
+        assert_eq!(
+            prefix_candidates(Some(&primary_game), steam_dir, "620"),
+            vec![PathBuf::from(
+                "/home/u/.local/share/Steam/steamapps/compatdata/620/pfx"
+            )]
+        );
+        assert_eq!(
+            prefix_candidates(None, steam_dir, "620"),
+            vec![PathBuf::from(
+                "/home/u/.local/share/Steam/steamapps/compatdata/620/pfx"
+            )]
+        );
+    }
+
+    #[test]
+    fn launch_spec_sets_appid_steam_dir_and_cwd() {
+        let steam_dir = Path::new("/home/u/.local/share/Steam");
+        let dir = std::env::temp_dir().join("hitman-smf");
+        let program = dir.join("Mod Manager.exe");
+        let spec = launch_spec(
+            vec!["/usr/bin/protontricks-launch".into()],
+            steam_dir,
+            "1659040",
+            &program,
+            &["--deploy".into()],
+        )
+        .unwrap();
+        assert_eq!(spec.program, Path::new("/usr/bin/protontricks-launch"));
+        assert_eq!(
+            spec.args,
+            ["--appid", "1659040", &program.to_string_lossy(), "--deploy"]
+        );
+        assert_eq!(
+            spec.env.get("STEAM_DIR").map(String::as_str),
+            Some("/home/u/.local/share/Steam")
+        );
+        assert_eq!(spec.cwd.as_deref(), Some(dir.as_path()));
+
+        let flatpak_spec = launch_spec(
+            vec![
+                "/usr/bin/flatpak".into(),
+                "run".into(),
+                "--command=protontricks-launch".into(),
+                FLATPAK_ID.into(),
+            ],
+            steam_dir,
+            "1659040",
+            Path::new("Mod Manager.exe"),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(flatpak_spec.program, Path::new("/usr/bin/flatpak"));
+        assert_eq!(
+            flatpak_spec.args,
+            [
+                "run",
+                "--command=protontricks-launch",
+                FLATPAK_ID,
+                "--appid",
+                "1659040",
+                "Mod Manager.exe",
+            ]
+        );
+        assert_eq!(flatpak_spec.cwd, None);
+        assert!(launch_spec(Vec::new(), steam_dir, "1659040", &program, &[]).is_none());
     }
 }

@@ -128,7 +128,39 @@ impl UserActionsPanel {
             cx,
         );
         let mut subscriptions = Vec::new();
-        for state in [&target, &args, &name] {
+        subscriptions.push(cx.subscribe_in(
+            &target,
+            window,
+            |this, state, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.commit(window, cx),
+                InputEvent::Change => {
+                    let prefix_possible = this.prefix_possible;
+                    let value = state.read(cx).value().to_string();
+                    let mut changed = false;
+                    if let Some(editor) = &mut this.editor {
+                        if editor.error.take().is_some() {
+                            changed = true;
+                        }
+                        if !editor.prefix_chosen && prefix_possible {
+                            let next = UserAction {
+                                target: value,
+                                ..Default::default()
+                            }
+                            .looks_like_windows();
+                            if editor.in_prefix != next {
+                                editor.in_prefix = next;
+                                changed = true;
+                            }
+                        }
+                    }
+                    if changed {
+                        cx.notify();
+                    }
+                }
+                _ => {}
+            },
+        ));
+        for state in [&args, &name] {
             subscriptions.push(cx.subscribe_in(
                 state,
                 window,
@@ -216,8 +248,8 @@ impl UserActionsPanel {
                 };
                 let text = picked.to_string_lossy().into_owned();
                 if !editor.prefix_chosen && prefix_possible {
-                    editor.in_prefix = irori_core::LaunchProgram {
-                        path: text.clone(),
+                    editor.in_prefix = UserAction {
+                        target: text.clone(),
                         ..Default::default()
                     }
                     .looks_like_windows();
@@ -352,6 +384,7 @@ impl UserActionsPanel {
     fn render_editor(&self, editor: &Editor, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let danger = theme.danger;
+        let muted_fg = theme.muted_foreground;
         let field = |label: SharedString, control: AnyElement| {
             v_flex()
                 .gap_1()
@@ -417,17 +450,33 @@ impl UserActionsPanel {
                 )),
             )
             .when(!is_link && self.prefix_possible, |col| {
+                let in_prefix_tip = if self.id.runner == irori_core::Runner::Steam {
+                    t("settings.programs.in_prefix_steam_help")
+                } else {
+                    t("settings.programs.in_prefix_help")
+                };
                 col.child(
-                    Switch::new("action-in-prefix")
-                        .checked(editor.in_prefix)
-                        .label(t("settings.programs.in_prefix"))
-                        .on_change(cx.listener(|this, on: &bool, _, cx| {
-                            if let Some(editor) = &mut this.editor {
-                                editor.in_prefix = *on;
-                                editor.prefix_chosen = true;
-                                cx.notify();
-                            }
-                        })),
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label_with_tooltip(
+                            t("settings.programs.in_prefix"),
+                            Some(("action-in-prefix-tip".into(), in_prefix_tip)),
+                            muted_fg,
+                        ))
+                        .child(
+                            Switch::new("action-in-prefix")
+                                .checked(editor.in_prefix)
+                                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                    if let Some(editor) = &mut this.editor {
+                                        editor.in_prefix = *on;
+                                        editor.prefix_chosen = true;
+                                        cx.notify();
+                                    }
+                                })),
+                        ),
                 )
             })
             .when(!is_link, |col| {
@@ -553,9 +602,12 @@ fn prefix_possible_for(
     platform: Option<irori_core::InstallPlatform>,
     host: HostPlatform,
 ) -> bool {
-    host != HostPlatform::Windows
-        && runner.manages_installs()
-        && platform.is_none_or(|p| host.needs_wine(p))
+    if host == HostPlatform::Windows {
+        return false;
+    }
+    let supports_prefix = runner.manages_installs()
+        || (runner == irori_core::Runner::Steam && host == HostPlatform::Linux);
+    supports_prefix && platform.is_none_or(|p| host.needs_wine(p))
 }
 
 #[cfg(test)]
@@ -577,10 +629,30 @@ mod tests {
     }
 
     #[test]
-    fn steam_proton_games_cannot_target_irori_prefix_in_actions() {
+    fn steam_proton_games_allow_prefix_in_actions_on_linux_only() {
         use irori_core::{InstallPlatform, Runner};
+        assert!(prefix_possible_for(
+            Runner::Steam,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Linux,
+        ));
         assert!(!prefix_possible_for(
             Runner::Steam,
+            Some(InstallPlatform::Linux),
+            HostPlatform::Linux,
+        ));
+        assert!(!prefix_possible_for(
+            Runner::Steam,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Mac,
+        ));
+        assert!(!prefix_possible_for(
+            Runner::Steam,
+            Some(InstallPlatform::Windows),
+            HostPlatform::Windows,
+        ));
+        assert!(!prefix_possible_for(
+            Runner::Launchers,
             Some(InstallPlatform::Windows),
             HostPlatform::Linux,
         ));
