@@ -223,6 +223,13 @@ pub trait GameWatch: Send + Sync {
     /// update), right now.
     fn running(&self) -> bool;
 
+    /// Whether an actual game process has appeared (as opposed to only a
+    /// launch-time update or preparation step). Used to keep the UI in
+    /// `Launching` until the game starts and to begin playtime/presence then.
+    fn started(&self) -> bool {
+        self.running()
+    }
+
     /// Ask the game to quit, never the program that started it.
     fn stop(&self, force: bool);
 

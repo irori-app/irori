@@ -154,7 +154,7 @@ pub fn bottle_command(
 }
 
 /// Build the command to launch Steam app `app_id` with `game_args` inside the
-/// configured Windows Steam bottle (`steam.exe -applaunch <appid> ...`).
+/// configured Windows Steam bottle (`steam.exe [-silent] -applaunch <appid> ...`).
 pub fn launch_game_command(
     config: &MacSteamBottleConfig,
     app: &AppSettings,
@@ -162,7 +162,10 @@ pub fn launch_game_command(
     app_id: &str,
     game_args: &[String],
 ) -> Result<CommandSpec> {
-    let mut args = Vec::with_capacity(2 + game_args.len());
+    let mut args = Vec::with_capacity(usize::from(app.steam_silent_launch) + 2 + game_args.len());
+    if app.steam_silent_launch {
+        args.push("-silent".to_string());
+    }
     args.push("-applaunch".to_string());
     args.push(app_id.to_string());
     args.extend(game_args.iter().cloned());

@@ -424,7 +424,26 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
     assert_eq!(args[0], "--bottle");
     assert_eq!(args[1], "SteamCX");
     assert_eq!(args[2], r"C:\Program Files (x86)\Steam\steam.exe");
-    assert_eq!(&args[3..], ["-applaunch", "1245620", "-novid"]);
+    assert_eq!(&args[3..], ["-silent", "-applaunch", "1245620", "-novid"]);
+
+    let loud_app = AppSettings {
+        steam_silent_launch: false,
+        ..app.clone()
+    };
+    let loud_launch = launch_game_command(
+        &cx_cfg,
+        &loud_app,
+        &cx_runtime,
+        "1245620",
+        &["-novid".into()],
+    )
+    .unwrap();
+    let loud_args: Vec<String> = loud_launch
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(&loud_args[3..], ["-applaunch", "1245620", "-novid"]);
     assert_eq!(
         launch.env.get("CX_BOTTLE").map(String::as_str),
         Some("SteamCX")
@@ -554,6 +573,25 @@ fn builds_crossover_and_managed_commands_and_selects_best_runtime() {
         .collect();
     assert_eq!(
         m_args,
+        [
+            r"C:\Program Files (x86)\Steam\steam.exe",
+            "-no-cef-sandbox",
+            "-cef-disable-gpu",
+            "-cef-disable-gpu-compositing",
+            "-silent",
+            "-applaunch",
+            "1245620"
+        ]
+    );
+    let m_loud =
+        launch_game_command(&managed_cfg, &loud_app, &wine_runtime, "1245620", &[]).unwrap();
+    let m_loud_args: Vec<String> = m_loud
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        m_loud_args,
         [
             r"C:\Program Files (x86)\Steam\steam.exe",
             "-no-cef-sandbox",

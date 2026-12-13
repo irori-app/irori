@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Använd på egen risk. Inofficiella Steam-klienter ligger utanför Valves användarvillkor; varken Irori eller Aurelias upphovspersoner ansvarar för skador, dataförlust eller avstängda konton. Använd aldrig med spel som har VAC eller antifusk.",
   "manage.steam.intro": "Installerade Steam-spel fungerar redan utan att ansluta. Välj ett av de två sätten nedan för att lägga till hela biblioteket, speltid, vänner och prestationer.",
+  "manage.steam.silent_launch.tip": "Startar Steam-klienten i systemfältet (-silent) när Steam-spel startas, så att huvudfönstret inte öppnas.",
+  "manage.steam.silent_launch.title": "Starta Steam tyst",
   "manage.steam.tab_api_key": "Steam Web API-nyckel",
   "manage.steam.tab_web": "Steams webbplats",
   "manage.steam.web.closed": "Steams inloggningsfönster stängdes innan det blev klart.",

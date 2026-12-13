@@ -144,6 +144,11 @@ serde_flat::define_app_settings! {
     /// Steam in onboarding, Stores, or Accounts. Irori-only.
     #[serde(rename = "iroriSteamLocal")]
     pub steam_local: bool,
+    /// Start the Steam client silently in the system tray (`-silent`) when
+    /// launching Steam games so the main Steam window does not pop up.
+    /// Defaults to `true`. Irori-only.
+    #[serde(rename = "iroriSteamSilentLaunch")]
+    pub steam_silent_launch: bool,
     /// Optional external Aurelia backend for Steam installs, updates, cloud
     /// saves, and Steam Workshop (off by default). Irori-only.
     #[serde(rename = "iroriSteamUseAurelia")]
@@ -561,6 +566,7 @@ impl Default for AppSettings {
             psn: false,
             xbox_market: String::new(),
             steam_local: true,
+            steam_silent_launch: true,
             steam_use_aurelia: false,
             steam_aurelia_launch: false,
             aurelia_path: None,

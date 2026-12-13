@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "請自行承擔使用風險。非官方 Steam 用戶端不在 Valve 服務條款範圍內，Irori 與 Aurelia 作者均不對安裝損毀、資料遺失或帳號封鎖與停權承擔責任。切勿用於含 VAC 或反作弊的遊戲。",
   "manage.steam.intro": "已安裝的 Steam 遊戲無須連結帳號即可使用。選擇以下兩種方式之一，即可加入完整遊戲庫、遊玩時間、好友與成就。",
+  "manage.steam.silent_launch.tip": "啟動 Steam 遊戲時在系統匣中啟動 Steam 用戶端 (-silent)，避免彈出主視窗。",
+  "manage.steam.silent_launch.title": "靜默啟動 Steam",
   "manage.steam.tab_api_key": "Steam Web API 金鑰",
   "manage.steam.tab_web": "Steam 網站",
   "manage.steam.web.closed": "Steam 登入視窗在完成前已關閉。",

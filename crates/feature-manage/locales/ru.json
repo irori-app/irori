@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Используйте на свой страх и риск. Неофициальные клиенты Steam вне Условий использования Valve; ни Irori, ни авторы Aurelia не отвечают за повреждения, потерю данных или блокировку аккаунта. Никогда не используйте в играх с VAC или античитом.",
   "manage.steam.intro": "Установленные игры Steam уже работают без подключения аккаунта. Выберите один из двух способов ниже, чтобы добавить всю библиотеку, время игры, друзей и достижения.",
+  "manage.steam.silent_launch.tip": "Запускает клиент Steam в системном трее (-silent) при запуске игр Steam, чтобы главное окно не открывалось.",
+  "manage.steam.silent_launch.title": "Запускать Steam в тихом режиме",
   "manage.steam.tab_api_key": "Ключ Steam Web API",
   "manage.steam.tab_web": "Сайт Steam",
   "manage.steam.web.closed": "Окно входа Steam было закрыто до завершения.",

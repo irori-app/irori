@@ -238,6 +238,7 @@ impl Backend {
                 started_at: record.started_at,
                 exit: None,
                 mods: record.mods,
+                record_session: true,
             })
             .await;
         });

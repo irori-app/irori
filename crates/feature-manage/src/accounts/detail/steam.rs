@@ -246,6 +246,52 @@ impl AccountsView {
                                     .child(t("manage.accounts.folder.steam_source")),
                             ),
                     ),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .px_3p5()
+                    .py_3()
+                    .rounded(radius)
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .child(t("manage.steam.silent_launch.title")),
+                            )
+                            .child(info_tip(
+                                "steam-silent-launch-tip",
+                                t("manage.steam.silent_launch.tip"),
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "steam-silent-launch-switch".into())
+                            .flex_shrink_0()
+                            .child(
+                                Switch::new("steam-silent-launch-switch")
+                                    .checked(app.steam_silent_launch)
+                                    .on_click(|checked, _, cx| {
+                                        let on = *checked;
+                                        backend_op(cx, move |b| {
+                                            b.settings.update_app(|s| s.steam_silent_launch = on);
+                                        });
+                                    }),
+                            ),
+                    ),
             );
 
         // Local installs source row + hidden chip + Steam client library row.

@@ -1239,6 +1239,8 @@
   "manage.steam.aurelia.title": "Aurelia",
   "manage.steam.aurelia.warning": "Folosește pe propriul risc. Clienții Steam neoficiali sunt în afara Termenilor de serviciu Valve; nici Irori, nici autorii Aurelia nu răspund pentru daune, pierderi de date sau conturi suspendate ori blocate. Nu folosi niciodată în jocuri cu VAC sau anti-cheat.",
   "manage.steam.intro": "Jocurile Steam instalate funcționează deja fără conectare. Alege una dintre cele două metode de mai jos pentru a adăuga întreaga bibliotecă, timpul de joc, prietenii și realizările.",
+  "manage.steam.silent_launch.tip": "Pornește clientul Steam în zona de notificare (-silent) la lansarea jocurilor Steam, pentru ca fereastra principală să nu apară.",
+  "manage.steam.silent_launch.title": "Pornește Steam silențios",
   "manage.steam.tab_api_key": "Cheie Steam Web API",
   "manage.steam.tab_web": "Site-ul Steam",
   "manage.steam.web.closed": "Fereastra de conectare Steam a fost închisă înainte de finalizare.",
