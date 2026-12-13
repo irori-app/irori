@@ -31,12 +31,12 @@
   <img alt="Irori quick intro tour: multi-store library grid, custom collections, Display popover, Focus mode, built-in PC Mod Store, News and Releases calendar, Deals, and Stores Hub" src="docs/screenshots/flow-hero-overview.gif" width="100%">
 </p>
 
-Stop juggling six launchers just to find what you already own. Irori is a native Rust game launcher rendered directly on your GPU with GPUI for Linux, macOS, and Windows. It unifies 14 stores and sources (Steam, Epic Games, GOG, Amazon Games, itch.io, ZOOM Platform, PlayStation Network read-only, self-hosted RomM, Battle.net, EA app, Ubisoft Connect, Rockstar, Microsoft Store / PC Game Pass, and PC recompilations) with 67 emulated platforms (34 curated emulators), a built-in PC Mod Store, Deals, News, and a controller-first Big Picture console shell in one lightweight window with zero Electron bloat.
+Stop juggling six launchers just to find what you already own. Irori is a fast, native game launcher for Linux, macOS, and Windows built in Rust with no Electron or embedded browser. It puts 14 stores and sources (Steam, Epic Games, GOG, Amazon Games, itch.io, ZOOM Platform, PlayStation Network, self-hosted RomM, Battle.net, EA app, Ubisoft Connect, Rockstar, Microsoft Store / PC Game Pass, and PC recompilations) alongside 67 emulated consoles, a built-in PC Mod Store, Deals, News, and a couch-ready Big Picture mode in one lightweight window.
 
-- Built native in Rust and GPUI: `112.4 MiB` empty, `145.5 MiB` on a real 1,431-game library, `0.00%` idle CPU, and `0 MiB` VRAM when hidden to tray.
-- Zero-risk migration: import Heroic (with 15-minute store auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite in one click without modifying your existing setup.
-- Click-and-play by default, power tools one click away: Wine/Proton/macOS runtimes, MangoHud Studio, OptiScaler, Frame Generation, ReShade, RenoDX HDR, Hex Patcher, and unified Diagnostics.
-- Private and open source (GPL-3.0): zero telemetry, analytics, or remote crash reports, with `AES-256-GCM` encrypted credentials (see [SECURITY.md](SECURITY.md) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
+- Built native in Rust: `112.4 MiB` RAM on an empty library, `145.5 MiB` on a real 1,431-game library, `0.00%` idle CPU, and `0 MiB` VRAM when hidden in the tray.
+- Zero-risk migration: import your library from Heroic (with 15-minute auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite in one click without touching your existing setup.
+- Click-and-play by default, power tools one click away: Wine and Proton builds, MangoHud, OptiScaler, Frame Generation, ReShade, RenoDX HDR, Hex Editor, and plain-English launch Diagnostics.
+- Private and open source (GPL-3.0): zero telemetry, ads, analytics, or remote crash reports, with logins encrypted in your OS keyring (see [SECURITY.md](SECURITY.md) and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
 ## Download
 
@@ -196,89 +196,89 @@ To build from source, see [Building](#building).
 
 ## Highlights
 
-### 14 stores and sources, global priority, and one-click migration
+### 14 stores and sources, one library
 
-- Native Rust protocols download, update, and repair Epic Games, GOG, Amazon Games, ZOOM Platform, and itch.io directly without running separate store clients, alongside Steam (with automatic multi-account switching and opt-in Aurelia with in-app QR sign-in, Workshop, and launch target/wrapper passthrough), Battle.net, EA app, Ubisoft Connect, Rockstar, Linux Xbox / PC Game Pass, opt-in read-only PlayStation Network (PS4/PS5 library and trophies), and opt-in self-hosted **RomM** (manual sync with zero startup network requests).
-- Connect multiple accounts per store with 1-click default stars, drag stores into a global priority order so grouped copies always open your preferred store first, and import Heroic (with 15-minute store auto-sync), Lutris, Bottles, Faugus Launcher, or Playnite in one click.
-- Switch between Grid, List, and Focus mode (`Alt+1` to `Alt+3`) with card playtime badges, color-coded Metacritic/OpenCritic/IGDB score badges, smart collection rules with eXo filters and search exclusion operators (`-tag:`, `exo:`, `-exo:`, `collection:`, `-collection:`), unified `Play ▾` / `Install… ▾` split menus on Game Pages, `Recent activity`, `Viewer mode`, `Ctrl+H` hidden toggle, `Surprise me`, `Deals` (14 stores + Free to claim), and `News` (patch notes + RSS Reader).
+- Download, update, and repair Epic Games, GOG, Amazon Games, ZOOM Platform, and itch.io games directly inside Irori without running extra store clients. Also includes Steam (with automatic multi-account switching and optional Aurelia QR login and Workshop), Battle.net, EA app, Ubisoft Connect, Rockstar, Linux Xbox / PC Game Pass, opt-in PlayStation Network (PS4/PS5 games and trophies), and self-hosted **RomM**.
+- Sign in to multiple accounts per store, drag stores into your preferred order so duplicate copies open from your favorite store first, and import from Heroic, Lutris, Bottles, Faugus Launcher, or Playnite in one click.
+- Browse in Grid, List, or Focus view (`Alt+1` to `Alt+3`) with playtime on cards, critic scores (Metacritic, OpenCritic, IGDB), smart collections with search exclusions (`-tag:`, `exo:`, `-collection:`), read-only `Viewer mode`, `Ctrl+H` to toggle hidden games, `Surprise me`, `Deals` (14 stores + Free to claim), and `News` (patch notes + RSS).
 
 <p align="center">
-  <img src="docs/screenshots/flow-stores-hub.gif" width="100%" alt="Stores Hub showing store sources, PlayStation Network, global store priority drag list, multi-account controls, Steam Aurelia Workshop, and launcher importers"><br>
-  <sub><b>Stores Hub with 14 sources (including PlayStation Network and RomM), global store priority, multi-account controls, and 1-click importers</b></sub>
+  <img src="docs/screenshots/flow-stores-hub.gif" width="100%" alt="Stores Hub showing connected stores, PlayStation Network, store priority order, multi-account switching, Steam Workshop, and launcher importers"><br>
+  <sub><b>Stores Hub with 14 sources, store priority ordering, multi-account switching, and 1-click importers</b></sub>
 </p>
 
 ### Direct links, torrents, and resumable downloads
 
-- Paste any HTTP/HTTPS link, `magnet:` URI, or `.torrent` file into `+ Add download` with optional auto-extract and automatic Library registration.
-- Resume multi-chunk Epic, GOG, Amazon, ZOOM, and itch.io installs across pauses or crashes, and run opt-in BitTorrent transfers through local `aria2c` with zero seeding.
+- Paste any HTTP/HTTPS link, `magnet:` link, or `.torrent` file into `+ Add download` to download, extract, and add the game to your library automatically.
+- Pause and resume Epic, GOG, Amazon, ZOOM, and itch.io downloads even after a restart or crash, and run opt-in BitTorrent downloads via `aria2c` with zero seeding.
 
 <p align="center">
-  <img src="docs/screenshots/flow-downloads-link.gif" width="100%" alt="Opening Add download, pasting an open-source Xonotic magnet link, and starting a live BitTorrent transfer via aria2c"><br>
+  <img src="docs/screenshots/flow-downloads-link.gif" width="100%" alt="Opening Add download, pasting an open-source Xonotic magnet link, and starting a BitTorrent download via aria2c"><br>
   <sub><b>Direct HTTP/HTTPS links and opt-in BitTorrent magnets with auto-extract and zero seeding</b></sub>
 </p>
 
-### Revamped Settings, built-in tuning, unified Diagnostics, and cross-OS runtimes
+### Built-in tuning, plain-English Diagnostics, and cross-OS runtimes
 
-- Configure Irori across 12 unified Global Settings sections with **Highlight changed** amber indicators and 1-click resets, and tune every game with live-preview **FPS overlay** (including **MangoHud config** global mode that respects your own `MangoHud.conf`), **OptiScaler**, unified **Frame Generation** (`LSFG-VK`, `MAKO`, `afmf-linux`, Smooth Motion), **vkBasalt** (`XDG_DATA_DIRS` implicit layers), **Mesa AMD Anti-Lag**, per-game **Threaded OpenGL**, surgical **ReShade** + 1-click **RenoDX HDR**, unified **Steam Launch Options** composition, and a built-in **Hex Editor** with automatic backups.
-- When a game fails to launch, unified **Diagnostics** replaces raw log hunting with a clear status verdict, a single recommended fix button, one-click **Undo**, and a streamlined `All | Problems` Logs hub that filters Wine noise and redacts home paths automatically.
-- Run Windows games across platforms without guesswork: nine Linux Wine/Proton/umu families with reusable Winetricks profiles, `umu` identity on prefix creation, **Create prefix** pre-install tools, unified weighted executable detection, and `Prepare for first launch`, macOS **Sikarugir WS12**, **DXMT** (DirectX 10/11-to-Metal + MetalFX), Game Porting Toolkit, CrossOver, and Windows Steam bottles, plus Linux `bubblewrap` and opt-in **Windows Sandbox** isolation (and per-user no-admin installs on Windows).
+- Organize settings cleanly across 12 sections with **Highlight changed** indicators and 1-click resets. Tune any game with live-preview **MangoHud** (or use your own `MangoHud.conf`), **OptiScaler**, **Frame Generation** (`LSFG-VK`, `MAKO`, `AFMF`, Smooth Motion), **vkBasalt**, **AMD Anti-Lag**, per-game **Threaded OpenGL**, **ReShade**, 1-click **RenoDX HDR**, combined **Steam Launch Options**, and a built-in **Hex Editor** with automatic backups.
+- When a game fails to start, **Diagnostics** explains the problem in plain English with a single recommended fix button, one-click **Undo**, and filtered logs that hide Wine noise and redact your username automatically.
+- Play Windows games without guesswork: nine Linux Wine/Proton families with Winetricks presets, `umu` protonfixes, automatic executable detection, and `Prepare for first launch`; macOS **Sikarugir**, **DXMT** (DirectX 10/11 on Metal), Game Porting Toolkit, CrossOver, and Windows Steam bottles; plus Linux `bubblewrap` and opt-in **Windows Sandbox** isolation (with no-admin installs on Windows).
 
 <p align="center">
-  <img src="docs/screenshots/flow-game-settings.gif" width="100%" alt="Revamped Global Settings with Highlight changed indicators and per-game Settings with MangoHud, OptiScaler, Frame Generation, ReShade, RenoDX HDR, and Steam Launch Options"><br>
-  <sub><b>Revamped Global Settings (Highlight changed, MangoHud config mode) and per-game tuning (OptiScaler, Frame Gen, ReShade/RenoDX, Hex Editor)</b></sub>
+  <img src="docs/screenshots/flow-game-settings.gif" width="100%" alt="Global Settings with Highlight changed indicators, Wine and Proton, Controller Hub, FPS overlay, and per-game Steam Launch Options"><br>
+  <sub><b>Settings with Highlight changed, MangoHud (including your own config), MAKO Frame Gen, OptiScaler, ReShade, and Steam Launch Options</b></sub>
 </p>
 
 ### Built-in PC Mod Store and 67 emulated platforms
 
-- Install and manage PC mods across Thunderstore, GameBanana, Nexus Mods (including an in-app companion window with gamepad virtual pointer), and opt-in Steam Workshop (via Aurelia) with profiles, `Play Vanilla`, FOMOD installers, and a visual Config Editor.
-- Scan and launch **67 emulated platforms** across **34 curated emulators** (adding Xbox 360 via Xenia Canary/Edge, Sega Saturn via Ymir, Atari Jaguar via BigPEmu, ares, RMG, SameBoy, openMSX, Switch 1/2 via Lichii, Amiga, C64, Atari ST, ZX Spectrum, Amstrad CPC, X68000, NAOMI/Atomiswave, ES-DE folder names, MAME arcade naming, pure-Rust CHD v5 + RetroAchievements hashing, RVZ/WIA, keyless Libretro Thumbnails + LaunchBox + web metadata fallback, self-hosted RomM sync, and complete local eXo preservation packs) alongside 1,700+ native PC recompilations.
+- Browse and install PC mods from Thunderstore, GameBanana, Nexus Mods, and optional Steam Workshop with mod profiles, `Play Vanilla`, FOMOD installers, and a visual Config Editor.
+- Scan and play **67 emulated consoles and retro computers** across **34 emulators** (including Xbox 360 via Xenia, Switch 1/2 via Lichii, Saturn via Ymir, Jaguar via BigPEmu, Amiga, C64, Atari ST, ES-DE folder names, full MAME arcade titles, `.chd`/`.rvz` scanning, RetroAchievements, Libretro/LaunchBox artwork, self-hosted RomM, and local eXo collections) plus 1,700+ native PC ports and recompilations.
 
 <p align="center">
   <img src="docs/screenshots/flow-mods-store.gif" width="100%" alt="Built-in PC Mod Store filtering games by collection, browsing Thunderstore, GameBanana, and Nexus mods, and opening a mod detail sheet"><br>
   <sub><b>Built-in PC Mod Store with profiles, FOMOD installers, and visual config editing</b></sub>
 </p>
 
-### Couch-ready Big Picture console shell, Wayland session, and Controller Hub
+### Couch-ready Big Picture, standalone Linux session, and Controller Hub
 
-- Launch the revamped **Big Picture** console shell with `Ctrl+Shift+B`, automatically in Steam Deck Game Mode, or straight from your Linux display manager via the optional standalone **`irori-session`** Wayland package (KWin Wayland without `plasmashell`, Sway, or Gamescope). Includes an animated bonfire-and-sword startup splash, 12-cue tactile soundscape, Cinema default layout, 4-tab Quick Access (`Menu`, `Performance`, `Audio` with MPRIS media controls, `Controllers`), `Select + Start` in-game switching (leaving `Guide` free for Steam), 10-foot **Performance Studio** with 1-click Steam Launch Options sync, **Media & Activity** hub, controller-driven **Mod Hub**, floating OSK, and an upgraded Game Page with Achievements, 3-milestone HLTB progress bar, and Ludusavi backup.
-- Configure controls across streamlined `Overview | Remaps | Test | Shortcuts` tabs in `Settings > Controller`, export Linux `evdev` keymaps into `EVIOCGRAB`, and test live stick drift, circularity, polling rate, Guide button, and vibration at 60 Hz.
+- Open **Big Picture** with `Ctrl+Shift+B`, automatically in Steam Deck Game Mode, or straight from your Linux login screen using the optional **`irori-session`** package (KWin Wayland, Sway, or Gamescope). Includes an animated bonfire startup splash, navigation sounds, Cinema layout, 4-tab Quick Access (`Menu`, `Performance`, `Audio` with media controls, `Controllers`), `Select + Start` to switch back from a running game (keeping `Guide` free for Steam), built-in **Performance Studio** with 1-click Steam sync, **Media & Activity**, controller-driven **Mod Hub**, on-screen keyboard, and Game Page Achievements and HowLongToBeat progress.
+- Remap buttons, fix Bluetooth controller layouts on Linux, and test stick drift, circularity, polling rate, Guide button, and vibration live in `Settings > Controller`.
 
 <p align="center">
-  <img src="docs/screenshots/flow-big-picture.gif" width="100%" alt="Big Picture console shell showing bonfire startup splash, Cinema layout, Game Page with Achievements, and 4-tab Quick Access"><br>
-  <sub><b>Big Picture console shell with bonfire splash, Cinema layout, Game Page Achievements, and 4-tab Quick Access</b></sub>
+  <img src="docs/screenshots/flow-big-picture.gif" width="100%" alt="Big Picture showing bonfire startup splash, Cinema layout, Game Page Achievements, and 4-tab Quick Access"><br>
+  <sub><b>Big Picture with bonfire splash, Cinema layout, Game Page Achievements, and 4-tab Quick Access</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/flow-big-picture-perf.gif" width="100%" alt="Big Picture 10-foot Performance Studio configuring live MangoHud presets, MAKO Frame Generation, Gamescope and OptiScaler upscalers, and cover Scope Picker for Steam Launch Options sync"><br>
-  <sub><b>10-foot Performance Studio: live MangoHud, MAKO / LSFG-VK / AFMF Frame Gen, Gamescope & OptiScaler, and Steam Launch Options sync</b></sub>
+  <img src="docs/screenshots/flow-big-picture-perf.gif" width="100%" alt="Big Picture Performance Studio configuring live MangoHud presets, MAKO Frame Generation, Gamescope and OptiScaler, and Steam Launch Options sync"><br>
+  <sub><b>Big Picture Performance Studio: live MangoHud, MAKO / LSFG-VK / AFMF Frame Gen, Gamescope & OptiScaler, and 1-click Steam sync</b></sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/flow-big-picture-mods.gif" width="100%" alt="Big Picture Mod Hub browsing and installing PC mods directly with a controller"><br>
-  <sub><b>Controller-driven Big Picture Mod Hub for Thunderstore, GameBanana, Steam Workshop, and Nexus Mods</b></sub>
+  <img src="docs/screenshots/flow-big-picture-mods.gif" width="100%" alt="Big Picture Mod Hub browsing and installing Thunderstore mods directly with a controller"><br>
+  <sub><b>Big Picture Mod Hub for Thunderstore, GameBanana, Steam Workshop, and Nexus Mods</b></sub>
 </p>
 
 ### Cloud saves, backups, Activity, achievements, Discord, and streaming
 
-- Sync Epic Games and GOG cloud saves (with clear conflict prompts before overwriting), install **Ludusavi** in one click for local save backups, and sync installed games automatically to **Sunshine** or **Apollo** for Moonlight streaming.
-- Track playtime, interactive heatmap drill-down, backlog pace, play journals, and Year in Review in **Activity**, show active game names and store links in **Discord Rich Presence**, view unified achievements across Steam, GOG, PlayStation Network, and RetroAchievements (with live achievement toasts), and script headless read-only CLI commands (`irori list`, `irori displays`) without OS keyring prompts.
+- Sync Epic Games and GOG cloud saves (with clear prompts before overwriting), install **Ludusavi** in one click for local save backups, and keep installed games synced to **Sunshine** or **Apollo** for Moonlight streaming.
+- Track playtime, interactive heatmaps, backlog pace, play journals, and Year in Review in **Activity**, show the game you are playing in **Discord Rich Presence**, view unified achievements across Steam, GOG, PlayStation Network, and RetroAchievements, and run terminal commands (`irori list`, `irori displays`) without keyring prompts.
 
 For the full feature breakdown across every screen and OS, visit [irori.app/features](https://irori.app/features/).
 
 ## Performance
 
-Irori runs as one native Rust GPU process (`86.7 MiB` stripped Linux release binary) with virtualized grids, demand-driven rendering, and zero idle polling. Closing to tray releases Linux Vulkan and Windows D3D11 GPU contexts (`0 MiB` VRAM, `0.00%` CPU).
+Irori runs as one native Rust process (`86.7 MiB` Linux binary) with zero Electron or background browser tabs. Closing to the system tray releases the GPU completely (`0 MiB` VRAM, `0.00%` CPU).
 
-Measured on Linux (`Irori 1.6.5`, CachyOS KDE Wayland, RX 9070 XT `radv`, `docs/benchmarks/compare.py`, 3 rounds, `--settle 45 --idle 30`):
+Measured on Linux (`Irori 1.6.5`, CachyOS KDE Wayland, RX 9070 XT, `docs/benchmarks/compare.py`, 3 rounds, 45s settle + 30s idle):
 
-| Scenario | Memory PSS (median) | Processes | Idle CPU (median) |
+| Scenario | Memory (median) | Processes | Idle CPU (median) |
 | --- | --- | --- | --- |
-| 0 games (synthetic empty) | 112.4 MiB | 1 | 0.00 % |
-| 300 games (rich synthetic + art) | 127.6 MiB | 1 | 0.03 % |
-| 1,000 games (rich synthetic + art) | 130.9 MiB | 1 | 0.07 % |
+| 0 games (empty library) | 112.4 MiB | 1 | 0.00 % |
+| 300 games (with artwork) | 127.6 MiB | 1 | 0.03 % |
+| 1,000 games (with artwork) | 130.9 MiB | 1 | 0.07 % |
 | 1,431 games (real multi-store library) | 145.5 MiB | 1 | 0.23 % (`0.00 %` settled) |
 
-See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, five-state VRAM and tray figures, historical baselines, and hardware details.
+See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, VRAM and tray numbers, historical baselines, and hardware details.
 
 ## Coming from another launcher?
 
@@ -295,10 +295,10 @@ See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for methodology, five-state VRAM an
 | Area | Status | Notes |
 | --- | --- | --- |
 | Epic Games, GOG, Steam, Sideload | Stable | Native Rust Epic/GOG protocols, multi-account Steam with macOS Windows bottles and opt-in Workshop, global store priority |
-| Importers, Wine/Proton/macOS runtimes, Bento Game Settings, MangoHud, Controller Hub | Stable | Heroic auto-sync, Lutris/Bottles/Faugus/Playnite import, Winetricks profiles, Hex Patcher, Frame Gen, live HUD studio, controller tester |
-| Amazon Games, itch.io, ZOOM, PSN (read-only), RomM (opt-in), Emulators (67 platforms), eXo, PC Mod Store | Beta | Native installs, read-only PS4/PS5 trophies, self-hosted RomM sync, 34 emulators with CHD v5/RVZ/ES-DE scanning and retro metadata, full eXo suite, Thunderstore/GameBanana/Nexus/Workshop |
-| PC Recompilations, Deals, News & RSS, Direct/BitTorrent downloads, Windows Sandbox | Beta | 1,700+ SHA-256 verified PC ports, 14-store deal tracker, RSS Reader Mode, opt-in `aria2c` zero-seeding downloads, restricted Windows sandbox |
-| Xbox / PC Game Pass on Linux, Lutris scripts, OptiScaler, RenoDX | Experimental | Opt-in Linux Xbox runtime, script preview/approval, per-game OptiScaler, surgical `ReShade.ini`, and 1-click RenoDX HDR |
+| Importers, Wine/Proton/macOS runtimes, Game Settings, MangoHud, Controller Hub | Stable | Heroic auto-sync, Lutris/Bottles/Faugus/Playnite import, Winetricks presets, Hex Editor, Frame Gen, live HUD preview, controller tester |
+| Amazon Games, itch.io, ZOOM, PSN (read-only), RomM (opt-in), Emulators (67 platforms), eXo, PC Mod Store | Beta | Native installs, read-only PS4/PS5 trophies, self-hosted RomM sync, 34 emulators with `.chd`/`.rvz`/ES-DE scanning and retro artwork, full eXo suite, Thunderstore/GameBanana/Nexus/Workshop |
+| PC Recompilations, Deals, News & RSS, Direct/BitTorrent downloads, Windows Sandbox | Beta | 1,700+ verified PC ports, 14-store deal tracker, RSS Reader Mode, opt-in `aria2c` zero-seeding downloads, Windows Sandbox isolation |
+| Xbox / PC Game Pass on Linux, Lutris scripts, OptiScaler, RenoDX | Experimental | Opt-in Linux Xbox runtime, script preview/approval, per-game OptiScaler, built-in ReShade settings, and 1-click RenoDX HDR |
 | Translations (19 languages) | Active | Live switching with automatic OS language detection and English fallback |
 
 ## Building
