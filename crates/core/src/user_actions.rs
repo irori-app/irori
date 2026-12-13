@@ -64,6 +64,18 @@ impl UserAction {
     pub fn is_set(&self) -> bool {
         !self.target.trim().is_empty()
     }
+
+    /// Whether the target names a Windows program (`.exe`, `.bat`, `.cmd`,
+    /// `.msi`, `.lnk`), which runs in the game's prefix outside Windows.
+    pub fn looks_like_windows(&self) -> bool {
+        if self.is_link() {
+            return false;
+        }
+        let lower = self.target.trim().to_ascii_lowercase();
+        [".exe", ".bat", ".cmd", ".msi", ".lnk"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+    }
 }
 
 #[cfg(test)]
@@ -102,5 +114,15 @@ mod tests {
         };
         assert_eq!(named.label(), "Mod manager");
         assert!(!action("  ").is_set());
+    }
+
+    #[test]
+    fn windows_programs_are_detected_without_matching_links() {
+        assert!(action("/games/HITMAN 3/Mod Manager.exe").looks_like_windows());
+        assert!(action(r"C:\Tools\PATCHER.BAT").looks_like_windows());
+        assert!(action("/tmp/setup.msi").looks_like_windows());
+        assert!(!action("/usr/bin/modorganizer").looks_like_windows());
+        assert!(!action("/home/user/script.sh").looks_like_windows());
+        assert!(!action("https://example.org/download/tool.exe").looks_like_windows());
     }
 }
