@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulators",
   "manage.retro.hardcore": "Hardcore-modus",
   "manage.retro.hardcore_help": "Schakelt save states en terugspoelen uit",
+  "manage.retro.suppress_osd": "Emulator-pop-ups verbergen",
+  "manage.retro.suppress_osd_help": "Schakelt ingebouwde RetroAchievements-pop-ups uit bij het aanmelden van emulators",
   "manage.retro.key_hint": "Irori leest je prestaties met je gebruikersnaam en Web API-sleutel. Die vind je bij Authentication in je RetroAchievements-instellingen.",
   "manage.retro.key_link": "API-sleutel ophalen",
   "manage.retro.manual_login": "Handmatig inloggen",

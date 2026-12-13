@@ -1150,6 +1150,8 @@
   "manage.retro.emulators_title": "Emuladores",
   "manage.retro.hardcore": "Modo hardcore",
   "manage.retro.hardcore_help": "Desativa save states e retrocesso",
+  "manage.retro.suppress_osd": "Ocultar pop-ups do emulador",
+  "manage.retro.suppress_osd_help": "Desativa os pop-ups nativos do RetroAchievements ao entrar nos emuladores",
   "manage.retro.key_hint": "O Irori lê suas conquistas com seu nome de usuário e a chave da Web API, que fica na seção Authentication das configurações do RetroAchievements.",
   "manage.retro.key_link": "Obter chave API",
   "manage.retro.manual_login": "Login manual",

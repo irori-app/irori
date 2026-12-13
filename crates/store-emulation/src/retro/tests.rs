@@ -89,8 +89,10 @@ async fn matches_a_rom_by_hash_and_maps_progress() {
     );
     again.load().await;
     assert_eq!(again.user().unwrap().display_name, "Player");
+    assert!(again.progress.db_path().is_file());
     again.logout().await.unwrap();
     assert!(again.user().is_none());
+    assert!(!again.progress.db_path().exists());
     again.load().await;
     assert!(again.user().is_none());
 }
@@ -129,6 +131,7 @@ async fn emulator_sign_in_needs_the_right_password() {
         "player",
         "wrong",
         false,
+        cheevos::SignInOptions::default(),
     )
     .await
     .unwrap_err();
@@ -255,4 +258,164 @@ async fn resolves_uninstalled_romm_ra_id_manual_override_and_metadata() {
     assert_eq!(overridden[0].name, "Manual Override");
     assert_eq!(overridden[0].kind, Some(AchievementKind::Progression));
     assert_eq!(overridden[0].true_points, 8);
+}
+
+#[tokio::test]
+async fn achievement_summaries_uses_batch_completion_progress_without_per_game_calls() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let rom_played = dir.path().join("played.gb");
+    let rom_unplayed = dir.path().join("unplayed.gb");
+    std::fs::write(&rom_played, b"played gameboy rom").unwrap();
+    std::fs::write(&rom_unplayed, b"unplayed gameboy rom").unwrap();
+    let hash_played = hash::hash_file(hash::Method::Whole, &rom_played).unwrap();
+    let hash_unplayed = hash::hash_file(hash::Method::Whole, &rom_unplayed).unwrap();
+
+    let per_game_calls = Arc::new(AtomicUsize::new(0));
+    let completion_calls = Arc::new(AtomicUsize::new(0));
+    let per_game_ref = Arc::clone(&per_game_calls);
+    let completion_ref = Arc::clone(&completion_calls);
+
+    let server = TestServer::start(move |req| {
+        let p = req.path.as_str();
+        if p.starts_with("/API/API_GetUserProfile.php") {
+            Resp::json(json!({"User": "Player"}))
+        } else if p.starts_with("/API/API_GetUserCompletionProgress.php") {
+            completion_ref.fetch_add(1, Ordering::SeqCst);
+            Resp::json(json!({
+                "Count": 2,
+                "Total": 2,
+                "Results": [
+                    {
+                        "GameID": 77,
+                        "Title": "Played GB",
+                        "ConsoleID": 4,
+                        "MaxPossible": 20,
+                        "NumAwarded": 20,
+                        "NumAwardedHardcore": 20,
+                        "HighestAwardKind": "mastered"
+                    },
+                    {
+                        "GameID": 901,
+                        "Title": "Chrono Trigger",
+                        "ConsoleID": 3,
+                        "MaxPossible": 50,
+                        "NumAwarded": 30,
+                        "NumAwardedHardcore": 12,
+                        "HighestAwardKind": "beaten-softcore"
+                    }
+                ]
+            }))
+        } else if p.starts_with("/API/API_GetGameList.php") && p.contains("i=4") {
+            Resp::json(json!([
+                {"ID": 77, "Title": "Played GB", "NumAchievements": 20, "Hashes": [hash_played]},
+                {"ID": 78, "Title": "Unplayed GB", "NumAchievements": 12, "Hashes": [hash_unplayed]}
+            ]))
+        } else if p.starts_with("/API/API_GetGameList.php") && p.contains("i=3") {
+            Resp::json(json!([
+                {"ID": 901, "Title": "Chrono Trigger", "NumAchievements": 50, "Hashes": []}
+            ]))
+        } else if p.starts_with("/API/API_GetGameInfoAndUserProgress.php") {
+            per_game_ref.fetch_add(1, Ordering::SeqCst);
+            Resp::status(500)
+        } else {
+            Resp::status(404)
+        }
+    });
+
+    let retro = Retro::new(
+        &dir.path().join("config"),
+        &dir.path().join("cache"),
+        Endpoints {
+            site: server.base(),
+        },
+    );
+    retro.login(&login_input("player", KEY)).await.unwrap();
+
+    let mk_local = |app_name: &str, system: &str, path: PathBuf| RomEntry {
+        app_name: app_name.into(),
+        system: system.into(),
+        title: app_name.into(),
+        tags: Vec::new(),
+        path,
+        discs: Vec::new(),
+        size: 0,
+        stem: app_name.into(),
+        root: PathBuf::new(),
+        exo: None,
+        romm: None,
+    };
+    let played = mk_local("gb:played", "gb", rom_played);
+    let unplayed = mk_local("gb:unplayed", "gb", rom_unplayed);
+    let ps3 = mk_local("ps3:demo", "ps3", dir.path().join("demo.iso"));
+    let romm_snes = RomEntry {
+        app_name: "romm:42".into(),
+        system: "snes".into(),
+        title: "Chrono Trigger".into(),
+        tags: Vec::new(),
+        path: PathBuf::new(),
+        discs: Vec::new(),
+        size: 0,
+        stem: "Chrono Trigger".into(),
+        root: PathBuf::new(),
+        exo: None,
+        romm: Some(crate::romm::RommMeta {
+            rom_id: 42,
+            platform_id: 1,
+            platform_name: "SNES".into(),
+            fs_name: "ct.sfc".into(),
+            fs_extension: "sfc".into(),
+            remote_size_bytes: 4_000_000,
+            multi: false,
+            cover_source: None,
+            local_cover: None,
+            summary: None,
+            genres: Vec::new(),
+            release_date: None,
+            developer: None,
+            installed: false,
+            installed_files: Vec::new(),
+            owned_dir: None,
+            ra_id: Some(901),
+            md5_hash: None,
+        }),
+    };
+
+    let summaries = retro
+        .achievement_summaries_for(&[
+            (&played, None),
+            (&unplayed, None),
+            (&romm_snes, None),
+            (&ps3, None),
+        ])
+        .await
+        .unwrap();
+
+    assert_eq!(per_game_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(completion_calls.load(Ordering::SeqCst), 1);
+
+    // Installed PS3 game is omitted so local RPCS3 trophies handle it.
+    assert!(!summaries.contains_key("ps3:demo"));
+
+    let s_played = summaries.get("gb:played").unwrap();
+    assert_eq!(s_played.total, 20);
+    assert_eq!(s_played.unlocked, 20);
+    assert_eq!(s_played.hardcore, 20);
+    assert!(s_played.beaten);
+    assert!(s_played.mastered);
+
+    let s_unplayed = summaries.get("gb:unplayed").unwrap();
+    assert_eq!(s_unplayed.total, 12);
+    assert_eq!(s_unplayed.unlocked, 0);
+    assert!(!s_unplayed.beaten);
+    assert!(!s_unplayed.mastered);
+
+    let s_romm = summaries.get("romm:42").unwrap();
+    assert_eq!(s_romm.total, 50);
+    assert_eq!(s_romm.unlocked, 30);
+    assert_eq!(s_romm.hardcore, 12);
+    assert!(s_romm.beaten);
+    assert!(!s_romm.mastered);
 }

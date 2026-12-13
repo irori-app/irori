@@ -24,6 +24,19 @@ pub enum AchievementSource {
     LocalFile,
 }
 
+/// Aggregate counts for one game returned by a batch achievement endpoint
+/// (such as RetroAchievements' `API_GetUserCompletionProgress`), used during
+/// library scans to populate totals without fetching every game's full list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AchievementSummary {
+    pub total: usize,
+    pub unlocked: usize,
+    pub hardcore: usize,
+    pub beaten: bool,
+    pub mastered: bool,
+}
+
 /// An achievement of a game: GOG, Epic, Steam, or RetroAchievements for
 /// the ROM library.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

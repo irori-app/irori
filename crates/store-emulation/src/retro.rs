@@ -108,6 +108,9 @@ struct GameIndex {
     at: u64,
     /// Hash to game id.
     games: BTreeMap<String, u64>,
+    /// Game id to total achievement count (from `API_GetGameList`).
+    #[serde(default)]
+    counts: BTreeMap<u64, u64>,
 }
 
 /// RetroAchievements state of the ROM library store.
@@ -191,8 +194,7 @@ impl Retro {
         .await
         .context("signing out stopped")?
         .context("Could not remove the RetroAchievements sign-in")?;
-        let progress = self.progress.path().to_path_buf();
-        let _ = tokio::fs::remove_file(progress).await;
+        self.progress.clear().await;
         Ok(())
     }
 
@@ -248,8 +250,8 @@ impl Retro {
         .context("hashing the game stopped")?
     }
 
-    /// The RetroAchievements game a hash belongs to, from the console's list.
-    async fn game_id(&self, account: &Account, console: u32, hash: &str) -> Result<Option<u64>> {
+    /// The cached console game index (hash -> game id, game id -> total count).
+    async fn game_index(&self, account: &Account, console: u32) -> Result<GameIndex> {
         let path = self.cache_dir.join(format!("games-{console}.json"));
         let read = path.clone();
         let cached: Option<GameIndex> = irori_core::task::spawn_blocking(move || {
@@ -262,7 +264,7 @@ impl Retro {
             .as_ref()
             .filter(|i| util::unix_now().saturating_sub(i.at) < GAMES_MAX_AGE_SECS)
         {
-            return Ok(index.games.get(hash).copied());
+            return Ok(index.clone());
         }
         let list = match self
             .client()?
@@ -272,18 +274,29 @@ impl Retro {
             Ok(list) => list,
             Err(e) => {
                 return match cached {
-                    Some(index) => Ok(index.games.get(hash).copied()),
+                    Some(index) => Ok(index),
                     None => Err(e),
                 };
             }
         };
+        let counts = list
+            .iter()
+            .map(|g| (g.id, g.num_achievements))
+            .collect::<BTreeMap<_, _>>();
         let index = GameIndex {
             at: util::unix_now(),
             games: hash_index(&list),
+            counts,
         };
-        let found = index.games.get(hash).copied();
-        let _ = irori_core::task::spawn_blocking(move || json_store::write(&path, &index)).await;
-        Ok(found)
+        let to_save = index.clone();
+        let _ = irori_core::task::spawn_blocking(move || json_store::write(&path, &to_save)).await;
+        Ok(index)
+    }
+
+    /// The RetroAchievements game a hash belongs to, from the console's list.
+    async fn game_id(&self, account: &Account, console: u32, hash: &str) -> Result<Option<u64>> {
+        let index = self.game_index(account, console).await?;
+        Ok(index.games.get(hash).copied())
     }
 
     /// Achievements of `entry`: checks local PS3/PS4 emulator trophy sets first,
@@ -564,7 +577,24 @@ pub async fn sign_in_emulators(
     password: &str,
     hardcore: bool,
 ) -> Result<Vec<EmulatorSignIn>> {
-    sign_in_emulators_at(Endpoints::default(), username, password, hardcore).await
+    sign_in_emulators_with_options(
+        username,
+        password,
+        hardcore,
+        cheevos::SignInOptions::default(),
+    )
+    .await
+}
+
+/// Like [`sign_in_emulators`], passing [`cheevos::SignInOptions`] (such as
+/// suppressing emulator-native RetroAchievements OSD popups).
+pub async fn sign_in_emulators_with_options(
+    username: &str,
+    password: &str,
+    hardcore: bool,
+    options: cheevos::SignInOptions,
+) -> Result<Vec<EmulatorSignIn>> {
+    sign_in_emulators_at(Endpoints::default(), username, password, hardcore, options).await
 }
 
 pub(crate) async fn sign_in_emulators_at(
@@ -572,6 +602,7 @@ pub(crate) async fn sign_in_emulators_at(
     username: &str,
     password: &str,
     hardcore: bool,
+    options: cheevos::SignInOptions,
 ) -> Result<Vec<EmulatorSignIn>> {
     let login = Client::with_endpoints(endpoints)?
         .connect_login(username, password)
@@ -599,7 +630,7 @@ pub(crate) async fn sign_in_emulators_at(
                 Some(EmulatorSignIn {
                     engine: id.to_string(),
                     name: manifest.name.clone(),
-                    result: cheevos::sign_in(id, install, &login, &roots)
+                    result: cheevos::sign_in_with_options(id, install, &login, &options, &roots)
                         .map_err(|e| format!("{e:#}")),
                 })
             })
@@ -649,6 +680,8 @@ fn resolve_chd_disc(path: &Path) -> Option<PathBuf> {
         _ => None,
     }
 }
+
+pub(crate) mod batch;
 
 #[cfg(test)]
 mod tests;

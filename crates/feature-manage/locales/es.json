@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emuladores",
   "manage.retro.hardcore": "Modo hardcore",
   "manage.retro.hardcore_help": "Desactiva guardados rápidos y rebobinado",
+  "manage.retro.suppress_osd": "Ocultar avisos del emulador",
+  "manage.retro.suppress_osd_help": "Desactiva los avisos integrados de RetroAchievements al iniciar sesión en los emuladores",
   "manage.retro.key_hint": "Irori lee tus logros con tu nombre de usuario y tu clave de la Web API. La encontrarás en la sección Authentication de los ajustes de RetroAchievements.",
   "manage.retro.key_link": "Obtener clave API",
   "manage.retro.manual_login": "Inicio de sesión manual",

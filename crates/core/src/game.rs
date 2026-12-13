@@ -593,7 +593,9 @@ impl LaunchOption {
 }
 
 mod achievements;
-pub use achievements::{Achievement, AchievementGroup, AchievementKind, AchievementSource};
+pub use achievements::{
+    Achievement, AchievementGroup, AchievementKind, AchievementSource, AchievementSummary,
+};
 
 /// User account of a store.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

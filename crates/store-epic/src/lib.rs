@@ -949,6 +949,7 @@ impl Store for EpicStore {
         if let Err(e) = self.clear_cache().await {
             tracing::warn!("{e:#}");
         }
+        self.achievement_cache.clear().await;
         self.bus.emit(Event::AccountChanged(Runner::Legendary));
         self.bus.emit(Event::LibraryChanged(Runner::Legendary));
         Ok(())

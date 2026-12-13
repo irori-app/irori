@@ -1346,6 +1346,7 @@ impl Store for SteamStore {
             self.account_logout(&id).await?;
         }
         self.clear_details_cache();
+        self.achievement_cache.clear().await;
         Ok(())
     }
 

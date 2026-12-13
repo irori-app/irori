@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulatoare",
   "manage.retro.hardcore": "Modul hardcore",
   "manage.retro.hardcore_help": "Dezactivează salvările rapide și derularea înapoi",
+  "manage.retro.suppress_osd": "Ascunde notificările emulatorului",
+  "manage.retro.suppress_osd_help": "Dezactivează notificările integrate RetroAchievements la conectarea emulatoarelor",
   "manage.retro.key_hint": "Irori citește realizările cu numele de utilizator și cheia Web API, pe care o găsești în secțiunea Authentication din setările RetroAchievements.",
   "manage.retro.key_link": "Obține cheia API",
   "manage.retro.manual_login": "Conectare manuală",

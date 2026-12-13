@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "エミュレーター",
   "manage.retro.hardcore": "ハードコアモード",
   "manage.retro.hardcore_help": "ステートセーブと巻き戻しを無効化",
+  "manage.retro.suppress_osd": "エミュレーターの通知を非表示",
+  "manage.retro.suppress_osd_help": "エミュレーターへのサインイン時に内蔵RetroAchievements通知をオフにします",
   "manage.retro.key_hint": "Irori はユーザー名と Web API キーで実績を読み取ります。キーは RetroAchievements の設定の Authentication にあります。",
   "manage.retro.key_link": "APIキーを取得",
   "manage.retro.manual_login": "手動サインイン",

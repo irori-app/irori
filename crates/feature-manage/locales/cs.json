@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulátory",
   "manage.retro.hardcore": "Režim hardcore",
   "manage.retro.hardcore_help": "Vypíná ukládání stavu a přetáčení",
+  "manage.retro.suppress_osd": "Skrýt oznámení emulátorů",
+  "manage.retro.suppress_osd_help": "Vypne vestavěná oznámení RetroAchievements při přihlašování emulátorů",
   "manage.retro.key_hint": "Irori čte vaše úspěchy pomocí uživatelského jména a klíče Web API. Klíč najdete v nastavení RetroAchievements v části Authentication.",
   "manage.retro.key_link": "Získat API klíč",
   "manage.retro.manual_login": "Ruční přihlášení",

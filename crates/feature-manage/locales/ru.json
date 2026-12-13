@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Эмуляторы",
   "manage.retro.hardcore": "Режим хардкор",
   "manage.retro.hardcore_help": "Отключает быстрые сохранения и перемотку",
+  "manage.retro.suppress_osd": "Скрыть уведомления эмуляторов",
+  "manage.retro.suppress_osd_help": "Отключает встроенные уведомления RetroAchievements при входе в эмуляторы",
   "manage.retro.key_hint": "Irori читает ваши достижения по имени пользователя и ключу Web API. Ключ находится в разделе Authentication настроек RetroAchievements.",
   "manage.retro.key_link": "Получить API-ключ",
   "manage.retro.manual_login": "Войти вручную",

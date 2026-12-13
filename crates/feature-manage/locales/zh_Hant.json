@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "模擬器",
   "manage.retro.hardcore": "硬核模式",
   "manage.retro.hardcore_help": "停用即時存檔與倒帶",
+  "manage.retro.suppress_osd": "隱藏模擬器彈窗",
+  "manage.retro.suppress_osd_help": "登入模擬器時關閉內建的 RetroAchievements 彈窗通知",
   "manage.retro.key_hint": "Irori 使用你的使用者名稱和 Web API 金鑰讀取成就。金鑰位於 RetroAchievements 設定的 Authentication 區段。",
   "manage.retro.key_link": "取得 API 金鑰",
   "manage.retro.manual_login": "手動登入",

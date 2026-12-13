@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "模拟器",
   "manage.retro.hardcore": "硬核模式",
   "manage.retro.hardcore_help": "禁用即时存档与倒带",
+  "manage.retro.suppress_osd": "隐藏模拟器弹窗",
+  "manage.retro.suppress_osd_help": "登录模拟器时关闭内置的 RetroAchievements 弹窗通知",
   "manage.retro.key_hint": "Irori 使用你的用户名和 Web API 密钥读取成就。密钥位于 RetroAchievements 设置的 Authentication 部分。",
   "manage.retro.key_link": "获取 API 密钥",
   "manage.retro.manual_login": "手动登录",

@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulatoren",
   "manage.retro.hardcore": "Hardcore-Modus",
   "manage.retro.hardcore_help": "Deaktiviert Spielstände & Rückspulen",
+  "manage.retro.suppress_osd": "Emulator-Popups ausblenden",
+  "manage.retro.suppress_osd_help": "Schaltet integrierte RetroAchievements-Popups beim Anmelden der Emulatoren aus",
   "manage.retro.key_hint": "Irori liest Ihre Erfolge mit Ihrem Benutzernamen und Web-API-Schlüssel. Den Schlüssel finden Sie in den RetroAchievements-Einstellungen unter „Authentication“.",
   "manage.retro.key_link": "API-Schlüssel abrufen",
   "manage.retro.manual_login": "Manuelle Anmeldung",

@@ -299,7 +299,7 @@ impl AchievementStore {
             .unwrap_or_else(|| Arc::clone(&EMPTY_ACHIEVEMENT_INDEX))
     }
 
-    async fn current(&self) -> Arc<AchievementIndex> {
+    pub(super) async fn current(&self) -> Arc<AchievementIndex> {
         if let Some(i) = self.index.read().clone() {
             return i;
         }
@@ -313,7 +313,7 @@ impl AchievementStore {
         slot.get_or_insert(loaded).clone()
     }
 
-    fn apply_entry(
+    pub(super) fn apply_entry(
         index: &mut AchievementIndex,
         key: String,
         list: &[Achievement],
@@ -346,27 +346,6 @@ impl AchievementStore {
         }
         before
     }
-
-    /// Record a batch of scanned games in a single index clone and disk write
-    /// instead of O(N²) clone-and-rewrite cycles.
-    async fn record_batch(&self, batch: HashMap<String, Vec<Achievement>>) {
-        if batch.is_empty() {
-            return;
-        }
-        let _one = self.write.lock().await;
-        let mut index = (*self.current().await).clone();
-        for (key, list) in batch {
-            Self::apply_entry(&mut index, key, &list);
-        }
-        let index = Arc::new(index);
-        *self.index.write() = Some(index.clone());
-        let path = self.path.clone();
-        let result =
-            irori_core::task::spawn_blocking(move || json_store::write(&path, &*index)).await;
-        if let Ok(Err(e)) = result {
-            tracing::warn!("saving achievement totals: {e:#}");
-        }
-    }
 }
 
 /// Achievements of `list` unlocked that `before` didn't have.
@@ -377,7 +356,11 @@ pub fn new_unlocks<'a>(before: &GameAchievements, list: &'a [Achievement]) -> Ve
 }
 
 impl Backend {
-    async fn fetch_achievements(&self, id: &GameId, language: &str) -> Result<Vec<Achievement>> {
+    pub(super) async fn fetch_achievements(
+        &self,
+        id: &GameId,
+        language: &str,
+    ) -> Result<Vec<Achievement>> {
         match self.file_achievements(id, language).await {
             Some(answer) => answer,
             None => {
@@ -449,31 +432,6 @@ impl Backend {
             .lock()
             .remove(&id.key())
             .unwrap_or_default()
-    }
-
-    /// Ask the stores for the achievements of `ids`, one game after
-    /// another, so the totals cover games not opened yet. Returns how many
-    /// have achievements; a game whose store fails is skipped.
-    pub async fn scan_achievements(&self, ids: Vec<GameId>) -> usize {
-        let language = self.settings.app().ui_language.clone();
-        let mut found = 0;
-        let mut batch: HashMap<String, Vec<Achievement>> = HashMap::new();
-        for id in ids {
-            if !self.is_online() {
-                break;
-            }
-            match self.fetch_achievements(&id, &language).await {
-                Ok(list) => {
-                    if !list.is_empty() {
-                        found += 1;
-                    }
-                    batch.insert(id.key(), list);
-                }
-                Err(e) => tracing::debug!("achievements of {id}: {e:#}"),
-            }
-        }
-        self.achievement_store.record_batch(batch).await;
-        found
     }
 
     /// After a session: ask again (unlocks happen while playing) and, when
@@ -786,6 +744,8 @@ pub fn unlock_notice(id: &GameId, title: &str, fresh: &[&Achievement]) -> Option
             .game(id.clone()),
     )
 }
+
+mod scan;
 
 #[cfg(test)]
 mod tests;

@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Émulateurs",
   "manage.retro.hardcore": "Mode hardcore",
   "manage.retro.hardcore_help": "Désactive les sauvegardes rapides et le rembobinage",
+  "manage.retro.suppress_osd": "Masquer les popups des émulateurs",
+  "manage.retro.suppress_osd_help": "Désactive les popups intégrés de RetroAchievements lors de la connexion des émulateurs",
   "manage.retro.key_hint": "Irori lit vos succès avec votre nom d’utilisateur et votre clé Web API, que vous trouverez dans la section Authentication des réglages de RetroAchievements.",
   "manage.retro.key_link": "Obtenir la clé API",
   "manage.retro.manual_login": "Connexion manuelle",

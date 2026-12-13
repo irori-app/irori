@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emülatörler",
   "manage.retro.hardcore": "Hardcore modu",
   "manage.retro.hardcore_help": "Hızlı kayıt ve geri sarmayı kapatır",
+  "manage.retro.suppress_osd": "Öykünücü bildirimlerini gizle",
+  "manage.retro.suppress_osd_help": "Öykünücülerde oturum açarken yerleşik RetroAchievements bildirimlerini kapatır",
   "manage.retro.key_hint": "Irori, başarımlarınızı kullanıcı adınız ve Web API anahtarınızla okur. Anahtarı RetroAchievements ayarlarındaki Authentication bölümünde bulabilirsiniz.",
   "manage.retro.key_link": "API anahtarı al",
   "manage.retro.manual_login": "Manuel giriş",

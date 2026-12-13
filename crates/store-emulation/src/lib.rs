@@ -834,11 +834,14 @@ impl Store for EmulationStore {
         app_name: &str,
         _language: &str,
     ) -> Result<Vec<irori_core::Achievement>> {
-        let Some(entry) = self.entry(app_name) else {
-            return Ok(Vec::new());
-        };
-        let manual = retro::manual_ra_game_id(app_name).await;
-        self.retro.achievements_for(&entry, manual).await
+        retro::batch::achievements_for_app(self, app_name).await
+    }
+
+    async fn achievement_summaries(
+        &self,
+        app_names: &[String],
+    ) -> Result<HashMap<String, irori_core::AchievementSummary>> {
+        retro::batch::summaries_for_apps(self, app_names).await
     }
 
     async fn achievement_signal(&self, app_name: &str) -> irori_core::AchievementSignal {

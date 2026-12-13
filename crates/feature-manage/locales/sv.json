@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulatorer",
   "manage.retro.hardcore": "Hardcore-läge",
   "manage.retro.hardcore_help": "Stänger av sparlägen och spolning",
+  "manage.retro.suppress_osd": "Dölj emulatorpopuper",
+  "manage.retro.suppress_osd_help": "Stänger av inbyggda RetroAchievements-popuper vid inloggning i emulatorer",
   "manage.retro.key_hint": "Irori läser dina prestationer med ditt användarnamn och din Web API-nyckel. Nyckeln finns under Authentication i dina RetroAchievements-inställningar.",
   "manage.retro.key_link": "Hämta API-nyckel",
   "manage.retro.manual_login": "Manuell inloggning",

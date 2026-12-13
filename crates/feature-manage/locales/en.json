@@ -1229,6 +1229,8 @@
   "manage.retro.emulators_title": "Emulators",
   "manage.retro.hardcore": "Hardcore mode",
   "manage.retro.hardcore_help": "Disables save states & rewind",
+  "manage.retro.suppress_osd": "Hide emulator popups",
+  "manage.retro.suppress_osd_help": "Turns off built-in RetroAchievements popups when signing emulators in",
   "manage.retro.key_hint": "Irori reads your achievements with your username and Web API key. You find the key in the Authentication section of your RetroAchievements settings.",
   "manage.retro.key_link": "Get API key",
   "manage.retro.manual_login": "Manual sign-in",

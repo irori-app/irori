@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulatory",
   "manage.retro.hardcore": "Tryb hardcore",
   "manage.retro.hardcore_help": "Wyłącza szybkie zapisy i przewijanie",
+  "manage.retro.suppress_osd": "Ukryj powiadomienia emulatorów",
+  "manage.retro.suppress_osd_help": "Wyłącza wbudowane powiadomienia RetroAchievements podczas logowania emulatorów",
   "manage.retro.key_hint": "Irori odczytuje osiągnięcia na podstawie nazwy użytkownika i klucza Web API. Klucz znajdziesz w sekcji Authentication ustawień RetroAchievements.",
   "manage.retro.key_link": "Pobierz klucz API",
   "manage.retro.manual_login": "Logowanie ręczne",

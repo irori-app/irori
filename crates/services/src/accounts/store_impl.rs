@@ -515,6 +515,32 @@ impl<S: Store> Store for MultiAccountStore<S> {
             .await
     }
 
+    async fn achievement_summaries(
+        &self,
+        app_names: &[String],
+    ) -> Result<HashMap<String, irori_core::AchievementSummary>> {
+        let slots = self.slots();
+        let Some(first) = slots.first() else {
+            return Ok(HashMap::new());
+        };
+        let mut by_slot: HashMap<String, (Arc<S>, Vec<String>)> = HashMap::new();
+        for app in app_names {
+            let slot = self.owner_for(&slots, app).unwrap_or(first);
+            by_slot
+                .entry(slot.id.clone())
+                .or_insert_with(|| (slot.store.clone(), Vec::new()))
+                .1
+                .push(app.clone());
+        }
+        let mut combined = HashMap::new();
+        for (_, (store, apps)) in by_slot {
+            if let Ok(found) = store.achievement_summaries(&apps).await {
+                combined.extend(found);
+            }
+        }
+        Ok(combined)
+    }
+
     async fn forget_achievements(&self, app_name: &str) {
         self.store_for(app_name).forget_achievements(app_name).await
     }

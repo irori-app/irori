@@ -1054,6 +1054,8 @@
   "manage.retro.emulators_title": "Emulatori",
   "manage.retro.hardcore": "Modalità hardcore",
   "manage.retro.hardcore_help": "Disattiva salvataggi rapidi e riavvolgimento",
+  "manage.retro.suppress_osd": "Nascondi popup degli emulatori",
+  "manage.retro.suppress_osd_help": "Disattiva i popup integrati di RetroAchievements durante l'accesso agli emulatori",
   "manage.retro.key_hint": "Irori legge i tuoi obiettivi con il nome utente e la chiave Web API, che trovi nella sezione Authentication delle impostazioni di RetroAchievements.",
   "manage.retro.key_link": "Ottieni chiave API",
   "manage.retro.manual_login": "Accesso manuale",
