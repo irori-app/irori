@@ -84,12 +84,25 @@ jobs:
       - uses: taiki-e/install-action@86f7a0ffb25f40114606501a311ebcfaf882ea32 # v2
         with:
           tool: cargo-deb,cargo-generate-rpm
-      # Safety margin for the arm64 runner during fat-LTO linking.
+      # Safety margin for 16 GiB Linux runners during stage-3 fat-LTO linking.
       - name: Swap for the release link
-        if: matrix.arch == 'aarch64'
         run: |
-          swap=/irori-swap
-          sudo fallocate -l 12G "$swap"
+          mnt_avail=$(df -BG --output=avail /mnt 2>/dev/null | tail -1 | tr -dc '0-9')
+          root_avail=$(df -BG --output=avail / 2>/dev/null | tail -1 | tr -dc '0-9')
+          if [ "${root_avail:-0}" -ge 30 ]; then
+            swap=/irori-swap
+            size=12G
+          elif [ -d /mnt ] && [ "${mnt_avail:-0}" -ge 10 ]; then
+            swap=/mnt/irori-swap
+            size_gb=$(( mnt_avail - 2 ))
+            [ "$size_gb" -gt 12 ] && size_gb=12
+            size="${size_gb}G"
+          else
+            echo "Skipping extra swap (root=${root_avail:-0}G, mnt=${mnt_avail:-0}G)"
+            free -h
+            exit 0
+          fi
+          sudo fallocate -l "$size" "$swap"
           sudo chmod 600 "$swap"
           sudo mkswap "$swap"
           sudo swapon "$swap"
@@ -98,16 +111,12 @@ jobs:
         run: cargo build --locked --release -p irori-sign-in -p irori-session
       - name: Build PGO-optimized irori binary
         run: |
-          gen_lto=fat
-          if [ "${{ matrix.arch }}" = "aarch64" ]; then
-            # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on ubuntu-22.04-arm;
-            # stage 3 still links the shipped binary with fat LTO and lld PGO sorting.
-            gen_lto=thin
-          fi
+          # Instrumented fat-LTO IR peaks higher than 16 GiB RAM on 16 GiB Linux runners;
+          # stage 3 still links the shipped binary with fat LTO and lld PGO sorting.
           python3 scripts/pgo_build.py \
             --target-dir target \
             --gen-target-dir "$RUNNER_TEMP/target-pgo-gen" \
-            --gen-lto "$gen_lto" \
+            --gen-lto thin \
             --games 300 \
             --settle 5 \
             --no-dt-relr \
