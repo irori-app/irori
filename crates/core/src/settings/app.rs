@@ -20,7 +20,7 @@ use super::{
 };
 
 mod serde_flat;
-mod types;
+pub(super) mod types;
 pub use types::{
     DEFAULT_SAVE_SNAPSHOTS, DealsLayout, LauncherImports, LibraryTopSection, NotificationTime,
     TrayIconMode,
@@ -439,10 +439,8 @@ serde_flat::define_app_settings! {
 impl Default for AppSettings {
     fn default() -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let games = home.join("Games").join("Irori");
-        let extras = dirs::download_dir()
-            .unwrap_or_else(|| home.join("Downloads"))
-            .join("Irori");
+        let (games, extras) =
+            types::default_folders_for(&home, dirs::download_dir(), crate::paths::portable_root());
         Self {
             extras_path: extras.to_string_lossy().into_owned(),
             crossover_bottles_path: String::new(),

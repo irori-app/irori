@@ -264,6 +264,7 @@ pub async fn prepare_wine_spec(
             wc.wine.bin
         );
     }
+    relocate::repair_prefix_links(&wc.prefix);
     check_layout(wc)?;
     if !cmd.skip_prefix_check && wc.wine.kind != WineKind::Crossover && !prefix_complete(wc) {
         tracing::warn!(
@@ -464,6 +465,7 @@ pub async fn verify_prefix(
     if !discovery::is_valid(&wc.wine) || wc.wine.kind == WineKind::Crossover {
         return Ok(false);
     }
+    relocate::repair_prefix_links(&wc.prefix);
     check_layout(wc)?;
     if !wc.prefix.exists() && !wc.uses_umu {
         tokio::fs::create_dir_all(&wc.prefix)
@@ -716,6 +718,7 @@ pub async fn wait(wine: &WineInstallation, prefix: &Path) -> Result<()> {
 }
 
 mod create;
+mod relocate;
 
 pub use create::{
     CreatedPrefix, PreparedPrefix, apply_umu_game_id, attach_umu_identity, create_game_prefix,

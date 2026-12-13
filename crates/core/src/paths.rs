@@ -1,6 +1,7 @@
 //! Filesystem layout. Everything lives under XDG directories; `IRORI_HOME`
-//! relocates all of it (used by tests), and so does a `portable` file beside
-//! `irori.exe` (the portable Windows zip).
+//! relocates all of it (used by tests), a `portable` file beside `irori.exe`
+//! keeps the Windows zip self-contained, and Linux AppImage `.home`/`.config`
+//! folders isolate portable AppImage runs.
 
 use std::path::{Path, PathBuf};
 
@@ -49,11 +50,20 @@ impl Paths {
     }
 
     fn resolve() -> Paths {
-        if let Some(root) = std::env::var_os("IRORI_HOME") {
+        if let Some(root) = std::env::var_os("IRORI_HOME").filter(|v| !v.is_empty()) {
             return Paths::under(Path::new(&root));
         }
         if let Some(root) = portable_root() {
             return Paths::under(&root);
+        }
+        if let Some(home) = appimage_portable_home() {
+            return resolve_appimage_portable_paths(
+                &home,
+                appimage_portable_config().as_deref(),
+                dirs::config_dir().as_deref(),
+                dirs::data_local_dir().as_deref(),
+                dirs::cache_dir().as_deref(),
+            );
         }
         let home = dirs::home_dir().unwrap_or_else(std::env::temp_dir);
         let paths = Paths {
@@ -278,11 +288,108 @@ fn portable_root_of(exe: &Path) -> Option<PathBuf> {
         .then(|| dir.to_path_buf())
 }
 
-/// Whether this Irori keeps its files beside its executable, so it must leave
-/// the system alone: no registry entries, Start menu shortcuts or URL handler.
+/// Keep Irori's XDG folders inside an AppImage portable `.home` even when the
+/// host exports `XDG_*` pointing at the user's real home directory.
+fn resolve_appimage_portable_paths(
+    home: &Path,
+    portable_config: Option<&Path>,
+    xdg_config: Option<&Path>,
+    xdg_data: Option<&Path>,
+    xdg_cache: Option<&Path>,
+) -> Paths {
+    let config_base = portable_config
+        .or_else(|| xdg_config.filter(|p| p.starts_with(home)))
+        .map_or_else(|| home.join(".config"), Path::to_path_buf);
+    let data_base = xdg_data
+        .filter(|p| p.starts_with(home))
+        .map_or_else(|| home.join(".local/share"), Path::to_path_buf);
+    let cache_base = xdg_cache
+        .filter(|p| p.starts_with(home))
+        .map_or_else(|| home.join(".cache"), Path::to_path_buf);
+    Paths {
+        config: config_base.join("irori"),
+        data: data_base.join("irori"),
+        cache: cache_base.join("irori"),
+    }
+}
+
+fn append_appimage_suffix(appimage: &Path, suffix: &str) -> PathBuf {
+    let mut os = appimage.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn same_existing_dir(a: &Path, b: &Path) -> bool {
+    if !a.is_dir() || !b.is_dir() {
+        return false;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => a == b,
+    }
+}
+
+/// Pure check for Linux AppImage portable `.home` mode: `$APPIMAGE` is set,
+/// `<APPIMAGE>.home` exists as a directory, and `home` points at it.
+pub(crate) fn appimage_portable_home_from(
+    appimage: Option<&Path>,
+    home: Option<&Path>,
+) -> Option<PathBuf> {
+    let appimage = appimage.filter(|p| !p.as_os_str().is_empty())?;
+    let home = home.filter(|p| !p.as_os_str().is_empty())?;
+    let candidate = append_appimage_suffix(appimage, ".home");
+    same_existing_dir(&candidate, home).then(|| home.to_path_buf())
+}
+
+/// Pure check for Linux AppImage portable `.config` mode: `$APPIMAGE` is set,
+/// `<APPIMAGE>.config` exists as a directory, and `xdg_config` points at it.
+pub(crate) fn appimage_portable_config_from(
+    appimage: Option<&Path>,
+    xdg_config: Option<&Path>,
+) -> Option<PathBuf> {
+    let appimage = appimage.filter(|p| !p.as_os_str().is_empty())?;
+    let xdg_config = xdg_config.filter(|p| !p.as_os_str().is_empty())?;
+    let candidate = append_appimage_suffix(appimage, ".config");
+    same_existing_dir(&candidate, xdg_config).then(|| xdg_config.to_path_buf())
+}
+
+/// The `<APPIMAGE>.home` folder when running as a Linux AppImage in portable
+/// home mode.
+pub fn appimage_portable_home() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let home = dirs::home_dir();
+    appimage_portable_home_from(appimage.as_deref(), home.as_deref())
+}
+
+/// The `<APPIMAGE>.config` folder when running as a Linux AppImage in portable
+/// config mode.
+pub fn appimage_portable_config() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+    let xdg_config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    appimage_portable_config_from(appimage.as_deref(), xdg_config.as_deref())
+}
+
+/// Root folder of a portable install across platforms: the executable's folder
+/// on Windows, or the active `<APPIMAGE>.home` / `<APPIMAGE>.config` directory
+/// on Linux.
+pub fn portable_base() -> Option<PathBuf> {
+    portable_root()
+        .or_else(appimage_portable_home)
+        .or_else(appimage_portable_config)
+}
+
+/// Whether this Irori runs in portable mode, so it must leave the host system
+/// alone: no registry entries, Start/app menu shortcuts, URL handler or host
+/// MIME associations.
 pub fn is_portable() -> bool {
     static PORTABLE: OnceCell<bool> = OnceCell::new();
-    *PORTABLE.get_or_init(|| portable_root().is_some())
+    *PORTABLE.get_or_init(|| portable_base().is_some())
 }
 
 /// The art store's name for the files it keeps for `url`: the first
@@ -591,5 +698,68 @@ mod tests {
             Some(custom.clone())
         );
         assert_eq!(heroic_config_dir_with(Some(&custom)), Some(custom));
+    }
+
+    #[test]
+    fn appimage_portable_home_and_config_detection_and_xdg_isolation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let appimage = tmp.path().join("Irori.AppImage");
+        std::fs::write(&appimage, b"").unwrap();
+        let p_home = tmp.path().join("Irori.AppImage.home");
+        let p_config = tmp.path().join("Irori.AppImage.config");
+        let other = tmp.path().join("real-home");
+        std::fs::create_dir_all(&other).unwrap();
+
+        assert_eq!(
+            appimage_portable_home_from(Some(&appimage), Some(&other)),
+            None
+        );
+
+        std::fs::create_dir_all(&p_home).unwrap();
+        assert_eq!(
+            appimage_portable_home_from(Some(&appimage), Some(&p_home)),
+            Some(p_home.clone())
+        );
+        assert_eq!(
+            appimage_portable_home_from(Some(&appimage), Some(&other)),
+            None
+        );
+
+        std::fs::create_dir_all(&p_config).unwrap();
+        assert_eq!(
+            appimage_portable_config_from(Some(&appimage), Some(&p_config)),
+            Some(p_config.clone())
+        );
+        assert_eq!(
+            appimage_portable_config_from(Some(&appimage), Some(&other)),
+            None
+        );
+
+        // Host XDG vars pointing outside `.home` must not leak out of `.home`.
+        let host_cfg = other.join(".config");
+        let host_data = other.join(".local/share");
+        let host_cache = other.join(".cache");
+        let resolved = resolve_appimage_portable_paths(
+            &p_home,
+            None,
+            Some(&host_cfg),
+            Some(&host_data),
+            Some(&host_cache),
+        );
+        assert_eq!(resolved.config, p_home.join(".config/irori"));
+        assert_eq!(resolved.data, p_home.join(".local/share/irori"));
+        assert_eq!(resolved.cache, p_home.join(".cache/irori"));
+
+        // Paired `.config` is respected while data and cache remain in `.home`.
+        let paired = resolve_appimage_portable_paths(
+            &p_home,
+            Some(&p_config),
+            Some(&host_cfg),
+            Some(&host_data),
+            Some(&host_cache),
+        );
+        assert_eq!(paired.config, p_config.join("irori"));
+        assert_eq!(paired.data, p_home.join(".local/share/irori"));
+        assert_eq!(paired.cache, p_home.join(".cache/irori"));
     }
 }

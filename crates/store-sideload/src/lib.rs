@@ -359,7 +359,7 @@ impl SideloadStore {
             &settings.default_wine_prefix_dir,
         ] {
             if !p.is_empty() {
-                dirs.push(PathBuf::from(p));
+                dirs.push(irori_core::paths::expand_home(p));
             }
         }
         dirs

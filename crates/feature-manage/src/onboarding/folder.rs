@@ -85,12 +85,30 @@ fn used_fraction(free: Option<u64>, total: Option<u64>) -> Option<f32> {
     Some(used.clamp(0.0, 1.0) as f32)
 }
 
+/// Update `default_install_path` during onboarding, keeping
+/// `default_wine_prefix_dir` aligned at `<install>/Prefixes` when it still
+/// points to the previous install folder's `Prefixes` subfolder.
+pub(super) fn update_onboarding_install_path(s: &mut irori_core::AppSettings, next: String) {
+    let prev_default_prefix = irori_core::paths::expand_home(s.default_install_path.trim())
+        .join("Prefixes")
+        .to_string_lossy()
+        .into_owned();
+    let keep_synced = s.default_wine_prefix_dir.trim().is_empty()
+        || same_folder(&s.default_wine_prefix_dir, &prev_default_prefix);
+    s.default_install_path = next.clone();
+    if keep_synced && !next.trim().is_empty() {
+        let next_prefix = std::path::Path::new(next.trim()).join("Prefixes");
+        s.default_wine_prefix_dir = next_prefix.to_string_lossy().into_owned();
+    }
+}
+
 impl OnboardingView {
     fn select_drive(&mut self, path: String, cx: &mut Context<Self>) {
         self.install_path = path.clone();
         cx.notify();
         backend_op(cx, move |b| {
-            b.settings.update_app(|s| s.default_install_path = path)
+            b.settings
+                .update_app(|s| update_onboarding_install_path(s, path))
         });
     }
 
@@ -445,5 +463,22 @@ mod tests {
         assert_eq!(choices[0].free, Some(100));
         assert_eq!(choices[1].path, "/mnt/Games/Games/Irori");
         assert!(!choices[1].is_default);
+    }
+
+    #[test]
+    fn onboarding_install_path_keeps_default_prefix_dir_synced_and_preserves_custom() {
+        let mut app = irori_core::AppSettings {
+            default_install_path: "/home/me/Games/Irori".into(),
+            default_wine_prefix_dir: "/home/me/Games/Irori/Prefixes".into(),
+            ..Default::default()
+        };
+        update_onboarding_install_path(&mut app, "/mnt/usb/Games".into());
+        assert_eq!(app.default_install_path, "/mnt/usb/Games");
+        assert_eq!(app.default_wine_prefix_dir, "/mnt/usb/Games/Prefixes");
+
+        app.default_wine_prefix_dir = "/nvme/custom-prefixes".into();
+        update_onboarding_install_path(&mut app, "/mnt/sd/Games".into());
+        assert_eq!(app.default_install_path, "/mnt/sd/Games");
+        assert_eq!(app.default_wine_prefix_dir, "/nvme/custom-prefixes");
     }
 }
