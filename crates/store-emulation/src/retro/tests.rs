@@ -81,6 +81,9 @@ async fn matches_a_rom_by_hash_and_maps_progress() {
             .is_empty()
     );
 
+    // Drop the previous store before simulating a restart so its SQLite
+    // handle is released on Windows before `again.logout()` deletes the DB.
+    drop(retro);
     // The sign-in survives a restart and goes on sign-out.
     let again = Retro::new(
         &dir.path().join("config"),
