@@ -5,7 +5,7 @@ description: 'Irori and OpenBoxGL compared: OpenBoxGL scales local libraries to 
 rival: OpenBoxGL
 summary: Both use Rust and stay local-first; OpenBoxGL focuses on retro catalogs and plugins over a webview, while Irori ships native GPU UI, store downloads and mods.
 order: 5
-updated: 2026-12-08
+updated: 2026-12-12
 related: [launchbox, heroic, lutris]
 rows:
   - feature: Systems
@@ -33,7 +33,7 @@ rows:
     irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Discovers Proton runtimes and custom Wine prefixes on Linux
   - feature: Emulators and metadata
-    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
+    irori: 67 platforms (including Xbox 360, Switch 2, Amiga, C64 and full eXo suite), 34 emulators, RomM, CHD v5/RVZ and BIOS folders
     rival: 44 YAML emulator definitions, Flathub installs, LaunchBox DB, ScreenScraper and RetroAchievements
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
@@ -54,7 +54,7 @@ rows:
     irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture, unified Controller Hub and live 60 Hz hardware tester
+    irori: Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
     rival: Big Box mode (Stage, Hybrid, CoverFlow, Game Night) and Steam Game Mode
   - feature: Extensibility and API
     irori: Bundled and custom Big Picture themes, CLI and irori:// links

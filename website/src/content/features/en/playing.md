@@ -8,7 +8,7 @@ icon: gamepad
 screen: game
 flow: game-settings
 order: 3
-updated: 2026-12-08
+updated: 2026-12-12
 related: [mods, tools, wine]
 highlights:
   - title: Revamped Bento game settings
@@ -47,7 +47,7 @@ Native Linux archives and bundles unpack directly on Linux without creating a Wi
 
 ## A fluid page for every game
 
-Each game opens to a two-column layout that adapts cleanly from compact laptops to ultrawide monitors. At the top sit the hero banner, ProtonDB and Steam Deck badges, a single-row action bar with an account switcher on shared multi-account titles, a scrollable **More actions** menu (**Wine**, **Shortcuts** and **Copies** submenus) and a 4-card summary strip combining playtime, achievements, a segmented **HowLongToBeat** bar and your star rating.
+Each game opens to a unified two-column layout that adapts cleanly from compact laptops to ultrawide monitors. At the top sit the hero banner, ProtonDB and Steam Deck badges, a single-row action bar with an account switcher on shared multi-account titles, a unified **`Play ▾` / `Install… ▾`** split menu (grouping `Play with >`, `Manage install >`, **Wine**, **Shortcuts**, **Copies**, **GOGDB** for GOG titles and **Troubleshoot**), and a 4-card summary strip combining playtime, achievements, a segmented **HowLongToBeat** bar and your star rating.
 
 Below, an inline Cinema trailer and screenshot rail pairs with specular inspector cards, overhauled single-row **Related games**, parallelized ProtonDB and Steam Deck compatibility lookups (hiding the Compatibility tab automatically when no extra details exist) and capsule info tabs (**About**, **Achievements**, **Compatibility**, **Requirements**, **News** and **Mods**) that you can cycle with controller shoulder buttons.
 
@@ -61,12 +61,13 @@ When a game crashes or fails to open, per-game logs and launch troubleshooting n
 
 ## Revamped per-game Bento settings and Hex Patcher
 
-Per-game settings collapse the outer navigation sidebar to give your tuning controls full width, organized into **Run**, **Graphics & overlay**, **Extras** and **System** groups inside a responsive Bento layout (1, 2 or 3 columns depending on window width) over a soft ambient backdrop. Every field inherits global defaults until changed, and the **Changed** tab tracks every override (including panel-managed settings) so you can inspect or reset them in one click.
+Per-game settings collapse the outer navigation sidebar to give your tuning controls full width, organized into **Run**, **Graphics & overlay**, **Extras** and **System** groups inside a responsive Bento layout over a soft ambient backdrop. Every field inherits global defaults until changed, the **Changed** tab tracks every override for 1-click reset, and a 1-click executable picker menu opens straight inside the game folder.
 
-- Toggle **gamescope** (including **Gamescope HDR**), **GameMode**, **NTSync**, **MangoHud** (expanding the full studio under **Inherit global** and promoting to **Custom** on your first edit), **vkBasalt**, **SDL controller support** and **DXVK / VKD3D-Proton** versions without memorizing environment variables.
+- Toggle **gamescope** (including **Gamescope HDR**), **GameMode**, **NTSync**, **MangoHud**, **vkBasalt** (including `XDG_DATA_DIRS` implicit layers), **Mesa AMD Anti-Lag**, per-game **Threaded OpenGL**, **Newest XeSS**, **SDL controller support** and **DXVK / VKD3D-Proton** versions without memorizing environment variables.
 - Pick your Linux GPU (`DRI_PRIME`, `MESA_VK_DEVICE_SELECT`), choose from a unified **Frame Generation** selector with full-color project logos (**LSFG-VK**, **MAKO Renderer** with adaptive Target FPS and spatial scaling, **AFMF (`afmf-linux`)** on AMD GPUs and **Smooth Motion** on NVIDIA GPUs, with 1-click LSFG-VK/AFMF installation), or set Windows’ native per-app GPU preference (`UserGpuPreferences`).
+- Use **Create prefix** in **Game Settings › Tools** before installation when you want manual Wine tweaks ahead of time, with `umu` `GAMEID` and `STORE` identity applied from the start so protonfixes run during setup.
 - Apply custom binary fixes in the **Hex Editor** tab (ultrawide aspect ratios, FPS unlocks or custom byte patches) with automatic backup and one-click restore.
-- Copy combined Steam launch options from the unified Steam launch composer, and configure **OptiScaler**, **ReShade** (with surgical `ReShade.ini` controls), **RenoDX HDR**, **Winetricks prefix profiles** and **PC Mods** right inside the same screen. See [Mod Store](/features/mods/) and [Built-in tools](/features/tools/) for the full details.
+- Compose combined Steam launch options in one place across MangoHud, gamescope, GameMode, frame generation and wrappers, with a redesigned **Close Steam** modal that offers manual copying and 1-click sync from Big Picture, and configure **OptiScaler**, **ReShade**, **RenoDX HDR**, **Winetricks prefix profiles** and **PC Mods** right inside the same screen. Discord Rich Presence displays the active game name in friend lists alongside the Irori bonfire icon and store links. See [Mod Store](/features/mods/) and [Built-in tools](/features/tools/) for the full details.
 
 ## Saves, shortcuts, replay clips and streaming
 

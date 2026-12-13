@@ -1,11 +1,11 @@
 ---
 title: Irori vs Heroic Games Launcher
 seoTitle: 'Irori vs Heroic Games Launcher: an honest comparison'
-description: 'Irori and Heroic compared: built-in Rust store protocols, Steam, PSN, itch.io, PC Mod Store, 52 emulated platforms, Prepare for first launch and lower memory.'
+description: 'Irori and Heroic compared: built-in Rust store protocols, Steam, PSN, RomM, itch.io, PC Mod Store, 67 emulated platforms, Prepare for first launch and lower memory.'
 rival: Heroic
 summary: The same stores without Electron or helper tools, plus Steam, PSN, itch.io, PC Mod Store, emulators and first-launch prep.
 order: 1
-updated: 2026-12-08
+updated: 2026-12-12
 related: [lutris, playnite, openboxgl]
 rows:
   - feature: Systems
@@ -48,7 +48,7 @@ rows:
     irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Linux builds, plus GPTK, Wine-Crossover and Wine-Staging on macOS
   - feature: Emulators and ROM library
-    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
+    irori: 67 platforms (including Xbox 360, Switch 2, Amiga, C64 and full eXo suite), 34 emulators, RomM, CHD v5/RVZ and BIOS folders
     rival: No
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
@@ -69,13 +69,13 @@ rows:
     irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Big Picture, unified Controller Hub and live 60 Hz hardware tester
+    irori: Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
     rival: Controller navigation
   - feature: Languages
     irori: '19'
     rival: About 40
   - feature: Memory, window open, empty profile
-    irori: 116.5 MiB (1.6.0; 95.6 MiB cold-cache PGO), 1 process
+    irori: 112.4 MiB (1.6.5 empty), 145.5 MiB on 1,431 real games, 1 process
     rival: About 478 MiB (2.22.4), 7 processes
   - feature: Licence
     irori: GPL-3.0
@@ -93,12 +93,12 @@ Irori also reads Heroic’s settings with Heroic’s own names, which is why [mo
 ## Where Irori differs
 
 - Irori compiles Rust ports of the required legendary, gogdl and nile protocols straight into the app instead of driving separate command-line helpers.
-- Irori runs as one native Rust GPU process with no Electron. In 1.6.0, Irori uses 116.5 MiB empty (`95.6 MiB` in cold-cache PGO launches) and 168.3 MiB on a real 1,416-game library (148.9 MiB at 1280x800, 0.00% idle CPU, 81.1 MiB release binary or 77.8 MiB Flatpak/Nix) across 1 process and releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray; for comparison, Heroic 2.22.4 used 478.2 MiB across 7 processes with an empty profile in `docs/BENCHMARKS.md`.
-- One library covers Steam (with optional Aurelia Workshop and macOS Windows Steam bottles), itch.io (enabled by default with playtime sync), PlayStation Network (read-only), Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 52 emulated platforms (including Switch 2 and the full eXo suite) and 1,700+ PC recompilations, grouping multi-store copies using your global store priority order.
+- Irori runs as one native Rust GPU process with no Electron. In 1.6.5, Irori uses `112.4 MiB` empty (`0.00%` idle CPU) and `145.5 MiB` on a real 1,431-game library (`86.7 MiB` stripped Linux release binary) across 1 process and releases both Linux Vulkan and Windows D3D11 GPU contexts when closed to tray; for comparison, Heroic 2.22.4 used `478.2 MiB` across 7 processes with an empty profile in `docs/BENCHMARKS.md`.
+- One library covers Steam (with optional Aurelia QR login, Workshop and macOS Windows Steam bottles), itch.io (enabled by default with playtime sync), PlayStation Network (read-only), self-hosted RomM, Battle.net, EA app, Ubisoft Connect (with owned library listing), Rockstar, Microsoft Store and PC Game Pass on Linux, 67 emulated platforms (including Xbox 360, Switch 2 and the full eXo suite) and 1,700+ PC recompilations, grouping multi-store copies using your global store priority order.
 - Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io each support multiple signed-in accounts with 1-click default stars and a compact account switcher beside Play.
 - **Stores › Mods** builds Thunderstore, GameBanana and Nexus Mods management (profiles, Play Vanilla, FOMOD installers, visual Config Editor and Big Picture toggles) straight into the launcher, whereas Heroic relies on external mod managers.
 - **Prepare for first launch** prefetches runtimes while online and detects bundled Windows redistributables via PE imports, and **Run Installer** automatically detects the installed game executable when a standalone `.exe` or `.msi` setup finishes. Heroic’s **Run Installer First** requires selecting the final game executable and installing winetricks components manually afterward.
-- Obsidian glass Big Picture mode opens automatically in Steam Deck Game Mode and pairs with the unified Controller Hub and live 60 Hz hardware tester.
+- Big Picture console shell (with startup splash, 4-tab Quick Access, 10-foot Performance Studio, Mod Hub and optional standalone Linux Wayland session) opens automatically in Steam Deck Game Mode and pairs with the Controller Hub and live 60 Hz hardware tester.
 
 ## Where Heroic is ahead
 

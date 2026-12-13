@@ -4,7 +4,7 @@ seoTitle: 'Irori FAQ: questions about the game launcher'
 description: 'Answers about Irori: how it relates to Heroic, what it costs, privacy, which stores and systems it supports, Wine and Proton, emulators, Steam and translations.'
 summary: Heroic, privacy, stores, Wine, emulators, Steam and more.
 order: 8
-updated: 2026-12-08
+updated: 2026-12-12
 related: [getting-started, troubleshooting, installation]
 ---
 
@@ -36,10 +36,10 @@ a sign-in, and emulated and added games need no account at all.
 
 Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io (enabled by default), installed and
 updated directly by Irori; Steam, read locally with optional owned library, Family games, macOS
-Windows Steam bottles and opt-in Aurelia Steam Workshop; Battle.net, the EA app, Ubisoft Connect
+Windows Steam bottles and opt-in Aurelia Steam Workshop (with in-app QR sign-in); Battle.net, the EA app, Ubisoft Connect
 and Rockstar Games Launcher in their own Wine prefixes; Microsoft Store and PC Game Pass on Linux
 (and Xbox app detection on Windows); PlayStation Network as an opt-in read-only PS4/PS5 library
-source; plus over 1,700 open-source PC recompilations and 52 emulated platforms.
+source; self-hosted RomM servers as an opt-in ROM library source; plus over 1,700 open-source PC recompilations and 67 emulated platforms.
 
 ## Can I use more than one account per store?
 

@@ -4,7 +4,7 @@ seoTitle: 'Irori keyboard shortcuts'
 description: 'Every keyboard shortcut in Irori: the command palette, pages, refresh, sidebar, fullscreen, Big Picture and a random game, on Linux, Windows and macOS.'
 summary: The command palette, page jumps, Big Picture and the rest.
 order: 3
-updated: 2026-12-08
+updated: 2026-12-12
 related: [getting-started, links-and-cli, faq]
 ---
 
@@ -15,7 +15,7 @@ button, a menu entry and a line in the command palette.
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>P</kbd> | Open the command palette (games, settings, Viewer mode, hidden games) |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>P</kbd> | Open the command palette (games, settings subtabs, FPS overlay toggle, Viewer mode, hidden games) |
 | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>K</kbd> | Open Quick Launcher |
 | <kbd>Ctrl</kbd> <kbd>1</kbd> | Library |
 | <kbd>Ctrl</kbd> <kbd>2</kbd> | Downloads |
@@ -57,4 +57,4 @@ arrow keys, <kbd>Enter</kbd> and <kbd>Escape</kbd>.
 | <kbd>M</kbd> | Menu |
 | <kbd>Esc</kbd> | Back, or leave Big Picture |
 
-On a controller, the Guide button opens and closes Big Picture from anywhere in Irori.
+On a controller, press **Start** inside Big Picture to open the 4-tab Quick Access sidebar, and press **Select + Start** while in a game to minimize the game and switch straight back to Big Picture (leaving the Guide button free outside Big Picture for Steam).

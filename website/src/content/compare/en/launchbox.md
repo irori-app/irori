@@ -5,7 +5,7 @@ description: 'Irori and LaunchBox compared: LaunchBox leads in retro database an
 rival: LaunchBox
 summary: LaunchBox pairs a massive retro database with a paid 2027 Linux release; Irori is free and open source today with native stores and mods.
 order: 4
-updated: 2026-12-08
+updated: 2026-12-12
 related: [openboxgl, playnite, lutris]
 rows:
   - feature: Systems
@@ -33,7 +33,7 @@ rows:
     irori: Nine Linux families, Winetricks profiles, Steam linking, rollback, plus macOS Sikarugir, DXMT, GPTK and CrossOver
     rival: Automated Proton selection and prefix setup announced for Linux 2027
   - feature: Emulators and retro database
-    irori: 52 platforms (including Switch 2 and full eXo suite), managed and Flathub installs, CHD v5/RVZ and BIOS folders
+    irori: 67 platforms (including Xbox 360, Switch 2, Amiga, C64 and full eXo suite), 34 emulators, RomM, CHD v5/RVZ and BIOS folders
     rival: 150+ platforms, automatic emulator downloads and 180,000+ title LaunchBox Games DB
   - feature: Built-in MangoHud editor
     irori: Split Studio live preview, presets, frame pacing and one-click Linux install
@@ -51,7 +51,7 @@ rows:
     irori: HTTP/HTTPS, .torrent and magnet (zero seeding) with auto-extract
     rival: No
   - feature: Controller interface
-    irori: Free Big Picture mode, unified Controller Hub and 60 Hz hardware tester
+    irori: Free Big Picture console shell + Perf Studio, standalone Wayland session, Controller Hub and 60 Hz tester
     rival: Big Box on Windows (paid Premium); Controller Mode on Linux (separate paid licence)
   - feature: Themes and arcade hardware
     irori: Bundled themes and customizable Big Picture themes
@@ -73,11 +73,11 @@ LaunchBox is a proprietary product with a freemium model on Windows (free deskto
 - Irori implements Epic Games, GOG, Amazon Games, ZOOM Platform and itch.io downloads directly in Rust and syncs Epic and GOG cloud saves without running each store’s client. LaunchBox imports storefront libraries and relies on store clients on Windows, with Linux storefront and Proton integration planned for its upcoming Linux build.
 - Irori includes a built-in PC Mod Store (**Stores › Mods**) for Thunderstore, GameBanana and Nexus Mods with profiles, FOMOD installers and a visual Config Editor, while LaunchBox leaves PC modding to external tools.
 - Irori includes **Prepare for first launch** (PE redistributable detection and offline **Run Installer** with automatic executable detection), a Split Studio MangoHud editor, a per-game OptiScaler/ReShade/RenoDX panel, 1,700+ PC recompilations, a Deals shelf, a News and RSS reader and direct HTTPS/BitTorrent downloads.
-- Irori’s Obsidian glass Big Picture mode, unified Controller Hub and 60 Hz hardware tester are included at no cost across every operating system.
+- Irori’s Big Picture console shell (with Performance Studio, Mod Hub and optional standalone Linux Wayland session), Controller Hub and 60 Hz hardware tester are included at no cost across every operating system.
 
 ## Where LaunchBox is ahead
 
-- LaunchBox supports 150+ platforms and matches artwork, videos, manuals and metadata against the LaunchBox Games Database of 180,000+ titles, far beyond Irori’s 52 emulated platforms.
+- LaunchBox supports 150+ platforms and matches artwork, videos, manuals and metadata against the LaunchBox Games Database of 180,000+ titles, far beyond Irori’s 67 emulated platforms.
 - LaunchBox’s Windows and Big Box ecosystem has years of community themes, spinning 3D box art, EmuMovies integration, arcade marquee support and dedicated cabinet hardware features (with light guns, spinners, trackballs and MAME software lists on the Linux beta roadmap too).
 - LaunchBox ships a dedicated Android app and focuses heavily on very large retro collections (50,000+ games) with multi-disc, archive and DOS folder handling.
 

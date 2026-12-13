@@ -8,7 +8,7 @@ icon: puzzle
 screen: mods
 flow: mods
 order: 4
-updated: 2026-12-08
+updated: 2026-12-12
 related: [playing, tools, bigpicture]
 highlights:
   - title: Three PC mod catalogs
@@ -21,8 +21,8 @@ highlights:
     body: Walk through interactive FOMOD installers and edit .ini, .cfg, .json and .toml files visually with .irori-default backups.
   - title: Instant non-destructive staging
     body: Uses fuse-overlayfs on Linux and NTFS hard links via cross-drive staging on Windows, syncing Steam user.reg proxy DLLs.
-  - title: Big Picture inline mod controls
-    body: Toggle Vanilla mode, cycle profiles and switch individual mods from the couch without touching a mouse.
+  - title: Big Picture Mod Hub
+    body: Browse GameBanana, Thunderstore, Steam Workshop and Nexus (with gamepad virtual pointer), switch profiles and toggle mods from the couch.
 ---
 
 ## One mod store across three catalogs
@@ -55,6 +55,6 @@ Irori keeps every mod isolated in its own directory so your base game install st
 - On Linux, Irori probes `fuse-overlayfs` mountability once (falling back cleanly to file-link mode on NixOS or containerized setups where FUSE overlays cannot mount), keeps the base game folder clean and syncs Steam `user.reg` proxy DLLs automatically alongside non-Steam Wine `WINEDLLOVERRIDES`.
 - On Windows, cross-drive mod staging mirrors enabled layers once onto the game’s volume (`.irori-mods/`) so every launch deploys through instant NTFS hard links instead of copying gigabytes across drives. In-place mod edits are preserved in `.written/`, cache usage appears under **Settings › Storage**, and removing mods or uninstalling the game cleans the staging folder automatically.
 
-## Mod controls in Big Picture
+## Mod Hub and controls in Big Picture
 
-Every modded game gets a controller-first **Mods** control row right inside Big Picture’s Game Details page (and desktop **Game Settings › Mods**). Flip a game to **Vanilla**, cycle profiles or expand the list to toggle individual mods from your couch without reaching for a keyboard.
+Open the controller-driven **Mod Hub** inside Big Picture to browse and install mods from GameBanana, Thunderstore, Steam Workshop and Nexus Mods (including an in-app Nexus companion window with a gamepad virtual pointer). Every modded game also keeps a controller-first **Mods** control row inside Big Picture’s Game Page and desktop **Game Settings › Mods** so you can flip to **Vanilla**, cycle profiles or toggle individual mods from the couch.

@@ -5,7 +5,7 @@ description: 'Install Irori on the Steam Deck in Desktop Mode, add it to Steam a
 summary: Install the Flatpak in Desktop Mode, add it to Steam, and play every store from Game Mode.
 platforms: [steamdeck, linux]
 order: 5
-updated: 2026-11-03
+updated: 2026-12-12
 related: [epic-games-on-linux, gog-on-linux, amazon-games-on-linux]
 ---
 
@@ -38,10 +38,7 @@ straight into **Big Picture** and never hides in the tray; a setting turns this 
 
 ## 4. Play with the Deck’s controls
 
-Big Picture runs the whole launcher with the controller: browse your library, install, change
-settings and play. The Guide button opens and closes it. Irori reads each press once alongside
-Steam Input: controllers Steam drives through its virtual controller are left alone, and key
-presses that echo a controller press are dropped.
+Big Picture runs the whole launcher with the controller: browse your library in Cinema layout, open the 4-tab Quick Access sidebar with **Start**, tune MangoHud, Frame Gen, Gamescope and OptiScaler in the 10-foot **Performance Studio**, browse **Media & Activity** or **Mod Hub**, and play. Press **Select + Start** while in a game to jump back to Big Picture while keeping the Steam/Guide button free for Steam. Irori reads each press once alongside Steam Input: controllers Steam drives through its virtual controller are left alone, and key presses that echo a controller press are dropped.
 
 ## Optional: games as Steam shortcuts
 
