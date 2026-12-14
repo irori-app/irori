@@ -226,10 +226,11 @@ fn not_installed_help_follows_active_shortcut_key() {
 fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
     assert_eq!(
         crate::game_view::GameSection::parse_route("optiscaler"),
-        Some((
-            crate::game_view::GameSection::UpscalingFrameGen,
-            Some("optiscaler")
-        ))
+        Some((crate::game_view::GameSection::OptiScaler, None))
+    );
+    assert_eq!(
+        crate::game_view::GameSection::parse_route("frame-gen"),
+        Some((crate::game_view::GameSection::FrameGen, None))
     );
     assert_eq!(
         crate::game_view::GameSection::from_id("replay"),
@@ -239,4 +240,62 @@ fn optiscaler_and_replay_route_ids_open_dedicated_sections() {
         crate::game_view::GameSection::from_id("hud"),
         Some(crate::game_view::GameSection::PerformanceHud)
     );
+}
+
+#[test]
+fn pending_change_count_and_setup_summary_track_revamp_fields() {
+    crate::i18n::register();
+    let labels = Labels::load();
+    let base = OptiscalerConfig::default();
+    let status = OptiscalerStatus {
+        manifest: Some(sample_manifest(base.clone())),
+        ..Default::default()
+    };
+    assert_eq!(pending_change_count(&status, &base, None), 0);
+
+    let mut edited = base.clone();
+    edited.dx12_upscaler = UpscalerChoice::Fsr31;
+    edited.fg_output = FgOutput::OptiFg;
+    edited.force_reflex = 2;
+    assert_eq!(pending_change_count(&status, &edited, None), 3);
+
+    edited.enable_optipatcher = true;
+    let summary = setup_summary(&edited, None, &labels);
+    assert!(summary.contains("dxgi.dll"), "{summary}");
+    assert!(summary.contains("OptiPatcher"), "{summary}");
+}
+
+#[test]
+fn fg_conflict_helpers_identify_active_generators() {
+    assert!(!is_generating_fg_output(FgOutput::Auto));
+    assert!(!is_generating_fg_output(FgOutput::NoFg));
+    assert!(is_generating_fg_output(FgOutput::OptiFg));
+    assert!(is_generating_fg_output(FgOutput::FsrFg));
+    assert!(is_generating_fg_output(FgOutput::Nukems));
+
+    let mut game = irori_core::GameSettings::default();
+    assert_eq!(active_frame_gen_engine_name(&game), None);
+
+    game.lsfg.enabled = true;
+    game.lsfg.layer = irori_core::LAYER_LSFG_VK.into();
+    if cfg!(target_os = "linux") {
+        assert_eq!(active_frame_gen_engine_name(&game), Some("LSFG-VK"));
+    } else {
+        assert_eq!(active_frame_gen_engine_name(&game), None);
+    }
+
+    game.lsfg.layer = irori_core::LAYER_MAKO.into();
+    if cfg!(target_os = "linux") {
+        assert_eq!(active_frame_gen_engine_name(&game), Some("MAKO"));
+    }
+
+    game.afmf.enabled = true;
+    if cfg!(target_os = "linux") {
+        assert_eq!(active_frame_gen_engine_name(&game), Some("AFMF"));
+    }
+
+    game.smooth_motion = true;
+    if cfg!(target_os = "linux") {
+        assert_eq!(active_frame_gen_engine_name(&game), Some("Smooth Motion"));
+    }
 }

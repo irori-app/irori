@@ -60,23 +60,27 @@ fn section_ids_and_subtab_routes_round_trip() {
     );
     assert_eq!(
         GameSection::parse_route("upscaling"),
-        Some((GameSection::UpscalingFrameGen, Some("optiscaler")))
+        Some((GameSection::OptiScaler, None))
+    );
+    assert_eq!(
+        GameSection::parse_route("upscaling-frame-gen"),
+        Some((GameSection::OptiScaler, None))
     );
     assert_eq!(
         GameSection::parse_route("optiscaler"),
-        Some((GameSection::UpscalingFrameGen, Some("optiscaler")))
+        Some((GameSection::OptiScaler, None))
     );
     assert_eq!(
         GameSection::parse_route("frame-gen"),
-        Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+        Some((GameSection::FrameGen, None))
     );
     assert_eq!(
         GameSection::parse_route("frame-generation"),
-        Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+        Some((GameSection::FrameGen, None))
     );
     assert_eq!(
         GameSection::parse_route("mako"),
-        Some((GameSection::UpscalingFrameGen, Some("frame-gen")))
+        Some((GameSection::FrameGen, None))
     );
     assert_eq!(GameSection::from_id("clips"), Some(GameSection::Replay));
     assert_eq!(

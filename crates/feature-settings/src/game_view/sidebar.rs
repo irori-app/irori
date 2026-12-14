@@ -6,13 +6,14 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, v_flex};
 use gpui_kit::{
-    Context, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, div, rems,
+    Context, ElementId, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Styled as _, div, rems,
 };
 use irori_ui::i18n::{t, t_args};
 
 use super::{GameSection, GameSettingsView};
-use crate::widgets::{nav_button, sidebar_section_label};
+use crate::frame_gen::FrameGenDot;
+use crate::widgets::{nav_button, nav_button_with_dot, sidebar_section_label};
 
 /// One labeled group of sections in the per-game settings sidebar.
 #[derive(Debug, Clone, Copy)]
@@ -34,7 +35,8 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
         sections: &[
             GameSection::DisplayPerformance,
             GameSection::PerformanceHud,
-            GameSection::UpscalingFrameGen,
+            GameSection::OptiScaler,
+            GameSection::FrameGen,
             GameSection::ShadersHdr,
         ],
     },
@@ -55,6 +57,31 @@ pub(crate) const GAME_SIDEBAR_GROUPS: &[GameSidebarGroup] = &[
 ];
 
 impl GameSettingsView {
+    fn section_status_dot(&self, section: GameSection, cx: &Context<Self>) -> Option<Hsla> {
+        let theme = cx.theme();
+        match section {
+            GameSection::OptiScaler => {
+                let opti = self.form.read(cx).optiscaler_panel()?;
+                let panel = opti.read(cx);
+                if panel.has_frame_gen_conflict(cx).is_some() {
+                    Some(theme.warning)
+                } else if panel.is_installed_and_enabled() {
+                    Some(theme.success)
+                } else {
+                    None
+                }
+            }
+            GameSection::FrameGen => {
+                let fg = self.frame_gen.as_ref()?;
+                match fg.read(cx).sidebar_dot(cx)? {
+                    FrameGenDot::Active => Some(theme.success),
+                    FrameGenDot::Warning => Some(theme.warning),
+                }
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn render_sidebar(
         &self,
         searching: bool,
@@ -109,11 +136,13 @@ impl GameSettingsView {
             ));
             rendered_group = true;
             for s in items {
-                list = list.child(nav_button(
+                let dot = self.section_status_dot(s, cx);
+                list = list.child(nav_button_with_dot(
                     ElementId::Name(format!("game-settings-nav-{}", s.id()).into()),
                     s.icon(),
                     self.section_label(s, cx),
                     !searching && s == self.section,
+                    dot,
                     cx,
                     cx.listener(move |this, _, window, cx| this.open(s, window, cx)),
                 ));

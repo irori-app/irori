@@ -8,8 +8,8 @@ mod tests;
 
 pub(crate) use tabs::{
     ADVANCED_TABS, BACKUP_TABS, CONTROLLER_TABS, DEFAULTS_TABS, GAME_DISPLAY_PERF_TABS,
-    GAME_UPSCALING_FG_TABS, GAME_WINE_TABS, GENERAL_TABS, SIDEBAR_GROUPS, SubTab,
-    defaults_sections_for_tab, supported_advanced_tabs, supported_defaults_tabs,
+    GAME_WINE_TABS, GENERAL_TABS, SIDEBAR_GROUPS, SubTab, defaults_sections_for_tab,
+    supported_advanced_tabs, supported_defaults_tabs,
 };
 #[cfg(test)]
 pub(crate) use tabs::{

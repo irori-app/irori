@@ -66,6 +66,49 @@ impl OptiscalerPanel {
         self.run_change(false, false, window, cx);
     }
 
+    pub(super) fn discard_pending_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(installed) = self.status().and_then(|s| s.installed_config()).cloned() {
+            let channel_changed = self.config.channel != installed.channel;
+            self.config = installed;
+            self.chosen_exe = None;
+            self.sync_selects(window, cx);
+            if channel_changed && self.busy.is_none() {
+                self.reload(window, cx);
+                return;
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn reset_lane(&mut self, lane: OptiLane, cx: &mut Context<Self>) {
+        let g = &self.global_config;
+        match lane {
+            OptiLane::Upscaling => {
+                self.config.dx12_upscaler = g.dx12_upscaler;
+                self.config.dx11_upscaler = g.dx11_upscaler;
+                let fsr4 = g.effective_fsr4_mode();
+                self.config.fsr4_gpu_mode = fsr4;
+                self.config.force_fsr4_i8 = fsr4.uses_int8();
+                self.config.spoof_dxgi = g.spoof_dxgi;
+            }
+            OptiLane::FrameGen => {
+                self.config.fg_input = g.fg_input;
+                self.config.fg_output = g.fg_output;
+                self.config.streamline_spoofing = g.streamline_spoofing;
+                self.config.force_mlfg_rdna3 = g.force_mlfg_rdna3;
+            }
+            OptiLane::Latency => {
+                let ll = g.effective_low_latency();
+                self.config.low_latency_output = ll;
+                self.config.force_latency_flex = ll == LowLatencyOutput::LatencyFlex;
+                self.config.latency_flex_mode = g.latency_flex_mode;
+                self.config.force_reflex = g.force_reflex;
+            }
+        }
+        self.config_initialized = true;
+        cx.notify();
+    }
+
     pub(super) fn set_busy(&mut self, busy: Option<Busy>, cx: &mut Context<Self>) {
         self.busy = busy;
         let disabled = busy.is_some();

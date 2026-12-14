@@ -217,7 +217,6 @@ fn layout_keys_exist_in_english_catalog() {
         .chain(CONTROLLER_TABS)
         .chain(DEFAULTS_TABS)
         .chain(GAME_DISPLAY_PERF_TABS)
-        .chain(GAME_UPSCALING_FG_TABS)
         .chain(GAME_PERFORMANCE_TABS)
         .chain(BACKUP_TABS)
         .chain(ADVANCED_TABS)
