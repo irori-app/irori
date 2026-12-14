@@ -86,7 +86,17 @@ impl DeferredPlayStart {
         if let Some(application) = self.discord {
             let presence = self.backend.presence.clone();
             let started_ms = (util::unix_now() as i64).saturating_mul(1000);
-            let shown = crate::discord::Shown::new(application, &self.id, &self.game, started_ms);
+            let shown = crate::discord::Shown::with_cover_fallback(
+                application,
+                &self.id,
+                &self.game,
+                started_ms,
+                || {
+                    self.backend
+                        .store(self.id.runner)
+                        .and_then(|store| store.remote_cover_url(&self.id.app_name))
+                },
+            );
             let presence_id = self.id.clone();
             self.discord_active.store(true, Ordering::Relaxed);
             self.backend

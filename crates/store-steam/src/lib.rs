@@ -1518,6 +1518,11 @@ impl Store for SteamStore {
         self.library.read().by_app.get(app_name).cloned()
     }
 
+    fn remote_cover_url(&self, app_name: &str) -> Option<String> {
+        let remote = self.remote_art.read();
+        RemoteArt::remote_cover_url(app_name, remote.get(app_name))
+    }
+
     /// The store page's description, requirements, genres and
     /// screenshots, in Irori's language when Steam has it.
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo> {

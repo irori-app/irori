@@ -334,6 +334,25 @@ pub trait Store: Send + Sync + 'static {
 
     fn game(&self, app_name: &str) -> Option<Arc<GameInfo>>;
 
+    /// Public `https://` artwork URL for `app_name`, for external services
+    /// such as Discord Rich Presence that cannot read local `file://` files.
+    /// Defaults to the first `https://` art field on the store's own entry so
+    /// user local-file overrides still fall back to the store's remote art.
+    fn remote_cover_url(&self, app_name: &str) -> Option<String> {
+        let game = self.game(app_name)?;
+        [
+            game.art_square.as_deref(),
+            game.art_cover.as_deref(),
+            game.art_icon.as_deref(),
+            game.art_wide.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|u| u.starts_with("https://"))
+        .map(str::to_string)
+    }
+
     /// Store page details (description, requirements, changelog).
     async fn extra_info(&self, app_name: &str) -> Result<ExtraInfo>;
 
