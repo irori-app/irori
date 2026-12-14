@@ -371,6 +371,7 @@
   "bigpicture.perf.fps_limit": "FPS-Limit",
   "bigpicture.perf.frame_pacing": "Frame pacing",
   "bigpicture.perf.fullscreen": "Vollbild",
+  "bigpicture.perf.gamemode_missing": "Benötigt Feral GameMode (gamemoderun).",
   "bigpicture.perf.gs_resolution": "Interne Auflösung",
   "bigpicture.perf.high": "Hoch",
   "bigpicture.perf.horizontal": "Horizontal",

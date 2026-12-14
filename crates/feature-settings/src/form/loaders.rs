@@ -294,23 +294,26 @@ impl SettingsForm {
         )
     }
 
-    /// Read the displays for the HDR and gamescope fields' hints.
+    /// Read the displays for the HDR and gamescope fields' hints, and probe
+    /// `gamescope` and `gamemoderun` availability off the UI thread.
     pub(super) fn load_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = backend(cx);
         let task = irori_ui::run(cx, async move {
-            let (displays, gs_ver) = tokio::join!(
+            let (displays, gs_ver, gamemode_bin) = tokio::join!(
                 b.displays(false),
-                irori_runtime::wrappers::gamescope_version()
+                irori_runtime::wrappers::gamescope_version(),
+                irori_core::host::find_program("gamemoderun"),
             );
-            Ok((displays, gs_ver))
+            Ok((displays, gs_ver, gamemode_bin.is_some()))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok((displays, gs_ver)) = task.await else {
+            let Ok((displays, gs_ver, has_gamemode)) = task.await else {
                 return;
             };
             this.update(cx, |this, cx| {
                 this.displays.get_or_insert(displays);
                 this.gamescope_version = Some(gs_ver);
+                this.gamemode_available = Some(has_gamemode);
                 cx.notify();
             })
             .ok();

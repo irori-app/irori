@@ -371,6 +371,7 @@
   "bigpicture.perf.fps_limit": "FPS limit",
   "bigpicture.perf.frame_pacing": "Frame pacing",
   "bigpicture.perf.fullscreen": "Fullscreen",
+  "bigpicture.perf.gamemode_missing": "Vereist Feral GameMode (gamemoderun).",
   "bigpicture.perf.gs_resolution": "Internal resolution",
   "bigpicture.perf.high": "High",
   "bigpicture.perf.horizontal": "Horizontal",

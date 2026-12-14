@@ -41,9 +41,14 @@ pub(crate) fn render_perf_preview(
         PerfTab::Upscaling => {
             render_upscaling_preview(snap, &st.scope, st.optiscaler_installed, c, is_dark)
         }
-        PerfTab::System => {
-            render_system_preview(snap, &st.scope, st.mesa_anti_lag_available, c, is_dark)
-        }
+        PerfTab::System => render_system_preview(
+            snap,
+            &st.scope,
+            st.mesa_anti_lag_available,
+            st.gamemode_available,
+            c,
+            is_dark,
+        ),
     };
     let launch_card = render_launch_integration_card(st, c, is_dark);
     v_flex()
@@ -628,6 +633,7 @@ fn render_system_preview(
     snap: &PerfSnapshot,
     scope: &PerfScope,
     mesa_anti_lag_available: bool,
+    gamemode_available: bool,
     c: Colors,
     is_dark: bool,
 ) -> AnyElement {
@@ -642,6 +648,11 @@ fn render_system_preview(
         } else {
             "bigpicture.toggle.off"
         })
+    };
+    let gamemode_val = if !gamemode_available {
+        t("bigpicture.perf.missing")
+    } else {
+        on_off(snap.game_mode)
     };
     let anti_lag_val = if snap.amd_anti_lag {
         t("bigpicture.toggle.on")
@@ -662,7 +673,7 @@ fn render_system_preview(
             v_flex()
                 .gap_1p5()
                 .when(cfg!(target_os = "linux"), |d| {
-                    d.child(pill_kv("GameMode", on_off(snap.game_mode), c, is_dark))
+                    d.child(pill_kv("GameMode", gamemode_val, c, is_dark))
                         .child(pill_kv(
                             t("bigpicture.perf.amd_anti_lag"),
                             anti_lag_val,

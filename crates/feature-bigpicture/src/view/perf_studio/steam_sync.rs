@@ -74,6 +74,7 @@ pub(crate) fn compose_steam_for_game(
         .unwrap_or(true);
     let extras = irori_services::steam_launch_compose::SteamGameLaunchExtras {
         is_proton_build,
+        has_gamemode_bin: irori_services::steam_launch_compose::cached_has_gamemode_bin(),
         ..Default::default()
     };
     irori_services::steam_launch_compose::compose_steam_launch_for_settings_with_extras(

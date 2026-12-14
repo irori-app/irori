@@ -24,7 +24,7 @@ use irori_runtime::graphics::HostGraphics;
 
 use crate::vkbasalt::vkbasalt_scope_name;
 
-pub use backend::cached_mako_bin;
+pub use backend::{cached_has_gamemode_bin, cached_mako_bin};
 pub use merge::merge_into_steam_line;
 
 /// Whether Steam Launch Options are being composed globally or for one game.
@@ -82,6 +82,10 @@ pub struct SteamGameLaunchExtras {
     pub has_optiscaler: bool,
     pub has_reshade: bool,
     pub has_mod_dlls: bool,
+    /// Whether Feral GameMode's `gamemoderun` binary is available on `$PATH`
+    /// on Linux (guards against injecting a broken wrapper on distros such as
+    /// Bazzite that omit Feral GameMode).
+    pub has_gamemode_bin: bool,
 }
 
 /// Complete composed Steam Launch Options result shared by every UI surface.
@@ -202,6 +206,7 @@ pub fn compose_steam_launch_for_settings(
 ) -> SteamLaunchComposition {
     let extras = SteamGameLaunchExtras {
         extra_mod_args: extra_mod_args.to_vec(),
+        has_gamemode_bin: cached_has_gamemode_bin(),
         ..Default::default()
     };
     compose_steam_launch_for_settings_with_extras(
@@ -227,6 +232,7 @@ pub fn compose_steam_launch_for_settings_with_backend(
 ) -> SteamLaunchComposition {
     let extras = SteamGameLaunchExtras {
         extra_mod_args: extra_mod_args.to_vec(),
+        has_gamemode_bin: cached_has_gamemode_bin(),
         ..Default::default()
     };
     compose_steam_launch_for_settings_with_extras(
@@ -666,7 +672,7 @@ pub fn compose_steam_launch_for_settings_with_extras(
         wrappers.extend(gs_cmd);
         features.push(SteamLaunchFeature::Gamescope);
     }
-    if is_linux && is_per_game && game.use_game_mode {
+    if is_linux && is_per_game && game.use_game_mode && extras.has_gamemode_bin {
         wrappers.push("gamemoderun".into());
         features.push(SteamLaunchFeature::GameMode);
     }

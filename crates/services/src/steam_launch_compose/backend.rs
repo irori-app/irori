@@ -33,9 +33,15 @@ impl Backend {
             HostGraphics::default()
         };
 
+        let has_gamemode_bin = cfg!(target_os = "linux")
+            && irori_core::host::find_program("gamemoderun")
+                .await
+                .is_some();
+
         let mut extras = SteamGameLaunchExtras {
             is_proton_build,
             graphics,
+            has_gamemode_bin,
             ..Default::default()
         };
 
@@ -137,6 +143,7 @@ impl Backend {
     ) -> SteamLaunchComposition {
         let extras = SteamGameLaunchExtras {
             extra_mod_args: extra_mod_args.to_vec(),
+            has_gamemode_bin: cached_has_gamemode_bin(),
             ..Default::default()
         };
         self.compose_steam_launch_with_extras_sync(scope, has_mangohud_bin, mako_bin, &extras)
@@ -163,6 +170,12 @@ impl Backend {
         )
         .command
     }
+}
+
+/// Process-cached lookup for `gamemoderun` on Linux.
+pub fn cached_has_gamemode_bin() -> bool {
+    static HAS_GAMEMODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS_GAMEMODE.get_or_init(irori_runtime::has_gamemode_bin)
 }
 
 /// Process-cached lookup for `mako-launch` / `mako-run` on Linux.

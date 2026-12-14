@@ -315,6 +315,8 @@ pub(crate) struct PerfStudioState {
     pub frame_gen_status: FrameGenToolStatus,
     /// Whether Mesa's `VK_LAYER_MESA_anti_lag` Vulkan layer manifest exists on this Linux host.
     pub mesa_anti_lag_available: bool,
+    /// Whether Feral GameMode's `gamemoderun` binary exists on `$PATH` on this Linux host.
+    pub gamemode_available: bool,
     pub busy_label: Option<SharedString>,
     pub status_msg: Option<(SharedString, bool)>,
     pub _load_task: Option<Task<()>>,
@@ -345,6 +347,7 @@ impl PerfStudioState {
             vkbasalt_status: VkBasaltStatus::default(),
             frame_gen_status: FrameGenToolStatus::default(),
             mesa_anti_lag_available: has_mesa_anti_lag_layer(),
+            gamemode_available: irori_services::steam_launch_compose::cached_has_gamemode_bin(),
             busy_label: None,
             status_msg: None,
             _load_task: None,

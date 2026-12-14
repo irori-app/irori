@@ -41,6 +41,12 @@ impl SettingsForm {
         let label = spec.label_text();
         match spec.kind {
             FieldKind::Toggle => {
+                let inverted = spec.inverted;
+                let checked = if spec.path == "iroriUi.reduceMotion" {
+                    self.bool_value("iroriUi.reduceMotion") || self.bool_value("disableAnimations")
+                } else {
+                    self.bool_value(spec.path)
+                } ^ inverted;
                 if path == "checkForUpdatesOnStartup"
                     && let Some(row) = row
                 {
@@ -57,13 +63,17 @@ impl SettingsForm {
                             })
                             .into_any_element(),
                     );
+                } else if path == "useGameMode"
+                    && checked
+                    && self.gamemode_available == Some(false)
+                    && let Some(row) = row
+                {
+                    let warning = cx.theme().warning;
+                    row.status = Some(
+                        semantic_pill_tag(t("settings.field.use_game_mode.skipped"), warning, cx)
+                            .into_any_element(),
+                    );
                 }
-                let inverted = spec.inverted;
-                let checked = if spec.path == "iroriUi.reduceMotion" {
-                    self.bool_value("iroriUi.reduceMotion") || self.bool_value("disableAnimations")
-                } else {
-                    self.bool_value(spec.path)
-                } ^ inverted;
                 Switch::new(id("field"))
                     .checked(checked)
                     .disabled(disabled)
