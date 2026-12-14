@@ -6,7 +6,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -22,6 +21,7 @@ use irori_recomp::{RecompStatus, RomCandidate};
 use irori_services::LaunchParams;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use super::recomp_store;
 use crate::ops::{notify_error, notify_success, play_with_direct};
@@ -253,11 +253,12 @@ impl Render for ByodSetupDialog {
                                 .font_semibold()
                                 .child(t("game.recomp.byod.found_heading")),
                         )
-                        .child(
+                        .child(max_h_scroll(
+                            "recomp-byod-candidates",
+                            rems(10.),
                             v_flex()
+                                .w_full()
                                 .gap_2()
-                                .max_h(rems(10.))
-                                .overflow_y_scrollbar()
                                 .children(list.iter().enumerate().map(|(ix, cand)| {
                                     let p = cand.path.clone();
                                     h_flex()
@@ -302,7 +303,7 @@ impl Render for ByodSetupDialog {
                                             })),
                                         )
                                 })),
-                        )
+                        ))
                         .into_any_element(),
                 ),
                 Some(_) => None,

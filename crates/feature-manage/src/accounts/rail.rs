@@ -2,7 +2,9 @@
 
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
-use irori_ui::style::{ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::{
+    ICON_CONTRAST, KeyboardFocusable as _, TEXT_CONTRAST, legible, max_h_scroll,
+};
 use irori_ui::surface::{
     elevation_shadow, hairline_color, hairline_strong, hover_wash, popover_frame,
 };
@@ -734,48 +736,54 @@ impl AccountsView {
                             })
                             .collect();
                         popover_frame(
-                            v_flex()
-                                .id("stores-hidden-popover-scroll")
-                                .w(rems(RAIL_WIDTH_REM - 1.5))
-                                .max_h(max_h)
-                                .overflow_y_scrollbar()
-                                .gap_1()
-                                .when(has_inactive, |col| {
-                                    col.child(
-                                        div()
-                                            .px_2()
-                                            .pt_0p5()
-                                            .pb_0p5()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(pop_muted)
-                                            .child(t("manage.accounts.section.inactive")),
-                                    )
-                                    .children(store_rows)
-                                })
-                                .when(has_both, |col| {
-                                    col.child(
-                                        div().my_1().h(gpui_kit::px(1.)).w_full().bg(pop_hairline),
-                                    )
-                                })
-                                .when(!pop_importers.is_empty(), |col| {
-                                    col.child(
-                                        div()
-                                            .debug_selector(|| {
-                                                "stores-undetected-importers-heading".into()
-                                            })
-                                            .px_2()
-                                            .pt_0p5()
-                                            .pb_0p5()
-                                            .text_xs()
-                                            .font_semibold()
-                                            .text_color(pop_muted)
-                                            .child(t(
-                                                "manage.accounts.section.importers_undetected",
-                                            )),
-                                    )
-                                    .children(importer_rows)
-                                }),
+                            max_h_scroll(
+                                "stores-hidden-popover-scroll",
+                                max_h,
+                                v_flex()
+                                    .w_full()
+                                    .gap_1()
+                                    .when(has_inactive, |col| {
+                                        col.child(
+                                            div()
+                                                .px_2()
+                                                .pt_0p5()
+                                                .pb_0p5()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(pop_muted)
+                                                .child(t("manage.accounts.section.inactive")),
+                                        )
+                                        .children(store_rows)
+                                    })
+                                    .when(has_both, |col| {
+                                        col.child(
+                                            div()
+                                                .my_1()
+                                                .h(gpui_kit::px(1.))
+                                                .w_full()
+                                                .bg(pop_hairline),
+                                        )
+                                    })
+                                    .when(!pop_importers.is_empty(), |col| {
+                                        col.child(
+                                            div()
+                                                .debug_selector(|| {
+                                                    "stores-undetected-importers-heading".into()
+                                                })
+                                                .px_2()
+                                                .pt_0p5()
+                                                .pb_0p5()
+                                                .text_xs()
+                                                .font_semibold()
+                                                .text_color(pop_muted)
+                                                .child(t(
+                                                    "manage.accounts.section.importers_undetected",
+                                                )),
+                                        )
+                                        .children(importer_rows)
+                                    }),
+                            )
+                            .w(rems(RAIL_WIDTH_REM - 1.5)),
                             cx,
                         )
                     }),

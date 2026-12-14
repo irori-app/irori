@@ -12,7 +12,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
@@ -32,7 +31,7 @@ use irori_services::LaunchParams;
 use crate::i18n::{t, t_args};
 use crate::save_conflict::play_again;
 use crate::state::{backend, run};
-use crate::style::visible_size;
+use crate::style::{max_h_scroll, visible_size};
 
 /// Handle [`ExecutableChoiceRequired`] launch errors across every screen.
 pub(crate) fn resolve(
@@ -322,44 +321,48 @@ impl Render for ExePickerDialog {
                 .text_color(muted)
                 .child(t("ui.exe_picker.none_found"))
                 .into_any_element(),
-            Some(list) => v_flex()
-                .id("exe-picker-candidates")
-                .max_h(rems(16.))
-                .overflow_y_scrollbar()
-                .gap_1()
-                .children(list.iter().enumerate().map(|(ix, cand)| {
-                    let rel = cand.rel_string();
-                    let is_current = self.matches_current(&cand.rel_path);
-                    let badge = candidate_badge(ix, cand);
-                    let rel_click = rel.clone();
-                    ListItem::new(ElementId::Name(format!("exe-candidate-{ix}").into()))
-                        .py_2()
-                        .selected(ix == self.selected)
-                        .accessibility_label(rel.clone())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.selected = ix;
-                            this.save_choice(Some(rel_click.clone()), window, cx);
-                        }))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .items_center()
-                                .gap_2()
-                                .child(div().flex_1().min_w_0().text_sm().truncate().child(rel))
-                                .when(is_current, |el| {
-                                    el.child(
-                                        Tag::secondary()
-                                            .xsmall()
-                                            .flex_shrink_0()
-                                            .child(t("ui.exe_picker.badge_current")),
-                                    )
-                                })
-                                .when_some(badge, |el, label| {
-                                    el.child(Tag::secondary().xsmall().flex_shrink_0().child(label))
-                                }),
-                        )
-                }))
-                .into_any_element(),
+            Some(list) => max_h_scroll(
+                "exe-picker-candidates",
+                rems(16.),
+                v_flex()
+                    .w_full()
+                    .gap_1()
+                    .children(list.iter().enumerate().map(|(ix, cand)| {
+                        let rel = cand.rel_string();
+                        let is_current = self.matches_current(&cand.rel_path);
+                        let badge = candidate_badge(ix, cand);
+                        let rel_click = rel.clone();
+                        ListItem::new(ElementId::Name(format!("exe-candidate-{ix}").into()))
+                            .py_2()
+                            .selected(ix == self.selected)
+                            .accessibility_label(rel.clone())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.selected = ix;
+                                this.save_choice(Some(rel_click.clone()), window, cx);
+                            }))
+                            .child(
+                                h_flex()
+                                    .w_full()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(div().flex_1().min_w_0().text_sm().truncate().child(rel))
+                                    .when(is_current, |el| {
+                                        el.child(
+                                            Tag::secondary()
+                                                .xsmall()
+                                                .flex_shrink_0()
+                                                .child(t("ui.exe_picker.badge_current")),
+                                        )
+                                    })
+                                    .when_some(badge, |el, label| {
+                                        el.child(
+                                            Tag::secondary().xsmall().flex_shrink_0().child(label),
+                                        )
+                                    }),
+                            )
+                    })),
+            )
+            .into_any_element(),
         };
 
         v_flex()

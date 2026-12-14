@@ -3,7 +3,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -13,6 +12,7 @@ use gpui_kit::{
 use irori_core::util::format_bytes;
 use irori_services::storage::{Cleanup, CleanupKind, StorageReport};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 use irori_ui::{backend, models};
 
 use crate::widgets::{
@@ -422,15 +422,12 @@ impl StoragePanel {
                 })
                 .collect();
             let list_rows: AnyElement = if show_all && total_items > INITIAL_LISTED_ITEMS {
-                div()
-                    .id(ElementId::Name(
-                        format!("storage-items-scroll-{}", kind_id(kind)).into(),
-                    ))
-                    .w_full()
-                    .max_h(rems(18.))
-                    .overflow_y_scrollbar()
-                    .child(v_flex().w_full().children(items))
-                    .into_any_element()
+                max_h_scroll(
+                    ElementId::Name(format!("storage-items-scroll-{}", kind_id(kind)).into()),
+                    rems(18.),
+                    v_flex().w_full().children(items),
+                )
+                .into_any_element()
             } else {
                 v_flex().w_full().children(items).into_any_element()
             };

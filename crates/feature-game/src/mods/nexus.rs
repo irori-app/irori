@@ -4,7 +4,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -12,13 +11,14 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement, Render, Styled, Subscription, Window, div, rems,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled,
+    Subscription, Window, div, rems,
 };
 use irori_mods::nexus::{self, ModFile, ModInfo, NexusUser, NxmLink, SearchPage};
 use irori_services::ModProgress;
 use irori_ui::backend;
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use super::{Busy, ModsPanel};
 use crate::load::Load;
@@ -338,13 +338,11 @@ impl NexusDialog {
                 let offset = *offset;
                 let more = u64::from(offset) + u64::from(nexus::SEARCH_PAGE) < page.total;
                 col = col
-                    .child(
-                        div()
-                            .id("nexus-results")
-                            .max_h(rems(16.))
-                            .overflow_y_scrollbar()
-                            .child(rows),
-                    )
+                    .child(max_h_scroll(
+                        "nexus-results",
+                        rems(16.),
+                        div().w_full().child(rows),
+                    ))
                     .child(
                         h_flex()
                             .gap_2()
@@ -589,13 +587,11 @@ impl NexusDialog {
                             }),
                     );
                 }
-                col.child(
-                    div()
-                        .id("nexus-files")
-                        .max_h(rems(20.))
-                        .overflow_y_scrollbar()
-                        .child(rows),
-                )
+                col.child(max_h_scroll(
+                    "nexus-files",
+                    rems(20.),
+                    div().w_full().child(rows),
+                ))
                 .into_any_element()
             }
         })

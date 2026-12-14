@@ -7,7 +7,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::radio::Radio;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
@@ -25,6 +24,7 @@ use irori_ui::art::{LruImageCache, art_store};
 use irori_ui::backend;
 use irori_ui::components::{art_img_path, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use crate::ops::{notify_error, notify_success};
 
@@ -260,11 +260,11 @@ impl Wizard {
             })
             .when_some(plugin, |col, p| {
                 col.child(div().font_semibold().child(p.name.clone()))
-                    .child(
+                    .child(max_h_scroll(
+                        "fomod-description",
+                        rems(12.),
                         div()
-                            .id("fomod-description")
-                            .max_h(rems(12.))
-                            .overflow_y_scrollbar()
+                            .w_full()
                             .text_sm()
                             .text_color(theme.muted_foreground)
                             .child(if p.description.is_empty() {
@@ -272,7 +272,7 @@ impl Wizard {
                             } else {
                                 p.description.clone()
                             }),
-                    )
+                    ))
             })
             .into_any_element()
     }
@@ -435,13 +435,13 @@ impl Render for Wizard {
                     .gap_5()
                     .items_start()
                     .child(
-                        div()
-                            .id("fomod-groups")
-                            .flex_1()
-                            .min_w_0()
-                            .max_h(rems(26.))
-                            .overflow_y_scrollbar()
-                            .child(self.render_groups(cx)),
+                        max_h_scroll(
+                            "fomod-groups",
+                            rems(26.),
+                            div().w_full().child(self.render_groups(cx)),
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(self.render_preview(window, cx)),
             )

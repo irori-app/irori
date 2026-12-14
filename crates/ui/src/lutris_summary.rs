@@ -5,15 +5,14 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, WindowExt as _, v_flex};
 use gpui_kit::{
-    AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Styled as _, Window, div, rems,
+    AnyElement, App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, rems,
 };
 
 use crate::hooks::{LutrisSkip, LutrisSummary};
 use crate::i18n::{t, t_args};
+use crate::style::max_h_scroll;
 
 /// The translated reason a game was not imported.
 pub fn skip_reason(skip: &LutrisSkip) -> SharedString {
@@ -174,19 +173,19 @@ pub fn open_lutris_summary(summary: LutrisSummary, window: &mut Window, cx: &mut
                 None => t("ui.lutris.summary.title"),
             })
             .w(width)
-            .child(
+            .child(max_h_scroll(
+                "lutris-summary",
+                rems(28.),
                 v_flex()
-                    .id("lutris-summary")
+                    .w_full()
                     .gap_4()
-                    .max_h(rems(28.))
-                    .overflow_y_scrollbar()
                     .children(
                         summary_lines(&summary)
                             .into_iter()
                             .map(|l| div().text_sm().child(l).into_any_element()),
                     )
                     .children(sections),
-            )
+            ))
             .footer(
                 DialogFooter::new().child(
                     Button::new("lutris-summary-close")

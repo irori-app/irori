@@ -6,7 +6,6 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
@@ -17,6 +16,7 @@ use gpui_kit::{
 };
 use irori_services::{PathCheck, PathKind, Remap};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 
 use crate::backup::BackupPanel;
 use crate::widgets::{CAPSULE_RADIUS, muted, plain_tooltip};
@@ -104,25 +104,19 @@ impl RestorePaths {
                             .w_full()
                             .gap_1()
                             .child(muted(t("settings.backup.paths_moved"), cx))
-                            .child(
-                                div()
-                                    .id("restore-moved-paths-scroll")
-                                    .w_full()
-                                    .max_h(rems(6.))
-                                    .overflow_y_scrollbar()
-                                    .child(v_flex().w_full().gap_1().pr_2().children(moved)),
-                            ),
+                            .child(max_h_scroll(
+                                "restore-moved-paths-scroll",
+                                rems(6.),
+                                v_flex().w_full().gap_1().pr_2().children(moved),
+                            )),
                     )
                 })
                 .when(!rows.is_empty(), |this| {
-                    this.child(
-                        div()
-                            .id("restore-missing-paths-scroll")
-                            .w_full()
-                            .max_h(rems(13.))
-                            .overflow_y_scrollbar()
-                            .child(v_flex().w_full().gap_2().pr_2().children(rows)),
-                    )
+                    this.child(max_h_scroll(
+                        "restore-missing-paths-scroll",
+                        rems(13.),
+                        v_flex().w_full().gap_2().pr_2().children(rows),
+                    ))
                 })
                 .into_any_element(),
         )

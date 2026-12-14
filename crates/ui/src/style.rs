@@ -3,11 +3,12 @@
 //! screens share one voice.
 
 use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, Theme, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Bounds, BoxShadow, Div, Edges, Hsla, InteractiveElement, IntoElement, ParentElement as _,
-    Pixels, Rems, Rgba, SharedString, Size, Styled as _, div, point, px, size,
+    App, Bounds, BoxShadow, Div, Edges, ElementId, Hsla, InteractiveElement, IntoElement, Length,
+    ParentElement as _, Pixels, Rems, Rgba, SharedString, Size, Styled as _, div, point, px, size,
 };
 
 use crate::models;
@@ -262,6 +263,28 @@ pub trait KeyboardFocusable: InteractiveElement {
 
 impl<E: InteractiveElement> KeyboardFocusable for E {}
 
+/// Wrap `content` in a vertical scroll viewport capped at `max_h`.
+///
+/// `gpui-component` 0.8.0's `Scrollable` copies `max_size` onto its outer
+/// wrapper while keeping it on the inner content element, which caps content
+/// height to the viewport and disables vertical scrolling. Placing `max_h` on
+/// an outer `v_flex` with `overflow_hidden()` lets short content fit snugly
+/// and long content shrink into the cap and scroll.
+///
+/// Returns the outer viewport `Div` so callers can attach outer layout or
+/// frame styles (`w(...)`, `flex_1().min_w_0()`, `bg(...)`, `border_1()`,
+/// `rounded(...)`, `debug_selector(...)`).
+pub fn max_h_scroll<E>(id: impl Into<ElementId>, max_h: impl Into<Length>, content: E) -> Div
+where
+    E: ScrollableElement + 'static,
+{
+    v_flex()
+        .w_full()
+        .max_h(max_h.into())
+        .overflow_hidden()
+        .child(content.overflow_y_scrollbar().id(id))
+}
+
 /// The window as the user sees it, in window coordinates: its surface less
 /// the margin client-side decorations keep around it for their shadow
 /// (Linux), where nothing may be laid out or drawn. Size layouts and
@@ -447,3 +470,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod scroll_tests;

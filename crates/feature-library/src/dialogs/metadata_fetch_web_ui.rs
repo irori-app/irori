@@ -249,14 +249,13 @@ impl MetadataFetcher {
                     row.into_any_element()
                 })
                 .collect();
-            v_flex()
-                .id("meta-fetch-web-grid")
-                .max_h(rems(15.5))
-                .overflow_y_scrollbar()
-                .gap_2()
-                .pr_1()
-                .children(rows)
-                .into_any_element()
+            max_h_scroll(
+                "meta-fetch-web-grid",
+                rems(15.5),
+                v_flex().w_full().gap_2().pr_1().children(rows),
+            )
+            .debug_selector(|| "meta-fetch-web-grid".into())
+            .into_any_element()
         } else {
             v_flex()
                 .py_6()

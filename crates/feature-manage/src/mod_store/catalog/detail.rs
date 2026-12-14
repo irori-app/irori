@@ -4,7 +4,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
@@ -16,6 +15,7 @@ use gpui_kit::{
 use irori_services::{ModStoreAction, ModStoreCard, StoreModProviderKind, format_compact_count};
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 use irori_ui::surface::{hairline_color, surface_inset};
 
 use crate::common::info_tip;
@@ -182,7 +182,7 @@ impl ModStoreSection {
             };
             let long_summary = item.summary.len() > 260;
             let desc_box: AnyElement = {
-                let base = surface_inset(cx).w_full().p_3p5().child(
+                let inner = div().w_full().p_3p5().child(
                     div()
                         .max_w(rems(34.0))
                         .text_sm()
@@ -191,11 +191,13 @@ impl ModStoreSection {
                         .child(summary_text),
                 );
                 if long_summary {
-                    base.max_h(rems(12.0))
-                        .overflow_y_scrollbar()
+                    surface_inset(cx)
+                        .w_full()
+                        .overflow_hidden()
+                        .child(max_h_scroll("mod-store-summary-scroll", rems(12.0), inner))
                         .into_any_element()
                 } else {
-                    base.into_any_element()
+                    surface_inset(cx).w_full().child(inner).into_any_element()
                 }
             };
 

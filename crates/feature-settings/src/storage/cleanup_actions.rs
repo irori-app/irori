@@ -6,17 +6,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div,
-    rems,
-};
+use gpui_kit::{Context, IntoElement, ParentElement as _, Styled as _, Window, div, rems};
 use irori_core::util::format_bytes;
 use irori_services::storage::{CleanupItem, CleanupKind};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::visible_size;
+use irori_ui::style::{max_h_scroll, visible_size};
 use irori_ui::{backend, models};
 
 use crate::widgets::CAPSULE_RADIUS;
@@ -159,18 +155,15 @@ impl StoragePanel {
                             .child(format_bytes(*size)),
                     )
             });
-            let items_box = div()
-                .id("storage-confirm-items-scroll")
-                .w_full()
-                .max_h(rems(14.))
-                .overflow_y_scrollbar()
-                .px_3()
-                .py_1p5()
-                .rounded(p.radius)
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.border)
-                .child(v_flex().w_full().children(listed));
+            let items_box = max_h_scroll(
+                "storage-confirm-items-scroll",
+                rems(14.),
+                v_flex().w_full().px_3().py_1p5().children(listed),
+            )
+            .rounded(p.radius)
+            .bg(p.bg)
+            .border_1()
+            .border_color(p.border);
             let ok_label = if plan.trash {
                 t_args(
                     "settings.storage.confirm_trash",

@@ -7,7 +7,6 @@
 //! stops offering the pair.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
     v_flex,
@@ -19,6 +18,7 @@ use gpui_kit::{
 use irori_core::GameId;
 use irori_services::duplicates::{Duplicate, DuplicateReason};
 use irori_ui::i18n::{t, t_args};
+use irori_ui::style::max_h_scroll;
 use irori_ui::{backend, models};
 
 /// Open the review of duplicate added games.
@@ -233,12 +233,11 @@ impl Render for DuplicatesDialog {
                     .text_color(muted)
                     .child(t("library.duplicates.description")),
             )
-            .child(
-                v_flex()
-                    .max_h(rems(28.))
-                    .overflow_y_scrollbar()
-                    .children(rows),
-            )
+            .child(max_h_scroll(
+                "duplicates-list",
+                rems(28.),
+                v_flex().w_full().children(rows),
+            ))
             .into_any_element()
     }
 }

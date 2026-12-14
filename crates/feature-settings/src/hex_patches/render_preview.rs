@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use irori_services::hex_patch::{HexMatch, HexPattern, format_hex_bytes};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::KeyboardFocusable as _;
+use irori_ui::style::{KeyboardFocusable as _, max_h_scroll};
 use irori_ui::surface::surface_inset;
 
 use crate::widgets::{CAPSULE_RADIUS, plain_tooltip, semantic_pill_tag};
@@ -187,14 +187,13 @@ impl HexPatchesPanel {
                                             ),
                                     ),
                             )
-                            .child(
-                                surface_inset(cx)
-                                    .id("hex-match-scroll")
-                                    .w_full()
-                                    .max_h(rems(18.))
-                                    .overflow_y_scrollbar()
-                                    .child(v_flex().w_full().children(rows)),
-                            )
+                            .child(surface_inset(cx).w_full().overflow_hidden().child(
+                                max_h_scroll(
+                                    "hex-match-scroll",
+                                    rems(18.),
+                                    v_flex().w_full().children(rows),
+                                ),
+                            ))
                             .into_any_element(),
                     )
                 }

@@ -7,7 +7,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
@@ -21,7 +20,7 @@ use gpui_kit::{
 use irori_extras::web_images::WebImage;
 use irori_ui::components::{art_img, physical_width};
 use irori_ui::i18n::{t, t_args};
-use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible};
+use irori_ui::style::{KeyboardFocusable as _, TEXT_CONTRAST, legible, max_h_scroll};
 use irori_ui::surface::hairline_color;
 
 use super::collection_look::capsule_input;
@@ -266,6 +265,9 @@ impl MetadataFetcher {
 
         h_flex()
             .id(SharedString::from(format!("meta-fetch-row-{index}")))
+            .when(index + 1 == self.candidates.len(), |row| {
+                row.debug_selector(|| "meta-fetch-row-last".into())
+            })
             .w_full()
             .items_center()
             .gap_3()
@@ -401,19 +403,18 @@ impl MetadataFetcher {
                 )
                 .into_any_element()
         } else {
-            v_flex()
-                .id("meta-fetch-results")
-                .max_h(rems(18.5))
-                .overflow_y_scrollbar()
-                .gap_1p5()
-                .pr_1()
-                .children(
+            max_h_scroll(
+                "meta-fetch-results",
+                rems(18.5),
+                v_flex().w_full().gap_1p5().pr_1().children(
                     self.candidates
                         .iter()
                         .enumerate()
                         .map(|(ix, c)| self.render_candidate(ix, c, window, cx)),
-                )
-                .into_any_element()
+                ),
+            )
+            .debug_selector(|| "meta-fetch-results".into())
+            .into_any_element()
         };
 
         let web_picked = self.web_selected_count();

@@ -156,3 +156,143 @@ fn libretro_bundle_maps_boxart_snap_logo_and_fills_missing_from_sgdb() {
         Some(("https://sgdb/icon.png", "SGDB"))
     );
 }
+
+#[gpui_kit::test]
+fn metadata_fetcher_candidate_list_scrolls_to_last_result_and_fits_short_list(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use gpui_kit::component::{Root, WindowExt as _};
+    use gpui_kit::{
+        AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Render, ScrollDelta,
+        ScrollWheelEvent, VisualTestContext, Window, WindowBounds, WindowOptions, div, point, px,
+        size,
+    };
+
+    use super::{Candidate, ExistingMetadata, FetcherMode, MetadataFetcher};
+
+    struct Host;
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn make_candidates(count: usize) -> Vec<Candidate> {
+        (0..count)
+            .map(|ix| Candidate {
+                source: FetchSource::Steam,
+                title: format!("Forza Horizon Candidate #{ix}"),
+                year: Some(2020 + (ix % 6) as u32),
+                subtitle: Some(format!("Steam #{}", 100_000 + ix)),
+                thumb_url: None,
+                steam_app_id: Some(100_000 + ix as u32),
+                igdb_game: None,
+                sgdb_id: None,
+                libretro_match: None,
+                launchbox_game: None,
+                rom_system: None,
+            })
+            .collect()
+    }
+
+    fn draw(vcx: &mut VisualTestContext) {
+        vcx.update(|window, cx| {
+            window.set_rem_size(px(16.));
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        vcx.run_until_parked();
+    }
+
+    let _backend = crate::ui_tests::start(cx);
+    let open_fetcher = |cx: &mut gpui_kit::TestAppContext, count: usize| -> VisualTestContext {
+        let options = cx.update(|cx| WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                None,
+                size(px(1100.), px(760.)),
+                cx,
+            ))),
+            ..Default::default()
+        });
+        let (handle, _) = cx.update(|cx| {
+            gpui_kit::open_window(options, cx, |window, cx| {
+                let host = cx.new(|_| Host);
+                cx.new(|cx| Root::new(host, window, cx))
+            })
+            .expect("window opens")
+        });
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|window, cx| {
+            let fetcher = cx.new(|cx| {
+                let mut f = MetadataFetcher::new(
+                    FetcherMode::EditGame,
+                    "",
+                    ExistingMetadata::default(),
+                    window,
+                    cx,
+                );
+                f.candidates = make_candidates(count);
+                f.searching = false;
+                f
+            });
+            window.open_dialog(cx, move |dialog, _, _| {
+                dialog
+                    .title("Download Metadata")
+                    .w(px(736.))
+                    .child(fetcher.clone())
+            });
+        });
+        draw(&mut vcx);
+        vcx
+    };
+
+    // Long list (issue #720): capped at 18.5rem and scrolls down to the last row.
+    let mut vcx = open_fetcher(cx, 15);
+    let vp_before = vcx
+        .debug_bounds("meta-fetch-results")
+        .expect("results viewport must render");
+    let last_before = vcx
+        .debug_bounds("meta-fetch-row-last")
+        .expect("last candidate row must render");
+    assert!(
+        vp_before.size.height <= px(18.5 * 16.) + px(2.),
+        "viewport must respect max_h(18.5rem): {vp_before:?}"
+    );
+    assert!(
+        last_before.bottom() > vp_before.bottom(),
+        "15 candidates must overflow viewport before scrolling: {last_before:?} vs {vp_before:?}"
+    );
+
+    for _ in 0..30 {
+        let vp = vcx.debug_bounds("meta-fetch-results").unwrap();
+        vcx.simulate_event(ScrollWheelEvent {
+            position: vp.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+            ..Default::default()
+        });
+        draw(&mut vcx);
+    }
+    let vp_after = vcx.debug_bounds("meta-fetch-results").unwrap();
+    let last_after = vcx.debug_bounds("meta-fetch-row-last").unwrap();
+    assert!(
+        last_after.bottom() <= vp_after.bottom() + px(2.) && last_after.top() >= vp_after.top(),
+        "scrolling must bring the last candidate fully into view: {last_after:?} vs {vp_after:?}"
+    );
+
+    // Short list: fits its 2 rows without expanding to the 18.5rem cap.
+    let mut short_vcx = open_fetcher(cx, 2);
+    let short_vp = short_vcx
+        .debug_bounds("meta-fetch-results")
+        .expect("short results viewport must render");
+    let short_last = short_vcx
+        .debug_bounds("meta-fetch-row-last")
+        .expect("second candidate row must render");
+    assert!(
+        short_vp.size.height < px(18.5 * 16.) - px(40.),
+        "short list must not stretch to max_h: {short_vp:?}"
+    );
+    assert!(
+        (short_vp.bottom() - short_last.bottom()).abs() <= px(4.),
+        "short list viewport must end right below the last row: {short_vp:?} vs {short_last:?}"
+    );
+}
